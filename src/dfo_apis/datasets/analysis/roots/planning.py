@@ -63,12 +63,12 @@ def implied_groupby(
     decode (`dfo_data_tools.indexes.code_index` declarations) that the words name, as the axis or as its
     `stat_var_<axis>` column, sorted as `mint_options` sorts a stated `by`: the groupby a
     caller following the refusal's summed read states. The datasets door sums every other
-    summable axis away, and `stat_var` with them (conformance C120).
+    summable axis away, and `stat_var` with them.
 
     `codes`, the code dcids the filters over the root keep on each axis
     (`analysis.PlannedRoot`), becomes the groupby's `codes` on each axis `by` keeps, sorted and
     each once as `GroupbyOptions` has them, so the sum reads only the statistical variables whose rows
-    those filters keep (conformance C120b); a groupby keeping none of their axes has none, and
+    those filters keep; a groupby keeping none of their axes has none, and
     neither has one selecting none of `stat_vars` (`selected_contributors`), whose sum would be
     empty where the filter over the unselected sum lists the values its column has
     (`unmatched_breakdown_values`)."""

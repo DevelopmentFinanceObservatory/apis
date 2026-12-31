@@ -73,10 +73,7 @@ class SeriesFacetRef(StrictModel):
     )
     documentation: str | None = Field(
         default=None,
-        description=(
-            "provenance axis only: the Graph API route of the provenance's document, "
-            "GET /api/graph/documentation/{dcid}"
-        ),
+        description=("provenance axis only: the link of the provenance's documentation"),
     )
     reporting_organisation: SeriesFacetRef | None = Field(
         default=None,

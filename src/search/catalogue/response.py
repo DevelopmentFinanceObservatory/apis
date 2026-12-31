@@ -1,4 +1,4 @@
-"""The body of `GET /api/search/catalogue`, projected from a published build.
+"""The body of `GET /internal/search/catalogue`, projected from a published build.
 
 The unscoped body includes the global counts and every example at its
 default place. The place-scoped body includes the counts at one country and

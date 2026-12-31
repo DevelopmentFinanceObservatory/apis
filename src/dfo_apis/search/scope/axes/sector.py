@@ -11,7 +11,7 @@ included entry made for the concept over the default grouping, and records the a
 other text-recognised sector binding is an explicit code the text typed or named, recorded
 with its words.
 
-`sector_rule` is the axis rule. It reads the base identity alone, so a dataset_resubmit,
+`sector_rule` is the axis rule. It reads the base identity alone, so a described dataset,
 where no binder runs, offers what the parsed door offered: a part binding a grouping, or one
 code of it, offers the grouping and each of its codes alone; any other bound sector offers
 its codes and nothing else. The selected option comes first in the preference, so a part's

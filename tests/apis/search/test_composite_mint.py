@@ -29,10 +29,10 @@ from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine import same_shape, spec_build
 from search.engine.region import (
     candidate_grounding,
+    definition_ground,
     grounding,
     phase_answer,
     phase_shared,
-    promote_ground,
 )
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.apis.search.support._harness import offline_resolve
@@ -55,7 +55,14 @@ pytestmark = pytest.mark.usefixtures(
     "_reset_trace_id",
 )
 
-_CALLERS = (phase_answer, promote_ground, candidate_grounding, grounding, phase_shared, same_shape)
+_CALLERS = (
+    phase_answer,
+    definition_ground,
+    candidate_grounding,
+    grounding,
+    phase_shared,
+    same_shape,
+)
 """Every module that builds a Spec."""
 
 

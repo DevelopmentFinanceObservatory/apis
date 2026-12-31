@@ -4,9 +4,6 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.spec.coverage import (
     CoverageExact,
 )
@@ -26,7 +23,8 @@ from dfo_apis.search.models.terms.identity import (
 )
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
-from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._base_identity import (
     GDP_SHAPE,
@@ -144,11 +142,11 @@ def _resolve_standard(source_slot: Slot | None, graph: FakeGraph):
         activity_source_slot,
         *([source_slot] if source_slot is not None else []),
     ]
-    inp = ResubmitIdentityPayload(
+    inp = DefinitionPayload(
         identity=make_identity(GDP_SHAPE, slots, entities=entities),
     )
     materialise_graph, materialise_sdmx = materialise_double_from_obs(_GDP_TWO_SOURCE_OBS)
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=graph,
@@ -213,7 +211,7 @@ class TestStandardPromoteSourceSwitch:
         ids=["unpinned", "pinned"],
     )
     def test_a_posted_source_scopes_every_facet_read_to_it(self, source_slot, scope):
-        """The pin is a read scope (`resubmit_request.pinned_provenance_scope`), so admission
+        """The pin is a read scope (`definition_request.pinned_provenance_scope`), so admission
         drops other sources before DFO precedence and a base pin serves at a DFO place."""
         graph = _ScopeRecordingGraph(obs=_GDP_TWO_SOURCE_OBS)
 
@@ -255,7 +253,7 @@ def _resolve_standard_with_method(source_slot: Slot | None, method: IdentityFace
     )
     entities = [subject_entity(_GDP_ENTITY_DCID)]
     slots = [activity_source_slot, *([source_slot] if source_slot is not None else [])]
-    inp = ResubmitIdentityPayload(
+    inp = DefinitionPayload(
         identity=make_identity(
             GDP_SHAPE,
             slots,
@@ -264,7 +262,7 @@ def _resolve_standard_with_method(source_slot: Slot | None, method: IdentityFace
         ),
     )
     materialise_graph, materialise_sdmx = materialise_double_from_obs(_GDP_METHOD_OBS)
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=FakeGraph(obs=_GDP_METHOD_OBS),

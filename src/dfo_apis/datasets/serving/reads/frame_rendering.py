@@ -77,13 +77,6 @@ from dfo_data_tools.materialise.vocabulary.trace import (
     stated_five_tuples,
 )
 
-DEFINITION_ROUTE_LIVE = True
-"""Whether the definition retrieval route (`GET /api/datasets/{id}`) is
-mounted on this deployment. A bundle's reproducing call is only published
-once that route exists to serve it. `datasets_api.doors.definition`
-mounts it unconditionally, so this is `True` for every deployment that
-composes `datasets_api.app.datasets_surface`."""
-
 type RenderCitations = tuple[dict[str, CitationSource], bool]
 """The sources a render from a stored frame cites by ref, and whether the graph reads behind
 them answered (`render_citations`)."""
@@ -97,7 +90,7 @@ def render_citations(
     coverage_index: CoverageIndex,
 ) -> RenderCitations:
     """The sources a head-hit render of `options` from the stored version `manifest` cites,
-    and whether the graph reads behind them answered (`serve.bundle_citations`): a bundle's
+    and whether the graph reads behind them answered (`persisted_responses.bundle_citations`): a bundle's
     stored citation with its empty fields filled by a live graph read within the request
     deadline, and the stored citation unread for any other rendering. It reads records alone,
     so a render reads it before it takes a ledger reservation, and the holder waits on no
@@ -155,13 +148,9 @@ def rendered_from_frame(
         provenance_refs=provenance_refs,
         citation_refs=source_refs_of(manifest.trace),
         citations=sources,
-        reproducing_call=(
-            ReproducingCall(
-                path=f"/api/datasets/{subject_id}",
-                options=encode_query_options(options),
-            )
-            if DEFINITION_ROUTE_LIVE
-            else None
+        reproducing_call=ReproducingCall(
+            path=f"/api/datasets/{subject_id}",
+            options=encode_query_options(options),
         ),
         content_version=content_version,
         prepared_at=manifest.prepared_at,

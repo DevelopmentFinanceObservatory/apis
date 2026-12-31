@@ -16,6 +16,7 @@ All notable changes to the `dfo-spec-kit-client-contract` Python package will be
 
 ### Changed
 
+- `tools/validate_client_contract.py` checks no `gap_kind` against the code registry, which has no `no_data_reason` channel. `choose` still goes with `choice` and only with it. The rows of `actions.json` stay as they are.
 - `gap_kind` moves from `scenario.schema.json` to `actions.schema.json#/$defs/gap_kind`, which the provenance and saved-file schemas reference. The classes that a client raises move to `client-codes.schema.json#/$defs/error_class`.
 - The `base-url` rule's public default is `https://developmentfinance.org/v2`. A base URL with no path gets `/v2`, and one whose path ends in `/api` or `/api/v1` raises `base_url_invalid`. Its vectors are the clients' own.
 - `client-codes.json` lists `node_not_held` and `share_not_replaceable`, which a client raises itself.
@@ -25,6 +26,7 @@ All notable changes to the `dfo-spec-kit-client-contract` Python package will be
 - `stored-versions.schema.json` takes `format_version` 2, a check of `/v2`, whose heads can name a calculation by its `ops_` id. Format 1 keeps `spec_` ids only.
 - The served schema's `ObservationsOmission.reason` gains `observations_withdrawn` and `withdrawal_check_failed`.
 - `route-tombstones.json` makes `GET /api/datasets/{dataset}` and `GET /api/datasets/{dataset}/{version}` redirect rows. A `GET` or `HEAD` with an empty query on either path now answers `308` to the equivalent `/v2` read, which `next` names, where it answered `410 route_removed`. A request with a query on either path still answers `410 route_removed` with the row's detail and recovery requests.
+- `actions.json` has a row for every code the `refusal` of a `/v2` answer states (channel `answer_refusal`). `catalogue_question`, `description_unavailable`, `no_member_asserts_bound_properties`, `no_member_has_data_at_place`, `only_alternate_has_data`, `out_of_scope` and `requires_analysis` gain one, with the action `ask_data_question` and no `gap_kind`.
 - `actions.json` gives the new `/v2` refusal code `version_unknown` the `check_id` action.
 - `actions.json` gives 27 `/v2` refusal codes an action: `capacity_exhausted`, `model_unavailable` and `upstream_unavailable` `report`; `component_withdrawn`, `dataset_not_carried_over` and `dataset_unknown` `check_id`; `deadline_exceeded` `extend_deadline`; `forbidden` `request_scope`; `invalid_api_key` and `unauthenticated` `log_in`; `rate_limited` `wait`; `subject_inactive` `stop`; `version_expired`, `version_replaced` and `version_withdrawn` `take_newest_version`; and `derive_step_invalid`, `edit_changes_shape`, `idempotency_key_reused`, `merge_unverified`, `no_family`, `pinned_variable`, `placement_error`, `precondition_required`, `select_limit_exceeded`, `too_many_rows`, `unit_request_unsupported` and `unsupported_media_type` `fix_request`.
 - The new action `extend_deadline` raises `DfoTimeoutError`: the caller retries with a longer deadline. A client raises the client code `deadline_exceeded` and a `/v2` `504 deadline_exceeded` with the same class.

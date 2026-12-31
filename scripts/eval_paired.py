@@ -103,14 +103,14 @@ tier (``left_core``).
 
 Scoring reads the graph, SDMX and the graph release's coverage view
 (``search.eval.live_clients``), so the environment needs the same graph settings and
-``GRAPH_RELEASE_URI`` as the apps. ``--api-version 2`` in paired mode also needs
-``BASE_GRAPH_RELEASE_URI``, the release base's answers are scored under. It reads a dataset's
-members and asks every question as the test accounts ``tests/service_accounts.py`` has the apps
-admit (``search.eval.local_proof``), and a deployed app takes ``search.eval.apis_auth``'s token
-instead. For a deployed service behind ``gcloud run services proxy``, set ``DFO_APIS_AUDIENCE`` to
-the service's own URL, and an ``http`` target on this machine gets that token too.
-``RECORDS_PRINCIPAL`` and ``DATASETS_FIRST_PARTY_PRINCIPAL`` are the shared secrets of a base
-build that reads them, sent beside those tokens. Version 1 scores both sides under ``GRAPH_RELEASE_URI``.
+``GRAPH_RELEASE_URI`` as the apps, and in paired mode ``BASE_GRAPH_RELEASE_URI``, the release
+base's answers are scored under. It reads a dataset's members and asks every question as the test
+accounts ``tests/service_accounts.py`` has the apps admit (``search.eval.local_proof``). A deployed
+app takes the token of ``search.eval.apis_auth`` instead, from an account with the ``records`` and
+``publish`` grants. For a deployed service behind ``gcloud run services proxy``, set
+``DFO_APIS_AUDIENCE`` to the service's own URL, and an ``http`` target on this machine gets that
+token too. ``RECORDS_PRINCIPAL`` and ``DATASETS_FIRST_PARTY_PRINCIPAL`` are the shared secrets of a
+base build that reads them, sent beside those tokens.
 ``just eval-paired`` and ``just eval-run`` wrap the two modes.
 """
 
@@ -133,7 +133,7 @@ from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 import httpx
 from dfo_evals.records import write_run
@@ -189,11 +189,9 @@ from search.eval.runner import (
     build_request,
     extend_run,
     fetch_schema,
-    members_door_reader,
     modal_sample,
     native_release_mismatch,
     run_cases,
-    run_v2_cases,
 )
 from search.eval.summary import paired_markdown, single_markdown, single_text
 
@@ -220,6 +218,8 @@ type Movement = Literal[
 ROUNDS: tuple[Round, ...] = ("head", "base_probe", "base", "confirm_head", "confirm_base")
 BASE_ROUNDS: frozenset[Round] = frozenset({"base_probe", "base", "confirm_base"})
 CORE_TIER = "core"
+API_VERSION: Final = 2
+"""The API version the driver posts to, scores and names in its report."""
 
 # The infrastructure error the runner records for a 504, the app's own deadline or the
 # gateway's (search.eval.runner._post).
@@ -242,36 +242,29 @@ class Reads:
     graph: GraphClient | None = None
     sdmx: EngineSdmxClient | None = None
     coverage: ServedCoverage | None = None
-    api_version: Literal[1, 2] = 1
     head_parser_observer: str | None = None
     base_parser_observer: str | None = None
 
-    def context(
-        self, schema: Mapping[str, Any], side: Side, *, url: str, guide_digest: str | None = None
-    ) -> ScoreContext:
-        """The context scoring answers of the app at `url`, whose members door names the
-        StatVars its Specs serve."""
+    def context(self, schema: Mapping[str, Any], side: Side, *, url: str) -> ScoreContext:
+        """The context scoring answers of the app at `url`, whose records capability names
+        the StatVars its datasets serve."""
         return ScoreContext(
-            schema=WireSchema.from_openapi(schema)
-            if self.api_version == 2
-            else WireSchema.from_document(schema),
+            schema=WireSchema.from_openapi(schema),
             graph=self.graph,
             sdmx=self.sdmx,
             coverage=self.coverage,
             catalogue=self.catalogue,
             side=side,
-            api_version=self.api_version,
-            # A proof that was sought and failed has already raised (`_guide_proof`).
-            guide_index_complete=True if guide_digest is not None else None,
+            # A proof that failed has already raised (`_guide_proof`).
+            guide_index_complete=True,
             parser_observer=self.head_parser_observer
             if side == "head"
             else self.base_parser_observer,
-            source_url=url if self.api_version == 2 else None,
+            source_url=url,
             records_headers=grant_proof(url, "records", secret_env="RECORDS_PRINCIPAL"),
             first_party_headers=grant_proof(
                 url, "publish", secret_env="DATASETS_FIRST_PARTY_PRINCIPAL"
             ),
-            members=members_door_reader(url) if self.api_version == 1 else None,
         )
 
 
@@ -283,13 +276,7 @@ def grant_proof(url: str, grant: str, *, secret_env: str) -> dict[str, str]:
     return {**local_proof(url, grant), **({"x-dfo-principal": secret} if secret else {})}
 
 
-def _runner_for(ctx: ScoreContext) -> Any:
-    return run_v2_cases if ctx.api_version == 2 else run_cases
-
-
 def _runner_options(ctx: ScoreContext) -> dict[str, Any]:
-    if ctx.api_version == 1:
-        return {}
     return {"observer_url": ctx.parser_observer, "headers": ctx.first_party_headers}
 
 
@@ -356,8 +343,6 @@ class CaseState:
     """None for a case that was no improvement candidate, or whose check was lost to
     infrastructure; True when the candidate was confirmed improved, False when it was not
     (``run_paired``)."""
-    api_version: Literal[1, 2] = 1
-    """The API version both sides answered under, which ``judge`` reads."""
     improvement_lost: bool = False
     """The candidate's extension or confirm pair failed on infrastructure, so whether it
     improved is not judged."""
@@ -395,7 +380,6 @@ class CaseState:
                 known_failure=check in known,
                 known_task_failure="task_outcome" in known,
                 new_case=self.new_case or check in self.dropped_known,
-                api_version=self.api_version,
             )
 
     def waiting_for(self, outcome: Outcome) -> bool:
@@ -512,12 +496,9 @@ async def _guide_proof(url: str, *, expected_release: str, client: httpx.AsyncCl
 
 
 async def _check_guide_proof(
-    url: str, expected: str | None, *, expected_release: str, client: httpx.AsyncClient
+    url: str, expected: str, *, expected_release: str, client: httpx.AsyncClient
 ) -> None:
-    if (
-        expected is not None
-        and await _guide_proof(url, expected_release=expected_release, client=client) != expected
-    ):
+    if await _guide_proof(url, expected_release=expected_release, client=client) != expected:
         raise SetupError("guide index changed during evaluation")
 
 
@@ -580,9 +561,8 @@ def score_run(case: Case, run: CaseRun, ctx: ScoreContext) -> list[SampleScore]:
     ``task_outcome`` scores its error and fails, every other check is n/a, and ``answer``
     follows from them. Its completed samples vote for their own modal sample.
     """
-    if ctx.api_version == 2:
-        for sample in run.samples:
-            _check_sample_release(sample)
+    for sample in run.samples:
+        _check_sample_release(sample)
     ctx = ctx.for_case()
     modal = run.modal
     if run.samples:
@@ -595,7 +575,7 @@ def score_run(case: Case, run: CaseRun, ctx: ScoreContext) -> list[SampleScore]:
             results=score_with_answer(
                 case,
                 sample.body,
-                replace(ctx, parser_calls=sample.parser_calls) if ctx.api_version == 2 else ctx,
+                replace(ctx, parser_calls=sample.parser_calls),
                 skip=() if sample is modal else MODAL_ONLY_CHECKS,
             ),
             modal=sample is modal,
@@ -674,7 +654,6 @@ async def run_paired(
             stem,
             case.id in new_ids,
             dropped.get(case.id, frozenset()),
-            api_version=reads.api_version,
         )
         for stem, cases in head_cases.items()
         for case in cases
@@ -682,22 +661,13 @@ async def run_paired(
     ]
     head_release_id = reads.release.snapshot().release_id
     base_release_id = (reads.base_release or reads.release).snapshot().release_id
-    head_guide = (
-        await _guide_proof(head_url, expected_release=head_release_id, client=client)
-        if reads.api_version == 2
-        else None
-    )
+    head_guide = await _guide_proof(head_url, expected_release=head_release_id, client=client)
     head_ctx = reads.context(
-        await fetch_schema(head_url, client=client, api_version=reads.api_version),
+        await fetch_schema(head_url, client=client),
         "head",
         url=head_url,
-        guide_digest=head_guide,
     )
-    base_guide = (
-        await _guide_proof(base_url, expected_release=base_release_id, client=client)
-        if reads.api_version == 2
-        else None
-    )
+    base_guide = await _guide_proof(base_url, expected_release=base_release_id, client=client)
     old = [s for s in states if not s.new_case]
     if not old:
         await _run_head(
@@ -716,10 +686,9 @@ async def run_paired(
         )
         return states
     base_ctx = reads.context(
-        await fetch_schema(base_url, client=client, api_version=reads.api_version),
+        await fetch_schema(base_url, client=client),
         "base",
         url=base_url,
-        guide_digest=base_guide,
     )
     gate = asyncio.Semaphore(concurrency)
     async with asyncio.TaskGroup() as tasks:
@@ -854,7 +823,7 @@ async def _run_probe(
 ) -> dict[str, CaseRun]:
     """Run every case once at base, a case that sets ``repeat`` that many times, and score
     the samples with the head case as the ``base_probe`` round. Returns the runs."""
-    runs = await _runner_for(ctx)(
+    runs = await run_cases(
         [s.case for s in states],
         url=url,
         samples=1,
@@ -891,7 +860,7 @@ async def _extend_round(
         pending = [
             tasks.create_task(
                 # Exactly ``need``: the run being extended already took the case's ``repeat``.
-                _runner_for(ctx)(
+                run_cases(
                     cases,
                     url=url,
                     samples=need,
@@ -986,7 +955,7 @@ async def _run_head(
     on a worker thread of ``executor`` (the event loop's default pool when None), so runs of
     other cases keep posting while one scores.
     """
-    first = await _runner_for(ctx)(
+    first = await run_cases(
         [s.case for s in states],
         url=url,
         samples=1,
@@ -1002,7 +971,7 @@ async def _run_head(
     more = [s for s in states if s.wants_more_samples()]
     if samples == 1 or not more:
         return first
-    rest = await _runner_for(ctx)(
+    rest = await run_cases(
         [s.case for s in more],
         url=url,
         samples=samples - 1,
@@ -1032,7 +1001,7 @@ async def _confirm_round(
     gate = asyncio.Semaphore(concurrency)
 
     async def one(case: Case, url: str, ctx: ScoreContext) -> dict[str, CaseRun]:
-        return await _runner_for(ctx)(
+        return await run_cases(
             [case], url=url, samples=1, concurrency=1, client=client, **_runner_options(ctx)
         )
 
@@ -1090,16 +1059,11 @@ async def run_single(
     for eval_case in dataset.cases:
         build_request(by_id[eval_case.inputs.case_id][0])
     release_id = reads.release.snapshot().release_id
-    guide_digest = (
-        await _guide_proof(url, expected_release=release_id, client=client)
-        if reads.api_version == 2
-        else None
-    )
+    guide_digest = await _guide_proof(url, expected_release=release_id, client=client)
     ctx = reads.context(
-        await fetch_schema(url, client=client, api_version=reads.api_version),
+        await fetch_schema(url, client=client),
         "head",
         url=url,
-        guide_digest=guide_digest,
     )
     gate = asyncio.Semaphore(concurrency)
     states: dict[str, CaseState] = {}
@@ -1107,7 +1071,7 @@ async def run_single(
 
     async def task(inputs: CaseInputs) -> ScoredAnswer:
         case, stem = by_id[inputs.case_id]
-        state = CaseState(case, stem, new_case=True, api_version=reads.api_version)
+        state = CaseState(case, stem, new_case=True)
         states[case.id] = state
         await _run_head(
             [state],
@@ -1146,15 +1110,10 @@ def scored_answer(state: CaseState) -> ScoredAnswer:
     if len(modal) != 1:
         raise ValueError(f"case {state.case.id!r}: {len(modal)} modal head samples, not 1")
     (score,) = modal
-    trace_id = None
-    if score.sample is not None:
-        diagnostics = score.sample.body.get("diagnostics")
-        if isinstance(diagnostics, dict) and isinstance(diagnostics.get("trace_id"), str):
-            trace_id = diagnostics["trace_id"]
     return ScoredAnswer(
         results=score.results,
         infra=answer_is_infra(score.results, run_failed=score.infra),
-        trace_id=trace_id,
+        trace_id=score.sample.trace_id if score.sample is not None else None,
     )
 
 
@@ -1433,7 +1392,6 @@ def _sample_entry(score: SampleScore) -> dict[str, Any]:
     sample = score.sample
     if sample is None:
         return {"infra": True}
-    diagnostics = sample.body.get("diagnostics")
     return {
         "status": sample.status,
         "modal": score.modal,
@@ -1441,7 +1399,7 @@ def _sample_entry(score: SampleScore) -> dict[str, Any]:
         "request_rejected": sample.request_rejected,
         "attempts": sample.attempts,
         "elapsed_s": round(sample.elapsed_s, 3),
-        "trace_id": diagnostics.get("trace_id") if isinstance(diagnostics, dict) else None,
+        "trace_id": sample.trace_id,
     }
 
 
@@ -1480,8 +1438,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--api-version",
         type=int,
-        choices=(1, 2),
-        default=2,
+        choices=(API_VERSION,),
+        default=API_VERSION,
         help="Search API version for both sides",
     )
     parser.add_argument("--samples", type=int, default=3, help="samples per case (default 3)")
@@ -1526,8 +1484,8 @@ def _parser() -> argparse.ArgumentParser:
 
 async def run(args: argparse.Namespace, *, reads: Reads, client: httpx.AsyncClient) -> int:
     """Run the mode ``args`` selects, write its outputs, and return the exit code."""
-    if args.head_url and reads.api_version == 2 and reads.base_release is None:
-        raise SetupError("a paired v2 evaluation needs a base graph release")
+    if args.head_url and reads.base_release is None:
+        raise SetupError("a paired evaluation needs a base graph release")
     with bound_catalogue(reads.catalogue), bound_served_release(reads.release):
         return await _run_bound(args, reads=reads, client=client)
 
@@ -1545,9 +1503,8 @@ async def _run_bound(args: argparse.Namespace, *, reads: Reads, client: httpx.As
         "samples": args.samples,
         "shard": str(args.shard) if args.shard else None,
         "tier": args.tier,
+        "api_version": API_VERSION,
     }
-    if reads.api_version == 2:
-        header["api_version"] = 2
 
     single, plan = None, None
     if args.single_url:
@@ -1697,12 +1654,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             score_clients() as clients,
         ):
             base_release = None
-            if args.api_version == 2:
-                # Each v2 answer names its release, so both services hold theirs for the run.
-                release.recheck_only_on_refresh()
-                if args.head_url:
-                    base_release = _load_base_release(release, Path(base_dir))
-                    base_release.recheck_only_on_refresh()
+            # Each answer names its release, so both services hold theirs for the run.
+            release.recheck_only_on_refresh()
+            if args.head_url:
+                base_release = _load_base_release(release, Path(base_dir))
+                base_release.recheck_only_on_refresh()
             reads = Reads(
                 catalogue=catalogue,
                 release=release,
@@ -1710,7 +1666,6 @@ def main(argv: Sequence[str] | None = None) -> int:
                 graph=clients.graph,
                 sdmx=clients.sdmx,
                 coverage=clients.coverage,
-                api_version=args.api_version,
                 head_parser_observer=os.environ.get("HEAD_PARSER_OBSERVER_URL") or None,
                 base_parser_observer=os.environ.get("BASE_PARSER_OBSERVER_URL") or None,
             )

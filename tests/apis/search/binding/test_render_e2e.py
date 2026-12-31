@@ -6,14 +6,12 @@ import pytest
 
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
     RawTextInput,
     ResolveOptions,
     ResolveRequest,
-    ResubmitIdentityEntry,
 )
 from dfo_apis.search.models.response import (
     CandidatesPart,
@@ -33,6 +31,7 @@ from tests.apis.search.support._binders import (
     KeyedBindReplyLLM,
     elected_reply,
 )
+from tests.apis.search.support._described import describe_request
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve
 from tests.apis.search.support._replies import NO_RATING
@@ -367,32 +366,21 @@ def test_no_data_refused_before_binding_states_its_resolved_texts_refs():
 
 
 # ---------------------------------------------------------------------------
-# no_data: a resubmit quotes its posted entry text, never a display slug
+# no_data: a described dataset quotes no words, never a display slug
 # ---------------------------------------------------------------------------
 
 
-def test_no_data_sentence_from_a_resubmitted_identity_quotes_the_posted_text():
-    """A failed resubmit quotes its posted variable text, not the display slug."""
+def test_the_no_data_sentence_of_a_described_dataset_quotes_no_display_slug():
+    """A description has no words to quote, so its sentence quotes none."""
     entities = [subject_entity("country/IND")]
-    request = ResolveRequest(
-        input=DatasetResubmitInput(
-            entries=[
-                ResubmitIdentityEntry(
-                    variable_text="nominal GDP of India",
-                    # No StatVar of the graph carries this shape.
-                    identity=make_identity(
-                        {**GDP_SHAPE, "population_type": "NoSuchActivity"}, entities=entities
-                    ),
-                )
-            ]
-        ),
-        response_options=ResolveOptions(),
+    request = describe_request(
+        make_identity({**GDP_SHAPE, "population_type": "NoSuchActivity"}, entities=entities),
+        ResolveOptions(),
     )
     r = offline_resolve(request, graph=FakeGraph(), sdmx=FakeSdmxClient()).parts[0]
     assert isinstance(r, NoDataPart)
     assert r.no_data.reason == "no_matching_slice"
     assert r.rendered_sentence == (
-        'No published series for "nominal GDP of India" matches the combination this query '
-        "asks for."
+        "The combination this query asks for was never published as a series."
     )
     assert "economicactivity_amount_measuredvalue" not in r.rendered_sentence

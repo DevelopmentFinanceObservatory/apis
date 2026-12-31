@@ -840,12 +840,13 @@ def test_the_options_door_reads_under_the_target_s_provenance_pin(monkeypatch):
     )
 
     with pytest.raises(_Stop):
-        surface_module.build_options_response(
+        surface_module.compute_options(
             cast(OptionsRequest, request),
             cast(ResolvedOptionsTarget, target),
             graph=cast(EngineGraphClient, None),
             deadline=0.0,
             coverage=cast(CoverageSnapshot, None),
+            plan=None,
         )
 
     assert seen == [frozenset({_WDI, _CENSUS})]

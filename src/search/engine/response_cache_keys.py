@@ -116,7 +116,7 @@ def scope_document(
     `row_identities` is whether the entry stores its source rows' identities (`to_entry`),
     so an entry stored without them never serves a process whose `/v2` routes read them. The
     member appears only when it is true.
-    `profile` states how the request's answers differ from `/api`'s, and `identity_version`
+    `profile` states how the request's answers differ from the default profile's, and `identity_version`
     the version it issues its ids at (`answer_profile.key_members`).
     """
     document = {

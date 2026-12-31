@@ -10,7 +10,7 @@ from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
 from typing import Any
 
-from search.eval.v2_requests import unchanged_base
+from search.eval.v2_requests import described_identity
 
 _CALLER = "replay"
 
@@ -27,7 +27,7 @@ def request_headers() -> dict[str, str]:
 class _V2Case:
     """The doubles route 4 writes to and reads from for one case: the definition rows, the
     spend ledger, and the dataset store a `base` body's definition is read from, and the
-    re-asks of the case's ambiguous names with v1's answer to each."""
+    re-asks of the case's ambiguous names with the engine's answer to each."""
 
     definitions: Any
     ledger: Any
@@ -106,16 +106,16 @@ class _CaseStore:
 
 
 def _stored(request: Mapping[str, Any]) -> dict[str, Any]:
-    """The stored definition of the dataset a resubmit posts back unchanged, by id: the
-    definition its `base` body names, the identity the resubmit posts."""
-    from dfo_apis.search.models.request import ResubmitIdentityEntry
+    """The stored definition of the dataset a case's `request` states as stored, by id: the
+    definition its `base` body names."""
+    from dfo_apis.search.models.spec.spec_id import identity_spec_id
     from dfo_apis.stores.specs.reader import StoredDefinition
 
-    base = unchanged_base(request)
-    if base is None:
+    identity = described_identity(request)
+    if identity is None:
         return {}
-    entry = ResubmitIdentityEntry.model_validate(request["input"]["entries"][0])
-    document = entry.identity.model_dump(exclude_none=True)
+    base = identity_spec_id(identity)
+    document = identity.model_dump(exclude_none=True)
     return {
         base: StoredDefinition(
             spec_id=base,

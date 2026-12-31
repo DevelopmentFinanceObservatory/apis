@@ -87,7 +87,6 @@ _BY_MIGRATION = {
     },
     "datasets/serving/operations/amounts_check.py": {"lock_version"},
     "datasets/serving/operations/jobs.py": {"withdrawn_condition"},
-    "datasets/serving/reads/persisted_responses.py": {"read_version_state"},
     "presentation/components/accounts.py": {"a query", "fence_subject", "withdrawals_of"},
     "presentation/components/component_pass.py": {"get_withdrawal"},
     "presentation/components/mapping.py": {
@@ -144,7 +143,6 @@ _BY_STATEMENT = {
     "dataset_blocks_in_api": {
         "datasets/analysis/published.py": {"record_version"},
         "datasets/serving/builds/takedown.py": {"v2_pairs"},
-        "datasets/serving/reads/serve.py": {"record_version"},
         "datasets/versions/manifests/manifest.py": {"record_version"},
     },
     "withdrawn_contents_in_every_unit": {
@@ -154,7 +152,6 @@ _BY_STATEMENT = {
         "datasets/serving/builds/build.py": {"uncut_withdrawal"},
         "datasets/serving/builds/keeping.py": {"withdrawn_references"},
         "datasets/serving/builds/takedown.py": {"revoke_pairs"},
-        "datasets/serving/reads/serve.py": {"write_version"},
     },
     "withdrawn_inputs_at_computed_addresses": {
         "datasets/analysis/published.py": {"read_version_state"},

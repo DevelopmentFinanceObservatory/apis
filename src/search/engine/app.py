@@ -652,7 +652,7 @@ def _request_scope(
 ) -> Generator[None]:
     """Bind the origin catalogue's and the conversion catalogue's loaded snapshots, the
     served graph release, and the process's whole-variable breadth reader, for one request,
-    and run it `UNMETERED`, since a v1 request reserves no model spend."""
+    and run it `UNMETERED`. `/v2`'s answer route sets its own spend scope inside."""
     conversion = conversion_catalogue.snapshot() if conversion_catalogue is not None else None
     with (
         unmetered(),
@@ -995,7 +995,6 @@ def search_surface(
             FamilyUnplaced("exemplar read of two families"),
         ),
         lifespan=lifespan,
-        registry_endpoints={},
         request_scope=api_request_scope,
     )
 

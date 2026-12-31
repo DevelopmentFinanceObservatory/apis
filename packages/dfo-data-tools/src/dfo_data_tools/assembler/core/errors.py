@@ -6,7 +6,6 @@ from collections.abc import Mapping, Sequence
 
 from dfo_data_tools.assembler.core.ports import (
     StructuralView,
-    WriteSubjectKind,
 )
 from dfo_data_tools.platform.wire.codes import RegisteredLimitName
 
@@ -18,7 +17,6 @@ __all__ = [
     "ResourceExhausted",
     "RevisionNotFound",
     "SchemaInvalid",
-    "WriteRefused",
     "escape_pointer_segment",
     "pointer_from_path",
 ]
@@ -160,20 +158,3 @@ class RevisionNotFound(Exception):
         self.revision = revision
         self.detail = detail
         super().__init__(f"the component has no revision {revision}")
-
-
-class WriteRefused(Exception):
-    """The write token sent with a revise, or with a create into an existing composition, does
-    not grant writing `subject_id`. The token was missing or wrong, or the subject predates
-    write tokens and so has no stored digest. Maps to `write_refused`.
-
-    `fix` tells the caller to create a new component instead."""
-
-    def __init__(
-        self, *, subject_kind: WriteSubjectKind, subject_id: str, detail: str, fix: str
-    ) -> None:
-        self.subject_kind = subject_kind
-        self.subject_id = subject_id
-        self.detail = detail
-        self.fix = fix
-        super().__init__(detail)

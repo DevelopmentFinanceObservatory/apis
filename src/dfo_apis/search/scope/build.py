@@ -28,7 +28,6 @@ from dfo_apis.search.models.terms.vocab import (
     EntryProvenance,
     ScopeAxis,
 )
-from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope import rules as scope_rules
 from dfo_apis.search.scope.axes.basis import SERVED_DIFFERS_RULE
 from dfo_apis.search.scope.axes.provider import elect_latest_window, unserved_provider_cause
@@ -100,15 +99,13 @@ def build_part_scope(
     and `facts`, in `SCOPE_AXES` order, and the axes whose rule returns a table are
     compiled under `conflicts` (`rules.CONFLICTS` unless given) and the conflicts each table
     declares for its part (`AxisTable.conflicts`). What compiles is
-    `entries`, the entries posted for the part (a dataset_resubmit's `scope_entries`, a
-    same-shape merge's members' entries), and the entry each binder applied
+    `entries`, the entries given for the part (a same-shape merge's members'), and the entry each binder applied
     (`AxisRecord.entry`) while its axis's table has the option the record settled
     (`AxisTable.held`), or the explicit entry on a partial option the record settled, which
     compile applies over the option's window (`_compiles_over_window`). An entry posted with no concept on an axis whose table was asked for
     one takes the table's concept, so the entry the scope echoes attaches only to parts of
     that concept. `read` are the entries a fresh search read for the part
-    (`ScopeState.attached`), the stated entries a same-shape merge's members left out, or
-    those a dataset_resubmit's posted question record holds (`AskedQuestion.stated_scope`):
+    (`ScopeState.attached`), or the stated entries a same-shape merge's members left out:
     none of them compiles alone, so the choices state only what the answer serves, and
     each that compiles in none of them once compile has run is reported in
     `dropped_entries` (a stated entry as `stated_choice_not_applied`, a included one as
@@ -134,8 +131,8 @@ def build_part_scope(
     default does. With `stored`, `base` is a stored dataset, which elects no year while its
     source stays the one it has, so a stored `latest` composite compiles to itself. It
     elects one only where its entries switch it onto another source, such as a composite
-    whose mint refuses a `latest` window. A posted base elects one whenever it compiles to a
-    `latest` composite, since a version 1 resubmit posts the scope's `latest` base.
+    whose mint refuses a `latest` window. A base not stored elects one whenever it compiles to a
+    `latest` composite.
     `prepared` are the part's tables read once over `base`, `records`, `facts`
     and `rules` (`part_tables`), read here when None. The scope's id is the base identity's
     spec_id. The server does not keep any ledger, so the scope's is []."""
@@ -459,10 +456,3 @@ def served_scope(spec_id: str, identity: BaseIdentity) -> CompiledScope:
             )
         ],
     )
-
-
-def refusal_error(refusal: Refusal, *, pointer: str | None) -> EngineInputError:
-    """`refusal` as a 422 naming its cause and the entry blocking it, at `pointer`."""
-    blocker = "" if refusal.blocker is None else f", blocked by scope entry {refusal.blocker}"
-    message = f"Scope entry {refusal.entry} cannot apply to this part: {refusal.cause}{blocker}."
-    return EngineInputError(message, code=refusal.code, status=422, pointer=pointer)

@@ -5,62 +5,15 @@ from __future__ import annotations
 import jsonschema
 import pytest
 
-from dfo_data_tools.assembler.core.errors import BindingInvalid
 from dfo_data_tools.assembler.core.ports import FrameUnavailable
 from dfo_data_tools.assembler.mint.validate import component_registry
 from dfo_data_tools.assembler.pipeline.describe_component import get_component
-from dfo_data_tools.assembler.pipeline.write import write_component
+from dfo_data_tools.assembler.pipeline.write import write_revision
 from dfo_data_tools.assembler.testing.frames import malaria_ethiopia_resolved_frame
 from tests.data_tools.assembler._pipeline_support import malaria_intent, stat_card_intent
+from tests.stored_components import create_component, mint_composition_id
 
 # -- composition ---------------------------------------------------------------
-
-
-def test_revise_carrying_composition_id_is_binding_invalid(
-    frame_store, revision_store, release_registry
-):
-    frame, intent = malaria_intent()
-    frame_store.put(resolved_frame=frame)
-    created = write_component(
-        intent=intent,
-        component_id=None,
-        composition_id=None,
-        frame_store=frame_store,
-        revision_store=revision_store,
-        release_registry=release_registry,
-    )
-
-    with pytest.raises(BindingInvalid) as excinfo:
-        write_component(
-            intent={"title": "New title"},
-            component_id=created.component_id,
-            write_token=created.write_token,
-            composition_id="cps_x",
-            frame_store=frame_store,
-            revision_store=revision_store,
-            release_registry=release_registry,
-        )
-    assert excinfo.value.pointer == "/composition_id"
-
-
-def test_create_in_new_composition_mints_composition_and_reply_carries_both_identities(
-    frame_store, revision_store, release_registry
-):
-    frame, intent = malaria_intent()
-    frame_store.put(resolved_frame=frame)
-
-    reply = write_component(
-        intent=intent,
-        component_id=None,
-        composition_id="new",
-        frame_store=frame_store,
-        revision_store=revision_store,
-        release_registry=release_registry,
-    )
-    assert reply.component_id.startswith("cmp_")
-    assert reply.composition_id is not None
-    assert reply.composition_id.startswith("cps_")
-    assert reply.composition_revision == 1
 
 
 def test_create_outside_any_composition_reports_null_composition_fields(
@@ -69,10 +22,8 @@ def test_create_outside_any_composition_reports_null_composition_fields(
     frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
 
-    reply = write_component(
+    reply = create_component(
         intent=intent,
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -94,20 +45,17 @@ def test_no_op_patch_and_get_on_a_composition_member_report_the_real_id_and_revi
     frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
 
-    created = write_component(
+    created = create_component(
         intent=intent,
-        component_id=None,
-        composition_id="new",
+        composition_id=mint_composition_id(),
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
     )
 
-    no_op = write_component(
+    no_op = write_revision(
         intent={"title": "Malaria grant disbursements to Ethiopia"},  # already the current value
         component_id=created.component_id,
-        write_token=created.write_token,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -130,20 +78,17 @@ def test_substantive_revise_of_a_composition_member_reports_the_advanced_composi
     frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
 
-    created = write_component(
+    created = create_component(
         intent=intent,
-        component_id=None,
-        composition_id="new",
+        composition_id=mint_composition_id(),
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
     )
 
-    revised = write_component(
+    revised = write_revision(
         intent={"title": "New title"},
         component_id=created.component_id,
-        write_token=created.write_token,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -159,20 +104,16 @@ def test_substantive_revise_of_a_component_outside_any_composition_reports_null_
     frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
 
-    created = write_component(
+    created = create_component(
         intent=intent,
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
     )
 
-    revised = write_component(
+    revised = write_revision(
         intent={"title": "New title"},
         component_id=created.component_id,
-        write_token=created.write_token,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -191,10 +132,8 @@ def test_stat_card_create_headline_is_the_latest_observed_point(
     frame, intent = stat_card_intent()
     frame_store.put(resolved_frame=frame)
 
-    reply = write_component(
+    reply = create_component(
         intent=intent,
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -208,10 +147,8 @@ def test_stat_card_create_headline_is_the_latest_observed_point(
 
 def test_note_narration_create_pins_no_frame(frame_store, revision_store, release_registry):
     """`note_narration` has no `frame_ref`, so create resolves and pins no frame."""
-    reply = write_component(
+    reply = create_component(
         intent={"type": "note_narration", "text": "Disbursements rose each year after 2020."},
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -236,20 +173,16 @@ def test_note_narration_create_pins_no_frame(frame_store, revision_store, releas
 
 
 def test_note_narration_revise_updates_text(frame_store, revision_store, release_registry):
-    created = write_component(
+    created = create_component(
         intent={"type": "note_narration", "text": "Original text."},
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
     )
 
-    revised = write_component(
+    revised = write_revision(
         intent={"text": "Revised text."},
         component_id=created.component_id,
-        write_token=created.write_token,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -269,7 +202,7 @@ def test_source_card_create_names_its_sources_and_pins_nothing(
     frame = malaria_ethiopia_resolved_frame()
     frame_store.put(resolved_frame=frame)
 
-    reply = write_component(
+    reply = create_component(
         intent={
             "type": "source_card",
             "frame_ref": {
@@ -277,8 +210,6 @@ def test_source_card_create_names_its_sources_and_pins_nothing(
                 "content_version": frame.frame_ref.content_version,
             },
         },
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -304,7 +235,7 @@ def test_source_card_naming_an_unknown_frame_is_frame_unavailable(
 ):
     """An unknown source-card frame raises `FrameUnavailable`."""
     with pytest.raises(FrameUnavailable):
-        write_component(
+        create_component(
             intent={
                 "type": "source_card",
                 "frame_ref": {
@@ -312,8 +243,6 @@ def test_source_card_naming_an_unknown_frame_is_frame_unavailable(
                     "content_version": "cv_" + "9" * 32,
                 },
             },
-            component_id=None,
-            composition_id=None,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,

@@ -7,7 +7,7 @@ import copy
 import json
 import secrets
 from collections.abc import Callable, Iterator
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Literal
 
@@ -19,7 +19,6 @@ from dfo_apis.presentation.store.shares import (
     PriorShareCreate,
     ShareCard,
     ShareNotFound,
-    ShareNotReplaceable,
     ShareSlot,
     ShareWriteTokenInUse,
     SlotCheck,
@@ -36,6 +35,7 @@ from tests.apis.presentation.store.conftest import (
     FakePresentationStore,
     SqlstateExplodingFakePresentationStore,
 )
+from tests.stored_shares import store_next_revision
 
 _FRAME = FrameRef(spec_id="spec_" + "a" * 32, content_version="cv_" + "b" * 32)
 _NEWER = FrameRef(spec_id="spec_" + "a" * 32, content_version="cv_" + "c" * 32)
@@ -81,34 +81,6 @@ def test_a_create_stores_revision_one_with_a_slot_per_card_in_order():
     assert created.slots[0].card == _card("a")
     assert created.slots[1].card == note
     assert store.read_share(share_id=created.id) == created
-
-
-def test_a_replace_with_fewer_cards_keeps_the_later_slots_empty_and_more_cards_fill_them():
-    store = LiveShareStore(store=FakePresentationStore())
-    created = _create(store, _card("a"), _card("b"), _card("c"))
-
-    fewer = store.replace_share(share_id=created.id, revision=1, cards=[_card("d")], renderings={})
-    more = store.replace_share(
-        share_id=created.id, revision=2, cards=[_card("a"), _card("b"), _card("e")], renderings={}
-    )
-
-    assert (fewer.revision, _shown(fewer.slots)) == (2, [(1, "cmp_d"), (2, None), (3, None)])
-    assert (more.revision, _shown(more.slots)) == (
-        3,
-        [(1, "cmp_a"), (2, "cmp_b"), (3, "cmp_e")],
-    )
-    assert more.created_at == created.created_at
-
-
-def test_a_replace_past_the_slots_the_share_has_adds_slots():
-    store = LiveShareStore(store=FakePresentationStore())
-    created = _create(store, _card("a"))
-
-    grown = store.replace_share(
-        share_id=created.id, revision=1, cards=[_card("b"), _card("c")], renderings={}
-    )
-
-    assert _shown(grown.slots) == [(1, "cmp_b"), (2, "cmp_c")]
 
 
 def test_the_mint_retries_an_id_another_share_holds_such_as_an_imported_one():
@@ -172,7 +144,7 @@ def test_a_deleted_share_is_absent_to_every_read_and_write():
     with pytest.raises(ShareNotFound):
         store.read_share(share_id=created.id)
     with pytest.raises(ShareNotFound):
-        store.replace_share(share_id=created.id, revision=1, cards=[_card("b")], renderings={})
+        store.snapshot_share(share_id=created.id, revision=1, frames={}, renderings={})
     with pytest.raises(ShareNotFound):
         store.delete_share(share_id=created.id)
 
@@ -244,9 +216,7 @@ def test_a_create_stores_its_kind_and_payload_as_given():
 def test_a_snapshot_conversion_writes_the_served_frames_and_answers_a_snapshot_as_it_is():
     store = LiveShareStore(store=FakePresentationStore())
     created = _create(store, _card("a"), _card("b"))
-    emptied = store.replace_share(
-        share_id=created.id, revision=1, cards=[_card("a")], renderings={}
-    )
+    emptied = store_next_revision(store, share_id=created.id, cards=[_card("a")], renderings={})
     assert _shown(emptied.slots) == [(1, "cmp_a"), (2, None)]
 
     snapshot = store.snapshot_share(
@@ -263,29 +233,12 @@ def test_a_snapshot_conversion_writes_the_served_frames_and_answers_a_snapshot_a
 def test_a_snapshot_conversion_of_a_share_replaced_meanwhile_is_an_edit_conflict():
     store = LiveShareStore(store=FakePresentationStore())
     created = _create(store, _card("a"))
-    store.replace_share(share_id=created.id, revision=1, cards=[_card("b")], renderings={})
+    store_next_revision(store, share_id=created.id, cards=[_card("b")], renderings={})
 
     with pytest.raises(EditConflict):
         store.snapshot_share(share_id=created.id, revision=1, frames={}, renderings={})
 
     assert store.read_share(share_id=created.id).mode == "live"
-
-
-def test_a_replace_refuses_a_share_that_became_a_snapshot_or_moved_since_it_was_read():
-    store = LiveShareStore(store=FakePresentationStore())
-    live = _create(store, _card("a"))
-    frozen = _create(store, _card("a"))
-    # Each replace read revision 1, then another write committed before its own.
-    store.replace_share(share_id=live.id, revision=1, cards=[_card("b")], renderings={})
-    store.snapshot_share(share_id=frozen.id, revision=1, frames={}, renderings={})
-
-    with pytest.raises(EditConflict):
-        store.replace_share(share_id=live.id, revision=1, cards=[_card("c")], renderings={})
-    with pytest.raises(ShareNotReplaceable):
-        store.replace_share(share_id=frozen.id, revision=1, cards=[_card("c")], renderings={})
-
-    assert _shown(store.read_share(share_id=live.id).slots) == [(1, "cmp_b")]
-    assert store.read_share(share_id=frozen.id).revision == 2
 
 
 def _timeline(
@@ -296,13 +249,7 @@ def _timeline(
     return [(entry.slot, entry.component_id, entry.frame) for entry in reversed(entries)]
 
 
-def _shown_at(store: LiveShareStore, share_id: str, *, slot: int, at: datetime) -> str | None:
-    """The component `slot` showed at `at`: its newest entry from `at` or before."""
-    entries = store.served_frames(share_id=share_id, limit=100).entries
-    return next(e.component_id for e in entries if e.slot == slot and e.first_served_at <= at)
-
-
-def test_a_create_a_replace_and_a_snapshot_each_record_what_their_slots_show_at_their_revision():
+def test_a_create_and_a_snapshot_of_a_later_revision_each_record_what_their_slots_show():
     store = LiveShareStore(store=FakePresentationStore())
     a, b, c = _card("a"), _card("b"), _card("c")
     rendering = {"without_party_totals": True}
@@ -324,7 +271,7 @@ def test_a_create_a_replace_and_a_snapshot_each_record_what_their_slots_show_at_
     )
     after_create = _timeline(store, created.id)
 
-    replaced = store.replace_share(share_id=created.id, revision=1, cards=[a, c], renderings={})
+    replaced = store_next_revision(store, share_id=created.id, cards=[a, c], renderings={})
     after_replace = _timeline(store, created.id)[len(after_create) :]
 
     snapshot = store.snapshot_share(
@@ -350,32 +297,7 @@ def test_a_create_a_replace_and_a_snapshot_each_record_what_their_slots_show_at_
     ]
 
 
-def test_two_replaces_record_in_commit_order_and_as_of_between_them_selects_the_first():
-    store = LiveShareStore(store=FakePresentationStore())
-    created = _create(store, _card("a"))
-
-    first = store.replace_share(share_id=created.id, revision=1, cards=[_card("b")], renderings={})
-    second = store.replace_share(share_id=created.id, revision=2, cards=[_card("c")], renderings={})
-
-    assert [component for _, component, _ in _timeline(store, created.id)] == [
-        "cmp_a",
-        "cmp_b",
-        "cmp_c",
-    ]
-    assert created.revised_at < first.revised_at < second.revised_at
-    assert _shown_at(
-        store, created.id, slot=1, at=second.revised_at - timedelta(microseconds=1)
-    ) == ("cmp_b")
-
-
-def _write(store: LiveShareStore, share_id: str, write: str) -> None:
-    if write == "replace":
-        store.replace_share(share_id=share_id, revision=1, cards=[_card("b")], renderings={})
-    else:
-        store.snapshot_share(share_id=share_id, revision=1, frames={1: _NEWER}, renderings={})
-
-
-@pytest.mark.parametrize("write", ["create", "replace", "snapshot"])
+@pytest.mark.parametrize("write", ["create", "snapshot"])
 def test_a_write_whose_history_insert_fails_commits_nothing(write: str):
     fake = FakePresentationStore()
     store = LiveShareStore(store=fake)
@@ -387,7 +309,7 @@ def test_a_write_whose_history_insert_fails_commits_nothing(write: str):
         if created is None:
             _create(store, _card("a"))
         else:
-            _write(store, created.id, write)
+            store.snapshot_share(share_id=created.id, revision=1, frames={1: _NEWER}, renderings={})
 
     fake.fail_before = None
     assert (fake.state.share_revisions, fake.state.served_frames) == before
@@ -417,25 +339,19 @@ def test_a_slot_read_records_what_it_shows_each_time_it_changes_read_newest_firs
         store.served_frames(share_id=share.id, limit=10)
 
 
-@pytest.mark.parametrize(
-    ("write", "served", "written"),
-    [("replace", _NEWER, (1, "cmp_b", _FRAME)), ("snapshot", _FRAME, (1, "cmp_a", _NEWER))],
-)
-def test_a_read_of_a_revision_a_later_write_has_moved_past_records_nothing(
-    write: str, served: FrameRef, written: tuple[int, str, FrameRef]
-):
+def test_a_read_of_a_revision_a_snapshot_conversion_has_moved_past_records_nothing():
     """A snapshot conversion keeps the card in its slot, so the read is fenced on the revision
     it served, not on the card."""
     store = LiveShareStore(store=FakePresentationStore())
     share = _create(store, _card("a"))
-    _write(store, share.id, write)
+    store.snapshot_share(share_id=share.id, revision=1, frames={1: _NEWER}, renderings={})
 
     # The read loaded revision 1 before the write committed, and records after it.
     store.record_served(
-        share_id=share.id, revision=1, slot=1, card=_card("a"), frame=served, rendering=None
+        share_id=share.id, revision=1, slot=1, card=_card("a"), frame=_FRAME, rendering=None
     )
 
-    assert _timeline(store, share.id) == [(1, "cmp_a", _FRAME), written]
+    assert _timeline(store, share.id) == [(1, "cmp_a", _FRAME), (1, "cmp_a", _NEWER)]
 
 
 def test_a_read_records_the_frame_it_drew_after_the_check_moved_off_it():

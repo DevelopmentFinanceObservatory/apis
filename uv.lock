@@ -995,7 +995,7 @@ langfuse = [
 
 [[package]]
 name = "dfo-spec-kit"
-version = "0.2.0"
+version = "0.3.0"
 source = { editable = "packages/spec-kit" }
 dependencies = [
     { name = "rfc8785" },

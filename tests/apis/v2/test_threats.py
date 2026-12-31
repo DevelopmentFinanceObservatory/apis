@@ -6,7 +6,9 @@ The routes are read from the app `create_app` builds, so a new one is held to th
 
 from __future__ import annotations
 
+import json
 import re
+from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
@@ -14,7 +16,12 @@ from fastapi.testclient import TestClient
 
 import dfo_apis.app as service
 import dfo_apis.v2.mount as mount
+from dfo_apis.datasets.admission.principals import Principals
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.public_edge import _is_probe
+from dfo_apis.v2.runtime import RuntimeCell
 from tests.apis.app import test_public_edge as public_edge
+from tests.apis.datasets.admission import test_principals as identities
 from tests.apis.v2.test_api_keys import SITE_KEY
 from tests.apis.v2.token_support import install_signer
 
@@ -48,6 +55,7 @@ def served(composed, monkeypatch) -> tuple[TestClient, Routes]:
     for surface in ("DATASETS", "GRAPH", "PRESENTATION"):
         monkeypatch.setenv(f"DFO_{surface}_SURFACE", "true")
     monkeypatch.setenv("DFO_CORS_ORIGINS", _OWN)
+    monkeypatch.setenv("DATASETS_PRINCIPAL_ACCOUNTS", json.dumps({"pin": [identities._ACCOUNT]}))
     built: list[FastAPI] = []
     build = mount.build_v2_app
 
@@ -56,13 +64,30 @@ def served(composed, monkeypatch) -> tuple[TestClient, Routes]:
         return built[-1]
 
     monkeypatch.setattr(mount, "build_v2_app", recorded)
-    client = TestClient(service.create_app(), raise_server_exceptions=False)
-    routes = [
+    app = service.create_app()
+    client = TestClient(app, raise_server_exceptions=False)
+    offered = [*built[0].state.offered_routes, *app.routes]
+    routes = {
         (method, _filled(route.path))
-        for route in built[0].state.offered_routes
-        for method in route.methods
-    ]
+        for route in offered
+        for method in getattr(route, "methods", None) or ()
+    }
     return client, sorted(routes)
+
+
+def _first_party(routes: Routes) -> Routes:
+    """The operations for services alone. Cloud Run's probe has no credential to send."""
+    found = [(m, path) for m, path in routes if path.startswith("/internal/")]
+    found = [(m, path) for m, path in found if not _is_probe(path)]
+    assert {path.split("/")[2] for _, path in found} >= {
+        "accounts",
+        "components",
+        "datasets",
+        "graph",
+        "presentation",
+        "search",
+    }
+    return found
 
 
 def _public_writes(routes: Routes) -> Routes:
@@ -116,8 +141,20 @@ def test_no_first_party_route_answers_a_caller_without_a_service_account(
         "visitor-token": install_signer(tmp_path, monkeypatch)(tier="first-party", sub="website"),
         "api-key": {"x-api-key": SITE_KEY},
     }[credential]
-    internal = [(m, path) for m, path in routes if path.startswith("/internal/")]
-    assert internal
+    internal = _first_party(routes)
     for method, path in internal:
         refused = client.request(method, path, headers=public_edge._OUTSIDE | sent)
         assert (refused.status_code, refused.json()["code"]) == (404, "not_found"), (method, path)
+
+
+def test_every_first_party_route_refuses_an_account_without_its_grant(served, monkeypatch) -> None:
+    """The account is verified and gets past the public address on its `pin` grant, which opens
+    no route. A route that checks no grant of its own would answer it."""
+    client, routes = served
+    settings = DatasetsBuildSettings.from_env()
+    runtime = SimpleNamespace(settings=settings, principals=Principals.resolve(settings=settings))
+    monkeypatch.setattr(RuntimeCell, "is_set", True)
+    monkeypatch.setattr(RuntimeCell, "get", lambda self: runtime)
+    for method, path in _first_party(routes):
+        refused = client.request(method, path, headers=public_edge._OUTSIDE | public_edge._SITE)
+        assert (refused.status_code, refused.json()["code"]) == (403, "forbidden"), (method, path)

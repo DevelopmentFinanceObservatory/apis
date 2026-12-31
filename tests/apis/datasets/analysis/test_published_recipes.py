@@ -26,9 +26,9 @@ from dfo_apis.stores.dataset_records.snapshot import (
     LiveSnapshotReader,
 )
 from tests.apis.datasets._deps_doubles import fake_deps_cell
-from tests.apis.datasets._published_frames import PUBLISH_PATH, publish_frame, publisher_door
+from tests.apis.datasets._published_frames import PUBLISH_PATH, publish_frame, publisher_surface
 from tests.apis.datasets._render_inputs import PREPARED_AT, SITE
-from tests.apis.datasets._snapshot_doubles import make_client_for_door
+from tests.apis.datasets._snapshot_doubles import make_client_for_surface
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.apis.stores.artifacts.conftest import FakeGCSClient
 from tests.service_accounts import service_headers
@@ -116,8 +116,8 @@ class _Deps:
         self.version_lister = LiveVersionLister(store=self.store)
 
     def client(self) -> TestClient:
-        return make_client_for_door(
-            publisher_door(
+        return make_client_for_surface(
+            publisher_surface(
                 fake_deps_cell(
                     artifact_store=self.artifact_store,
                     snapshot_reader=self.snapshot_reader,

@@ -19,13 +19,11 @@ from dfo_apis.search.models.outcomes import (
     NoData,
 )
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
     ParsedInput,
     ParsedPart,
     RawTextInput,
     ResolveOptions,
     ResolveRequest,
-    ResubmitPlaceholderEntry,
 )
 from dfo_apis.search.models.response import (
     RESOLVE_RESPONSE_ADAPTER,
@@ -39,7 +37,6 @@ from dfo_apis.search.models.response import (
     UnsupportedPart,
 )
 from dfo_apis.search.reading.words.normalise import normalise_query
-from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.datacommons.graph.request_facets import RequestFacets, request_facets
 from dfo_data_tools.platform.telemetry.request_metrics import INSTANCE_ID
@@ -59,6 +56,8 @@ from search.engine.events import (
 )
 from search.engine.resolve_trace import TraceOutcome
 from search.engine.response_cache_flow import CacheScope
+from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
+from tests.apis.search.support._described import describe_request
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
     make_request,
@@ -163,15 +162,7 @@ def _hmac(text: str, *, key: str = _KEY) -> str:
 _RAW = make_request(f"  {_ECHOED_WORD.title()} Rate in KENYA ")
 _RAW_HMAC = _hmac(f"{_ECHOED_WORD} rate in kenya")
 _PARSED = ResolveRequest(input=ParsedInput(parts=[ParsedPart(variable_text=_ECHOED_WORD)]))
-_RESUBMIT = ResolveRequest(
-    input=DatasetResubmitInput(
-        entries=[
-            ResubmitPlaceholderEntry(
-                variable_text=_ECHOED_WORD, status="no_data", reason="variable_not_resolved"
-            )
-        ]
-    )
-)
+_DESCRIBE = describe_request(make_identity(GDP_SHAPE, entities=[subject_entity("country/IND")]))
 
 
 def _row(
@@ -259,7 +250,7 @@ def _row(
         ),
         _row("no_key", "no_response", None, key="", query_hmac=None),
         _row("parsed_door", "no_response", None, request=_PARSED, query_hmac=None),
-        _row("resubmit_door", "no_response", None, request=_RESUBMIT, query_hmac=None),
+        _row("describe", "no_response", None, request=_DESCRIBE, query_hmac=None),
         _row(
             "inner_whitespace",
             "no_response",
@@ -347,7 +338,6 @@ def test_the_resolve_line_reports_the_outcome_of_each_answer_family(
 
 
 _BOOM = RuntimeError("boom")
-_NOT_RAN = EngineInputError("no such door", code="door_not_implemented", status=501)
 
 
 def test_the_resolve_line_reports_the_sdmx_requests_and_processor_time_of_a_search():

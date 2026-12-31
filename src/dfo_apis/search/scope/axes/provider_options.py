@@ -352,10 +352,10 @@ class DestinationRule:
     neither side.
 
     One rule for a fresh part's provider options and its default (`_published_table`,
-    `with_bilateral_default`), read once per scope build (`destination_rule`). A posted
+    `with_bilateral_default`), read once per scope build (`destination_rule`). An
     identity that binds the composite to a destination off its side is refused at every
-    Search door that reads a posted identity's table, the resubmit, candidate and options
-    doors (`identity_edit.composite_table_identity`)."""
+    Search door that reads an identity's table, the describe and options doors
+    (`identity_edit.composite_table_identity`)."""
 
     source: BilateralSource
     multilateral: str | None

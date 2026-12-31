@@ -20,9 +20,6 @@ from dfo_apis.search.families.values.measure_election import (
     ServedRows,
 )
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.spec.options import (
     SlotOption,
     SlotOptions,
@@ -61,13 +58,14 @@ from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNam
 from dfo_data_tools.materialise.facets.candidates import unit_currency_code
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.region import option_coverage
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.option_coverage import (
     _build_and_enrich_entity_options,
     _maybe_build_facet_options,
     _maybe_enrich_slot_options,
     count_slot_options,
 )
-from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from search.engine.same_shape import collapse_same_shape
 from search.engine.spec_build import RoleAxisFactInput
@@ -353,9 +351,9 @@ def _crs_region(
     converts = isinstance((facets or {}).get("unit"), IdentityFacetValueRequest)
     # The conversion catalogue a unit request's offers and counts read.
     with bound_conversion_catalogue(catalogue if converts else None):
-        return resolve_spec_resubmit(
+        return resolve_definition(
             identity_version="spec1",
-            inp=ResubmitIdentityPayload(
+            inp=DefinitionPayload(
                 identity=definition.identity if definition is not None else edited
             ),
             graph=graph,
@@ -765,9 +763,9 @@ def _debt_resubmit(monkeypatch: pytest.MonkeyPatch, *, rows: list = _DS_ROWS, **
     # The release holds the debt-service StatVars as DFO, so the member walk reads their arcs.
     release = origin_release({dcid: _ds_arcs(dcid) for dcid in _DS_CONSTRAINTS})
     with bound_release(release):
-        return resolve_spec_resubmit(
+        return resolve_definition(
             identity_version="spec1",
-            inp=ResubmitIdentityPayload(
+            inp=DefinitionPayload(
                 identity=identity,
             ),
             graph=graph,
@@ -903,7 +901,7 @@ def test_an_edit_the_index_decides_elects_the_index_family():
     Datasets mint does. Here that is the non-export credit flow's members."""
     from types import SimpleNamespace
 
-    from search.engine.region.promote_reread import _elected_members
+    from search.engine.region.definition_reread import _elected_members
 
     shape = identity_shape_for(
         pop_type_dcid="FinancialFlow",
@@ -1489,9 +1487,9 @@ def test_a_probed_options_rows_are_its_picks_download_rows():
         [_value_slot("how", "gender", "gender", "Male", "Male")],
         entities=[subject_entity(_KEN)],
     )
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(
+        inp=DefinitionPayload(
             identity=identity,
         ),
         graph=FakeGraph(obs=obs),

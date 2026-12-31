@@ -72,7 +72,7 @@ A first-party call proves a test service account in `x-dfo-service-token`. `loca
 ## Limits
 
 - Search: `local_app.py` leaves it out, because its startup checks the Gemini key with Gemini and reads the live graph. Nothing calls an LLM.
-- Graph and Skills surfaces: not mounted.
+- Graph surface: not mounted.
 - Operations: without the `/v2` settings the Datasets surface takes a `NullTaskClient` and no worker runs, so a mint too large to answer in the request refuses when it would enqueue.
 - Readings outside the fixture: a mint or definition read of any other StatVar or place finds nothing in the doubles.
 - Signed URLs: download links are unsigned, so neither IAM signing nor URL expiry is exercised.

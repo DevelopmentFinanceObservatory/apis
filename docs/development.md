@@ -4,40 +4,47 @@ Internal detail for the ONE Data maintainers of this repository: how the code is
 
 ## Code layout
 
-The repo is one Python service built into one container image. Each API is its top-level package, and all of them mount through `packages/dfo-data-tools/src/dfo_data_tools/platform/`: the RFC 9457 problem-details envelope, the common code registry, the per-request trace id, and the `Surface` and `create_app` composition root. `dfo_data_tools.platform` depends on no API, so any API can depend on it without pulling in another. `src/dfo_apis/` composes every live surface onto the shared platform app, and its zero-argument `create_app` factory is what the container runs. The repo has no vendored code and no submodules. A sibling repository, `infra`, deploys the image to Cloud Run.
+The repo is one Python service built into one container image. `src/dfo_apis/` has the `/v2` routes, the surfaces behind them, and `app.py`, which composes both onto the shared platform app. The container runs its zero-argument `create_v2_app` factory. The platform is `packages/dfo-data-tools/src/dfo_data_tools/platform/`: the problem-details envelope, the common code registry, the per-request trace id, and the `Surface` and `create_app` composition root. It depends on no API, so any API can depend on it without pulling in another. The repo has no vendored code and no submodules. A sibling repository, `infra`, deploys the image to Cloud Run.
 
 ```text
 dfo-apis/
-├── packages/
-│   └── dfo-data-tools/      # uv workspace distribution with shared libraries
-│       └── src/
-│           ├── assembler/         # Visual template assembly and spec-kit compilation
-│           ├── dc_sdmx/           # Standalone read-only SDMX REST client
-│           ├── dfo_platform/      # Shared HTTP contracts, RFC 9457 models, and Surface router
-│           ├── materialise/       # Frame generator, observation fetcher, and file formatters
-│           └── statvar_members/   # Statistical variable hierarchy and member resolution
+├── contract/                      # The /v2 contract, schemas, and vectors
+├── packages/                      # uv workspace distributions
+│   ├── client-contract/           # What the API's clients read
+│   ├── descriptions/              # Calculation step records and their descriptions
+│   ├── dfo-analysis-engine/       # Calculation engine
+│   ├── dfo-data-tools/            # SDMX client, indexes, materialisation, and the HTTP platform
+│   ├── dfo-spec-kit-components/   # Component catalogue schemas
+│   ├── frame-grammar/             # Frame grammar
+│   ├── provenance-docs/           # Provenance documents
+│   └── spec-kit/                  # Dataset definitions, identity, and the code registry
 └── src/
-    ├── artifact_store/      # GCS and local file storage client with signed URL generation
-    ├── dataset_store/       # PostgreSQL storage layer for datasets state and migrations
-    ├── datasets_api/        # FastAPI surface for datasets minting, registration, and snapshots
-    ├── dfo_apis/            # Root composition module and application factory (create_app)
-    ├── graph_api/           # FastAPI surface for name resolution, node inspection and listing
-    ├── presentation_api/    # FastAPI surface for presentation frames and component authoring
-    ├── presentation_store/  # PostgreSQL storage layer for presentation components
-    ├── search/              # Natural-language resolution pipeline, models, and eval harness
-    ├── skills_api/          # FastAPI surface for the published skills catalogue and resources
-    └── spec_registry/       # In-memory and persistent interfaces for dataset specifications
+    ├── dfo_apis/
+    │   ├── app.py                 # Composition and the application factories
+    │   ├── v2/                    # The /v2, /v, and /internal routes
+    │   ├── datasets/              # Datasets surface: definitions, builds, and versions
+    │   ├── graph/                 # Graph surface: node reads, name resolution, and the schema
+    │   ├── presentation/          # Presentation surface: components and shares
+    │   ├── search/                # Search models, retrieval, and settings
+    │   ├── citations/             # Citation links
+    │   ├── maintenance/           # Maintenance and admin commands
+    │   └── stores/                # PostgreSQL and artifact storage
+    └── search/                    # Question resolution engine, example catalogue, and eval harness
 ```
 
 ### Registering a new package
 
 A package under `src/` needs its name added to the root `pyproject.toml`'s `[tool.uv.build-backend]` `module-name` list, or it does not reach the synced venv or the built image. An import that works locally under `uv run` from a source checkout can still be absent from the container. A package under `packages/*/` is a uv workspace member instead, with its `pyproject.toml` and its `module-name` list. Register it in the root `pyproject.toml`'s `[tool.uv.workspace]` members and add it to the root's dependencies. A stale venv that predates a layout change fails on the next import, and `uv sync` (or `just setup`) fixes it.
 
-### Adding an API surface
+### Adding a route
 
-A surface's `prefix` must live under `/api/`. The platform owns every path outside that namespace for its routes (`/codes/{code}` and FastAPI's generated documentation), and `create_app` refuses a prefix that does not. Give `Surface.codes` the API's codes only, since a view that already includes `dfo_data_tools.platform.wire.codes.PLATFORM_CODE_CATALOGUE` makes `create_app` raise `CodeCollision` on every platform code at once. Where the API's code needs the full registry (building its `Envelope`, for instance), merge the platform's catalogue into the API's view with `merge_catalogues` and keep that merged view out of `Surface.codes`. Once the surface is built, append it to the list `deployed_surfaces` returns in `src/dfo_apis/app.py`. That list is the one place that composes every live API onto the deployed service, and the platform conformance suite reads the same list, so the conformance suite checks the surface against the shared envelope automatically.
+A new route goes in `src/dfo_apis/v2/`, in one of the route groups `mount.py` composes, and in the contract, `contract/v2/openapi.yaml`. [contract/v2/README.md](../contract/v2/README.md) has the commands that render the contract's other files and the packaged copy the service serves.
 
-A surface's `capability_version` is stamped only on its responses, including routing-generated 404s and 405s under its `prefix`, since those go through the same envelope. The platform stamps its `PLATFORM_CAPABILITY_VERSION` on everything it owns: the `/codes/{code}` refusal for an unknown code, and any request matching no mounted surface's `prefix`. A successful `/codes/{code}` lookup returns a bare `CodeRegistryEntry` body with `code`, `classification`, `definition`, `lifecycle`, `mappings`, `title`, and `detail`, and has no `capability_version` field. It resolves codes present in either `dfo_spec_kit.registry.REGISTRY` or the merged refusal catalogue. Registry-derived fields may be null and `mappings` empty, and `title` and `detail` may be null when the merged catalogue has no entry. Only the refusal goes through the envelope. A surface never sets or reads that token itself.
+### Surfaces
+
+Search, Datasets, Graph, and Presentation are surfaces. A surface loads the stores, clients, and caches the `/v2` routes read, and declares no route. Its `prefix` must be under `/api/`. `create_app` refuses any other prefix, and a request under it answers `404` in the shared envelope. Give `Surface.codes` the surface's codes only, since a view that already includes `dfo_data_tools.platform.wire.codes.PLATFORM_CODE_CATALOGUE` makes `create_app` raise `CodeCollision` on every platform code at once. Where the surface's code needs the full registry (building its `Envelope`, for instance), merge the platform's catalogue into the surface's view with `merge_catalogues` and keep that merged view out of `Surface.codes`. Add a surface to `_GATED_SURFACES` in `src/dfo_apis/app.py`, with the setting that turns it on. `deployed_surfaces` and the platform conformance suite both read that list.
+
+A surface's `capability_version` is stamped on the 404s under its `prefix`, since those go through the same envelope. The platform stamps its `PLATFORM_CAPABILITY_VERSION` on everything it owns: the `/codes/{code}` refusal for an unknown code, and any request matching no mounted surface's `prefix`. A successful `/codes/{code}` lookup returns a bare `CodeRegistryEntry` body with `code`, `classification`, `definition`, `mappings`, `title`, and `detail`, and has no `capability_version` field. It resolves the codes in `dfo_spec_kit.registry.REGISTRY`, and `title` and `detail` are null when the merged refusal catalogue has no entry. Only the refusal goes through the envelope. A surface never sets or reads that token itself.
 
 ## Local checks
 
@@ -145,7 +152,7 @@ The Search API evaluation scores the engine's answers to a set of cases. Each ca
 - `corpus/*.yaml` contains the cases, one file per source, each with the status the answer may return and what it must include.
 - `corpus/families/` contains the measure families the cases name.
 - `src/search/eval/checks/` contains the checks, such as `disposition`, `measure`, `entities`, `structural`, and `groundedness`.
-- `scripts/eval_paired.py` posts each case to `/api/search/resolve` over HTTP and scores the responses.
+- `scripts/eval_paired.py` posts each case to `/v2/search/resolve` over HTTP and scores the responses.
 - `src/search/eval/corpus_dataset.py` contains the eligible cases as one Pydantic Evals dataset, which single mode and the nightly run, and `src/search/eval/run_record.py` turns a run into a [`dfo-evals`](https://github.com/DevelopmentFinanceObservatory/evals) run record.
 
 `corpus/README.md` describes the case format. Scoring needs a running app and live credentials (see `.env.example`).
@@ -175,7 +182,7 @@ A check that fails at base too is reported as pre-existing and is no finding. A 
 
 The eval jobs need repository secrets, so they skip on pull requests from forks and on drafts.
 
-A push to `dev` that touches `corpus/` syncs the cases to Langfuse, one dataset per case file, and writes only the items Langfuse lacks or contains differently. The sync and the nightly need `LANGFUSE_PROJECT_ID`, the project the keys must name. `.github/workflows/eval-nightly.yml` scores one sample per case against the deployed `dfo-dev` service (`repeat` samples for a case that sets it), writes a `dfo-evals` run record, pushes it to Langfuse as one experiment per case file, and copies it to the eval runs bucket under `apis-search/<run id>/`. On Sunday at 04:17 UTC it runs every eligible case, the full run, and never skips. Monday to Saturday at 04:17 UTC it runs the core cases, and only when the data `dfo-dev` serves has changed since the last run that judged (exit 0 or 1), of either tier. It reads the commit `dfo-dev` serves (its `x-dfo-commit` header), the graph release id and origin catalogue build id their pointers name, the ones `dfo-dev` serves (`data_builds` on `GET /api/graph/capabilities`), and the commit of the eval code, through `scripts/eval_nightly_fingerprint.py`. The served ids, not the pointers, are the release and catalogue the run compares and saves: each instance swaps to a new pointer only after a request reaches it, so a build counts as judged once `dfo-dev` serves it. A served id it cannot pin to one value, when no read reports an id or instances disagree, keeps the last judged id with a warning, or, with none saved, takes the pointer's; while that lasts the core run skips and the full run judges. The core run goes ahead when the release or catalogue id differs from the saved one, when nothing names one, or when no fingerprint was saved. A scheduled core day runs every eligible case instead when the saved fingerprint records no full run judged in the last 7 UTC days, so a Sunday run that failed, timed out or never fired is made up the next day. A full run counts as judged when it exits 0 or 1, even with checks lost to infrastructure. A rerun picks its tier again, so a rerun of a made-up full run is a core run, which may skip: to repeat a run, dispatch it. A code change alone does not start it: nearly every day changes code the service imports, so the Sunday full run judges code, and the eval gate judges a pull request. Nor do changes the service cannot report: a model or threshold that Terraform sets, or data in the base and UN Data Commons, wait for the Sunday run. A dispatched run takes the tier it names, `full` by default, and never skips; a skipped run's summary names the earlier run. Each run's summary and run record give its tier, the posts of every sample that returned an answer and the LLM tokens the responses reported, both lower bounds on its cost: a sample lost to infrastructure does not keep a count, and the service leaves second samples and thinking tokens out of `diagnostics.llm_usage`. A run that ends without a run record judged no case and fails the job, whatever `EVAL_NIGHTLY_ALERT` says. With `EVAL_NIGHTLY_ALERT` on, each tier opens a separate issue. Each tier keeps a separate pass-rate trend, which restarts whenever a case in the tier changes, so at the corpus's weekly churn it rarely fills its 14-run window. The dfo-evals results page headlines the latest run, whichever tier ran, so its rates move with the tier.
+A push to `dev` that touches `corpus/` syncs the cases to Langfuse, one dataset per case file, and writes only the items Langfuse lacks or contains differently. The sync and the nightly need `LANGFUSE_PROJECT_ID`, the project the keys must name. `.github/workflows/eval-nightly.yml` scores one sample per case against the deployed `dfo-dev` service (`repeat` samples for a case that sets it), writes a `dfo-evals` run record, pushes it to Langfuse as one experiment per case file, and copies it to the eval runs bucket under `apis-search/<run id>/`. On Sunday at 04:17 UTC it runs every eligible case, the full run, and never skips. Monday to Saturday at 04:17 UTC it runs the core cases, and only when the data `dfo-dev` serves has changed since the last run that judged (exit 0 or 1), of either tier. It reads the commit `dfo-dev` serves (its `x-dfo-commit` header), the graph release id and origin catalogue build id their pointers name, the graph release `dfo-dev` serves (`release` on `GET /v2`, which does not name the served catalogue), and the commit of the eval code, through `scripts/eval_nightly_fingerprint.py`. The served ids, not the pointers, are the release and catalogue the run compares and saves: each instance swaps to a new pointer only after a request reaches it, so a build counts as judged once `dfo-dev` serves it. A served id it cannot pin to one value, when no read reports an id or instances disagree, keeps the last judged id with a warning, or, with none saved, takes the pointer's; while that lasts the core run skips and the full run judges. The core run goes ahead when the release or catalogue id differs from the saved one, when nothing names one, or when no fingerprint was saved. A scheduled core day runs every eligible case instead when the saved fingerprint records no full run judged in the last 7 UTC days, so a Sunday run that failed, timed out or never fired is made up the next day. A full run counts as judged when it exits 0 or 1, even with checks lost to infrastructure. A rerun picks its tier again, so a rerun of a made-up full run is a core run, which may skip: to repeat a run, dispatch it. A code change alone does not start it: nearly every day changes code the service imports, so the Sunday full run judges code, and the eval gate judges a pull request. Nor do changes the service cannot report: a model or threshold that Terraform sets, or data in the base and UN Data Commons, wait for the Sunday run. A dispatched run takes the tier it names, `full` by default, and never skips; a skipped run's summary names the earlier run. Each run's summary and run record give its tier and the posts of every sample that returned an answer, a lower bound: a sample lost to infrastructure does not keep a count. The tokens each request spent are on the service's `resolve` log lines, as `llm_usage`. A run that ends without a run record judged no case and fails the job, whatever `EVAL_NIGHTLY_ALERT` says. With `EVAL_NIGHTLY_ALERT` on, each tier opens a separate issue. Each tier keeps a separate pass-rate trend, which restarts whenever a case in the tier changes, so at the corpus's weekly churn it rarely fills its 14-run window. The dfo-evals results page headlines the latest run, whichever tier ran, so its rates move with the tier.
 
 The bucket contains the raw nightly records. If the upload exhausts its retries, dispatch the nightly again from `dev`.
 

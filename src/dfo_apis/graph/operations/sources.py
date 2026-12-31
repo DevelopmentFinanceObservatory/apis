@@ -1,7 +1,7 @@
-"""Serve source documentation and the source catalogue.
+"""Read source documentation and the source catalogue.
 
-The documentation route uses a separate literal prefix because the dcid
-convertor accepts slashes. It serves the dependent provenance-document read
+`read_source_documentation` gives `GET /v2/graph/node/detail` the `documentation` of a
+Dataset or Provenance. It serves the dependent provenance-document read
 from `GraphDeps.provenance_docs`, a single-flight cache keyed by the dcid, the
 request's origin catalogue build and the graph generation, with at most
 `GRAPH_PROVENANCE_DOC_CACHE_SIZE` documents. Concurrent requests for one
@@ -11,8 +11,7 @@ the shared DCP-read executor, under a flight deadline of
 `GRAPH_NODE_TIMEOUT_SECONDS` from the moment the task is submitted. An executor
 with every worker busy refuses the task with `DcpExecutorSaturated`, which every
 request waiting on the flight answers as retryable 503. Each request waits until
-its deadline, set the same way before it looks the document up. Oversized
-dcids return 400 before a read.
+its deadline, set the same way before it looks the document up.
 
 Currency and granularity stay out of the cached document. Each response looks
 them up in the bound release's coverage index's per-provenance views, which the
@@ -46,8 +45,9 @@ WARNING and empties only that fact. The release's coverage view has only the
 observation groups for variables that declare roles, so a Provenance without coverage rows
 reads as unknown, and the index cannot see the Provenance's other groups.
 
-The source index is a literal route on the same router and does not make any graph
-reads. It joins the packaged origin registry (`dfo_data_tools.indexes.origin_catalogue.tables.registry`) to
+`build_source_catalogue` makes no graph read. `GET /v2/graph/node?kind=source` lists its entries,
+and the detail of a source gives its entry as `documentation`. It joins the packaged origin
+registry (`dfo_data_tools.indexes.origin_catalogue.tables.registry`) to
 the request's origin catalogue. One entry per DFO source comes first, then each
 registry entry, each with the provenances the catalogue admits under it,
 grouped by Dataset, and the provenances the registry excludes under a base
@@ -55,18 +55,14 @@ source, each with its reason. A provenance the registry excludes is never also
 listed as admitted. Each Dataset
 group includes the card facts the catalogue job computed for it
 (`dfo_data_tools.indexes.origin_catalogue.serving.card_facts`), with the cadence token mapped to its label
-here as the documentation route maps it. Existing codes
-are reused because a new code needs a `spec-kit`
-registry row and a `rev` bump. They map missing nodes to 404, invalid source nodes and
-oversized ids to 400, truncated children to non-retryable 503, deadline
-expiry to 504, and DCP 4xx or other errors to
-502 or 503 respectively.
-
-A documentation response answers `public, max-age=300` with an `ETag` over its body, or
-`no-store` when it asked for coverage facts while the coverage index was unreadable
-(`dfo_data_tools.platform.web.static_response.gapped_public_json`). The source index answers
-`public, max-age=300` with a strong `ETag` and a gzip representation, both encoded once per
+as the documentation maps it. `frozen_source_catalogue` encodes it once per
 origin catalogue `build_id`.
+
+`read_source_documentation` returns beside the document whether the coverage facts it asked for
+were unreadable, and the route then answers `no-store`. Failures are exceptions, which
+`dfo_apis.v2.graph` answers: a missing node 404, a node that is no source or
+an oversized id 400, truncated children 503, deadline expiry 504, and DCP 4xx or other errors
+502 or 503 respectively.
 """
 
 from __future__ import annotations
@@ -242,7 +238,7 @@ def _coverage_facts_of(
 def new_provenance_doc_cache(
     *, executor: Executor, generation: GenerationProvider
 ) -> SingleFlightCache[tuple[str, str], ProvenanceDoc]:
-    """The documentation route's cache of source documents, whose reads run on `executor`
+    """The cache of source documents, whose reads run on `executor`
     and whose entries key on `generation`'s stamp."""
     return SingleFlightCache(
         maxsize=GRAPH_PROVENANCE_DOC_CACHE_SIZE,
@@ -256,7 +252,7 @@ async def _read_provenance_doc(deps: GraphDeps, dcid: str) -> ProvenanceDoc:
     """Return `dcid`'s document without coverage facts from `deps.provenance_docs`, reading
     it on a miss. The key includes the request's catalogue build, which decides the children
     the document covers and its `source` and `data_commons`. Refresh the generation first,
-    as the resolve door does, so the stamp is fresh after an idle gap.
+    as resolve does, so the stamp is fresh after an idle gap.
     """
     await deps.generation.refresh_if_stale()
     deadline = time.monotonic() + GRAPH_NODE_TIMEOUT_SECONDS

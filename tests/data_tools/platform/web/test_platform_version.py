@@ -23,12 +23,11 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.platform.telemetry.trace import current as _trace_current
-from dfo_data_tools.platform.web import refusal, version
+from dfo_data_tools.platform.web import refusal
 from dfo_data_tools.platform.web.version import (
     PLATFORM_CAPABILITY_VERSION,
     compute_platform_capability_version,
 )
-from dfo_data_tools.platform.wire import codes
 from dfo_data_tools.platform.wire.codes import PLATFORM_CODE_CATALOGUE
 from dfo_data_tools.platform.wire.problem import ProblemDetails, ProblemSpec
 from dfo_data_tools.platform.wire.validation import validation_problem
@@ -36,8 +35,8 @@ from dfo_data_tools.platform.wire.validation import validation_problem
 
 def test_platform_capability_version_is_pinned():
     """Pins the token so changes to the platform wire contract require an explicit version update."""
-    # The digest includes the `cause` extension and registry mappings rendered by `registry_entry_body`.
-    assert PLATFORM_CAPABILITY_VERSION == "plat_ec1002b2314d292a"
+    # The digest includes the `cause` extension.
+    assert PLATFORM_CAPABILITY_VERSION == "plat_a6bf502ff84255e9"
     assert PLATFORM_CAPABILITY_VERSION.startswith("plat_")
     assert settings().capability_version != PLATFORM_CAPABILITY_VERSION
 
@@ -301,48 +300,6 @@ def test_digest_moves_when_classify_default_branch_order_changes(monkeypatch):
     assert compute_platform_capability_version() == baseline
     monkeypatch.setattr(refusal, "classify_default", _reordered)
     assert compute_platform_capability_version() != baseline
-
-
-def test_digest_moves_when_the_codes_success_body_shape_changes(monkeypatch):
-    """The successful `/codes/{code}` body contributes to the platform digest."""
-    baseline = compute_platform_capability_version()
-
-    class _PerturbedEntry:
-        def __init__(self, *, code, registry_entry, catalogue_entry):
-            self._code = code
-
-        def model_dump(self):
-            return {"code": self._code, "extra": "field"}
-
-    monkeypatch.setattr(
-        codes,
-        "registry_entry_body",
-        lambda **kwargs: _PerturbedEntry(**kwargs),
-    )
-    perturbed = compute_platform_capability_version()
-    assert perturbed != baseline
-
-
-@pytest.mark.parametrize(
-    "branch_function_name",
-    [
-        "_render_registered_code_exemplar",
-        "_render_warning_code_exemplar",
-        "_render_no_data_reason_refusal_code_exemplar",
-        "_render_multi_channel_code_exemplar",
-        "_render_unregistered_code_exemplar",
-    ],
-)
-def test_digest_moves_when_one_codes_success_body_branch_changes(monkeypatch, branch_function_name):
-    """Each successful-code response branch contributes to the platform digest."""
-    baseline = compute_platform_capability_version()
-    monkeypatch.setattr(
-        version,
-        branch_function_name,
-        lambda catalogue: {"perturbed_branch": branch_function_name},
-    )
-    perturbed = compute_platform_capability_version()
-    assert perturbed != baseline
 
 
 def _leaf_values(value: object) -> set[object]:

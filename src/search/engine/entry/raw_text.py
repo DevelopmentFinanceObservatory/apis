@@ -25,6 +25,7 @@ from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from search.engine.assemble import build_no_data_part, skills_index_unavailable_warning
 from search.engine.entry import parsed
+from search.engine.entry.correction_tally import note_corrected
 from search.engine.entry.interpreted import ReaderContext
 from search.engine.entry.params import EntryParams
 from search.engine.entry.parser_read import ReaderNote, read_query
@@ -38,7 +39,6 @@ from search.engine.envelope import (
 )
 from search.engine.events import Event, RouteEvent
 from search.engine.response_cache_flow import CacheScope
-from search.engine.sources.wire import with_entry
 
 
 async def _empty_query_response(
@@ -56,15 +56,12 @@ async def _empty_query_response(
         if w is not None
     ]
     diag = make_diagnostics(build_commit(), skills_warnings, {}, now_ms() - start_ms)
-    part = with_entry(
-        build_no_data_part(
-            "variable_not_resolved",
-            variable_text=None,
-            warnings=[],
-            include_skills=params.include_skills,
-            skills_index=params.skills_index,
-        ),
-        None,
+    part = build_no_data_part(
+        "variable_not_resolved",
+        variable_text=None,
+        warnings=[],
+        include_skills=params.include_skills,
+        skills_index=params.skills_index,
     )
     response = make_response(
         echo,
@@ -105,15 +102,12 @@ async def _no_variables_response(
         now_ms() - start_ms,
         llm_usage=extract_usage,
     )
-    part = with_entry(
-        build_no_data_part(
-            "variable_not_resolved",
-            variable_text=query.strip(),
-            warnings=[],
-            include_skills=params.include_skills,
-            skills_index=params.skills_index,
-        ),
-        None,
+    part = build_no_data_part(
+        "variable_not_resolved",
+        variable_text=query.strip(),
+        warnings=[],
+        include_skills=params.include_skills,
+        skills_index=params.skills_index,
     )
     response = make_response(
         echo,
@@ -170,6 +164,8 @@ async def handle(
         routing=params.studio_routing,
         route_record=route_record,
     )
+    for name in read.corrections:
+        note_corrected(name)
     if reader_note is not None:
         reader_note.reader, reader_note.fallback_reason = read.by.reader, read.fallback_reason
     if scope is not None:

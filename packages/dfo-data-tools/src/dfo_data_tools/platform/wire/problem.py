@@ -316,50 +316,6 @@ _PROBLEM_SPEC_ADAPTER: TypeAdapter[ProblemSpec] = TypeAdapter(
 BACKPRESSURE_HEADERS: Mapping[str, str] = MappingProxyType({"Retry-After": "1"})
 
 
-def refused(
-    code: str,
-    *,
-    retryable: bool,
-    detail: str | None = None,
-    pointer: str | None = None,
-    alternatives: list[Alternative] | None = None,
-    truncated: bool = False,
-    issues: list[ProblemIssue] | None = None,
-    cause: Cause | None = None,
-    constraint_id: str | None = None,
-    limit_name: RegisteredLimitName | None = None,
-    headers: Mapping[str, str] | None = None,
-    log: str | None = None,
-    log_level: int = logging.ERROR,
-    log_traceback: bool = False,
-    log_event: str | None = None,
-) -> ProblemSpec:
-    """`code`'s problem at the status the code registry gives it on the bound endpoint, so a
-    classifier cannot state one apart from the other.
-
-    Raises:
-        LookupError: The registry maps no one status for `code` there (`registered_status`).
-    """
-    return ProblemSpec(
-        status=registered_status(code),
-        code=code,
-        retryable=retryable,
-        detail=detail,
-        pointer=pointer,
-        alternatives=alternatives,
-        truncated=truncated,
-        issues=issues,
-        cause=cause,
-        constraint_id=constraint_id,
-        limit_name=limit_name,
-        headers=headers,
-        log=log,
-        log_level=log_level,
-        log_traceback=log_traceback,
-        log_event=log_event,
-    )
-
-
 def log_problem(
     spec: ProblemSpec,
     exc: BaseException | None,
@@ -390,8 +346,7 @@ class Refusal(Exception):
 
     A subclass sets `code` and, when a retry can succeed, `retryable`. Every other member is
     absent by default, and an instance sets the ones it includes. `detail` falls back to the
-    exception's message. The status is the code registry's for `code` on the endpoint the
-    request's route serves (`registered_status`).
+    exception's message. The status is the code registry's for `code` (`registered_status`).
     `strip_pointer` removes the top-level pointer and every issue's pointer, for a route whose
     request has no body the pointers could name. A refusal with a `cause` extension renders
     through its surface's classifier, since the materialise conversion refusals name their

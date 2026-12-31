@@ -20,10 +20,10 @@ import pytest
 from dfo_apis.search.models.terms.identity import IdentityFacetValueRequest, IdentityUnitRequest
 from dfo_data_tools.materialise.facets.selection import FacetSelection
 from search.engine.region.candidate_options import _candidate_facet_probe
+from search.engine.region.definition_finalize import _definition_facet_probe
 from search.engine.region.facet_probe import FacetProbe
 from search.engine.region.option_coverage import _facet_options
 from search.engine.region.phase_answer import _answer_facet_probe
-from search.engine.region.promote_finalize import _promote_facet_probe
 from tests.apis.search.support._fake_coverage import build_coverage_index
 from tests.fixtures import FakeGraph
 
@@ -145,6 +145,6 @@ def test_a_resubmit_offers_only_the_provenance_its_elected_unit_admits():
     )
     mat_result = SimpleNamespace(sv_dcids=[_SV], preview_years=None, member_facts=None)
 
-    probe = _promote_facet_probe(cast(Any, state), cast(Any, mat_result))
+    probe = _definition_facet_probe(cast(Any, state), cast(Any, mat_result))
 
     assert _offered_provenances(probe) == [_PROVENANCE]

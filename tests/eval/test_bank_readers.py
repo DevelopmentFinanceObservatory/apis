@@ -292,7 +292,7 @@ def test_each_attempt_counts_its_own_parser_calls_across_concurrent_posts(
 
     from scripts.eval_v2_app import forward_request_ids
     from search.eval.cases import validate_case
-    from search.eval.runner import V2_RESOLVE_PATH, run_v2_cases
+    from search.eval.runner import RESOLVE_PATH, run_cases
 
     asked: list[str] = []
     both_waiting = asyncio.Event()
@@ -323,7 +323,7 @@ def test_each_attempt_counts_its_own_parser_calls_across_concurrent_posts(
         body = {"status": "definite", "parts": [{"status": "definite"}]}
         return JSONResponse(body, status_code=500 if post == 1 else 200)
 
-    app = Starlette(routes=[Route(V2_RESOLVE_PATH, resolve, methods=["POST"])])
+    app = Starlette(routes=[Route(RESOLVE_PATH, resolve, methods=["POST"])])
     parser_client = httpx.AsyncClient(transport=httpx.MockTransport(relay))
     monkeypatch.setattr(parser_service, "_client", lambda: parser_client)
     forward_request_ids(app)
@@ -336,7 +336,7 @@ def test_each_attempt_counts_its_own_parser_calls_across_concurrent_posts(
             httpx.AsyncClient(transport=httpx.ASGITransport(app=app)) as client,
             httpx.AsyncClient(transport=httpx.MockTransport(relay)) as observer,
         ):
-            return await run_v2_cases(
+            return await run_cases(
                 cases,
                 url="http://app",
                 samples=1,

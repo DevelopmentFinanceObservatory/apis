@@ -1,11 +1,11 @@
-"""Build the live `FrameStore` shared by the components, frames and shares doors, with the
+"""Build the live `FrameStore` of the share operations, with the
 snapshot, recipe and description readers it reads through. Its pins spend from the limit
-ledger the door passes (`dfo_apis.datasets.admission.retention_admission`). The store has
+ledger the caller passes (`dfo_apis.datasets.admission.retention_admission`). The store has
 the keeping deps (`dfo_apis.datasets.serving.builds.keeping`), on the same dataset store and the
 artefact store's buckets: it keeps a v2 version it pins, loads one, and releases its `hold` row
-through them. The render routes decide whether a target frame may stand in for a stored one from the snapshot and
+through them. A share slot decides whether a target frame may stand in for a stored one from the snapshot and
 recipe readers.
-Each door borrows the ref-counted dataset pool independently. This function closes the pool
+Each caller borrows the ref-counted dataset pool independently. This function closes the pool
 borrow and graph client if construction fails.
 """
 
@@ -103,7 +103,7 @@ def build_live_frame_store(
             recipe_reader=recipe_reader,
             description_reader=description_reader,
             allowances=allowances,
-            # Both doors call `load()`, so the shorter wait bounds its graph reads.
+            # The shorter of the two waits bounds the graph reads of a load.
             read_budget_seconds=min(
                 PRESENTATION_COMPONENTS_TIMEOUT_SECONDS, PRESENTATION_FRAMES_TIMEOUT_SECONDS
             ),

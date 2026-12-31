@@ -17,7 +17,8 @@ import pytest
 from dfo_frame_grammar import FrameError
 from dfo_spec_kit.identity import IdentityError
 
-import dfo_apis.datasets.doors.worker.app  # noqa: F401 (defines every refusal of a build)
+import dfo_apis.datasets.doors.worker.app
+import dfo_apis.datasets.render.recorded_rendering  # noqa: F401 (defines `RenderingNotRecorded`)
 from dfo_apis.datasets.admission.ledger import CapacityOverCeiling
 from dfo_apis.datasets.analysis.runner.requests import AnalysisTooLarge
 from dfo_apis.datasets.execution.definition import classify_definition_exception
@@ -94,7 +95,7 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     UpstreamVersionChangedError,
     VariableBreadthUnreadError,
 )
-from dfo_data_tools.platform.wire.codes import V2_ENDPOINT, problem_statuses
+from dfo_data_tools.platform.wire.codes import registered_status
 from dfo_data_tools.platform.wire.problem import Refusal
 
 _GOLDEN = pathlib.Path(__file__).with_name("build_refusals.json")
@@ -265,7 +266,7 @@ def test_the_recorded_problems_are_those_of_the_cases() -> None:
 def test_a_refusal_states_a_code_with_one_v2_problem_status(name: str) -> None:
     spec = classify_definition_exception(CASES[name]())
     assert spec is not None
-    assert problem_statuses(spec.code).get(V2_ENDPOINT) == {spec.status}
+    assert registered_status(spec.code) == spec.status
 
 
 _NO_V2_CODE = {
@@ -291,6 +292,27 @@ _NO_V2_CODE = {
     # Of an id that a caller sends with a definition, or that only a saved chart names.
     "SpecIdMismatch",
     "SpecNotFound",
+    # Of a stored version, its files and its roots, which a job or another route reads.
+    "ArtifactExpired",
+    "ArtifactNotFound",
+    "HeadFrameUnreadable",
+    "PinnedFileReplaced",
+    "RenderingNotRecorded",
+    "RootExpired",
+    "RootNotStored",
+    "RootRecipeMissing",
+    "RootRenderingUnreadable",
+    "SeveralMembers",
+    "SnapshotInputsUnknown",
+    "SnapshotNotFound",
+    # Of an analysis run that records its frame and recipe.
+    "PublishBytesDiverge",
+    "PublishLineageDiverge",
+    "RecipeDiverges",
+    "RecipeFrameNotStored",
+    "RecipeFrozen",
+    "RecipeNotMigrated",
+    "ReplayKeyHeld",
 }
 
 
@@ -300,14 +322,21 @@ def _refusals(base: type[Refusal] = Refusal) -> Iterator[type[Refusal]]:
         yield from _refusals(each)
 
 
+def _has_v2_status(code: str) -> bool:
+    try:
+        registered_status(code)
+    except LookupError:
+        return False
+    return True
+
+
 def test_every_refusal_but_those_no_build_answers_states_a_v2_code() -> None:
     without = {
         each.__name__
         for each in _refusals()
         if isinstance(code := getattr(each, "code", None), str)
         and not each.__module__.startswith(("tests.", "dfo_apis.search."))
-        and V2_ENDPOINT not in (statuses := problem_statuses(code))
-        and "datasets.mint" in statuses
+        and not _has_v2_status(code)
     }
     assert without == _NO_V2_CODE
 

@@ -202,14 +202,18 @@ def test_recording_limits_posts(tmp_path: Path) -> None:
             active -= 1
             return httpx.Response(200, json=json.loads(request.content))
 
-        requests = {str(i): {"id": i} for i in range(9)}
+        requests = {
+            str(i): {"input": {"kind": "raw_text", "query": f"question {i}"}} for i in range(9)
+        }
         bank = Bank(tmp_path / "bank.gz", recording=True)
         async with httpx.AsyncClient(
             base_url="http://eval", transport=httpx.MockTransport(respond)
         ) as client:
             answers = await post_cases(bank, client, requests, concurrency=2)
             assert peak == 2
-            assert {key: item["answer"] for key, item in answers.items()} == requests
+            assert {key: item["answer"] for key, item in answers.items()} == {
+                str(i): {"question": f"question {i}"} for i in range(9)
+            }
             with pytest.raises(BankError, match="concurrency"):
                 await post_cases(bank, client, requests, concurrency=0)
 
@@ -228,10 +232,9 @@ def test_pilot_replay_requires_opt_in_and_matching_manifest(
         (tmp_path / folder / "data").write_text("test")
     groups = []
 
-    async def run_cases(bank, *, requests, concurrency, api_version):
-        assert api_version == 1
+    async def run_cases(bank, *, requests, concurrency):
         groups.append((bank.recording, list(requests), concurrency))
-        return {key: {"answer": {}, "status": 200, "degraded": False} for key in requests}
+        return {key: {"answer": {}, "status": 200} for key in requests}
 
     monkeypatch.setattr(bank_cli, "run_cases", run_cases)
     with patch.dict(os.environ, SEARCH_GRAPH_BASE="https://graph.invalid"):

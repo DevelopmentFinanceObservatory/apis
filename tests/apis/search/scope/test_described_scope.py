@@ -209,7 +209,7 @@ def test_a_dataset_switched_off_its_provider_default_describes_with_its_provider
     choice = provider._provider(first)
     assert choice.active != option
 
-    switched = provider._resubmit(
+    switched = provider._described_edit(
         provider._scope(first).base.identity, [provider._switch(option, choice)]
     )
     assert provider._provider(switched).active == option

@@ -5,7 +5,6 @@ Described identities call them per member. `resolve_definition_members`
 resolves pinned or described identities from the graph or code index.
 `check_reproducible` validates roles with a resolved shape.
 `rehydrate_definition` combines resolution and validation for stored definitions.
-`verify_sidecar_definition` checks a supplied identity against its id.
 `pinned_member_ref` extracts pinned refs for batch shape resolution.
 A composite identity (`dfo_data_tools.indexes.code_index.model.composites`) resolves as the union of its component
 identities' members, each shape tagged with its component (`composite_components`), and no
@@ -25,7 +24,6 @@ from typing import Literal, Protocol, cast
 from dfo_spec_kit.identity import IDENTITY_VERSION, IdentityError, validate_identity_core
 
 from dfo_apis.datasets.identities.shape import StatVarShape, resolve_shape
-from dfo_apis.datasets.models.definition import CanonicalDefinition
 from dfo_apis.datasets.models.options import (
     FacetNationalCurrencyBinding,
     FacetRefBinding,
@@ -49,8 +47,6 @@ from dfo_apis.datasets.wire.codes.materialise import (
     RoleSignatureIncompatible,
     SpecNotExportable,
 )
-from dfo_apis.stores.specs.errors import SpecIdMismatch
-from dfo_apis.stores.specs.identity import posted_identity
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.datacommons.sdmx.query import Among, EntityFilter
 from dfo_data_tools.indexes.binding.catalogue import current_build_id, scoped_reads
@@ -145,25 +141,24 @@ _ROLE_EXISTENCE_PROBE = "typeOf"
 # The member count exceeds `member_cap`. Narrowing the five-tuple requires
 # another slot binding. Scope and window leave that count unchanged.
 _MEMBER_CARDINALITY_OVER_CAP_REMEDY = (
-    "Add another slot binding to the identity's own `slots` list to "
+    "Add another slot binding to the definition's `shape.slots` to "
     "narrow the member set. A member_cardinality ceiling is fixed by the "
     "identity's own five-tuple and slots, so a narrower scope.entities or "
     "scope.window does not clear it; a narrower identity hashes to a "
     "different spec_id, so this registers a new definition rather than "
     "editing this one. A caller holding only spec_id gets that identity "
-    "document from GET /api/datasets/{spec_id}, in the response's "
-    "definition.identity field."
+    "document from GET /v2/datasets/{spec_id}, in the response's "
+    "definition field."
 )
 
 # A walk refuses `candidate_window` when the whole filtered reverse set has more subjects than
-# the walk reads. The member total is unmeasured. `statvar_set.statvars` requires the `dcid:`
-# prefix and names one `StatVar`, which it mints as a pinned spec.
+# the walk reads. The member total is unmeasured. A `/v2` definition whose shape is one `variable`
+# pins that `StatVar`.
 _CANDIDATE_WINDOW_REMEDY = (
-    "Add another slot binding to the identity's own `slots` list to narrow the set the walk "
+    "Add another slot binding to the definition's `shape.slots` to narrow the set the walk "
     "reads; a narrower identity hashes to a different spec_id. Alternatively "
-    'POST /api/datasets with kind "statvar_set" and statvars set to one StatVar dcid, '
-    "written dcid:<ref>; that mints a different, pinned spec for that StatVar, one request "
-    "per StatVar."
+    "POST /v2/datasets a definition whose shape is one variable; that stores a different "
+    "dataset for that StatVar, one request per StatVar."
 )
 
 
@@ -668,7 +663,7 @@ def definition_read_scope(
     """The scope a read over every request of `identity` runs under: its pinned provenances
     (`pinned_provenance_scope`). A composite's reads over every request run unscoped, since no
     table publishes the composite, and a mint reads each component under its component
-    identity's pins (`serve.build_version`). The one read over every request, the head fingerprint
+    identity's pins (`serve.materialise_components`). The one read over every request, the head fingerprint
     (`dfo_data_tools.materialise.run.dependencies.refreshed_dependencies`), consults the scope only to elect a
     `latest` request's year, and its callers read no composite under a `latest` window: version 1
     definitions have none (`CompositeWindowUnsupported`)."""
@@ -686,8 +681,8 @@ def admitted_family(identity: Mapping[str, object], shape: StatVarShape) -> Memb
 
 
 class BasisDeps(Protocol):
-    """The serving dependencies `family_basis` reads (`serve.ServeDeps`,
-    `current.DefinitionDeps`)."""
+    """The serving dependencies `family_basis` reads (`persisted_responses.ServeDeps`,
+    `definition_deps.DefinitionDeps`)."""
 
     @property
     def code_index(self) -> CodeIndex: ...
@@ -1276,17 +1271,3 @@ def rehydrate_definition(
         for shape in shapes
     )
     return shapes, requests
-
-
-def verify_sidecar_definition(
-    definition: CanonicalDefinition, *, spec_id: str
-) -> dict[str, object]:
-    """Confirm the identity hashes to `spec_id` and return its canonical document.
-
-    The canonical document is the one a registration stores. Raise `SpecIdMismatch` on
-    disagreement. Malformed identities raise `IdentityError`.
-    """
-    recomputed = posted_identity(definition.identity)
-    if recomputed.spec_id != spec_id:
-        raise SpecIdMismatch(supplied=spec_id, computed=recomputed.spec_id)
-    return recomputed.identity

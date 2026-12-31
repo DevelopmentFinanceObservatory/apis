@@ -1,6 +1,6 @@
 """The sector axis: a sector concept the request names binds its declared grouping and states a
 sector choice, a code the request names stays a code binding and is recorded as explicit, and
-a switch through dataset_resubmit moves the binding and back.
+a switch moves the binding and back.
 
 The parts resolve through the parsed door over a fixture graph holding one CRS gross
 disbursements member under education (110), health (120), population and reproductive
@@ -20,12 +20,10 @@ from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
     ResolveRequest,
-    ResubmitIdentityEntry,
 )
 from dfo_apis.search.models.response import (
     DefinitePart,
@@ -47,9 +45,9 @@ from dfo_apis.search.models.terms.vocab import (
     EntryProvenance,
 )
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
-from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.axes.sector import read_sector, sector_concept, sector_rule
 from dfo_apis.search.scope.build import build_part_scope
+from dfo_apis.search.scope.compile import Refusal
 from dfo_apis.search.scope.sources import SourceScope
 from dfo_apis.search.scope.state import AxisRecord, ScopeState
 from dfo_apis.search.scope.tables import ScopeFacts
@@ -59,6 +57,7 @@ from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNam
 from search.engine.entry.parsed_fields import purpose_qualifier
 from search.engine.fanout import _served_qualifiers
 from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._described import describe_request, edited_scope
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot, patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve
@@ -251,8 +250,11 @@ def _choice(spec: Spec) -> tuple | None:
     """The spec's sector choice: its rule, provenance, active option and every option with
     its status; None when the spec states no sector choice."""
     scope = spec.resolved.scope_choices
-    if scope is None:
-        return None
+    return None if scope is None else _scope_choice(scope)
+
+
+def _scope_choice(scope: PartScope) -> tuple | None:
+    """`_choice` of a scope."""
     choice = next((c for c in scope.choices if c.axis == "sector"), None)
     if choice is None:
         return None
@@ -380,11 +382,11 @@ def test_a_sector_phrase_binds_and_states_its_sector_choice(variable: str, searc
     )
     assert texts == ([] if row.entry_text is None else [row.entry_text])
     if scope is not None:
-        # The choices state what the answer serves: its identity posted back with the
+        # The choices state what the answer serves: its identity edited with the
         # scope's entries compiles to itself.
-        again = _resubmit(spec.definition.identity, scope.entries)
-        assert again.spec_id == spec.spec_id
-        assert _choice(again) == row.choice
+        again = _edited(spec.definition.identity, scope.entries)
+        assert again.compiled.spec_id == spec.spec_id == _describe(again).spec_id
+        assert _scope_choice(again) == row.choice
 
 
 def _purpose_part(codes: list[str], *, recalled: str, message: str | None = None) -> DefinitePart:
@@ -579,19 +581,15 @@ def test_an_unavailable_option_states_why():
     assert {o.availability.code for o in unavailable} == {"option_not_covered"}
 
 
-def _resubmit(identity: BaseIdentity, entries: list[Entry]) -> Spec:
-    return _resolve(
-        ResolveRequest(
-            input=DatasetResubmitInput(
-                entries=[
-                    ResubmitIdentityEntry(
-                        variable_text="health aid", identity=identity, scope_entries=entries
-                    )
-                ]
-            )
-        ),
-        "health aid",
-    )
+def _edited(identity: BaseIdentity, entries: list[Entry]) -> PartScope:
+    edited = edited_scope(identity, entries)
+    assert isinstance(edited, PartScope), edited
+    return edited
+
+
+def _describe(scope: PartScope) -> Spec:
+    """The Spec a describe answers for the dataset `scope` compiles."""
+    return _resolve(describe_request(scope.compiled.identity), "health aid")
 
 
 def _switch_entry(option_id: str, choice_id: str) -> Entry:
@@ -603,8 +601,8 @@ def _switch_entry(option_id: str, choice_id: str) -> Entry:
     )
 
 
-def _switch(identity: BaseIdentity, option_id: str, choice_id: str) -> Spec:
-    return _resubmit(identity, [_switch_entry(option_id, choice_id)])
+def _switch(identity: BaseIdentity, option_id: str, choice_id: str) -> PartScope:
+    return _edited(identity, [_switch_entry(option_id, choice_id)])
 
 
 def test_a_switch_to_one_code_and_back_returns_the_first_spec_id():
@@ -613,23 +611,32 @@ def test_a_switch_to_one_code_and_back_returns_the_first_spec_id():
     assert scope is not None
     base, choice_id = scope.base.identity, scope.choices[0].id
 
-    narrowed = _switch(base, "sector:120", choice_id)
-    restored = _switch(base, "sector:120+130", choice_id)
+    narrowed_scope = _switch(base, "sector:120", choice_id)
+    restored_scope = _switch(base, "sector:120+130", choice_id)
+    narrowed, restored = _describe(narrowed_scope), _describe(restored_scope)
 
     assert narrowed.spec_id != first.spec_id
     assert _purpose(narrowed)[0] == ["CRSPurposeCode120"]
-    assert _choice(narrowed) == ("sector_grouping", "explicit", "sector:120", _HEALTH_OPTIONS)
-    narrowed_scope = narrowed.resolved.scope_choices
-    assert narrowed_scope is not None
+    assert _scope_choice(narrowed_scope) == (
+        "sector_grouping",
+        "explicit",
+        "sector:120",
+        _HEALTH_OPTIONS,
+    )
     assert narrowed_scope.base.spec_id == first.spec_id
     assert restored.spec_id == first.spec_id
-    assert _choice(restored) == ("sector_grouping", "explicit", "sector:120+130", _HEALTH_OPTIONS)
+    assert _scope_choice(restored_scope) == (
+        "sector_grouping",
+        "explicit",
+        "sector:120+130",
+        _HEALTH_OPTIONS,
+    )
 
 
 def test_a_switch_replaces_the_entry_on_its_axis():
-    """ "reproductive health aid" binds CRS 130 on an explicit entry of its words. The client
-    posts the scope's entries with that entry replaced by the switch, and the grouping comes
-    back; posting both on the one axis refuses."""
+    """ "reproductive health aid" binds CRS 130 on an explicit entry of its words. The
+    scope's entries with that entry replaced by the switch bring the grouping back; both on
+    the one axis refuse."""
     first = _ask("reproductive health aid")
     scope = first.resolved.scope_choices
     assert scope is not None
@@ -637,18 +644,23 @@ def test_a_switch_replaces_the_entry_on_its_axis():
     assert stated.option_id == "sector:130"
     switch = _switch_entry("sector:120+130", scope.choices[0].id)
 
-    grouped = _resubmit(
+    grouped = _edited(
         scope.base.identity, [e for e in scope.entries if e.axis != "sector"] + [switch]
     )
 
-    assert _purpose(grouped)[0] == list(_HEALTH)
-    assert _choice(grouped) == ("sector_grouping", "explicit", "sector:120+130", _HEALTH_OPTIONS)
-    with pytest.raises(EngineInputError) as refused:
-        _resubmit(scope.base.identity, [*scope.entries, switch])
-    assert refused.value.code == "conflicting_requested_options"
+    assert _purpose(_describe(grouped))[0] == list(_HEALTH)
+    assert _scope_choice(grouped) == (
+        "sector_grouping",
+        "explicit",
+        "sector:120+130",
+        _HEALTH_OPTIONS,
+    )
+    refused = edited_scope(scope.base.identity, [*scope.entries, switch])
+    assert isinstance(refused, Refusal)
+    assert refused.code == "conflicting_requested_options"
 
 
-def test_a_switch_posted_with_no_concept_takes_its_axis_concept_and_carries_only_to_it():
+def test_a_switch_with_no_concept_takes_its_axis_concept_and_carries_only_to_it():
     """A default "health" choice switched to CRS 120 with no concept echoes the entry with
     concept "health", so carried on to an "education aid" part it neither applies nor is
     reported."""
@@ -656,9 +668,7 @@ def test_a_switch_posted_with_no_concept_takes_its_axis_concept_and_carries_only
     scope = first.resolved.scope_choices
     assert scope is not None
 
-    narrowed = _switch(scope.base.identity, "sector:120", scope.choices[0].id)
-    narrowed_scope = narrowed.resolved.scope_choices
-    assert narrowed_scope is not None
+    narrowed_scope = _switch(scope.base.identity, "sector:120", scope.choices[0].id)
     (entry,) = narrowed_scope.entries
     assert (entry.option_id, entry.concept) == ("sector:120", "health")
 

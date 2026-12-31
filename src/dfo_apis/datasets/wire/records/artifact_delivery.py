@@ -48,11 +48,9 @@ FRAME_FILE_KIND = "frame"
 
 
 def artifact_download_path(*, subject_id: str, content_version: str, artifact_digest: str) -> str:
-    """The stable download link of one artefact of a version,
-    `/api/datasets/{subject_id}/{content_version}/files/{artifact_digest}`.
+    """The path that names one artefact of a version in its manifest, by id, version and digest.
 
-    It is root-relative, as the operation poll link and its `Location` header are, so it
-    resolves against whichever host served the manifest. It never expires.
+    No route serves it. `GET /v2/datasets/{id}/versions/{cv}/data` serves a version's files.
     """
     return f"/api/datasets/{subject_id}/{content_version}/files/{artifact_digest}"
 

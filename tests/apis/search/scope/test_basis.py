@@ -1,8 +1,7 @@
 """The measure-basis axis: a part is counted on the basis the declared conventions give its shape
 and window, whatever its words call the measure and whichever menu shape the binder picks;
 an explicit basis wins and elects the dataset that publishes it; the axis's options are the
-bases the part's dataset publishes; and a switch through dataset_resubmit moves the basis and
-back.
+bases the part's dataset publishes; and a switch moves the basis and back.
 
 The parts resolve through the parsed door over a fixture graph holding OECD DAC1's donor
 totals of ODA (gross, net and grant equivalents), DAC2a's ODA receipts (gross and net) and CRS
@@ -35,14 +34,12 @@ from dfo_apis.search.models.parts.warning_codes import (
     ROLE_SCOPE_DEFAULTED,
 )
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
     Operation,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
     ParsedQuantity,
     ResolveRequest,
-    ResubmitIdentityEntry,
     SourceMention,
 )
 from dfo_apis.search.models.response import (
@@ -96,7 +93,7 @@ from dfo_apis.search.scope.axes.basis import (
     with_deflation_basis,
 )
 from dfo_apis.search.scope.edits import apply_binding
-from dfo_apis.search.scope.stored_scope import part_scope_facts, read_stored_scope
+from dfo_apis.search.scope.stored_scope import read_stored_scope
 from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.code_index.model.declarations import DAC1
@@ -107,6 +104,7 @@ from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMe
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine import core as search_core
 from search.engine.assemble import with_scope_choices
+from search.engine.entry.describe import DescribeRequest
 from search.engine.region import candidate_collapse, candidate_grounding, pipeline
 from search.engine.region.result import RegionResult
 from search.engine.region.state import ResolveState
@@ -116,6 +114,7 @@ from tests.apis.search.support._binders import (
     MenuRecordingBinder,
     elected_reply,
 )
+from tests.apis.search.support._described import describe_request, edited_scope, scope_facts
 from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
@@ -1393,8 +1392,8 @@ def _asked(time: str, *, words: tuple[str, ...] = ("aid",)) -> ResolveRequest:
     )
 
 
-def _resubmitted(fresh: Spec) -> ResolveRequest:
-    """`fresh`'s base identity posted back with a switch to the basis it holds."""
+def _switched_request(fresh: Spec) -> DescribeRequest:
+    """The request to describe `fresh`'s base identity switched to the basis it holds."""
     scope = fresh.resolved.scope_choices
     assert scope is not None
     switch = Entry(
@@ -1403,26 +1402,18 @@ def _resubmitted(fresh: Spec) -> ResolveRequest:
         provenance="explicit",
         origin=ChoiceOrigin(choice_id=f"{scope.id}:measure_basis"),
     )
-    return ResolveRequest(
-        input=DatasetResubmitInput(
-            entries=[
-                ResubmitIdentityEntry(
-                    variable_text="aid",
-                    identity=scope.base.identity,
-                    scope_entries=[*scope.entries, switch],
-                )
-            ]
-        )
-    )
+    edited = edited_scope(scope.base.identity, [*scope.entries, switch])
+    assert isinstance(edited, PartScope)
+    return describe_request(edited.compiled.identity)
 
 
 @pytest.mark.parametrize(
-    "door", ["fresh", "resubmit", "candidates", "candidates-merged", "composite"]
+    "door", ["fresh", "described", "candidates", "candidates-merged", "composite"]
 )
 def test_one_answer_states_one_deflation_basis(monkeypatch: pytest.MonkeyPatch, door: str):
     """Every door's answer in constant prices names whose prices deflate it once, in its
     `UnitConversion.deflation_basis`, and its measure-basis labels and byline both read it:
-    a fresh search, a resubmit switching an option, a candidates answer whose rival reads no
+    a fresh search, a describe of a switched option, a candidates answer whose rival reads no
     data in the asked unit (`candidate_collapse`), two such answers a same-shape merge folds
     into one, and the OECD headline composite over 2015 to 2020."""
     # The bound-unit decision reads the coverage's facets in the graph's unit dcids.
@@ -1431,8 +1422,8 @@ def test_one_answer_states_one_deflation_basis(monkeypatch: pytest.MonkeyPatch, 
     match door:
         case "fresh":
             part, unit = fresh, fresh_unit
-        case "resubmit":
-            part, unit = _converted(_resubmitted(fresh.spec), range(2016, 2017))
+        case "described":
+            part, unit = _converted(_switched_request(fresh.spec), range(2016, 2017))
         case "candidates":
             nominated = FixedBinder(elected_reply(0, also_plausible=[1]))
             part, unit = _converted(_asked("2016"), range(2016, 2017), binder=nominated)
@@ -1604,34 +1595,6 @@ def test_a_convention_settled_part_offers_no_basis_sibling_as_an_alternative_mea
         )
 
 
-@pytest.mark.parametrize("cell", ["sector", "donor-only-2016"])
-def test_a_resubmit_without_scope_entries_keeps_the_basis_siblings_as_alternatives(cell: str):
-    """A resubmit posting no scope entries carries no scope choice, so the measures of
-    another basis stay among its alternatives, the one route to them."""
-    row = _CELLS[cell]
-    first = _ask(row.variable, time=row.time, recipient=row.recipient)
-
-    resubmitted = _resolve(
-        ResolveRequest(
-            input=DatasetResubmitInput(
-                entries=[
-                    ResubmitIdentityEntry(
-                        variable_text=row.variable, identity=first.definition.identity
-                    )
-                ]
-            )
-        ),
-        row.variable,
-    )
-
-    assert resubmitted.resolved.scope_choices is None
-    assert any(
-        _served_basis_of(alternative.definition.identity)
-        != (row.basis.measured_property, row.basis.netting)
-        for alternative in resubmitted.resolved.alternative_measures or []
-    )
-
-
 def _served_basis_of(identity: BaseIdentity) -> tuple[str | None, str | None]:
     assert isinstance(identity.shape, IdentityShapeSchema)
     netting = next(
@@ -1645,6 +1608,19 @@ def _served_basis_of(identity: BaseIdentity) -> tuple[str | None, str | None]:
     return identity.shape.measured_property, netting
 
 
+def _switched_scope(identity: BaseIdentity, option_id: str, choice_id: str) -> PartScope:
+    """The scope of `identity` switched to the basis `option_id`."""
+    entry = Entry(
+        axis="measure_basis",
+        option_id=option_id,
+        provenance="explicit",
+        origin=ChoiceOrigin(choice_id=choice_id),
+    )
+    edited = edited_scope(identity, [entry])
+    assert isinstance(edited, PartScope), edited
+    return edited
+
+
 def _switch(
     identity: BaseIdentity,
     option_id: str,
@@ -1652,25 +1628,9 @@ def _switch(
     *,
     members: tuple[str, ...] = _ALL_MEMBERS,
 ) -> Spec:
-    entry = Entry(
-        axis="measure_basis",
-        option_id=option_id,
-        provenance="explicit",
-        origin=ChoiceOrigin(choice_id=choice_id),
-    )
-    return _resolve(
-        ResolveRequest(
-            input=DatasetResubmitInput(
-                entries=[
-                    ResubmitIdentityEntry(
-                        variable_text="aid", identity=identity, scope_entries=[entry]
-                    )
-                ]
-            )
-        ),
-        "aid",
-        members=members,
-    )
+    """The Spec a describe answers for `identity` switched to the basis `option_id`."""
+    edited = _switched_scope(identity, option_id, choice_id)
+    return _resolve(describe_request(edited.compiled.identity), "aid", members=members)
 
 
 @pytest.mark.parametrize(
@@ -1700,9 +1660,12 @@ def test_a_switch_moves_the_basis_and_back_to_the_first_spec_id(
     restored = _switch(scope.base.identity, row.option, choice.id)
 
     assert _served_basis(moved) == switched
-    assert _basis_choice(moved)[:2] == (option, "explicit")
-    assert moved.resolved.scope_choices is not None
-    assert moved.resolved.scope_choices.base.spec_id == first.spec_id
+    assert _basis_choice(moved)[0] == option
+    edited = _switched_scope(scope.base.identity, option, choice.id)
+    (switch,) = (c for c in edited.choices if c.axis == "measure_basis")
+    assert (switch.active, switch.provenance) == (option, "explicit")
+    assert edited.compiled.spec_id == moved.spec_id
+    assert edited.base.spec_id == first.spec_id
     assert restored.spec_id == first.spec_id
 
 
@@ -2023,24 +1986,12 @@ def test_a_part_served_on_grant_equivalents_unelected_binds_what_a_switch_binds(
     convention is gross disbursements, on grant equivalents. The answer reads ODA as flows
     10 and 60, as a switch to grant equivalents does, so gross and back, twice, returns the
     same two spec_ids; its choice states that the convention did not settle the basis, and
-    so does a resubmit of the answer with no entry. A switched answer's choice names the
+    so does a describe of the answer. A switched scope's choice names the
     convention's rule, since its entry settled the basis."""
     first = _ask("health aid", time="2019", recipient=True, members=_CRS_GRANT_EQUIVALENTS)
-    resubmitted = _resolve(
-        ResolveRequest(
-            input=DatasetResubmitInput(
-                entries=[
-                    ResubmitIdentityEntry(
-                        variable_text="aid", identity=first.definition.identity, scope_entries=[]
-                    )
-                ]
-            )
-        ),
-        "aid",
-        members=_CRS_MEMBERS,
-    )
+    described = _resolve(describe_request(first.definition.identity), "aid", members=_CRS_MEMBERS)
     rules = []
-    for spec in (first, resubmitted):
+    for spec in (first, described):
         scope = spec.resolved.scope_choices
         assert scope is not None
         (choice,) = (c for c in scope.choices if c.axis == "measure_basis")
@@ -2054,12 +2005,13 @@ def test_a_part_served_on_grant_equivalents_unelected_binds_what_a_switch_binds(
     ids = []
     identity = first.definition.identity
     for option in ("measure_basis:gross", "measure_basis:grant_equivalent") * 2:
+        edited = _switched_scope(identity, option, choice.id)
+        (switched,) = (c for c in edited.choices if c.axis == "measure_basis")
+        assert switched.rule == "measure_basis_convention"
         spec = _switch(identity, option, choice.id, members=_CRS_MEMBERS)
+        assert spec.spec_id == edited.compiled.spec_id
         ids.append(spec.spec_id)
         identity = spec.definition.identity
-        assert spec.resolved.scope_choices is not None
-        (switched,) = (c for c in spec.resolved.scope_choices.choices if c.axis == "measure_basis")
-        assert switched.rule == "measure_basis_convention"
 
     assert ids[1] == ids[3] == first.spec_id
     assert ids[0] == ids[2] != first.spec_id
@@ -2240,12 +2192,9 @@ def test_an_excluded_source_withholds_the_headline_of_recent_years():
     headline composite, on either side of 2018 as across it."""
     base = _ask("aid", time="2000-2025", recipient=False).resolved.scope_choices
     assert base is not None
-    coverage = search_core.get_coverage_service().snapshot()
     for name, window in _WINDOWS.items():
         cut = base.base.identity.model_copy(update={"requested_window": window})
-        facts = part_scope_facts(
-            cut, coverage, identity_version="spec1", excluded=frozenset({_DAC1})
-        )
+        facts = scope_facts(cut, excluded={_DAC1})
         table = basis_rule(cut, None, facts)
         assert table is not None
         held = table.option(table.held)

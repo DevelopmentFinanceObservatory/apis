@@ -12,7 +12,6 @@ import httpx
 import pytest
 
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
@@ -377,12 +376,6 @@ class TestRawTextRestatementRoundTrip:
         reparsed = offline_resolve(ResolveRequest(input=posted))
         assert reparsed.parts[0].spec.spec_id == raw.parts[0].spec.spec_id
         assert reparsed.parts[0].entity_refs == raw.parts[0].entity_refs
-        DatasetResubmitInput.model_validate(
-            {
-                "kind": "dataset_resubmit",
-                "entries": [{"entry_kind": "parsed", "part": wire["restatement"]}],
-            }
-        )
 
 
 class TestParsedDoorRestatementRoundTrip:

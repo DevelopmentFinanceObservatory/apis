@@ -2,7 +2,7 @@
 
 Extra warnings pass. A code listed under ``warnings_absent`` fails the check when the part
 or the request has it. Reads ``parts[].warnings[].code`` and the request-level
-``diagnostics.warnings[].code``.
+``warnings[].code``.
 """
 
 from __future__ import annotations
@@ -41,12 +41,7 @@ def warnings(
         return unverifiable("warnings are unconfirmed")
     part_at = f"{PartView.path}.warnings[]"
     codes = _codes(answer_view.warnings(part.body, ctx, at=PartView.path), part_at, ctx)
-    if ctx.api_version == 2:
-        codes |= _codes(answer_view.warnings(response, ctx), "warnings[]", ctx)
-    else:
-        codes |= _codes(
-            answer_view.diagnostics_warnings(response, ctx), "diagnostics.warnings[]", ctx
-        )
+    codes |= _codes(answer_view.warnings(response, ctx), "warnings[]", ctx)
     problems = []
     if missing := sorted(set(map(str, required or ())) - codes):
         problems.append(f"warnings missing {missing}")

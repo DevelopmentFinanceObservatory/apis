@@ -59,7 +59,7 @@ The prices:
 
 - A build, rebuild or refresh reserves the build charge (`build`), which the row ceiling
   bounds, while it materialises and stores the canonical frame and statistics
-  (`serve.build_version`). It describes and records the version with nothing, and a
+  (`builds.build`). It describes and publishes the version with nothing, and a
   rendering the call asks for renders from the stored frame as a head hit does.
 - A render from a stored frame reserves `STORED_RENDER_BASE_BYTES` and
   `STORED_RENDER_BYTES_PER_ROW` a recorded row, with `ARROW_FOLD_BYTES_PER_ROW` a row and

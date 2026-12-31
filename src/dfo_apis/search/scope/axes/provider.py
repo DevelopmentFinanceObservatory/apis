@@ -573,8 +573,7 @@ def without_uncounted_inclusive(
     The rule is the one a fresh search reads: the provider table of the identity's
     bilateral line (`provider_rule`) offers the inclusive option, so the providers it names
     can take the imputed share (`inclusive_option`, and on a published total
-    `_published_row`), and none of the composite's tables is excluded (`source_excluded`, an
-    exclusion a resubmit echoes). Where it does not, as for a part naming no provider, or a
+    `_published_row`), and none of the composite's tables is excluded (`source_excluded`). Where it does not, as for a part naming no provider, or a
     provider whose total already counts the multilaterals' outflows, the identity is served its
     bilateral line: the table the composite stacks on (`without_provider_composite`), read
     as a fresh search reads it (`with_bilateral_default`), so DAC2a's total ODA reads the
@@ -692,10 +691,10 @@ def elect_latest_window(identity: BaseIdentity, facts: ScopeFacts) -> BaseIdenti
     """`identity`, served as it reads: a composite a provider option binds asking for the
     latest year is read over the year `inclusive_reach` elects among those its lines cover, a
     one-year range, since its lines can elect different latest years and the Datasets mint
-    refuses such a composite's `latest` window. On `/v2` a composite of one line, as the
+    refuses such a composite's `latest` window. At identity version 2 a composite of one line, as the
     bilateral destinations of DAC2a's total ODA (`BILATERAL_SOURCES`), keeps its `latest`
-    window (`edits.follows_latest_year`), and each build elects its year. The mint `/api`
-    names refuses that window too, so there it is read over the latest year it serves. Any
+    window (`edits.follows_latest_year`), and each build elects its year. At identity version 1
+    the mint refuses that window too, so it is read over the latest year it serves. Any
     other identity, or one whose tables elect no year, is `identity` itself.
 
     A part's base keeps its `latest` window, so an option that removes the composite

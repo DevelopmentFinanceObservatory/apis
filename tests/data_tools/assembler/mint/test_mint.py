@@ -42,7 +42,6 @@ from dfo_data_tools.assembler.testing.frames import (
     malaria_ethiopia_resolved_frame,
     malaria_ethiopia_rows,
 )
-from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 
 
 def _fixed_clock():
@@ -647,8 +646,7 @@ def test_bar_chart_listing_values_refuses_when_two_bars_would_share_a_value(rele
             select={"stat_var": ["dcid:HealthAid", "dcid:EducationAid"]},
         )
 
-    with bound_registry_endpoint("presentation.write"):
-        spec = binding_invalid_spec(excinfo.value)
+    spec = binding_invalid_spec(excinfo.value)
     assert spec.pointer == "/select"
     assert excinfo.value.dimension == "recipient"
     assert [one.ref for one in spec.alternatives] == ["country/KEN", "country/UGA"]
@@ -750,8 +748,7 @@ def test_bar_chart_over_several_periods_refuses_naming_both_next_calls(release):
             select={"stat_var": "dcid:MalariaGrantDisbursements"},
         )
 
-    with bound_registry_endpoint("presentation.write"):
-        spec = binding_invalid_spec(excinfo.value)
+    spec = binding_invalid_spec(excinfo.value)
     assert spec.pointer == "/select"
     assert [(one.ref, one.label) for one in spec.alternatives] == list(_PROVIDERS.items())
     assert "2 periods (2021..2022)" in spec.detail
@@ -787,8 +784,7 @@ def test_bar_chart_refuses_the_default_when_a_value_lacks_the_one_period(
             window=window,
         )
 
-    with bound_registry_endpoint("presentation.write"):
-        spec = binding_invalid_spec(excinfo.value)
+    spec = binding_invalid_spec(excinfo.value)
     observed = [provider for provider in _PROVIDERS if provider not in gaps]
     assert spec.pointer == "/select"
     assert excinfo.value.dimension == "financingProvider"

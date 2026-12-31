@@ -34,10 +34,10 @@ from tests.apis.v2.answer.conftest import schema_errors
 from tests.apis.v2.answer.recorded import (
     FIXTURES,
     RECORDED_DIR,
+    engine_answer,
     exchange_answers,
     projection_coverage,
     restore_base_years,
-    restore_source_identities,
 )
 
 CONTEXT = ProjectionContext(
@@ -49,8 +49,7 @@ RECORDING = bool(os.environ.get("RECORD_V2_ANSWERS"))
 
 
 def _load(body: Any) -> ResolveResponse:
-    response = RESOLVE_RESPONSE_ADAPTER.validate_python(body)
-    restore_source_identities(response)
+    response = RESOLVE_RESPONSE_ADAPTER.validate_python(engine_answer(body))
     restore_base_years(response)
     return response
 
@@ -62,7 +61,7 @@ def _answers() -> dict[str, tuple[Any, list[Any] | None]]:
     for path in sorted(RECORDED_DIR.glob("*.json")):
         for number, body in exchange_answers(path):
             try:
-                RESOLVE_RESPONSE_ADAPTER.validate_python(body)
+                RESOLVE_RESPONSE_ADAPTER.validate_python(engine_answer(body))
             except ValidationError:
                 continue
             found[f"{path.stem}.{number}"] = (body, None)

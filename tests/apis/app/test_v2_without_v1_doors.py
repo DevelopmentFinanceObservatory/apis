@@ -583,11 +583,17 @@ from dfo_apis.app import create_v2_app
 from fastapi.testclient import TestClient
 client = TestClient(create_v2_app())
 paths = client.get('/v2/openapi.json').json()['paths']
-for route in ('/v2/graph/node', '/v2/search/resolve', '/v2/components', '/internal/graph/schema',
-              '/internal/presentation/shares', '/internal/presentation/shares/{id}/slots/{slot}',
-              '/internal/presentation/datasets/{id}/versions/{cv}/download',
-              '/internal/presentation/datasets/{id}/versions/{cv}/files/{digest}'):
+for route in ('/v2/graph/node', '/v2/search/resolve', '/v2/components'):
     assert route in paths, route
+for method, route in (('GET', '/internal/graph/schema'),
+                      ('POST', '/internal/presentation/shares'),
+                      ('GET', '/internal/presentation/shares/shr_a/slots/0'),
+                      ('GET', '/internal/presentation/datasets/spec_a/versions/cv_a/download'),
+                      ('GET', '/internal/presentation/datasets/spec_a/versions/cv_a/files/a')):
+    body = {} if method == 'POST' else None
+    reply = client.request(method, route, json=body)
+    # A route refuses the missing proof, or answers 503 while no lifespan runs. No route is 404.
+    assert reply.status_code in (401, 503), (route, reply.status_code, reply.text)
 os.environ["DFO_WORKER_SURFACE"] = "true"
 worker = create_v2_app()
 assert "/internal/datasets/operations/{operation_id}/run" in worker.openapi()["paths"]

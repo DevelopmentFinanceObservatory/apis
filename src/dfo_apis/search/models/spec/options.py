@@ -174,8 +174,8 @@ class EntityOptions(StrictModel):
     Parallel to SlotOptions, but for a directional *entity* (an observation
     endpoint) rather than a constraint-property value. A role-bearing flow may
     expose either its origin or destination axis here when that axis was left
-    open. The entry's ``role`` is the routing key a client uses to promote a
-    selected candidate into ``identity.entities`` on a dataset_resubmit entry.
+    open. The entry's ``role`` is the ``identity.entities`` key a selected candidate
+    binds.
     """
 
     entity_ref: str | None = Field(

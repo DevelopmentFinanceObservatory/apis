@@ -3,16 +3,14 @@
 A case's ``warnings`` lists codes the answer must include, and its ``warnings_absent``
 codes it must not: an absence is as door-dependent as a presence. The allowlist uses
 ``(code, door)`` because the same warning can depend on model output for one door and on
-request or graph data for another. Tests check emission sites, and the registry check
-confirms each pair is registered for ``search.resolve`` on that door.
+request or graph data for another. Tests check emission sites, and importing the module
+checks each code against ``WARNING_CODES`` and each door against ``CASE_DOORS``.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Iterator
 from typing import get_args
-
-from dfo_spec_kit.registry import load_registry
 
 from dfo_apis.search.models.terms.vocab import EntryPath
 from search.engine.codes import WARNING_CODES
@@ -109,67 +107,10 @@ def check_cases_assertable_warnings(cases: Iterable[Case]) -> list[str]:
     return [violation for case in cases for violation in warning_violations(case)]
 
 
-def _registry_resolve_doors_by_code() -> dict[str, frozenset[str] | None]:
-    """Every door a `search.resolve` mapping in the pinned `spec-kit` registry
-    names for each active code, unioned across every such mapping. `None` means
-    at least one matching mapping named no `doors`, which the
-    registry format treats as applying to every door (the same convention
-    `tests/apis/app/surfaces/test_registry_binding.py`'s `_registered_resolve_warning_doors`
-    reads).
-    """
-    doors_by_code: dict[str, set[str] | None] = {}
-    for entry in load_registry().entries:
-        if entry.lifecycle != "active":
-            continue
-        for mapping in entry.mappings:
-            if mapping.endpoint != "search.resolve":
-                continue
-            existing = doors_by_code.get(entry.code, set())
-            if existing is None or mapping.doors is None:
-                doors_by_code[entry.code] = None
-            else:
-                doors_by_code[entry.code] = existing | set(mapping.doors)
-    return {
-        code: (None if doors is None else frozenset(doors)) for code, doors in doors_by_code.items()
-    }
-
-
-def _pairs_not_registered(
-    pairs: Iterable[tuple[str, str]], doors_by_code: Mapping[str, frozenset[str] | None]
-) -> list[tuple[str, str]]:
-    """Return pairs without an active ``search.resolve`` door registration.
-
-    Codes absent from the map through missing/inactive entries or no resolve mapping
-    are missing for every door. A registered code mapped to None applies to all doors.
-    """
-    missing = []
-    for code, door in sorted(pairs):
-        if code not in doors_by_code:
-            missing.append((code, door))
-            continue
-        doors = doors_by_code[code]
-        if doors is not None and door not in doors:
-            missing.append((code, door))
-    return missing
-
-
-def doors_not_registered() -> list[tuple[str, str]]:
-    """Return allowlisted pairs absent from the pinned search.resolve registry mappings."""
-    return _pairs_not_registered(ASSERTABLE_WARNINGS, _registry_resolve_doors_by_code())
-
-
-# Validate warning codes and doors against their registries at import time.
+# Validate warning codes and doors against the search vocabularies at import time.
 for _code, _door in ASSERTABLE_WARNINGS:
     if _code not in WARNING_CODES:
         raise ValueError(f"ASSERTABLE_WARNINGS names {_code!r}, not in WARNING_CODES")
     if _door not in CASE_DOORS:
         raise ValueError(f"ASSERTABLE_WARNINGS names door {_door!r}, not in CASE_DOORS")
 del _code, _door
-
-_unregistered = doors_not_registered()
-if _unregistered:
-    raise ValueError(
-        "ASSERTABLE_WARNINGS names (code, door) pair(s) the pinned registry does "
-        f"not register on search.resolve for that door: {_unregistered}"
-    )
-del _unregistered

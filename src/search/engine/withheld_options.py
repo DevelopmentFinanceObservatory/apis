@@ -376,7 +376,7 @@ class Picks:
         family holds the edited identity."""
         names: set[str] = set()
         try:
-            # An edit of a version 2 identity is read as one on `/api` too.
+            # An edit of a version 2 identity is read as one whatever the request admits.
             with admitting(2):
                 picked = self._picked[key] if key in self._picked else _identities(edits(key))
                 subjects = frozenset(map(self._subject, picked))

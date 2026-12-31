@@ -4,5 +4,4 @@ set -euo pipefail
 python contract/tools/mirror.py
 python contract/v2/policy.py --check
 python contract/v2/gen_identity_schemas.py --check
-python contract/v2/gen_tool_schemas.py --check
 python contract/v2/strict.py --check

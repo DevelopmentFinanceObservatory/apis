@@ -51,7 +51,7 @@ socket slot, so a `503 capacity_exhausted` charges nothing. It then admits the r
 (`admission.Admission.admit`) as its metered class: `answer` for a question or parts, `read-heavy`
 for a base. Admission takes the per-minute token before the body is parsed. A base adds one to the
 caller's daily `read-heavy` count once its body passes the schema, so a malformed body is not
-counted. It then refuses `skip_cache` from a caller without the Datasets publish principal with `403
+counted. It then refuses `skip_cache` from a caller without the `publish` grant with `403
 forbidden`, and maps the body to the engine's request (`mapped_request`, `400 request_invalid` with
 a pointer for a body the engine's request models refuse). The parts an answer asks are counted in
 the caller's daily `answer` count by the answer's first reservation, in the same statement
@@ -108,7 +108,7 @@ from dfo_apis.v2.answer.request_map import (
     question_text,
     to_resolve_request,
 )
-from dfo_apis.v2.answer.restore import SavedSearch, warn_stale_edits
+from dfo_apis.v2.answer.restore import SavedSearch, warn_dropped_edits
 from dfo_apis.v2.caching import CacheClass
 from dfo_apis.v2.callers import V2Caller, address_caller, publishes, v2_caller
 from dfo_apis.v2.checks import json_body
@@ -184,7 +184,7 @@ async def answer_events(
     store: Callable[[], DatasetStore],
     checks: Callable[[], EditChecks],
     user_agent: str | None = None,
-    saved: SavedSearch | None = None,
+    dropped_edits: Sequence[int] = (),
 ) -> AsyncGenerator[AnswerEvent]:
     """The answer to `body`, a route 4 body that passed the contract's `AnswerRequest`
     schema, mapped to `request` (`mapped_request`), as its events (module docstring). A
@@ -193,6 +193,8 @@ async def answer_events(
     `checks` returns, route 5's. The model calls reserve through `spend`, which counts every
     part of a question or parts body before its event leaves. The run settles the count
     (`_Run`). The engine's end and every stage after it are marked on `record` (`ResolveRecord.mark`).
+    `dropped_edits` are the part indices of a saved link's edits, each of which the answer warns
+    that it dropped (`restore.warn_dropped_edits`).
 
     Raises:
         ProblemError: the failure the buffered response answers with, and the stream's
@@ -222,7 +224,6 @@ async def answer_events(
                 )
         record.mark("project_checked")
         early = None
-        stale: list[int] = []
     else:
         question = body["question"] if "question" in body else question_text(body["parts"])
         context = projection_context(release=release, as_of=as_of, question=question)
@@ -231,9 +232,7 @@ async def answer_events(
         def interpreted(reading: InterpretationEvent, offer: RouteEvent | None) -> None:
             # The parts the read found past those asked reserve before their calls are sent.
             spend.found_parts(len(reading.part_texts))
-            # Only the edited answer describes a restored link.
-            if saved is None:
-                read.read(reading, offer)
+            read.read(reading, offer)
 
         run = asyncio.ensure_future(
             _engine_answer(
@@ -246,7 +245,6 @@ async def answer_events(
                 record=record,
                 named=named,
                 on_interpretation=interpreted,
-                saved=saved,
             )
         )
         try:
@@ -254,7 +252,7 @@ async def answer_events(
             early = read.interpretation.result() if read.interpretation.done() else None
             if early is not None:
                 yield await emit("interpretation", early)
-            projected, stale = await run
+            projected = await run
         finally:
             if not run.done():
                 run.cancel()
@@ -266,8 +264,7 @@ async def answer_events(
     # (`quarantined_named`).
     with request_deadline(budget.hard):
         await _by_deadline(withhold_quarantined(answer, store=definitions), budget.hard)
-    if stale:
-        warn_stale_edits(answer, stale)
+    warn_dropped_edits(answer, dropped_edits)
     record.mark("withhold_quarantined")
     if early is None:
         interpretation: dict[str, Any] = {
@@ -414,14 +411,12 @@ async def _engine_answer(
     record: ResolveRecord,
     named: Named,
     on_interpretation: Callable[[InterpretationEvent, RouteEvent | None], None],
-    saved: SavedSearch | None = None,
-) -> tuple[Projected, list[int]]:
-    """Return the edited answer and the indices of skipped edits after projection,
-    putting every id the projection mints into `named`. The run fills `record`, the request's
-    `resolve` line (`_Run`), and marks the projection on it. The line's request counts and
-    processor time cover the edited run and the readings too (`ResolveRecord.measuring`). The
-    run and the readings share `budget`. The readings stop at its soft deadline and both end at
-    its hard one.
+) -> Projected:
+    """The projected answer to `request`, with every id the projection mints put into `named`.
+    The run fills `record`, the request's `resolve` line (`_Run`), and marks the projection on
+    it. The line's request counts and processor time cover the readings too
+    (`ResolveRecord.measuring`). The run and the readings share `budget`. The readings stop at
+    its soft deadline and both end at its hard one.
     `on_interpretation` gets the engine's reading, and any Studio offer before it, while the
     run goes on (`resolve_async`). The projection starts only before the hard deadline and is
     awaited at most as long as it (`_by_deadline`). The graph reads its edit checks make run
@@ -463,17 +458,6 @@ async def _engine_answer(
             )
             if spend.refusal is not None:
                 raise spend.refusal
-            stale: list[int] = []
-            if saved is not None:
-                # The fresh reading supplies only the edit bases. Project and store the
-                # edited answer once, under the same release, spend and hard deadline.
-                edited, stale = saved.apply(response)
-                if edited is not None:
-                    response = await resolve_async(
-                        edited, identity_version=2, budget=budget, **bound
-                    )
-                    if spend.refusal is not None:
-                        raise spend.refusal
             expanded = await expand_candidates(response, run=run, deadline=budget.soft)
             if spend.refusal is not None:
                 raise spend.refusal
@@ -491,7 +475,7 @@ async def _engine_answer(
             budget.hard,
         )
     record.mark("project_checked")
-    return projected, stale
+    return projected
 
 
 _PHASES = {None: "engine", "engine": "projection"}
@@ -729,10 +713,16 @@ class _Run:
 
 def _line_fields(spend: RequestSpend, record: ResolveRecord) -> dict[str, object]:
     """What the answer adds to its request's `v2_request` line (`mount.RequestLine`), read when
-    the response ends: its model use, its response cache outcome, and on a stream the milliseconds
-    to its first part. A run whose client has left goes on after the line is written."""
+    the response ends: its model use, its response cache outcome, who read the question and with
+    what corrections (`ResolveRecord.reading_fields`), and on a stream the milliseconds to its
+    first part. A run whose client has left goes on after the line is written."""
     sent = next((ms for stage, ms in record.stages if stage == "first_part_sent"), None)
-    return {**spend.log_fields(), "cache": record.cache, "first_part_ms": sent}
+    return {
+        **spend.log_fields(),
+        **record.reading_fields(),
+        "cache": record.cache,
+        "first_part_ms": sent,
+    }
 
 
 class _Slot:
@@ -1063,7 +1053,7 @@ def answer_router(
         record: ResolveRecord,
         definitions: DatasetStore,
         user_agent: str | None,
-        saved: SavedSearch | None,
+        dropped_edits: Sequence[int],
     ) -> AsyncGenerator[AnswerEvent]:
         async with bound_search_deps(cell) as deps:
             release = services.release_id()
@@ -1080,7 +1070,7 @@ def answer_router(
                 store=store,
                 checks=checks,
                 user_agent=user_agent,
-                saved=saved,
+                dropped_edits=dropped_edits,
             )
             async with aclosing(events):
                 async for event in events:
@@ -1155,7 +1145,10 @@ def answer_router(
             )
             record = ResolveRecord()
             request.state.answer_fields = functools.partial(_line_fields, spend, record)
-            events = bound_events(checked, mapped, spend, record, definitions, user_agent, saved)
+            dropped_edits = [edit.part for edit in saved.edits] if saved else []
+            events = bound_events(
+                checked, mapped, spend, record, definitions, user_agent, dropped_edits
+            )
             with admitting_as(answer_seat.caller):
                 run = _Run(
                     events,

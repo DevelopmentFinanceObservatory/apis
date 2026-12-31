@@ -1,11 +1,8 @@
-"""Every refusal a door declares for a code registry endpoint renders, through the surface's
-classifier with that endpoint bound, at the one status the registry gives its code.
-"""
+"""The retry mode each Presentation refusal states, and the refusals that carry a log line."""
 
 from __future__ import annotations
 
 import pytest
-from fastapi import APIRouter
 
 from dfo_apis.presentation.app import presentation_surface
 from dfo_apis.presentation.wire import refusals
@@ -14,109 +11,16 @@ from dfo_apis.presentation.wire.codes import (
     PRESENTATION_SERVED_CODES,
     SHARE_CODE_CATALOGUE,
 )
-from dfo_apis.presentation.wire.drawing_refusal import classify_components_exception
-from dfo_apis.presentation.wire.refusals import frame_unavailable_spec, retry_mode, retry_mode_codes
-from dfo_apis.presentation.wire.routes import SHARES_ENDPOINT
-from dfo_data_tools.assembler.core.errors import WriteRefused
+from dfo_apis.presentation.wire.refusals import (
+    SHARE_STATUSES,
+    frame_unavailable_spec,
+    retry_mode,
+    retry_mode_codes,
+)
 from dfo_data_tools.assembler.core.ports import FrameUnavailable, FrameUnavailableReason
 from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry
 from dfo_data_tools.platform.web import refusal as platform_refusal
-from dfo_data_tools.platform.web.doors import (
-    DoorContribution,
-    check_endpoint_exemplars,
-)
-from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 from dfo_data_tools.platform.wire.problem import Alternative, ProblemSpec
-from tests.code_registry import (
-    registered_endpoints,
-    registered_status_codes,
-)
-
-
-def _write_refused() -> WriteRefused:
-    return WriteRefused(subject_kind="component", subject_id="c", detail="d", fix="f")
-
-
-def test_a_refusal_its_endpoint_leaves_unmapped_fails_at_startup():
-    door = DoorContribution(
-        router=APIRouter(),
-        classify=lambda _exc: None,
-        registry_endpoints={("GET", "/exemplar"): SHARES_ENDPOINT},
-        endpoint_exemplars={SHARES_ENDPOINT: (_write_refused(),)},
-    )
-
-    with pytest.raises(LookupError, match=SHARES_ENDPOINT):
-        check_endpoint_exemplars((door,), classify_components_exception)
-
-
-@pytest.mark.parametrize(
-    ("door", "rule"),
-    [
-        pytest.param(
-            DoorContribution(
-                router=APIRouter(),
-                classify=classify_components_exception,
-                registry_endpoints={("GET", "/exemplar"): SHARES_ENDPOINT},
-                endpoint_exemplars={SHARES_ENDPOINT: (ValueError("exemplar"),)},
-            ),
-            "nothing classifies",
-            id="an-exemplar-nothing-classifies",
-        ),
-        pytest.param(
-            DoorContribution(
-                router=APIRouter(),
-                classify=classify_components_exception,
-                registry_endpoints={("GET", "/exemplar"): SHARES_ENDPOINT},
-                endpoint_exemplars={SHARES_ENDPOINT: ()},
-            ),
-            "declares no exemplars",
-            id="an-empty-exemplar-tuple",
-        ),
-        pytest.param(
-            DoorContribution(
-                router=APIRouter(),
-                classify=classify_components_exception,
-                exception_exemplars=(_write_refused(),),
-            ),
-            "keeps exception_exemplars",
-            id="exemplars-tied-to-no-endpoint",
-        ),
-        pytest.param(
-            DoorContribution(
-                router=APIRouter(),
-                classify=classify_components_exception,
-                registry_endpoints={("GET", "/exemplar"): SHARES_ENDPOINT},
-            ),
-            "declares exemplars",
-            id="an-endpoint-without-exemplars",
-        ),
-        pytest.param(
-            DoorContribution(
-                router=APIRouter(),
-                classify=classify_components_exception,
-                endpoint_exemplars={SHARES_ENDPOINT: (_write_refused(),)},
-            ),
-            "declares exemplars",
-            id="exemplars-for-an-unbound-endpoint",
-        ),
-        pytest.param(
-            DoorContribution(
-                router=APIRouter(),
-                classify=classify_components_exception,
-                exception_types=(WriteRefused, ValueError),
-                registry_endpoints={("GET", "/exemplar"): SHARES_ENDPOINT},
-                endpoint_exemplars={SHARES_ENDPOINT: (_write_refused(),)},
-            ),
-            "has no exemplar",
-            id="a-declared-type-without-an-exemplar",
-        ),
-    ],
-)
-def test_a_door_that_breaks_the_exemplar_contract_fails_at_startup(
-    door: DoorContribution, rule: str
-):
-    with pytest.raises(LookupError, match=rule):
-        check_endpoint_exemplars((door,), door.classify)
 
 
 @pytest.mark.parametrize(
@@ -133,8 +37,7 @@ def test_a_door_that_breaks_the_exemplar_contract_fails_at_startup(
 def test_a_frame_refusal_that_names_a_server_fault_carries_a_log_line(
     reason: FrameUnavailableReason, logged: bool
 ):
-    with bound_registry_endpoint("presentation.shares"):
-        spec = frame_unavailable_spec(FrameUnavailable(reason=reason, detail="exemplar"))
+    spec = frame_unavailable_spec(FrameUnavailable(reason=reason, detail="exemplar"))
 
     assert (spec.log is not None) is logged
 
@@ -266,15 +169,10 @@ def test_every_code_the_surface_answers_states_a_mode_of_its_own(
     release_registry: FakeReleaseRegistry,
 ):
     """Each code a Presentation refusal can carry is named by `retry_mode`'s tables: the codes
-    the registry maps on a presentation endpoint, the surface's own catalogue, the shares
-    door's codes, and the platform's default refusals. None falls to a default."""
+    of `SHARE_STATUSES`, the surface's own catalogue, the shares catalogue, and the platform's default refusals. None falls to a default."""
     surface = presentation_surface(release_registry=release_registry)
     answered = (
-        {
-            code
-            for endpoint in registered_endpoints("presentation.")
-            for code, _status in registered_status_codes(endpoint)
-        }
+        set(SHARE_STATUSES)
         | set(surface.codes)
         | set(SHARE_CODE_CATALOGUE)
         | set(PRESENTATION_SERVED_CODES)

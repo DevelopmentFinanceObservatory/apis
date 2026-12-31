@@ -21,12 +21,14 @@ from dfo_apis.datasets.wire.records.artifact_delivery import artifact_content_di
 from dfo_apis.presentation.components.mapping import card_answers
 from dfo_apis.presentation.shares import operations as shares
 from dfo_apis.presentation.shares.models import CreateAnswerShareBody
+from dfo_apis.presentation.shares.search_parts import DatasetNotCarriedOver
 from dfo_apis.presentation.shares.slots import HISTORY_PAGE_DEFAULT, HISTORY_PAGE_MAX, SlotFormat
 from dfo_apis.presentation.store.shares import ShareNotFound
 from dfo_apis.presentation.wire.headers import WRITE_TOKEN_HEADER
 from dfo_apis.presentation.wire.path_params import PathParamInvalid
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.v2.components import saved_drawing
+from dfo_apis.v2.known import not_carried_over
 from dfo_apis.v2.limits.ledger import READ_HEAVY_CLASS
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
@@ -55,6 +57,11 @@ class Download(Pin):
     bundle: bool = False
 
 
+_REDRAW_REFUSALS = frozenset({"binding_invalid", "constraint_violation", "resource_exhausted"})
+"""Refusals of a stored chart that this release can no longer draw. No share operation of the
+contract lists them, so the answer is `request_invalid` with the code as its cause."""
+
+
 @contextmanager
 def _operation(request: Request, runtime: DatasetsRuntime):
     try:
@@ -65,6 +72,8 @@ def _operation(request: Request, runtime: DatasetsRuntime):
     except ShareNotFound:
         # A missing route or slot cannot prove that the owner can discard the write token.
         raise ProblemError("not_found", cause="share_not_found") from None
+    except DatasetNotCarriedOver as exc:
+        raise not_carried_over(exc.dataset_id) from None
     except CallerUnresolved:
         raise ProblemError("service_unavailable") from None
     except PathParamInvalid as exc:
@@ -80,6 +89,8 @@ def _operation(request: Request, runtime: DatasetsRuntime):
             code = "forbidden"
         elif code == "frame_expired":
             code = "version_expired"
+        elif code in _REDRAW_REFUSALS:
+            code = "request_invalid"
         elif code not in code_rules():
             if failure.retryable:
                 code = "service_unavailable"

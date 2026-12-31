@@ -6,6 +6,10 @@ from pathlib import Path
 
 import pytest
 
+from dfo_apis.search.models.request import ResolveRequest
+from dfo_data_tools.platform.telemetry.request_metrics import RequestMetrics, current_metrics
+from search.engine.core import ResolveRecord, note_metrics
+
 _SQL = (Path(__file__).parents[2] / "scripts/step_one_weekly.sql").read_text()
 
 
@@ -34,3 +38,16 @@ def test_stream_outcome(status, answered, problem, timed_out, failed):
     assert row == (failed,)
     assert "COUNTIF(failed) AS errors" in _SQL
     assert "APPROX_QUANTILES(IF(failed, NULL, wall_ms)" in _SQL
+
+
+def test_the_sample_is_the_lines_search_put_its_fields_on():
+    """`note_metrics` writes `answered` for every question Search ran, answered or not."""
+    metrics = RequestMetrics()
+    token = current_metrics.set(metrics)
+    request = ResolveRequest.model_validate({"input": {"kind": "raw_text", "query": "q"}})
+    try:
+        note_metrics(request, ResolveRecord())
+    finally:
+        current_metrics.reset(token)
+    assert metrics.fields["answered"] is False
+    assert "JSON_VALUE(json_payload.search.answered) IS NOT NULL" in _SQL

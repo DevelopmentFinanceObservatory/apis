@@ -4,10 +4,15 @@ A calling service sends a Google ID token in `x-dfo-service-token`, and nothing 
 names a first-party caller. `DATASETS_SERVICE_TOKEN_AUDIENCE` is the audience the token has to be
 for, and `DATASETS_PRINCIPAL_ACCOUNTS` lists the accounts that hold each grant:
 
-- `publish` opens `/v2`'s first-party search routes and answer options. `ai` holds it.
-- `pin` opens no route of its own. Like every grant, it makes its holder a first-party caller.
-- `refresh` opens the first-party reads and drawings. The website and `ai` both hold it.
-- `verify` opens the replay of a stored version.
+- `publish` opens the planner's scope reader, `POST /internal/search/stated-scope`, and the
+  first-party answer options of `POST /v2/search/resolve`, such as `skip_cache`. `ai` holds it.
+- `pin` opens no route of its own. Like every grant but `records`, it makes its holder a
+  first-party caller.
+- `refresh` opens the first-party operations under `/internal/presentation`, `/internal/graph` and
+  `/internal/search`, save the scope reader. The website and `ai` both hold it.
+- `verify` opens the check of a stored calculation, `POST
+  /internal/datasets/records/{id}/versions/{cv}/verify`, and the component sample. The replay
+  probe holds it.
 - `records` opens the record readers alone (`Principals.resolve` with `record_reads`).
 - `component_accounts` opens the website's account operations.
 
@@ -29,7 +34,7 @@ from fastapi import Request, Response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from dfo_apis.datasets.admission.oidc import LiveOidcVerifier, OidcRejected, OidcUnavailable
-from dfo_apis.datasets.runtime.config import Grant, PrincipalSettings
+from dfo_apis.datasets.runtime.config import SERVICE_ACCOUNT_EMAIL, Grant, PrincipalSettings
 from dfo_data_tools.platform.web.json_body import CheckedBodyRoute
 from dfo_data_tools.platform.web.version import PLATFORM_CAPABILITY_VERSION
 from dfo_data_tools.platform.wire.caller import SERVICE_ACCOUNT_LOG_FIELDS
@@ -38,7 +43,6 @@ from dfo_data_tools.platform.wire.problem import BACKPRESSURE_HEADERS, Envelope
 
 SERVICE_TOKEN_HEADER = "x-dfo-service-token"
 _COMPACT_JWT = re.compile(r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){2}")
-_SERVICE_ACCOUNT_EMAIL = re.compile(r"[a-z0-9._-]+@[a-z0-9.-]+\.gserviceaccount\.com")
 _MAX_SERVICE_TOKEN = 16_384
 _VERIFIER = LiveOidcVerifier()
 _VERIFICATION_THREADS = 4
@@ -153,7 +157,7 @@ class Principals:
             return _ServiceAccount(present=True, unavailable=True)
         except OidcRejected:
             return _ServiceAccount(present=True)
-        if not _SERVICE_ACCOUNT_EMAIL.fullmatch(email):
+        if not SERVICE_ACCOUNT_EMAIL.fullmatch(email):
             return _ServiceAccount(present=True)
         return _ServiceAccount(present=True, email=email)
 

@@ -193,13 +193,6 @@ def _set_action(code: str, **fields: Any) -> Callable[[Any], None]:
     return change
 
 
-def _retire(code: str) -> Callable[[Any], None]:
-    def change(doc: Any) -> None:
-        next(e for e in doc["entries"] if e["code"] == code)["lifecycle"] = "retired"
-
-    return change
-
-
 _SAVED = "saved-files/saved-answer-party-totals-left-out.json"
 
 
@@ -250,14 +243,15 @@ def _served_order_after_reading_columns(holder: Any) -> None:
         ("actions.json", _drop_action("dataset_unknown"), "'dataset_unknown' has no row"),
         (
             "actions.json",
-            _add_action({"code": "spec_not_found", "action": "check_id"}),
-            "outside the active refusals",
+            _add_action({"code": "tool_not_found", "action": "check_id"}),
+            "outside the refusals",
         ),
         ("actions.json", _drop_action("timed_out"), "'timed_out' has no row"),
+        ("actions.json", _drop_action("out_of_scope"), "'out_of_scope' has no row"),
         (
             "actions.json",
             _add_action({"code": "alternates_unevaluated", "action": "report"}),
-            "outside the active refusals",
+            "outside the refusals",
         ),
         (
             "actions.json",
@@ -427,8 +421,8 @@ def _served_order_after_reading_columns(holder: Any) -> None:
         ),
         (
             "proxy-codes.json",
-            _add_action({"code": "spec_not_found", "status": 404, "condition": "x"}),
-            "'spec_not_found' is also a code in registries/codes.json",
+            _add_action({"code": "dataset_unknown", "status": 404, "condition": "x"}),
+            "'dataset_unknown' is also a code in registries/codes.json",
         ),
         (
             "proxy-codes.json",
@@ -668,6 +662,7 @@ def _served_order_after_reading_columns(holder: Any) -> None:
         "action-row-missing",
         "action-row-for-a-code-no-v2-reply-carries",
         "action-row-no-data-reason-missing",
+        "action-row-answer-refusal-missing",
         "action-row-for-a-warning",
         "action-row-for-an-unknown-code",
         "actions-unsorted",
@@ -805,12 +800,6 @@ def test_a_missing_rule_table_is_reported(package_dir: Path, rule: str) -> None:
     assert any(
         problem.startswith(f"rules/{rule}.json: missing") for problem in validator.validate()
     )
-
-
-def test_a_retired_code_with_a_row_is_reported(package_dir: Path) -> None:
-    _edit(validator.REGISTRY_PATH, _retire("dataset_unknown"))
-    problems = validator.validate()
-    assert any("'dataset_unknown' is retired refusal" in p for p in problems), problems
 
 
 def test_a_route_with_a_literal_segment_wins_over_a_parameter() -> None:

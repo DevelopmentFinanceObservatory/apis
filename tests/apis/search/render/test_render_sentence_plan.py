@@ -106,7 +106,7 @@ def test_sentence_plan_no_how_slot_declared_emits_no_token():
 
 
 def test_sentence_plan_open_axis_fact_varying_renders_empty_placeholder():
-    """A varying open axis stays empty while retaining its binding reference (C89)."""
+    """A varying open axis stays empty while retaining its binding reference."""
     spec = _spec(
         slots=[_what_slot("ODA Grants"), _unbound_how_slot()],
         open_axis_facts=[

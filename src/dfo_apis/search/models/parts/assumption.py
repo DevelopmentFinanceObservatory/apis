@@ -7,8 +7,7 @@ from pydantic import Field
 from dfo_apis.search.models.terms.base import StrictModel
 from dfo_apis.search.models.terms.vocab import AssumptionKind
 
-# The model is also the request type of `ResubmitIdentityEntry.assumptions`, so its strings
-# include the identity's bounds: a value dcid is an identity string (1,024 code points).
+# A string is bounded as the identity's is: a value dcid is an identity string (1,024 code points).
 _MAX_REF_CHARS = 1024
 # A declared default fixes one code (`DeclaredDefault.code`, `ShapeSlotDefault.value_dcid`), and
 # a name correction reads one entity.
@@ -29,8 +28,7 @@ class Assumption(StrictModel):
     in `text` and for code in `kind`, `binding_ref` and `refs`.
 
     Assumptions live on the part (`_PartBase.assumptions`), and a candidates part holds
-    each shown reading's own list as well (`CandidatesPart.reading_assumptions`), the one
-    a client echoes on a dataset_resubmit after picking that reading. The sentence that
+    each shown reading's list as well (`CandidatesPart.reading_assumptions`). The sentence that
     carries the part closes with them as one clause: "Assumed: official development
     assistance; every provider."
     """
@@ -77,9 +75,7 @@ class Assumption(StrictModel):
             "the value dcid a declared default bound its slot to, as the slot's "
             "trace.slot_filters[].refs list it (['CRSTypeOfFlow10'] for official "
             "development assistance), or the entity dcid a corrected name reads "
-            "(['country/DEU']). An open role and the place scope carry []. A "
-            "dataset_resubmit echo matches a declared default to its slot, and a "
-            "corrected name to its role's entity, by these values"
+            "(['country/DEU']). An open role and the place scope carry []"
         ),
     )
     asked: str | None = Field(
@@ -88,7 +84,6 @@ class Assumption(StrictModel):
         max_length=MAX_ASSUMPTION_TEXT_CHARS,
         description=(
             "the words the request typed for a corrected name ('Germny'), which `text` "
-            "quotes; absent on every other kind. A dataset_resubmit echo restates a "
-            "corrected name with these words, and drops one that carries none"
+            "quotes; absent on every other kind"
         ),
     )

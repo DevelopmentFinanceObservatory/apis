@@ -6,7 +6,7 @@ from dfo_apis.search.models.spec.scope import OptionId, ScopeAxis, TextOrigin
 from dfo_apis.search.models.terms.base import StrictModel
 
 # StatedScopeRequest/StatedScopeResponse: the stated-scope door
-# (POST /api/search/stated-scope)
+# (POST /internal/search/stated-scope)
 
 # The count cap is a local literal, as for the parsed door, so importing dfo_apis.search.models does not need any
 # engine. A test checks it against `dfo_apis.search.runtime.config.SEARCH_MAX_STATED_SCOPE_TEXTS`. The

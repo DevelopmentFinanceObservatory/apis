@@ -51,7 +51,6 @@ from dfo_apis.search.models.spec.scope import (
 from dfo_apis.search.models.terms.vocab import (
     ScopeAxis,
 )
-from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope import rules as scope_rules
 from dfo_apis.search.scope.build import build_part_scope
 from dfo_apis.search.scope.compile import HeldEntry, Refusal, RefusalCode
@@ -63,7 +62,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
     role_key_axis,
 )
-from dfo_data_tools.platform.wire.problem import Alternative, Cause
 from search.scope.side import side_rule, summed_members
 
 SIDE_RULES: Mapping[ScopeAxis, AxisRule] = {
@@ -392,18 +390,4 @@ def _labelled(table: AxisTable, options: Sequence[str]) -> tuple[tuple[str, str]
         (option_id, option.label)
         for option_id in options
         if (option := table.option(option_id)) is not None
-    )
-
-
-def whole_error(refusal: WholeRefusal, *, pointer: str) -> EngineInputError:
-    """`refusal` as a 422 at `pointer`, its cause in the `cause` extension, with its
-    alternatives."""
-    alternatives = [Alternative(ref=ref, label=label) for ref, label in refusal.alternatives]
-    return EngineInputError(
-        f"The whole of this part cannot be derived: {refusal.cause}.",
-        code=refusal.code,
-        status=422,
-        pointer=pointer,
-        alternatives=alternatives or None,
-        cause=Cause(code=refusal.cause),
     )

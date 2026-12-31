@@ -33,7 +33,7 @@ source-index entry (`entry_ref`), null where the entry's graph states none.
 `facets` is empty for every provenance, since the coverage index covers DFO observation groups alone.
 
 `terms` lists every node the patterns and constraint values name, with the types the
-variables' arcs to it include and the label `GET /api/graph/node/{dcid}` gives it, the
+variables' arcs to it include and the label the node's own read gives it, the
 `dfo_data_tools.datacommons.graph.wire.arcs.display_name` of its names (`_term_label`): a node in the catalogue uses its
 `name` arcs, a node an arc of the arc tables names reads `Catalogue.arc_label`, and any other
 node, such as a UN observation group, uses the names the variables' arcs include. A name equal to the dcid
@@ -221,7 +221,7 @@ def _named_refs(usage: ProvenanceUsage) -> Iterable[str | None]:
 
 
 def _term_label(catalogue: CatalogueSnapshot, ref: str, arc_names: Iterable[str]) -> str | None:
-    """`ref`'s `display_name`, as `GET /api/graph/node/{dcid}` labels it: from its `name`
+    """`ref`'s `display_name`, as a node read labels it: from its `name`
     arcs where the catalogue has the node, from `arc_label` where an arc of the arc tables
     names it, and from `arc_names`, the names the variables' arcs to it include, otherwise.
     `arc_label` is `GraphClient.node_label`'s answer, `label_or_self_name`, so its self-name

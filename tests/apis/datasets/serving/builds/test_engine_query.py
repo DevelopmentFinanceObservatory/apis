@@ -33,7 +33,7 @@ from dfo_data_tools.indexes.code_index.model.declarations import CRS, CRS_INCLUS
 from dfo_data_tools.materialise.facets.candidates import ElectedDataset
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
-from search.engine.region import resubmit_request
+from search.engine.region import definition_request
 
 _CONTRACT = Path(__file__).resolve().parents[5] / "contract"
 _TAXONOMY = runtime.Taxonomy.model_validate_json(
@@ -202,7 +202,7 @@ def test_a_graph_read_member_reads_only_facets_of_the_stated_family():
 def test_the_describe_scope_and_the_build_admit_a_member_provenance_the_release_adds():
     """A member provenance the bound release's code index lists under the family's dataset,
     which the taxonomy's `Family.members` predates: the describe's and the options' catalogue
-    scope (`resubmit_request.plan_scoped_reads`) and the build's facet filter
+    scope (`definition_request.plan_scoped_reads`) and the build's facet filter
     (`scope_to_family`) both admit it, so an entity offered through it builds with data."""
     later = "member/testFlowLater"
     index = SimpleNamespace(
@@ -217,11 +217,11 @@ def test_the_describe_scope_and_the_build_admit_a_member_provenance_the_release_
 
     with (
         patch.object(definition_plan_module, "get_index", return_value=index),
-        patch.object(resubmit_request, "get_index", return_value=index),
-        patch.object(resubmit_request, "scoped_reads", side_effect=recorded),
+        patch.object(definition_request, "get_index", return_value=index),
+        patch.object(definition_request, "scoped_reads", side_effect=recorded),
     ):
         plan = definition_plan_module.definition_plan(stored.identity)
-        with resubmit_request.plan_scoped_reads(plan):
+        with definition_request.plan_scoped_reads(plan):
             pass
         (scoped,) = scope_to_family(stored, [_request(None)])
         assert scoped.candidate_filter is not None

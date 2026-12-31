@@ -20,6 +20,7 @@ from dfo_apis.search.runtime.errors import RoleEntityUnplaced
 
 if TYPE_CHECKING:
     from dfo_apis.search.retrieval.materialise.results import Materialised
+    from search.engine.region.place_context import PlaceContext
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +79,21 @@ def scope_axis_dcids(
     if mat_result.discovered_scope is not None and mat_result.discovered_scope.axis == "origin":
         return None, member_dcids
     return member_dcids, None
+
+
+def answer_observation_entities(
+    shape: ShapeDraft, mat_result: Materialised, place: PlaceContext
+) -> tuple[dict[str, list[str]], Warning | None]:
+    """The entities the observations of `mat_result`, an answer over `shape` read at `place`,
+    bind by role, discovered members on their flow axis (`scope_axis_dcids`), with the warning
+    their derivation raises (`_observation_entities`)."""
+    destination_dcids, origin_dcids = scope_axis_dcids(mat_result, place.probe_places)
+    return _observation_entities(
+        shape,
+        destination_dcids=destination_dcids,
+        destination_dcid=place.roles.obs_destination_dcid,
+        origin_dcids=origin_dcids or place.roles.origin_dcids,
+    )
 
 
 def open_role_axis(

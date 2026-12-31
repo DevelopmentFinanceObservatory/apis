@@ -83,18 +83,16 @@ _PASSED_ON = {
     # A wrapper's own `code` parameter: its callers are sites above.
     ("search/engine/assemble.py", "code"),
     ("search/engine/region/phase_shared.py", "code"),
-    ("search/engine/region/promote_materialise.py", "code"),
+    ("search/engine/region/definition_materialise.py", "code"),
     # An `Unsupported` an earlier site built.
     ("search/engine/conjoin.py", "region.unsupported.code"),
     # An `UnsupportedDraft`, then the `UnsupportedMaterialise` built from it.
     ("search/engine/region/materialise_step.py", "mat_result.code"),
     ("search/engine/region/phase_answer.py", "mat_result.code"),
     ("search/engine/region/phase_place_materialise.py", "outcome.code"),
-    ("search/engine/region/promote_materialise.py", "outcome.code"),
+    ("search/engine/region/definition_materialise.py", "outcome.code"),
     # `UnitRequestUnsupported.code`, a `Literal` checked below.
     ("search/engine/region/phase_place_materialise.py", "unit_outcome.code"),
-    # A version 1 resubmit placeholder's posted code, which route 4 never sends.
-    ("search/engine/entry/dataset_resubmit.py", "entry.code"),
 }
 """The code arguments that pass on a code some other site states, by file and expression."""
 

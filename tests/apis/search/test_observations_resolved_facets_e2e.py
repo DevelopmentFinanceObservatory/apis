@@ -5,13 +5,7 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
     ResolveOptions,
-    ResolveRequest,
-    ResubmitIdentityEntry,
-)
-from dfo_apis.search.models.terms.identity import (
-    BaseIdentity,
 )
 from search.engine.core import resolve_async
 from tests.apis.search.support._base_identity import (
@@ -19,6 +13,7 @@ from tests.apis.search.support._base_identity import (
     make_identity,
     subject_entity,
 )
+from tests.apis.search.support._described import describe_request
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
     materialise_double_from_obs,
@@ -78,42 +73,16 @@ def _person_eth_materialise_double():
     return materialise_double_from_obs(_PERSON_ETH_OBS)
 
 
-def _person_eth_resubmit_input(facets: dict | None = None) -> dict:
-    """Builds an Ethiopia resubmit entry with four measurement-method facets."""
-    entities = [subject_entity("country/ETH", "Ethiopia")]
-    explicit_facets = None
-    if facets is not None:
-        explicit_facets = BaseIdentity.model_validate(
-            {
-                "shape": PERSON_COUNT_SHAPE,
-                "slots": [],
-                "entities": {},
-                "requested_window": {"kind": "all"},
-                "facets": facets,
-            }
-        ).facets
-    result = {
-        "entry_kind": "identity",
-        "variable_text": "population of Ethiopia",
-        "identity": make_identity(
-            PERSON_COUNT_SHAPE,
-            entities=entities,
-            explicit_facets=explicit_facets,
-        ).model_dump(mode="json"),
-    }
-    return result
-
-
 def test_preview_enabled_buffered_definite_populates_resolved_facets_with_fallback_basis():
-    """An unbound resubmit aggregates fallback facets from its series data."""
+    """A describe with no facet bound aggregates fallback facets from its series data."""
     materialise_graph, materialise_sdmx = _person_eth_materialise_double()
     result = run_pinned(
         resolve_async(
-            ResolveRequest(
-                input=DatasetResubmitInput(
-                    entries=[ResubmitIdentityEntry(**_person_eth_resubmit_input())]
+            describe_request(
+                make_identity(
+                    PERSON_COUNT_SHAPE, entities=[subject_entity("country/ETH", "Ethiopia")]
                 ),
-                response_options=ResolveOptions(include_observations=True),
+                ResolveOptions(include_observations=True),
             ),
             identity_version="spec1",
             graph=FakeGraph(),

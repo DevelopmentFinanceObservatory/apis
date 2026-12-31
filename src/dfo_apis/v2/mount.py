@@ -1,10 +1,10 @@
 """Mount the `/v2` route groups on the composed app.
 
 `/v2` is a separate FastAPI app with the `/v2` problem handlers (`dfo_apis.v2.problems`), so a
-`/v2` failure answers with a `/v2` problem and never with v1's envelope. `mount_v2` routes
+`/v2` failure answers with a `/v2` problem. `mount_v2` routes
 every HTTP request whose path is `/v2` or under it to that app from the innermost layer of the
 composed app's middleware, so the platform's outer layers (the build commit in `x-dfo-commit`,
-HSTS, CORS, compression and the request log) run on `/v2` as they do on v1, and enters the
+HSTS, CORS, compression and the request log) run on `/v2`, and enters the
 `/v2` app's lifespan inside the composed app's. An old dataset id the id map has answers its
 `308` (`known.install_moved_handler`).
 
@@ -331,8 +331,8 @@ def build_v2_app(
     `api_keys` verifies the API key sent with a request (`api_keys.VerifyApiKey`). Omitted, it is
     the one the environment configures, and with none configured every key is refused.
 
-    Route 2 serves the packaged document cut to the method and path pairs of the routes the app
-    includes (`contract.served_openapi_bytes`), computed once as the app is built.
+    Route 2 serves the packaged document cut to the method and path pairs of the public routes
+    the app includes (`contract.served_openapi_bytes`), computed once as the app is built.
     """
     serves_graph = RouteGroup.GRAPH in groups
     if serves_graph and graph_deps is None:
@@ -496,9 +496,18 @@ def build_v2_app(
         )
         include_routes(
             app,
-            account_router(presentation=presentation, datasets=cell.get),
+            account_router(
+                presentation=presentation,
+                datasets=cell.get,
+                principals=operation_deps.principals,
+            ),
         )
-        include_routes(app, component_sample_router(presentation=presentation, datasets=cell.get))
+        include_routes(
+            app,
+            component_sample_router(
+                presentation=presentation, principals=operation_deps.principals
+            ),
+        )
         include_routes(
             app,
             components_router(

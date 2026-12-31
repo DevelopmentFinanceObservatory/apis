@@ -1,4 +1,4 @@
-"""Compose the Graph API's routes, dependencies, and error classifiers into one surface.
+"""Compose the Graph surface, whose lifespan loads what the Graph routes read.
 
 The lifespan acquires the graph generation first, then builds one shared graph
 reader keyed on it, which routes `undata/` dcids to the UN System Data Commons
@@ -10,50 +10,35 @@ Search and Datasets share when mounted beside it and naming the same roots.
 Beside it sit the caches of the national currencies and node facts a variable's
 availability reads, whose flights run on the DCP-read executor, and a small
 executor for the drivers that read node facts in chunks after a request answers.
-It publishes the shared resolver's membership policy, which the node, resolve
-and members doors classify groups and regions by. Surface
+It publishes the shared resolver's membership policy, which node, resolve
+and members reads classify groups and regions by. Surface
 construction loads the origin catalogue, so a missing or unloadable
 `ORIGIN_CATALOGUE_URI` fails startup, and each request binds its loaded
 snapshot. Resolve confirmation and region reads, node reads, and
 source-document reads share them. Each request also binds the release service's served
 release, so an unset `GRAPH_RELEASE_URI` or an unreadable release fails startup. Resolvekit
-matching uses its single-worker executor. The sources door reads currency and granularity
+matching uses its single-worker executor. Source documentation reads currency and granularity
 from the bound release's coverage.
 
-Routes: `GET /healthz`, `GET /capabilities`, `GET /json-schema`, `POST /resolve`,
-`GET /node/{dcid}`, `POST /nodes`, `GET /node/{dcid}/members`, `GET /roots`,
-`GET /documentation/{dcid}`, `GET /sources`, `GET /schema`, `GET /schema/terms`,
-`GET /schema/terms/un_system`, `GET /schema/usage`, `GET /schema/usage/base`,
-`GET /schema/usage/un_system`, `GET /schema/node/{dcid}`, `GET /schema/search`,
-`POST /schema/check`, `GET /variables` and `GET /variables/table`, all under `/api/graph`.
-`GET /variables` and `GET /variables/table` are public paths any origin may read.
-`GET /schema`, `GET /schema/terms` and `POST /schema/check` share one build per graph
-generation and code index, stored in a cache the lifespan registers beside the source-document
-and node-envelope caches. `GET /schema/usage` reads each Provenance node's name and
-description in one batch and keeps its body per code index and coverage build in a cache
-registered the same way. `GET /schema/usage/base` and `GET /schema/usage/un_system` read the
-origin catalogue and the bound graph release and keep each body per catalogue build and
-release. `GET /schema/node/{dcid}` keeps each node view it reads from the mixer in a cache
-registered the same way, and each it reads from the UN deployment in one keyed by that
-deployment's generation. With `warm_before_ready` a live surface loads the release's published
-schema, usage, UN terms and variables during startup and before each release swap.
-By default a live surface starts building the schema document as its lifespan
-completes and serves while it builds, waiting for the build at most
-`SCHEMA_FLIGHT_TIMEOUT_SECONDS` (60 s), the build's own deadline. A request that arrives during the build joins it. An
-unfinished build logs, and the first request after it joins it or builds again. A failed build logs, and the first request builds again, unless the build refused under a
-known generation with a truncated term listing or a document with no DFO node: the entry keeps
-that refusal, and every request answers it 500 with no build. Beside it, and under the same
-bound, it builds the UN terms body when the bound catalogue serves the UN origin
+The surface's router is empty. `dfo_apis.v2.graph` serves the routes, under `/v2/graph` and
+`/internal/graph`, and turns the exceptions these modules raise into problem responses. It reads
+the dependencies from the `GraphDepsCell` the lifespan fills.
+
+The schema document, the usage bodies, the UN terms and the node views each sit in a
+single-flight cache the lifespan registers beside the source-document and node-envelope caches
+(`dfo_apis.graph.operations.schema` gives their keys and lifetimes).
+
+With `warm_before_ready` a live surface loads the release's published schema, usage, UN terms
+and variables during startup and before each release swap. By default a live surface starts
+building the schema document as its lifespan completes and serves while it builds, waiting for
+the build at most `SCHEMA_FLIGHT_TIMEOUT_SECONDS` (60 s), the build's deadline. A request
+that arrives during the build joins it. An unfinished build logs, and the first request after it
+joins it or builds again. A failed build logs, and the first request builds again, unless the
+entry kept the build's refusal (`dfo_apis.graph.operations.schema.RefusedSchema`). Beside it, and
+under the same bound, it builds the UN terms body when the bound catalogue serves the UN origin
 (`warm_un_terms`), and the variables rows and table of the bound builds (`warm_variables`),
 which a request under the same builds joins and a later build makes on its first request. An
 injected graph builds on the first request.
-
-Door classifiers return `ProblemSpec`. The door whose route raised classifies
-first (`dfo_data_tools.platform.web.doors.classify_by_door`), so a graph read failure is logged
-by its door, and the platform renders RFC 9457 responses. Callers reach the API through the
-website's proxy, which answers `429` once an IP passes its limit, 120 calls a minute on
-`/api/*` by default, counted in a fixed window that every proxy instance shares in Postgres. A
-call whose count fails goes through. The proxy passes `Authorization` upstream unread.
 """
 
 from __future__ import annotations
@@ -67,7 +52,7 @@ from collections.abc import Callable, Coroutine, Generator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager
 
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 
 from dfo_apis.graph.config import (
     GRAPH_NODE_POOL_SIZE,
@@ -183,7 +168,6 @@ from dfo_data_tools.platform.generation.shared import acquire_shared as acquire_
 from dfo_data_tools.platform.generation.shared import release_shared as release_shared_generation
 from dfo_data_tools.platform.runtime.heap import clear_frames
 from dfo_data_tools.platform.web.app import Surface
-from dfo_data_tools.platform.web.doors import DoorContribution, classify_by_door, flatten
 from dfo_data_tools.platform.web.state import STARTUP_BUILD_SLOT
 from dfo_data_tools.platform.web.version import PLATFORM_CAPABILITY_VERSION
 from dfo_data_tools.platform.wire.codes import CodeCatalogue
@@ -266,7 +250,7 @@ def graph_surface(
     deps_cell: GraphDepsCell | None = None,
     read_observations: ObservationRead | None = None,
 ) -> Surface:
-    """Build the Graph surface. `with_doors=False` keeps the lifecycle for the native routes.
+    """Build the Graph surface, which loads the dependencies and serves no route.
 
     With warm startup, the deployed app sets `cold_on_mixer_mismatch` so a revision
     change or unknown token defers warming without loading stale documents. Standalone
@@ -277,7 +261,7 @@ def graph_surface(
     Inject `graph` or `resolver` to bypass their live startup resources.
     `node_pool_size` sets the bounded DCP executor's worker count. `None` uses
     `GRAPH_NODE_POOL_SIZE`. `coverage`
-    feeds the sources door's currency and granularity, and defaults to the bound release's
+    feeds source documentation's currency and granularity, and defaults to the bound release's
     coverage (`dfo_data_tools.indexes.series_coverage.shared.ReleaseCoverage`). `profile_graph` and `availability`
     populate a separate facet profile cache on a dedicated executor, for an
     injected graph. A live surface ignores them and acquires the process's shared cache, and
@@ -297,10 +281,8 @@ def graph_surface(
     catalogue = get_catalogue_service()
     release = get_release_service()
     resolved_coverage = coverage if coverage is not None else get_coverage_service()
-    doors: tuple[DoorContribution, ...] = ()
     codes: CodeCatalogue = {}
     capability_version = PLATFORM_CAPABILITY_VERSION
-    router = flatten(doors)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -806,26 +788,20 @@ def graph_surface(
         name="graph",
         description="Resolve names to graph nodes and read nodes, members, sources and documentation.",
         prefix="/api/graph",
-        router=router,
+        router=APIRouter(),
         capability_version=capability_version,
         codes=codes,
-        classify=classify_by_door(doors, _classify_runtime_exception),
+        classify=_classify_runtime_exception,
         exception_types=(
             GraphDepsNotSet,
             DcpExecutorSaturated,
             DcpExecutorShutDown,
-            *(exc_type for door in doors for exc_type in door.exception_types),
         ),
         exception_exemplars=(
             GraphDepsNotSet(),
             DcpExecutorSaturated(),
             DcpExecutorShutDown(),
-            *(exemplar for door in doors for exemplar in door.exception_exemplars),
         ),
         lifespan=lifespan,
-        registry_endpoints={
-            key: endpoint for door in doors for key, endpoint in door.registry_endpoints.items()
-        },
         request_scope=request_scope,
-        public_paths=frozenset(path for door in doors for path in door.public_paths),
     )

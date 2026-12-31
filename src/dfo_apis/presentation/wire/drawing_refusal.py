@@ -19,10 +19,8 @@ from dfo_apis.presentation.wire.path_params import PathParamInvalid
 from dfo_apis.presentation.wire.refusals import (
     binding_invalid_spec,
     frame_unavailable_spec,
+    refused,
     retry_mode,
-)
-from dfo_apis.presentation.wire.routes import (
-    SHARES_ENDPOINT,
 )
 from dfo_apis.presentation.wire.stored_intent import StoredIntentRefused
 from dfo_apis.stores.specs.errors import SpecRegistryStoreError, SpecRegistryUnavailable
@@ -33,7 +31,6 @@ from dfo_data_tools.assembler.core.errors import (
     ResourceExhausted,
     RevisionNotFound,
     SchemaInvalid,
-    WriteRefused,
 )
 from dfo_data_tools.assembler.core.ports import (
     DraftNotFound,
@@ -45,8 +42,7 @@ from dfo_data_tools.platform.wire.caller import (
     CallerHeaderInvalid,
     CallerUnresolved,
 )
-from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
-from dfo_data_tools.platform.wire.problem import Alternative, ProblemSpec, refused
+from dfo_data_tools.platform.wire.problem import Alternative, ProblemSpec
 from dfo_data_tools.platform.wire.store_errors import store_failure_is_permanent
 
 logger = logging.getLogger(__name__)
@@ -93,12 +89,6 @@ def classify_components_exception(exc: BaseException) -> ProblemSpec | None:
             "edit_conflict",
             detail=str(exc) or "the component or composition moved before this write committed",
             retryable=retryable_for("edit_conflict"),
-        )
-    if isinstance(exc, WriteRefused):
-        return refused(
-            "write_refused",
-            detail=f"{exc.detail} fix: {exc.fix}",
-            retryable=retryable_for("write_refused"),
         )
     if isinstance(exc, DraftNotFound):
         return refused(
@@ -233,9 +223,7 @@ def drawing_refusal(exc: Exception) -> ProblemSpec | None:
     failure no refusal names. A classifier that raises is logged and reads as None, so the
     slot still serves a stale frame."""
     try:
-        # The draw runs off the request's task, where no registry endpoint is bound.
-        with bound_registry_endpoint(SHARES_ENDPOINT):
-            return classify_components_exception(exc)
+        return classify_components_exception(exc)
     except Exception:
         logger.exception("Cannot classify why a draw failed: %s", type(exc).__name__)
         return None

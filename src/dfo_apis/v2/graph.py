@@ -41,6 +41,7 @@ from dfo_apis.graph.config import (
     GRAPH_NODE_TIMEOUT_SECONDS,
     GRAPH_RESOLVE_TIMEOUT_SECONDS,
 )
+from dfo_apis.graph.nodes.availability import Availability
 from dfo_apis.graph.nodes.node_models import (
     DatasetNode,
     NodeResponse,
@@ -64,7 +65,6 @@ from dfo_apis.graph.operations.members import (
     ListRequestInvalid,
     MembershipUnavailable,
     MembersRelation,
-    NodeTypesUnread,
     catalogue_lists,
     code_roots,
     members_failure,
@@ -114,11 +114,9 @@ from dfo_apis.graph.operations.sources import (
     sources_failure,
 )
 from dfo_apis.graph.operations.variables import (
-    FilterNotHeld,
     VariablesNotServed,
     bind_variables,
     variable_page,
-    variables_failure,
     variables_of,
 )
 from dfo_apis.graph.reads.deps import GraphDepsCell, GraphRuntime, run_dcp_read
@@ -255,7 +253,7 @@ def _classify_members(exc: BaseException) -> ProblemError | None:
         return ProblemError(
             "request_invalid", detail=str(failure), parameter=_parameter(failure.pointer)
         )
-    if isinstance(failure, MembershipUnavailable | NodeTypesUnread):
+    if isinstance(failure, MembershipUnavailable):
         return ProblemError("service_unavailable", detail=str(failure))
     if isinstance(failure, DcidTooLong | NodeNotHeld | GraphDeadlineExceededError):
         return _classify_node(failure)
@@ -450,12 +448,18 @@ def _typed_detail(node: NodeResponse) -> dict[str, Any]:
         query = urlencode({"id": node.ref})
         detail[node.kind]["documentation"] = f"{_PATH}/detail?{query}"
     elif isinstance(node, StatVarNode) and node.stat_var.availability is not None:
-        availability = detail["stat_var"]["availability"]
-        for entry in [availability["default"], *availability["sources"]]:
-            if entry is not None and (source := entry["source"]) is not None:
-                query = urlencode({"id": source["ref"]})
-                source["documentation"] = f"{_PATH}/detail?{query}"
+        detail["stat_var"]["availability"] = _public_availability(node.stat_var.availability)
     return detail
+
+
+def _public_availability(availability: Availability) -> dict[str, Any]:
+    """`availability` with the `/v2` detail link of each source as its `documentation`."""
+    body = availability.model_dump(mode="json")
+    for entry in [body["default"], *body["sources"]]:
+        if entry is not None and (source := entry["source"]) is not None:
+            query = urlencode({"id": source["ref"]})
+            source["documentation"] = f"{_PATH}/detail?{query}"
+    return body
 
 
 async def _node_model(runtime: GraphRuntime, dcid: str) -> SchemaNodeView | None:
@@ -757,7 +761,7 @@ async def _indicator_coverage(
 ) -> tuple[dict[str, Any] | None, bool]:
     if place is None:
         availability = node.stat_var.availability
-        return availability.model_dump(mode="json") if availability is not None else None, False
+        return _public_availability(availability) if availability is not None else None, False
     index = runtime.deps.coverage.snapshot().index
     if node.ref in index.role_names:
         years = await asyncio.to_thread(_role_years, index, node.ref, place)
@@ -937,15 +941,8 @@ def _classify_resolve(exc: BaseException) -> ProblemError | None:
 
 
 def _classify_variables(exc: BaseException) -> ProblemError | None:
-    failure = variables_failure(exc)
-    if isinstance(failure, ListRequestInvalid):
-        return ProblemError(
-            "request_invalid", detail=str(failure), parameter=_parameter(failure.pointer)
-        )
-    if isinstance(failure, FilterNotHeld):
-        return ProblemError("not_found", detail=str(failure), parameter=_parameter(failure.pointer))
-    if isinstance(failure, VariablesNotServed):
-        return ProblemError("not_found", detail=str(failure), cause="origin_not_served")
+    if isinstance(exc, VariablesNotServed):
+        return ProblemError("not_found", detail=str(exc), cause="origin_not_served")
     return None
 
 

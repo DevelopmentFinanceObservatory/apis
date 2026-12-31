@@ -79,6 +79,7 @@ from tests.apis.search.support._harness import EMPTY_SDMX, member_walk_reader
 from tests.apis.search.test_response_cache_e2e import QUERY_A, PinnedReader
 from tests.apis.v2.answer.conftest import RELEASE
 from tests.apis.v2.answer.doubles import Definitions, Ledger
+from tests.apis.v2.answer.recorded import engine_answer
 from tests.apis.v2.answer.recorded_questions import RECORDED_QUESTIONS, QuestionLLM
 from tests.apis.v2.answer.test_projection import PANEL, _offline
 from tests.apis.v2.support import fake_graph_checks
@@ -458,7 +459,7 @@ def test_a_refusal_whose_near_match_is_withheld_is_answered(known, elected):
     stored = Path(__file__).parents[3] / "fixtures" / "consumer_surface_recordings"
     recorded = json.loads((stored / "elected-reading-refused.json").read_bytes())["v1"]
     response = Resolution.model_validate(
-        {key: value for key, value in recorded.items() if key != "status"}
+        {key: value for key, value in engine_answer(recorded).items() if key != "status"}
     )
     (part,) = response.parts
     assert isinstance(part, NoDataPart)
@@ -639,6 +640,9 @@ def test_each_answers_request_line_states_its_model_use(caplog):
     assert buffered["model_calls"] == streamed["model_calls"] > 0
     assert buffered["model_cost_micros"] == streamed["model_cost_micros"] > 0
     assert buffered["cache"] == "inactive"
+    assert buffered["corrections"] == streamed["corrections"] == []
+    assert buffered["reader"].startswith("fallback:")
+    assert buffered["fallback_reason"] == "no_url"
     assert buffered["first_part_ms"] is None
     assert 0 <= streamed["first_part_ms"] <= streamed["duration_ms"]
     assert 0 < buffered["first_byte_ms"] <= buffered["duration_ms"]
@@ -2070,98 +2074,155 @@ def test_the_resolve_line_counts_every_engine_run_of_one_answer_as_one_search(ca
     assert line["other_searches"] == 0
 
 
-def test_restore_link_checks_the_edit_before_running_and_keeps_one_budget():
-    from dfo_apis.search.models.request import DatasetResubmitInput
+def _saved_edit(index, phrase="old phrase", entry=None):
+    return {"part": index, "variableText": phrase, "entry": {} if entry is None else entry}
 
-    app = _app(_services(Definitions(), Ledger()))
+
+def _restore(app, body, *, headers=None, both=False):
+    headers = service_headers(REFRESH) if headers is None else headers
     path = "/internal/search/restore"
+    if both:
+        return _both(app, body, path=path, headers=headers)
+    return asyncio.run(call(app, body, path=path, headers=headers))
+
+
+def _dropped(holder):
+    """The part index of each `saved_edit_stale` warning on an answer or a part."""
+    return [
+        warning["params"]["part_index"]
+        for warning in holder.get("warnings", [])
+        if warning["code"] == "saved_edit_stale"
+    ]
+
+
+def test_restore_checks_the_grant_and_the_link_before_the_one_run():
+    app = _app(_services(Definitions(), Ledger()))
     recorded = next(
         r for r in _PANEL.values() if len(r.parts) == 1 and isinstance(r.parts[0], DefinitePart)
     )
-    part = recorded.parts[0]
-    edit = {
-        "part": 0,
-        "variableText": part.variable_text,
-        "entry": {"entry_kind": "parsed", "part": {"variable_text": "new phrase"}},
-    }
+    edit = _saved_edit(0)
     body = {"query": "q", "edits": [edit]}
     calls = []
 
-    async def engine(request, *, budget, identity_version, **_):
-        calls.append((request.input, budget, identity_version))
+    async def engine(request, *, identity_version, **_):
+        calls.append((request.input, identity_version))
         return recorded
 
-    def restore(post):
-        return asyncio.run(call(app, post, path=path, headers=service_headers(REFRESH)))
-
     with patch.object(route, "resolve_async", engine):
-        denied = asyncio.run(call(app, body, path=path))
+        denied = _restore(app, body, headers={})
         assert (denied.status, denied.json()["code"]) == (401, "unauthenticated")
         for proof in (PUBLISH, PIN):
-            refused = asyncio.run(call(app, body, path=path, headers=service_headers(proof)))
+            refused = _restore(app, body, headers=service_headers(proof))
             assert (refused.status, refused.json()["code"]) == (403, "forbidden")
         public = asyncio.run(call(app, body, headers=service_headers(REFRESH)))
         assert (public.status, public.json()["code"]) == (400, "request_invalid")
-        for edits in ([edit, edit], [{**edit, "entry": {"entry_kind": "parsed"}}], []):
-            invalid = restore({**body, "edits": edits})
-            assert (invalid.status, invalid.json()["code"]) == (400, "request_invalid")
+        malformed = [
+            {**body, "query": ""},
+            {**body, "query": "q" * 2001},
+            {**body, "question": "q"},
+            {"query": "q"},
+            *(
+                {**body, "edits": edits}
+                for edits in (
+                    [],
+                    [edit, edit],
+                    [_saved_edit(index) for index in range(33)],
+                    [_saved_edit(-1)],
+                    [_saved_edit(32)],
+                    [_saved_edit("0")],
+                    [{**edit, "variableText": 1}],
+                    [{**edit, "entry": "parsed"}],
+                    [{**edit, "other": 1}],
+                    [{"part": 0, "entry": {}}],
+                )
+            ),
+        ]
+        for posted in malformed:
+            invalid = _restore(app, posted)
+            assert (invalid.status, invalid.json()["code"]) == (400, "request_invalid"), posted
         assert not calls
-        stale = restore({**body, "edits": [{**edit, "variableText": "old phrase"}]})
-        assert stale.status == 200
-        warning = stale.json()["parts"][0]["warnings"][-1]
-        assert warning["code"] == "saved_edit_stale"
-        assert warning["params"] == {"part_index": 0}
-        assert warning["severity"] == "warn"
-        assert len(calls) == 1
-        calls.clear()
-        opened = restore(body)
-        assert opened.status == 200, opened.body
-        assert opened.json()["parts"]
-        first, second = calls
-        assert first[0].kind == "raw_text" and isinstance(second[0], DatasetResubmitInput)
-        assert second[0].entries[0].part.variable_text == "new phrase"
-        assert first[1] is second[1]
-        assert first[2] == second[2] == 2
+        opened = _restore(app, body)
+    assert opened.status == 200, opened.body
+    [(read, identity_version)] = calls
+    assert (read.kind, read.query, identity_version) == ("raw_text", "q", 2)
 
 
-def test_restore_recorded_question_runs_the_edited_part_on_both_transports():
+@pytest.mark.parametrize(
+    "entry", [{}, {"entry_kind": "parsed"}, {"entry_kind": "identity", "identity": {"shape": 1}}]
+)
+def test_restore_reads_no_entry(entry):
+    recorded = _PANEL["weo-008"]
+
+    async def engine(request, **_):
+        return recorded
+
+    with patch.object(route, "resolve_async", engine):
+        reply = _restore(
+            _app(_services(Definitions(), Ledger())),
+            {"query": "q", "edits": [_saved_edit(0, None, entry)]},
+        )
+    assert reply.status == 200, reply.body
+    assert _dropped(reply.json()["parts"][0]) == [0]
+
+
+def test_restore_answers_the_question_as_the_public_route_does():
     query = RECORDED_QUESTIONS["agricultural-land-kenya"]
     ledger = Ledger()
     with _pinned_date():
         app = _app(_services(Definitions(), ledger), _cell(llm=_SpendingBank()))
-        initial, _ = _both(app, {"question": query})
-        assert initial.status == 200
-        phrase = initial.json()["parts"][0]["question"]
-        source = _PANEL["weo-008"].parts[1]
-        assert isinstance(source, DefinitePart)
-        saved = {
-            "entry_kind": "identity",
-            "identity": source.spec.definition.identity.model_dump(mode="json"),
-            "variable_text": "the saved phrase",
-        }
-        posted = {
-            "query": query,
-            "edits": [{"part": 0, "variableText": phrase, "entry": saved}],
-        }
-        buffered, streamed = _both(
-            app, posted, path="/internal/search/restore", headers=service_headers(REFRESH)
-        )
+        asked, _ = _both(app, {"question": query})
+        assert asked.status == 200
+        buffered, streamed = _restore(app, {"query": query, "edits": [_saved_edit(0)]}, both=True)
     assert buffered.status == 200, buffered.body
     _assert_stream_equals_buffer(buffered, streamed)
     _assert_contract(streamed)
-    assert buffered.json()["parts"][0]["question"] == "the saved phrase"
-    assert dict(streamed.events())["interpretation"]["parts"][0]["question"] == "the saved phrase"
+    answer = buffered.json()
+    [warning] = [w for w in answer["parts"][0]["warnings"] if w["code"] == "saved_edit_stale"]
+    assert warning == {
+        "code": "saved_edit_stale",
+        "severity": "warn",
+        "detail": "The saved change to part 1 was dropped. The part answers the question as written.",
+        "params": {"part_index": 0},
+    }
+    answer["parts"][0]["warnings"].remove(warning)
+    if not answer["parts"][0]["warnings"] and "warnings" not in asked.json()["parts"][0]:
+        del answer["parts"][0]["warnings"]
+    assert answer == asked.json()
     assert ledger.reserved_parts == [1, 1, 1, 1]
 
 
-def test_restore_keeps_matching_edits_and_warns_once_per_unmatched_edit():
-    from search.engine.sources.wire import with_entry
+def test_restore_sends_the_engines_reading_as_the_interpretation():
+    """The texts differ from the answer's, so the event is the reading sent during the run."""
+    from search.engine.events import InterpretationEvent
 
-    original = _PANEL["weo-008"]
-    recorded = original.model_copy(
-        update={"parts": [with_entry(part, None) for part in original.parts]}
+    recorded = _PANEL["weo-008"]
+    texts = ["the first", "the second"]
+    reading = InterpretationEvent(
+        variables=texts, part_texts=texts, entities=[], dates=[], expected_results=2
     )
-    assert all(part.entry is not None for part in recorded.parts)
+
+    async def engine(request, *, on_interpretation=None, **_):
+        if on_interpretation is not None:
+            on_interpretation(reading, None)
+            await asyncio.sleep(0)
+        return recorded
+
+    with patch.object(route, "resolve_async", engine):
+        _, streamed = _restore(
+            _app(_services(Definitions(), Ledger())),
+            {"query": "q", "edits": [_saved_edit(0)]},
+            both=True,
+        )
+    kinds = [kind for kind, _ in streamed.events()]
+    assert kinds[:2] == ["accepted", "interpretation"]
+    assert dict(streamed.events())["interpretation"]["parts"] == [
+        {"index": 0, "question": "the first"},
+        {"index": 1, "question": "the second"},
+    ]
+
+
+def test_restore_warns_once_for_each_dropped_edit():
+    recorded = _PANEL["weo-008"]
     app = _app(_services(Definitions(), Ledger()))
     calls = []
 
@@ -2169,51 +2230,28 @@ def test_restore_keeps_matching_edits_and_warns_once_per_unmatched_edit():
         calls.append(request.input)
         return recorded
 
-    def edit(index, phrase):
-        return {
-            "part": index,
-            "variableText": phrase,
-            "entry": {"entry_kind": "parsed", "part": {"variable_text": "new phrase"}},
-        }
-
-    posted = {
-        "query": "q",
-        "edits": [edit(0, "old"), edit(1, recorded.parts[1].variable_text), edit(2, "gone")],
-    }
+    posted = {"query": "q", "edits": [_saved_edit(i) for i in (0, 1, 2)]}
     with patch.object(route, "resolve_async", engine):
-        buffered, streamed = _both(
-            app, posted, path="/internal/search/restore", headers=service_headers(REFRESH)
-        )
+        buffered, streamed = _restore(app, posted, both=True)
     assert buffered.status == 200, buffered.body
     _assert_stream_equals_buffer(buffered, streamed)
     _assert_contract(streamed)
     answer = buffered.json()
-    assert len(calls) == 4
-    for replay in calls[1::2]:
-        assert replay.entries[0] == recorded.parts[0].entry
-        assert replay.entries[1].part.variable_text == "new phrase"
-
-    def stale(holder):
-        return [
-            warning["params"]["part_index"]
-            for warning in holder.get("warnings", [])
-            if warning["code"] == "saved_edit_stale"
-        ]
-
-    assert stale(answer) == [2]
-    assert [stale(part) for part in answer["parts"]] == [[0], []]
+    assert len(calls) == 2, "one run for each transport"
+    assert _dropped(answer) == [2]
+    assert answer["warnings"][-1]["detail"] == (
+        "The saved change to part 3 was dropped. The answer reads the question as written."
+    )
+    assert [_dropped(part) for part in answer["parts"]] == [[0], [1]]
 
     ids = set(SPEC_ID.findall(json.dumps(answer["parts"][1])))
     assert ids
     held = _app(_services(Definitions(quarantined=sorted(ids)), Ledger()))
-    posted["edits"] = [edit(1, "old")]
     with patch.object(route, "resolve_async", engine):
-        buffered, streamed = _both(
-            held, posted, path="/internal/search/restore", headers=service_headers(REFRESH)
-        )
+        buffered, streamed = _restore(held, {"query": "q", "edits": [_saved_edit(1)]}, both=True)
     _assert_stream_equals_buffer(buffered, streamed)
     _assert_contract(streamed)
     hidden = buffered.json()["parts"][1]
     assert hidden["refusal"]["code"] == "identity_quarantined"
     assert not any(key in buffered.body.decode() for key in ids)
-    assert stale(hidden) == [1]
+    assert _dropped(hidden) == [1]

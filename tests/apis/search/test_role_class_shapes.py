@@ -59,17 +59,7 @@ from dfo_apis.search.families.values.walked_members import (
     bind_shared_values,
     query_phrases_read,
 )
-from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
-    Operation,
-    ParsedEntity,
-    ParsedPart,
-    ResolveRequest,
-    ResubmitCandidate,
-    ResubmitCandidatesEntry,
-    ResubmitIdentityEntry,
-    ResubmitIdentityPayload,
-)
+from dfo_apis.search.models.request import Operation, ParsedEntity, ParsedPart
 from dfo_apis.search.models.spec.coverage import (
     CoverageBare,
 )
@@ -121,11 +111,17 @@ from search.engine.fanout import (
 from search.engine.options.population_memo import _population_key
 from search.engine.region import (
     candidate_collapse,
+    definition_materialise,
     phase_election,
     phase_place_materialise,
-    promote_materialise,
 )
 from search.engine.region.candidates import _Alternate, _materialise_alt_shapes
+from search.engine.region.definition_materialise import _phase_materialise
+from search.engine.region.definition_read import (
+    resolve_definition,
+)
+from search.engine.region.definition_request import DefinitionPayload
+from search.engine.region.definition_state import _DefinitionState
 from search.engine.region.phase_place_materialise import (
     _declined_open_roles,
     _members_holding_bound_values,
@@ -134,11 +130,6 @@ from search.engine.region.phase_rank_bind import _phase_prune_and_rank
 from search.engine.region.pipeline import (
     resolve_variable,
 )
-from search.engine.region.promote_materialise import _phase_materialise
-from search.engine.region.promote_state import _PromoteState
-from search.engine.region.resubmit import (
-    resolve_spec_resubmit,
-)
 from search.engine.region.result import with_runnable_operations
 from search.engine.region.state import EngineOptions, shape_vocabulary
 from search.engine.region.unrealisable import unbind_unrealisable
@@ -146,6 +137,7 @@ from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.search.support._binders import RatingBinder, elected_reply
 from tests.apis.search.support._builders import bound_place_context, flow_place_roles
+from tests.apis.search.support._described import describe_request
 from tests.apis.search.support._fake_coverage import (
     FIXTURE_PROVENANCE,
     FakeCoverageService,
@@ -831,9 +823,9 @@ def _resubmit(
         resolve={"Kenya": "country/KEN"},
         obs={f"{dcid}|country/KEN": OBS for dcid in nodes},
     )
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(identity=identity),
+        inp=DefinitionPayload(identity=identity),
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         coverage=coverage
@@ -1522,7 +1514,7 @@ def _resubmit_entry(
     nodes: dict,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Resolve `identity` through the `dataset_resubmit` door as its one entry."""
+    """The answer to a describe of `identity`."""
     graph = FakeGraph(
         nodes={**PLACES, **nodes},
         detect={},
@@ -1532,9 +1524,8 @@ def _resubmit_entry(
     monkeypatch.setattr(
         search_core, "get_coverage_service", lambda: SimpleNamespace(snapshot=lambda: coverage)
     )
-    entry = ResubmitIdentityEntry(variable_text="external debt stocks", identity=identity)
     return offline_resolve(
-        ResolveRequest(input=DatasetResubmitInput(entries=[entry])),
+        describe_request(identity),
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         materialise_graph=walk_reader(nodes),
@@ -1563,7 +1554,7 @@ def test_a_resubmit_naming_an_open_creditor_no_member_serves_refuses(monkeypatch
     assert (exc_info.value.code, exc_info.value.status, exc_info.value.pointer) == (
         "open_role_unavailable",
         422,
-        "/input/entries/0/identity/open_roles",
+        "/input/identity/open_roles",
     )
 
 
@@ -1593,77 +1584,21 @@ def test_a_resubmit_opening_a_creditor_the_twin_serves_answers_the_by_creditor_m
     assert not [w for w in part.warnings if w.code == "query_qualifier_dropped"]
 
 
-def _resubmit_candidates(
-    identity: BaseIdentity,
-    *,
-    coverage: CoverageSnapshot,
-    nodes: dict,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    """Resolve `identity` posted twice as a candidates entry of the `dataset_resubmit` door."""
-    graph = FakeGraph(
-        nodes={**PLACES, **nodes},
-        detect={},
-        resolve={"Kenya": "country/KEN"},
-        obs={f"{dcid}|country/KEN": OBS for dcid in nodes},
-    )
-    monkeypatch.setattr(
-        search_core, "get_coverage_service", lambda: SimpleNamespace(snapshot=lambda: coverage)
-    )
-    candidate = ResubmitCandidate(identity=identity)
-    entry = ResubmitCandidatesEntry(
-        variable_text="external debt stocks",
-        ordering="broadest_first",
-        truncated=False,
-        candidates=[candidate, candidate],
-    )
-    return offline_resolve(
-        ResolveRequest(input=DatasetResubmitInput(entries=[entry])),
-        graph=graph,
-        sdmx=FakeSdmxClient(observations={}, availability={}),
-        materialise_graph=walk_reader(nodes),
-    )
-
-
-def test_a_candidate_whose_open_creditor_no_member_serves_refuses(monkeypatch):
-    """A candidate's open role is a promise, like an identity entry's. No member of the
-    family declares a creditor, so the candidate set refuses."""
-    identity, _, coverage = _recipient_only_identity()
-    opened = identity.model_copy(update={"open_roles": ["origin"]})
-
-    with pytest.raises(EngineInputError) as exc_info:
-        _resubmit_candidates(
-            opened, coverage=coverage, nodes=_RECIPIENT_ONLY_NODES, monkeypatch=monkeypatch
-        )
-
-    # Both candidates refuse, and whichever promote raises first names the pointer.
-    assert (exc_info.value.code, exc_info.value.status) == ("open_role_unavailable", 422)
-    assert exc_info.value.pointer in {
-        f"/input/entries/0/candidates/{j}/identity/open_roles" for j in (0, 1)
-    }
-
-
-def test_a_candidate_whose_open_creditor_its_twin_serves_keeps_its_spec_id(monkeypatch):
+def test_a_described_dataset_whose_open_creditor_its_twin_serves_keeps_its_spec_id(monkeypatch):
     first = _run_leg(nodes=DEBT_NODES, coverage=_twin_coverage(), operations=(_RANK_CREDITORS,))
     spec = first.specs[0]
 
-    result = _resubmit_candidates(
+    result = _resubmit_entry(
         spec.definition.identity,
         coverage=_twin_coverage(),
         nodes=DEBT_NODES,
         monkeypatch=monkeypatch,
     )
 
-    # The two posted candidates rebuild to one spec_id, so the part is that reading's
-    # definite answer, and its warning says both resolved.
     (part,) = result.parts
     assert part.status == "definite"
     assert part.spec.spec_id == spec.spec_id
     assert part.spec.definition.identity.open_roles == ["origin"]
-    (warning,) = (w for w in part.warnings if w.code == "candidates_collapsed_definite")
-    assert warning.message.startswith(
-        "2 candidates were posted; 2 still resolve and rebuild to 1 reading"
-    )
 
 
 @pytest.mark.parametrize(
@@ -1677,7 +1612,7 @@ def test_a_parsed_unsupported_definition_keeps_the_open_axes_the_part_asks_for(
     open_axes, open_roles
 ):
     """No election confirms an open axis on an unsupported part, so its definition keeps
-    the axes the part asks for, as the resubmit door's keeps the posted ones."""
+    the axes the part asks for, as a describe's keeps the stored ones."""
     from search.engine.region.phase_shared import _unsupported_definition
 
     shape = debt_shape(TOTAL)
@@ -1699,15 +1634,15 @@ def test_a_parsed_unsupported_definition_keeps_the_open_axes_the_part_asks_for(
 
 def _open_creditor_promote_state(
     monkeypatch: pytest.MonkeyPatch, *, posted_open: list[RoleAxis], result: Materialised
-) -> _PromoteState:
+) -> _DefinitionState:
     """A resubmit state at materialisation over the debt family at Kenya, whose identity
     names `posted_open` as its open roles. The materialise returns `result`."""
-    monkeypatch.setattr(promote_materialise, "run_materialise", lambda *_, **__: result)
+    monkeypatch.setattr(definition_materialise, "run_materialise", lambda *_, **__: result)
     shape = debt_shape()
     roles = dataclasses.replace(
         flow_place_roles(shape, destination=["country/KEN"]), open_axes=frozenset(posted_open)
     )
-    state = _PromoteState(
+    state = _DefinitionState(
         identity_version="spec1",
         inp=cast(
             Any,

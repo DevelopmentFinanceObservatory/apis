@@ -1,4 +1,4 @@
-"""Exercise the published spec-kit layout and the registry baseline before the fold."""
+"""Exercise the published spec-kit layout."""
 
 import json
 import subprocess
@@ -8,7 +8,6 @@ from pathlib import Path
 
 import mirror
 import pytest
-import validate_registry
 
 ROOT = mirror.ROOT
 PYTHON = Path("python/client-contract/src/dfo_client_contract")
@@ -16,32 +15,6 @@ PYTHON = Path("python/client-contract/src/dfo_client_contract")
 
 def git(path: Path, *args: str) -> str:
     return subprocess.check_output(["git", "-C", path, *args], text=True).strip()
-
-
-def commit(path: Path) -> str:
-    git(path, "init", "-q")
-    git(path, "add", ".")
-    git(path, "-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "base")
-    return git(path, "rev-parse", "HEAD")
-
-
-def test_pre_fold_baseline_without_shared_history(tmp_path, monkeypatch):
-    kit = tmp_path / "kit"
-    (kit / "registries").mkdir(parents=True)
-    (kit / "registries/codes.json").write_text('{"entries":["published"]}')
-    pin = commit(kit)
-    api = tmp_path / "apis"
-    api.mkdir()
-    (api / "pyproject.toml").write_text(
-        f'[tool.uv.sources]\ndfo-spec-kit = {{ git = "{kit.as_uri()}", rev = "{pin}" }}\n'
-    )
-    base = commit(api)
-    monkeypatch.setattr(validate_registry, "SPEC_KIT_URL", kit.as_uri())
-    monkeypatch.setattr(validate_registry, "REPO_ROOT", api)
-    assert validate_registry.registry_at_ref(base) == {"entries": ["published"]}
-    (api / "contract/registries").mkdir(parents=True)
-    (api / "contract/registries/codes.json").write_text('{"entries":["integrated"]}')
-    assert validate_registry.registry_at_ref(commit(api)) == {"entries": ["integrated"]}
 
 
 def test_mirror_replaces_managed_files_and_validates_actual_distribution(tmp_path):

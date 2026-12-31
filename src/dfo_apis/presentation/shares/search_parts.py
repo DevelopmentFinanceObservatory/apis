@@ -20,7 +20,8 @@ stored definition (`datasets.spec_registry`) and:
   or has no CSV, or the dataset has no version. A latest version that is withdrawn refuses
   `frame_unavailable` with cause `revoked`, since the share would open on the answer whose
   figures were taken down. A named version that is withdrawn, expired or without a CSV gives
-  way to the latest.
+  way to the latest. A part of a dataset the importer set aside (`datasets.held_id`)
+  refuses (`DatasetNotCarriedOver`), since that dataset takes no new version.
 
 A dataset the registry does not record refuses `frame_unavailable` with cause `unknown`, and a
 quarantined one with cause `quarantined`. It reads the database alone: it builds nothing and
@@ -37,8 +38,7 @@ calls no model.
 - `parts`, the same parts in the v1 snapshot form a reader that knows only v1 shares opens: the
   dataset id as `spec_id`, the version as `content_version` and `version`, and its CSV digest as
   `artifact_digest`. The member query the legacy engine reads (`DefinitionPlan.query`) is
-  `identity`. The v1 version, observations and files doors serve a v2 version by these
-  (`dfo_apis.datasets.serving.builds.stored_v2`). A live share's `parts` name the version its
+  `identity`. A live share's `parts` name the version its
   part named, else the version current at creation, which the share does not keep, so they open
   until it expires. A live part whose
   dataset has no servable version, and a definition with no legacy query (a derived
@@ -62,6 +62,7 @@ from dfo_data_tools.assembler.core.write_token import CreateRequestInvalid
 
 __all__ = [
     "AnswerRead",
+    "DatasetNotCarriedOver",
     "PartVersion",
     "VersionRequired",
     "answer_payload",
@@ -76,6 +77,14 @@ _VERSION_SHARE = 2
 def version_request(dataset_id: str) -> str:
     """The request that builds a version of `dataset_id` (route 8)."""
     return f"POST /v2/datasets/{dataset_id}/versions"
+
+
+class DatasetNotCarriedOver(Exception):
+    """A live part follows `dataset_id`, an old id that the importer set aside."""
+
+    def __init__(self, dataset_id: str) -> None:
+        super().__init__(dataset_id)
+        self.dataset_id = dataset_id
 
 
 class VersionRequired(Exception):
@@ -202,6 +211,7 @@ def read_answer(store: DatasetStore, answer: SearchAnswerBody, *, live: bool) ->
         VersionRequired: A snapshot part names no version, checked before any read.
         CreateRequestInvalid: A snapshot part names a version of another dataset, or one no
             dataset has.
+        DatasetNotCarriedOver: A live part's dataset is one the importer set aside.
         FrameUnavailable: A dataset is quarantined or not registered, a snapshot part's
             version is withdrawn, expired or has no CSV, or a live part's dataset opens at a
             withdrawn latest version.
@@ -224,6 +234,11 @@ def read_answer(store: DatasetStore, answer: SearchAnswerBody, *, live: bool) ->
                 detail=f"dataset {missing[0]!r} is not registered; "
                 f"request a version with {version_request(missing[0])}",
             )
+        if live:
+            # The share keeps no version of a live part, a named one included (`answer_payload`).
+            for dataset_id in datasets:
+                if v2_versions.get_held_id(tx, dataset_id) is not None:
+                    raise DatasetNotCarriedOver(dataset_id)
         versions: dict[int, PartVersion] = {}
         latest: dict[str, PartVersion | None] = {}
         for index, part in enumerate(answer.parts):

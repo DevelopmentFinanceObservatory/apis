@@ -70,7 +70,7 @@ on every load from the version record and the files linked under it, the read th
 check makes (`dfo_apis.datasets.render.recorded_rendering.rendering_of`, as `StoredRendering.to_record`), since
 a later fetch can link a file of another rendering under the same version. A version whose
 records do not say has none. A derived frame has none: its recipe row in the recipe store has
-its identity, which the render routes read there (`dfo_apis.presentation.doors.render`).
+its identity.
 """
 
 from __future__ import annotations

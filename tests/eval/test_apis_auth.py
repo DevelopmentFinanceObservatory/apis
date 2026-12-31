@@ -19,6 +19,7 @@ from dfo_data_tools.platform.cloud_run_auth import (
 )
 from search.eval import apis_auth as module
 from search.eval.apis_auth import (
+    FIRST_PARTY,
     SERVICE_TOKEN_HEADER,
     TOKEN_HEADER,
     ApisAuth,
@@ -95,14 +96,12 @@ def test_plain_http_gets_no_token_and_mints_none(url):
 
 
 @pytest.mark.parametrize(
-    ("path", "body", "named"),
+    ("path", "asked", "named"),
     [
-        ("/internal/datasets/records/spec_1/members", None, True),
-        ("/v2/search/resolve", {"question": "q", "skip_cache": True}, True),
-        ("/v2/search/resolve", {"question": "q", "skip_cache": False}, False),
-        ("/v2/search/resolve", {"question": "q"}, False),
-        ("/v2/datasets/spec_1", None, False),
-        ("/v2", None, False),
+        ("/internal/datasets/records/spec_1/members", {}, True),
+        ("/v2/search/resolve", FIRST_PARTY, True),
+        ("/v2/search/resolve", {}, False),
+        ("/v2", {}, False),
     ],
 )
 @pytest.mark.parametrize(
@@ -114,8 +113,8 @@ def test_plain_http_gets_no_token_and_mints_none(url):
     ],
     ids=["deployed", "proxied", "plain http elsewhere"],
 )
-def test_the_service_is_shown_an_account_only_where_it_needs_a_grant(
-    path, body, named, origin, audience, to_cloud_run
+def test_the_service_is_shown_an_account_only_where_a_request_proves_one(
+    path, asked, named, origin, audience, to_cloud_run
 ):
     """An account without a grant is refused on a public route that shows it a token."""
     auth = ApisAuth(
@@ -126,12 +125,10 @@ def test_the_service_is_shown_an_account_only_where_it_needs_a_grant(
     async def go() -> dict[str, str | None]:
         transport = httpx.MockTransport(_echo())
         async with httpx.AsyncClient(transport=transport, auth=auth) as client:
-            return (
-                await client.request("POST" if body else "GET", origin + path, json=body)
-            ).json()
+            return (await client.post(origin + path, extensions=dict(asked))).json()
 
     with httpx.Client(transport=httpx.MockTransport(_echo()), auth=auth) as client:
-        sent = client.request("POST" if body else "GET", origin + path, json=body).json()
+        sent = client.post(origin + path, extensions=dict(asked)).json()
     assert sent == asyncio.run(go())
     assert _token_id(sent["named"]) == (f"{audience}#1" if named and audience else None)
     assert _token_id(sent["token"]) == (f"{audience}#1" if to_cloud_run else None)

@@ -29,7 +29,6 @@ from dfo_apis.presentation.wire.codes import (
 from dfo_data_tools.platform.web.app import Surface, create_app
 from dfo_data_tools.platform.wire.codes import (
     PLATFORM_CODE_CATALOGUE,
-    bound_registry_endpoint,
     merge_catalogues,
 )
 from dfo_data_tools.platform.wire.problem import ProblemDetails, ProblemSpec
@@ -115,18 +114,6 @@ def _assert_conforming_problem_body(resp, *, surface: Surface) -> None:
 
 
 @pytest.mark.parametrize("surface", _SURFACES, ids=_SURFACE_IDS)
-def test_every_surface_code_resolves_through_the_codes_endpoint(
-    client: TestClient, surface: Surface
-):
-    for code in surface.codes:
-        resp = client.get(f"/codes/{code}")
-        assert resp.status_code == 200
-        body = resp.json()
-        assert body["title"]
-        assert body["detail"]
-
-
-@pytest.mark.parametrize("surface", _SURFACES, ids=_SURFACE_IDS)
 def test_validation_refusal_conforms_for_its_own_surface(
     probe_client: TestClient, surface: Surface
 ):
@@ -185,7 +172,7 @@ def _reachable_exception_types(
 ) -> set[type[BaseException]]:
     """Find exception types recognized by `isinstance` checks without running the function.
 
-    Follows composed-classifier closures and plain module-level calls recursively.
+    Follows plain module-level calls recursively.
     Method, attribute, and dispatch-table indirection is outside this static scan.
     """
     seen = _seen if _seen is not None else set()
@@ -193,14 +180,6 @@ def _reachable_exception_types(
         return set()
     seen.add(func)
     types: set[type[BaseException]] = set()
-
-    code = getattr(func, "__code__", None)
-    closure = getattr(func, "__closure__", None)
-    if code is not None and closure is not None and "classifiers" in code.co_freevars:
-        idx = code.co_freevars.index("classifiers")
-        for classifier in closure[idx].cell_contents:
-            types |= _reachable_exception_types(classifier, _seen=seen)
-        return types
 
     source = inspect.getsource(func)
     tree = ast.parse(textwrap.dedent(source))
@@ -251,21 +230,6 @@ class _NeverDeclaredError(Exception):
     """
 
 
-def _classify_on_some_endpoint(surface: Surface, exemplar: BaseException) -> ProblemSpec | None:
-    """`surface.classify(exemplar)` with no registry endpoint bound, or else under the first of
-    the surface's endpoints whose registry status for the code resolves. The app binds the
-    endpoint of the route that raised (`codes.bound_registry_endpoint`), and a code whose
-    status differs by endpoint resolves only under one; which routes raise which type is each
-    surface's own sweep, as `tests/apis/datasets/doors/test_refusal_registry.py` is for Datasets."""
-    for endpoint in (None, *sorted(set(surface.registry_endpoints.values()))):
-        with bound_registry_endpoint(endpoint):
-            try:
-                return surface.classify(exemplar)
-            except LookupError:
-                continue
-    raise AssertionError(f"{exemplar!r} has a registered status on none of its surface's endpoints")
-
-
 @pytest.mark.parametrize("surface", _SURFACES, ids=_SURFACE_IDS)
 def test_classify_conforms_to_the_registered_catalogue_for_every_exemplar(
     surface: Surface, caplog: pytest.LogCaptureFixture
@@ -276,7 +240,7 @@ def test_classify_conforms_to_the_registered_catalogue_for_every_exemplar(
     registry = _registered_codes_for(surface)
     with caplog.at_level(logging.DEBUG):
         for exemplar in (*surface.exception_exemplars, _NeverDeclaredError("never declared")):
-            spec = _classify_on_some_endpoint(surface, exemplar)
+            spec = surface.classify(exemplar)
             assert spec is None or spec.code in registry
 
     assert [(record.name, record.getMessage()) for record in caplog.records] == []

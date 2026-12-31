@@ -409,7 +409,7 @@ def test_the_verdict_job_keeps_its_name_and_waits_for_every_job():
     assert download["with"]["pattern"] == "eval-gate-[0-9]*"
 
 
-def _combine(tmp_path: Path, codes: list[str | None], *, api_version: str = "1") -> tuple[int, str]:
+def _combine(tmp_path: Path, codes: list[str | None]) -> tuple[int, str]:
     """Run the verdict job's combining step on shard directories holding ``codes``; None
     is a shard that wrote no code."""
     step = next(step for step in _steps("verdict") if "every shard judged" in step["name"])
@@ -421,7 +421,6 @@ def _combine(tmp_path: Path, codes: list[str | None], *, api_version: str = "1")
     env = {
         **os.environ,
         "EVAL_SHARDS": str(len(codes)),
-        "EVAL_API_VERSION": api_version,
         "SHARDS_DIR": str(shards),
         "GITHUB_OUTPUT": str(tmp_path / "output"),
     }
@@ -458,14 +457,11 @@ def test_the_verdict_fails_only_when_the_eval_could_not_judge(tmp_path, codes, m
         assert f"::error::{message}" in out
 
 
-@pytest.mark.parametrize(
-    ("api_version", "where"), [("1", "PR comment"), ("2", "Eval run summaries")]
-)
-def test_a_regression_is_a_notice_that_does_not_block(tmp_path, api_version, where):
-    returncode, out = _combine(tmp_path, ["0", "1"], api_version=api_version)
+def test_a_regression_is_a_notice_that_does_not_block(tmp_path):
+    returncode, out = _combine(tmp_path, ["0", "1"])
 
     assert returncode == 0
-    assert f"::notice::The eval found something to review; see the {where}." in out
+    assert "::notice::The eval found something to review; see the Eval run summaries." in out
     assert "regression" not in out
 
 

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.request import ResubmitIdentityPayload
-from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._axis_doubles import (
     TOTAL_POPULATION_INDIA_FAMILY,
@@ -35,11 +35,11 @@ def test_fresh_definite_posted_back_unedited_stays_definite():
     assert inner.status == "definite"
     spec = inner.spec
 
-    echo = ResubmitIdentityPayload(
+    echo = DefinitionPayload(
         identity=spec.definition.identity,
     )
     assert echo.identity.model_dump(mode="json") == spec.definition.identity.model_dump(mode="json")
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
         inp=echo,
         graph=FAKE_GRAPH,
@@ -63,10 +63,10 @@ def test_resubmitted_definite_keeps_the_fresh_ones_confidence():
     spec = inner.spec
     assert spec.resolved.confidence == "high"
 
-    echo = ResubmitIdentityPayload(
+    echo = DefinitionPayload(
         identity=spec.definition.identity,
     )
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
         inp=echo,
         graph=FAKE_GRAPH,

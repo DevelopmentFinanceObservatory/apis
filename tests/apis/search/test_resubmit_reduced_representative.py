@@ -13,9 +13,6 @@ import pytest
 
 from dfo_apis.search.families.series.facts import read_constraints
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.spec.spec_id import build_spec_identity
 from dfo_apis.search.models.terms.grammar import (
     BindingSet,
@@ -24,8 +21,9 @@ from dfo_apis.search.models.terms.grammar import (
     SlotKey,
     SlotValue,
 )
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.pipeline import resolve_variable
-from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._axis_doubles import axis_confirming_reader
 from tests.apis.search.support._base_identity import (
@@ -97,12 +95,12 @@ class TestReducedRepresentativeShapeReconstruction:
             slots=[unbound_axis],
             entities=entities,
         )
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=_edited_identity(
                 PERSON_COUNT_SHAPE, [unbound_axis, *where_slots_for(entities)], entities
             ),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
@@ -149,12 +147,12 @@ class TestReducedRepresentativeShapeReconstruction:
             entities=entities,
         )
 
-        inp_honest = ResubmitIdentityPayload(
+        inp_honest = DefinitionPayload(
             identity=_edited_identity(
                 shape, [activity_bound, *where_slots_for(entities)], entities
             ),
         )
-        region_honest = resolve_spec_resubmit(
+        region_honest = resolve_definition(
             identity_version="spec1",
             inp=inp_honest,
             graph=FakeGraph(),
@@ -170,10 +168,10 @@ class TestReducedRepresentativeShapeReconstruction:
         expected_spec_id, _ = build_spec_identity(
             shape, posted_slots, identity_version="spec1", entities=entities, open_roles=()
         )
-        inp_tampered = ResubmitIdentityPayload(
+        inp_tampered = DefinitionPayload(
             identity=_edited_identity(shape, posted_slots, entities),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp_tampered,
             graph=FakeGraph(),
@@ -207,7 +205,7 @@ class TestReducedRepresentativeShapeReconstruction:
             slots=[gender_bound, age_unbound],
             entities=entities,
         )
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=_edited_identity(
                 PERSON_COUNT_SHAPE,
                 [gender_bound, age_unbound, *where_slots_for(entities)],
@@ -215,7 +213,7 @@ class TestReducedRepresentativeShapeReconstruction:
             ),
             # Female is representative and lacks age. The second member asserts it.
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=_differing_siblings_graph(),
@@ -238,12 +236,12 @@ class TestReducedRepresentativeShapeReconstruction:
             slots=[unbound_axis],
             entities=entities,
         )
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=_edited_identity(
                 PERSON_COUNT_SHAPE, [unbound_axis, *where_slots_for(entities)], entities
             ),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
@@ -374,14 +372,14 @@ class TestNarrowLeavesUntouchedAxisIntact:
             key=residence_set_slot.key,
             binding=BindingValue(value=SlotValue(ref=_gref("Rural"), value_kind="enum_value")),
         )
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=_edited_identity(
                 PERSON_COUNT_SHAPE,
                 [age_slot, gender_slot, residence_narrowed_slot, *where_slots_for(entities)],
                 entities,
             ),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=_narrow_bug_graph(),
@@ -433,7 +431,7 @@ class TestMixedPresenceSurvivorProbeCannotServeANonAsserter:
             key=residence_set_slot.key,
             binding=BindingValue(value=SlotValue(ref=_gref("Rural"), value_kind="enum_value")),
         )
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=_edited_identity(
                 PERSON_COUNT_SHAPE,
                 [age_slot, gender_slot, residence_narrowed_slot, *where_slots_for(entities)],
@@ -442,7 +440,7 @@ class TestMixedPresenceSurvivorProbeCannotServeANonAsserter:
         )
         # The sole age-asserting sibling lacks data. Age-silent Rural_Female has data.
         graph = _narrow_bug_graph(rural_adult_has_obs=False)
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=graph,
@@ -541,7 +539,7 @@ def _zero_asserter_narrow_graph(*, include_sibling: bool) -> FakeGraph:
     return FakeGraph(nodes=nodes, obs=obs)
 
 
-def _elect(inp: ResubmitIdentityPayload, graph: FakeGraph):
+def _elect(inp: DefinitionPayload, graph: FakeGraph):
     """Resubmit `inp` with the mint's walk reading the person and GDP StatVars `graph`
     holds."""
     candidates = (
@@ -551,7 +549,7 @@ def _elect(inp: ResubmitIdentityPayload, graph: FakeGraph):
         "Amount_EconomicActivity_GrossDomesticProduction_Nominal",
     )
     members = [dcid for dcid in candidates if graph.node_arcs(dcid) is not None]
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=graph,
@@ -592,7 +590,7 @@ class TestNarrowWithNoSurvivingAsserterRoutesThroughRefine:
         )
 
     @staticmethod
-    def _narrow_input(base_spec_id, base_identity, entities) -> ResubmitIdentityPayload:
+    def _narrow_input(base_spec_id, base_identity, entities) -> DefinitionPayload:
         age_slot = _value_slot("how", "age", "age", "Years18Onwards")
         gender_slot = _value_slot("how", "gender", "gender", "Female")
         residence_narrowed_slot = Slot(
@@ -603,7 +601,7 @@ class TestNarrowWithNoSurvivingAsserterRoutesThroughRefine:
             ),
             binding=BindingValue(value=SlotValue(ref=_gref("Rural"), value_kind="enum_value")),
         )
-        return ResubmitIdentityPayload(
+        return DefinitionPayload(
             identity=_edited_identity(
                 PERSON_COUNT_SHAPE,
                 [age_slot, gender_slot, residence_narrowed_slot, *where_slots_for(entities)],
@@ -611,7 +609,7 @@ class TestNarrowWithNoSurvivingAsserterRoutesThroughRefine:
             ),
         )
 
-    def _no_confirmed_sibling_case(self, case: str) -> tuple[ResubmitIdentityPayload, FakeGraph]:
+    def _no_confirmed_sibling_case(self, case: str) -> tuple[DefinitionPayload, FakeGraph]:
         if case == "survivor-seeded":
             entities = [subject_entity(_ENTITY_DCID)]
             base_spec_id, base_identity = self._base(entities)
@@ -641,7 +639,7 @@ class TestNarrowWithNoSurvivingAsserterRoutesThroughRefine:
         entities = [subject_entity(_ENTITY_DCID)]
         base_spec_id, base_identity = make_base(GDP_SHAPE, entities=entities)
         return (
-            ResubmitIdentityPayload(
+            DefinitionPayload(
                 identity=_edited_identity(GDP_SHAPE, [slot, *where_slots_for(entities)], entities),
             ),
             FakeGraph(),
@@ -694,7 +692,7 @@ class TestNarrowWithNoSurvivingAsserterRoutesThroughRefine:
         spec = region.specs[0]
 
         echo_identity = spec.definition.identity
-        echo = ResubmitIdentityPayload(
+        echo = DefinitionPayload(
             identity=echo_identity,
         )
         region2 = _elect(echo, graph)
@@ -787,14 +785,14 @@ class TestASetAxisTheFamilyAssertsInFullStands:
             key=residence_set_slot.key,
             binding=BindingValue(value=SlotValue(ref=_gref("Urban"), value_kind="enum_value")),
         )
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=_edited_identity(
                 PERSON_COUNT_SHAPE,
                 [residence_narrowed_slot, gender_set_slot, *where_slots_for(entities)],
                 entities,
             ),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=_sparse_cross_axis_graph(),
@@ -956,10 +954,10 @@ class TestFreshVsResubmitRoundTrip:
         assert [sv.ref.ref for sv in fresh_spec.resolved.members] == [_SV_DOMESTIC_GOVT]
 
         base_identity = fresh_spec.definition.identity
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=base_identity,
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=graph,

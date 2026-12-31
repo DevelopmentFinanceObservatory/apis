@@ -4131,7 +4131,7 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
     from dfo_apis.v2.component_render import LegacyFrames
     from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
     from dfo_data_tools.assembler.core.ports import FrameRef
-    from dfo_data_tools.assembler.pipeline.write import write_component
+    from dfo_data_tools.assembler.pipeline.write import write_revision
     from dfo_data_tools.assembler.testing.fakes import FakeFrameStore
     from tests.apis.datasets import test_component_retention_live as dataset_fixtures
     from tests.apis.presentation.store.test_v2_component_map import _map
@@ -4208,10 +4208,9 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
     second_intent.pop("type")
     second_intent.pop("frame_ref")
     second_intent["select"] = {**second_intent["select"], "recipient": ["country/KEN"]}
-    revised = write_component(
+    revised = write_revision(
         intent=second_intent,
         component_id=first.component_id,
-        write_token=first.write_token,
         frame_store=frames,
         revision_store=revisions,
         release_registry=registry,
@@ -5297,6 +5296,8 @@ def test_saved_derived_card_refuses_a_quarantined_input(store, presentation, tmp
 
 
 def test_private_search_share_follows_its_dataset_and_keeps_a_rollback_payload(share_service):
+    from dfo_apis.presentation.shares.models import SearchAnswerBody
+    from dfo_apis.presentation.shares.search_parts import read_answer
     from dfo_data_tools.assembler.core.write_token import SHARE_WRITE_TOKEN_PREFIX, mint_write_token
 
     client, rig = share_service.client, share_service.rig
@@ -5322,3 +5323,62 @@ def test_private_search_share_follows_its_dataset_and_keeps_a_rollback_payload(s
     assert saved.payload["parts"][0]["content_version"] == version
     assert saved.payload["version_parts"][0]["spec_id"] == rig.dataset
     assert saved.payload["version_parts"][0].get("content_version") is None
+
+    with rig.runtime.store.transaction() as tx:
+        assert v2_versions.put_held_id(tx, rig.dataset, v2_versions.HeldId("no_family", "0" * 64))
+    [part] = body["answer"]["parts"]
+    answers = [
+        client.post(
+            path,
+            headers=_FIRST_PARTY,
+            json=body
+            | {
+                "answer": {"query": "Aid", "parts": [part | version_of]},
+                "write_token": mint_write_token(prefix=SHARE_WRITE_TOKEN_PREFIX),
+            },
+        )
+        for version_of in ({}, {"version": version})
+    ]
+    assert [(answer.status_code, answer.json().get("code")) for answer in answers] == [
+        (410, "dataset_not_carried_over")
+    ] * 2
+    # A live share keeps no version that a part names, and a snapshot does.
+    answer = SearchAnswerBody.model_validate(
+        {"query": "Aid", "parts": [part | {"version": version}]}
+    )
+    kept = read_answer(rig.runtime.store, answer, live=False)
+    assert kept.versions[0].version_id == version
+    assert client.get(f"{path}/{key}", headers=_FIRST_PARTY).json() == opened.json()
+
+
+def test_a_chart_draws_a_dataset_that_was_not_carried_over_only_at_a_stored_version(
+    store, presentation, tmp_path, monkeypatch
+):
+    """A new chart cannot follow the dataset. A page's copy of a chart that follows it does."""
+    headers = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    version = rig.post().json()["id"]
+    live = client.post(
+        _PATH, json={"kind": "table", "source": {"dataset": rig.dataset}}, headers=headers
+    ).json()["id"]
+    with store.transaction() as tx:
+        assert v2_versions.put_held_id(tx, rig.dataset, v2_versions.HeldId("no_family", "0" * 64))
+
+    following, fixed = (
+        client.post(_PATH, json={"kind": "table", "source": source}, headers=headers)
+        for source in ({"dataset": rig.dataset}, {"dataset": rig.dataset, "version": version})
+    )
+
+    assert (following.status_code, following.json()["code"]) == (410, "dataset_not_carried_over")
+    assert fixed.status_code == 201, fixed.text
+
+    item = {"from": live, "revision": 1, "title": "Aid to Kenya"}
+    page = client.post(_PATH, json={"kind": "page", "items": [item]}, headers=headers)
+    assert page.status_code == 201, page.text
+    [copy] = client.get(page.headers["location"] + "?expand=items").json()["items"]
+    assert copy["id"] != live
+    assert (copy["title"], copy["source"]["dataset"]["id"], copy["source"].get("version")) == (
+        "Aid to Kenya",
+        rig.dataset,
+        None,
+    )

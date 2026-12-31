@@ -16,10 +16,10 @@ Usage:
 Checks that every packaged schema is valid draft 2020-12 and that every
 document validates against its schema, then what the schemas cannot express:
 
-- `actions.json` lists codes in order, each once. Every active refusal code in
-  `registries/codes.json` with a `problem_details` or `no_data_reason` mapping
-  that a `/v2`, `/v` or platform reply can carry has a row, and no row names
-  another code. A row carries `gap_kind` exactly when its code has a `no_data_reason` mapping. The `choose` action goes with
+- `actions.json` lists codes in order, each once. Every refusal code in
+  `registries/codes.json` with a `problem_details` or `answer_refusal` mapping
+  has a row, and no row names another code. An `answer_refusal` row carries
+  `gap_kind`, unless `_REFUSALS_WITHOUT_GAP` names its code. The `choose` action goes with
   the `choice` gap kind and only with it. A code with a `problem_details`
   mapping takes an action a problem document can carry.
 - `client-codes.json` lists codes in order, each once. A code it shares with
@@ -104,10 +104,17 @@ PACKAGE_DIR = (
 ) / "client-contract/src/dfo_client_contract"
 REGISTRY_PATH = REPO_ROOT / "registries" / "codes.json"
 V2_OPENAPI_PATH = REPO_ROOT.parent / "src" / "dfo_apis" / "v2" / "openapi.json"
-_ACTION_CHANNELS = {"problem_details", "no_data_reason"}
-# The registry endpoints whose replies a client reads: `/v2` and `/v` (`v2`), and the
-# platform's own refusals and code lookup.
-_CLIENT_ENDPOINTS = {"v2", "platform.any", "platform.codes"}
+_ACTION_CHANNELS = {"problem_details", "answer_refusal"}
+# The answer refusals that tell a caller of no gap it could fill.
+_REFUSALS_WITHOUT_GAP = {
+    "catalogue_question",
+    "description_unavailable",
+    "no_member_asserts_bound_properties",
+    "no_member_has_data_at_place",
+    "only_alternate_has_data",
+    "out_of_scope",
+    "requires_analysis",
+}
 _ANSWER_ONLY_ACTIONS = {"choose", "ask_data_question"}
 
 
@@ -247,35 +254,26 @@ def _check_actions(document: dict[str, Any], registry: dict[str, Any]) -> list[s
         code: {mapping["channel"] for mapping in entry["mappings"]}
         for code, entry in entries.items()
     }
-    expected = {
-        code
-        for code, entry in entries.items()
-        if entry["lifecycle"] == "active"
-        and entry["classification"] == "refusal"
-        and channels[code] & _ACTION_CHANNELS
-        and _CLIENT_ENDPOINTS & {mapping["endpoint"] for mapping in entry["mappings"]}
-    }
+    expected = {code for code in entries if channels[code] & _ACTION_CHANNELS}
     problems.extend(
-        f"actions.json: active code {code!r} has no row" for code in sorted(expected - set(codes))
+        f"actions.json: code {code!r} has no row" for code in sorted(expected - set(codes))
     )
     for row in rows:
         code = row["code"]
-        entry = entries.get(code)
-        if entry is None:
+        if code not in entries:
             problems.append(f"actions.json: {code!r} is not in the registry")
             continue
         if code not in expected:
             problems.append(
-                f"actions.json: {code!r} is {entry['lifecycle']} "
-                f"{entry['classification']} on {sorted(channels[code])}, outside "
-                "the active refusals on problem_details and no_data_reason that a "
-                "/v2, /v or platform reply carries"
+                f"actions.json: {code!r} is on {sorted(channels[code])}, outside "
+                "the refusals on problem_details and answer_refusal"
             )
             continue
-        on_no_data = "no_data_reason" in channels[code]
-        if on_no_data != ("gap_kind" in row):
+        if "answer_refusal" in channels[code] and (
+            ("gap_kind" in row) == (code in _REFUSALS_WITHOUT_GAP)
+        ):
             problems.append(
-                f"actions.json: {code!r} must carry gap_kind exactly when it maps to no_data_reason"
+                f"actions.json: {code!r} must carry gap_kind unless _REFUSALS_WITHOUT_GAP names it"
             )
         if (row["action"] == "choose") != (row.get("gap_kind") == "choice"):
             problems.append(
@@ -373,7 +371,7 @@ def meaning_differs(
     """Why a client table's `code` means something else than the registry's entry of the same
     spelling, or `None` when a client meeting it raises one class from either side.
 
-    The meaning is the same when the entry is an active refusal, every problem document it
+    The meaning is the same when the entry is a refusal, every problem document it
     reaches carries `status` (when the table row has one), the statuses' retryable value is
     `retryable`, and its `actions.json` row, when it has one, gives the class `error`. An
     entry carried only in MCP tool results reaches no problem document, so only its kind is
@@ -382,8 +380,8 @@ def meaning_differs(
     entry = next((e for e in registry["entries"] if e["code"] == code), None)
     if entry is None:
         return None
-    if entry["lifecycle"] != "active" or entry["classification"] != "refusal":
-        return f"the registry has it as a {entry['lifecycle']} {entry['classification']}"
+    if entry["classification"] != "refusal":
+        return f"the registry has it as a {entry['classification']}"
     statuses = {
         mapping["http_status"]
         for mapping in entry["mappings"]

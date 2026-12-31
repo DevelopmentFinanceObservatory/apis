@@ -2,7 +2,7 @@
 
 The group's routes read Search's dependencies from the `SearchDepsCell` the Search surface's
 lifespan fills. They bind every request through `bound_search_deps`: the surface's request scope,
-a fresh generation stamp, and the same `SearchDeps` the v1 Search routes read.
+a fresh generation stamp, and the surface's `SearchDeps`.
 The catalogue and the planner's scope reader run without a model.
 The group also serves route 4, `POST /v2/search/resolve`, and route 7, `GET /v2/datasets/{id}/options`, both admitted
 by the one `Admission` of route 4's services.

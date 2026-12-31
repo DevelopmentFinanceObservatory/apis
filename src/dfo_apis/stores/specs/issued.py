@@ -1,8 +1,8 @@
 """Identity versions and the wire identity admission context.
 
 Search receives the version it issues as an explicit argument from each route or job.
-The admission context remains for Pydantic validators: `/api` rejects version 2 fields,
-while `/v2` and internal readers may validate them.
+The admission context remains for Pydantic validators: under
+version 1 they reject version 2 fields, while `/v2` and internal readers may validate them.
 """
 
 from __future__ import annotations

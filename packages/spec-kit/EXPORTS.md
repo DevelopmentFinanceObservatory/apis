@@ -187,13 +187,6 @@ stability = "provisional"
 reason = "bundled-data"
 
 [[export]]
-name = "Lifecycle"
-module = "dfo_spec_kit.registry"
-kind = "alias"
-stability = "provisional"
-reason = "bundled-data"
-
-[[export]]
 name = "CodeMapping"
 module = "dfo_spec_kit.registry"
 kind = "model"
@@ -513,8 +506,7 @@ boundary, and their absence is a decision rather than an oversight.
 
 - **The resubmit edit input.** Its slots are the engine's display shape,
   which carries graph-read labels and human-facing names. It also has a
-  reshape already planned — see rows C13, C14 and C18 of
-  `docs/conformance-search-api-v1.md` in the `apis` repo.
+  reshape already planned.
 - **The resolved-spec response payload.** One surface produces it, no
   surface outside that one consumes it, and it reuses the same
   display-shaped types as the edit input.

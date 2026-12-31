@@ -10,6 +10,7 @@ startup when live clients are built. Tests can inject fakes without constructing
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Sequence
 from datetime import timedelta
 from enum import StrEnum
@@ -291,6 +292,10 @@ class Frame1DecodeSettings(BaseSettings):
             ) from exc
 
 
+SERVICE_ACCOUNT_EMAIL = re.compile(r"[a-z0-9._-]+@[a-z0-9.-]+\.gserviceaccount\.com")
+"""A service account's email address, which Google writes in lower case."""
+
+
 class Grant(StrEnum):
     """The Datasets permissions that a first-party credential can grant."""
 
@@ -310,7 +315,7 @@ class PrincipalSettings(BaseSettings):
 
     model_config = SettingsConfigDict(env_prefix="DATASETS_")
 
-    # The service accounts that hold each grant, by email address.
+    # The service accounts that hold each grant, by email address as Google's tokens write it.
     principal_accounts: Annotated[dict[Grant, frozenset[str]], NoDecode] = Field(
         default_factory=dict
     )
@@ -331,13 +336,18 @@ class PrincipalSettings(BaseSettings):
 
     @field_validator("principal_accounts")
     @classmethod
-    def _drop_blank_accounts(
-        cls, value: dict[Grant, frozenset[str]]
-    ) -> dict[Grant, frozenset[str]]:
-        return {
+    def _check_accounts(cls, value: dict[Grant, frozenset[str]]) -> dict[Grant, frozenset[str]]:
+        """Drop blank entries and refuse one no verified token could match."""
+        accounts = {
             grant: frozenset(email.strip() for email in emails if email.strip())
             for grant, emails in value.items()
         }
+        for email in frozenset().union(*accounts.values()):
+            if not SERVICE_ACCOUNT_EMAIL.fullmatch(email):
+                raise ValueError(
+                    f"{email!r} is not a service account's email address, in lower case"
+                )
+        return accounts
 
 
 class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
@@ -396,8 +406,7 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     # container's memory limit, which `refuse_ledger_past_memory` otherwise refuses.
     allow_ledger_past_memory: bool = False
 
-    # The deadline of a definition GET, `/options` call, or frame refresh, taken as a mint's is.
-    # On a head hit it also covers on-demand rendering and storage.
+    # The deadline of the label reads of a `/v2` page of rows and of a component's drawing.
     definition_timeout_seconds: float = Field(default=120, gt=0)
 
     # The byte ledger (`dfo_apis.datasets.admission.ledger.ByteLedger`): resident bytes above the idle process
@@ -470,8 +479,8 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     analysis_refuse_unmigrated_recipes: bool = False
 
     # Refuse a recipe write stating schema version 1 that the write-time rewrite cannot bring
-    # to version 2 (`recipe_store.LiveRecipeStore.write_fence`): the publish and recipe routes
-    # answer request_invalid (400) naming its skip reasons and write nothing. Off, such a
+    # to version 2 (`recipe_store.LiveRecipeStore.write_fence`): the write raises
+    # request_invalid (400) naming its skip reasons and writes nothing. Off, such a
     # recipe is stored as sent at version 1 and logged. A version 1 recipe the rewrite brings
     # to version 2 is stored either way.
     recipe_write_fence: bool = False
@@ -488,7 +497,7 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     # since a retry walks again.
     member_read_seconds: float = Field(default=60, gt=0)
 
-    # New pinned copies the pin door, the share routes and components without an account make per UTC day
+    # New pinned copies the share operations and components without an account make per UTC day
     # (`dfo_apis.datasets.admission.retention_admission`), a budget spent as an limit is
     # (`dfo_apis.datasets.admission.allowance`). A repin of an already pinned artefact and a serving-frame copy
     # spend none. 0 refuses every new pinned copy.
@@ -501,16 +510,12 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     pin_open_daily_max: int = Field(default=2_000, ge=0)
 
     # New pinned copies one caller without the pin grant may make per UTC day
-    # (`dfo_apis.datasets.admission.allowance`), through the pin door, a share's pins or a component
+    # (`dfo_apis.datasets.admission.allowance`), through a share's pins or a component
     # (`dfo_apis.datasets.admission.retention_admission`). A repin of an already pinned artefact spends none.
     pin_daily_allowance: int = Field(default=100, ge=0)
 
     # Shares one caller may write per UTC day (`dfo_apis.datasets.admission.allowance`).
     share_daily_allowance: int = Field(default=250, ge=0)
-
-    # Presentation card creates and revisions one caller may write per UTC day
-    # (`dfo_apis.datasets.admission.allowance`). A caller with the publish grant spends none.
-    card_daily_allowance: int = Field(default=500, ge=0)
 
     # Sent as `x-graph-token` to live graph/SDMX clients to bypass the graph WAF. Empty omits the
     # header.
@@ -790,7 +795,7 @@ def refuse_ledger_past_memory(
 class DatasetsSettings(BaseSettings):
     """Settings with no safe default, validated fail-fast, once, from the
     surface's `lifespan`: the graph and SDMX endpoints, and the two
-    artifact-store bucket names, a live mint door needs to build its
+    artifact-store bucket names, a live build needs for its
     `OriginGraphClient`/`SdmxClient`/`LiveArtifactStore`. `datasets_api
     .operations.task_client.TaskClientSettings`/`dfo_apis.datasets.serving.operations
     .worker_app.WorkerSettings` are this same no-safe-default tier for the

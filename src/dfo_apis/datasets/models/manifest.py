@@ -288,8 +288,8 @@ class ReleaseModel(BaseModel):
 
 class CitedDocumentation(BaseModel):
     """A cited source's documentation at first mint, read by
-    `dfo_data_tools.materialise.reads.provenance_doc.read_provenance_doc`, the reader behind
-    `GET /api/graph/documentation/{ref}`. Each member is `None` or empty where the graph
+    `dfo_data_tools.materialise.reads.provenance_doc.read_provenance_doc`, as `GET
+    /v2/graph/node/detail` reads a source's `documentation`. Each member is `None` or empty where the graph
     documents nothing."""
 
     model_config = ConfigDict(extra="forbid")
@@ -848,10 +848,9 @@ class ArtifactEntryModel(BaseModel):
     created_at: str
     tier: str
     url: str = Field(
-        description="the artifact's stable download link, "
-        "`/api/datasets/{id}/{content_version}/files/{artifact_digest}`, relative to the API "
-        "host. It never expires: each request checks the version and answers 302 to a signed "
-        "URL valid for five minutes, or refuses snapshot_revoked once the version is taken down"
+        description="the path that names the artifact by its id, version and digest "
+        "(`artifact_delivery.artifact_download_path`). The files of a version are read at "
+        "`GET /v2/datasets/{id}/versions/{cv}/data`"
     )
     enrichment_stamp: str | None = Field(
         default=None,
@@ -873,11 +872,10 @@ class ArtifactEntryModel(BaseModel):
         exclude_if=_is_none,
         description="the facts that guard analysis calls over the frame this frame-layout file "
         "holds (`MoveFactsModel`), stored with its link, nulls kept. Stated on each entry of "
-        "`GET /api/datasets/{id}/{content_version}`, so a reader picks the facts of one "
+        "a stored version's manifest, so a reader picks the facts of one "
         "rendering by its `artifact_digest` when the version's files state different ones and "
         "the manifest's own `move_facts` is absent. Absent on an entry whose file states none "
-        "and on every entry of the other doors, whose manifests list the one rendering they "
-        "served",
+        "and on every entry of a build's own manifest, which lists the one rendering it made",
     )
     # `move_facts` is stored under its key (`datasets.move_facts`): `move_facts_stamp`, the
     # stamp of the code index they were read under (`move_facts.facts_stamp`), and
@@ -1214,8 +1212,7 @@ class DefinitionModel(BaseModel):
     schema_version: int
     spec_id: str
     identity: Mapping[str, object] = Field(
-        description="the identity-core document, shaped as dfo_apis.search.models.terms.identity.BaseIdentity "
-        "and published at GET /api/search/json-schema"
+        description="the identity-core document, shaped as dfo_apis.search.models.terms.identity.BaseIdentity"
     )
 
 
@@ -1236,7 +1233,7 @@ class RetentionModel(BaseModel):
         "for 30 days. After it, a file selector or download link request "
         "that must render its file again renews the frame for 30 days if the frame's bytes "
         "survive, and otherwise refuses `artifact_expired`. A rebuild of unchanged data through "
-        "`GET /api/datasets/{id}` or `POST /api/datasets` stores the frame again. Absent when "
+        "`POST /v2/datasets/{id}/versions` stores the frame again. Absent when "
         "pinned. It can be in the past",
     )
 

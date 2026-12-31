@@ -6,15 +6,17 @@ the service's origin. ``apis_auth()`` returns the one ``httpx.Auth`` every eval 
 script shares, and it sends that header on every ``https`` request.
 
 The service itself reads the same token from ``X-DFO-Service-Token``, which is how it knows a
-first-party caller. Only a request that needs a grant carries it (``_needs_grant``): one to an
-``/internal/`` path, and a question that sets ``skip_cache``. At its public address the service
-refuses any other route to an account without a grant that shows a token, and serves the same
-request without one.
+first-party caller. A request to an ``/internal/`` path carries it, and so does one whose sender
+asks for it with ``extensions=FIRST_PARTY``, as the runner does for every question. The service
+counts a question sent without it as a guest's, whatever the account holds. No other request
+carries it, since at its public address the service refuses an account without a grant that shows
+a token, and serves the same request without one.
 
 Plain ``http`` gets neither header, so a local app or an in-process app sees none.
 ``gcloud run services proxy`` on localhost signs a request for Cloud Run alone. To use the
-first-party routes behind it, set ``DFO_APIS_AUDIENCE`` to the service's own URL: requests to
-this machine that need a grant then carry a token for that audience.
+first-party routes behind it, and to ask as a first-party caller, set ``DFO_APIS_AUDIENCE`` to the
+service's own URL: the requests to this machine that prove an account then carry a token for that
+audience.
 
 The token comes from ``DFO_APIS_ID_TOKEN`` when it is set. Otherwise the process's one
 ``dfo_data_tools.platform.cloud_run_auth.IdTokenMinter`` mints it for the request's origin from
@@ -30,10 +32,10 @@ from __future__ import annotations
 
 import asyncio
 import functools
-import json
 import os
-from collections.abc import AsyncGenerator, Generator
-from typing import override
+from collections.abc import AsyncGenerator, Generator, Mapping
+from types import MappingProxyType
+from typing import Any, override
 
 import httpx
 
@@ -47,6 +49,8 @@ from dfo_data_tools.platform.cloud_run_auth import (
 TOKEN_ENV = "DFO_APIS_ID_TOKEN"
 AUDIENCE_ENV = "DFO_APIS_AUDIENCE"
 SERVICE_TOKEN_HEADER = "x-dfo-service-token"
+FIRST_PARTY: Mapping[str, Any] = MappingProxyType({"dfo_first_party": True})
+"""The httpx request extensions of a request to a public path that proves the service account."""
 _REFUSED_STATUSES = frozenset({401, 403})
 _NO_IDENTITY_HINT = (
     f"set {TOKEN_ENV} or authenticate as a service account. `gcloud run services proxy` and an "
@@ -54,7 +58,6 @@ _NO_IDENTITY_HINT = (
     f"it still need a service account's token, for the service URL {AUDIENCE_ENV} names"
 )
 _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
-_RESOLVE_PATH = "/v2/search/resolve"
 
 
 class ApisAuthError(RuntimeError):
@@ -63,7 +66,7 @@ class ApisAuthError(RuntimeError):
 
 class ApisAuth(httpx.Auth):
     """Adds an ID token for the request's origin to every ``https`` request, and one for
-    ``local_audience`` to a request to this machine that needs a grant. Raises
+    ``local_audience`` to a request to this machine that proves the account. Raises
     ``ApisAuthError`` when no token can be had or a request sent with one gets 401 or 403.
 
     ``minter`` defaults to the process's one minter.
@@ -115,7 +118,7 @@ class ApisAuth(httpx.Auth):
 
     def _request_audience(self, request: httpx.Request) -> str | None:
         """The audience of the token ``request`` needs, or None when it needs none."""
-        if request.url.scheme != "https" and not _needs_grant(request):
+        if request.url.scheme != "https" and not _proves_account(request):
             return None
         return self.audience(request.url)
 
@@ -131,21 +134,15 @@ class ApisAuth(httpx.Auth):
 def _attach(request: httpx.Request, token: str) -> None:
     if request.url.scheme == "https":
         request.headers[TOKEN_HEADER] = f"Bearer {token}"
-    if _needs_grant(request):
+    if _proves_account(request):
         request.headers[SERVICE_TOKEN_HEADER] = token
 
 
-def _needs_grant(request: httpx.Request) -> bool:
-    """Whether the service answers ``request`` for a first-party caller alone."""
-    if request.url.path.startswith("/internal/"):
-        return True
-    if request.url.path != _RESOLVE_PATH:
-        return False
-    try:
-        body = json.loads(request.content)
-    except ValueError:
-        return False
-    return isinstance(body, dict) and bool(body.get("skip_cache"))
+def _proves_account(request: httpx.Request) -> bool:
+    """Whether ``request`` shows the service which account sends it."""
+    return request.url.path.startswith("/internal/") or bool(
+        request.extensions.get("dfo_first_party")
+    )
 
 
 @functools.cache

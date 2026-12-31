@@ -35,7 +35,6 @@ import pytest
 from dfo_apis.search.binding.bind import ShapeRating
 from dfo_apis.search.families.values.measure_election import expand_values
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.parts.asked import AskedSet
 from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_NO_POINTS
 from dfo_apis.search.models.request import (
     ParsedInput,
@@ -52,7 +51,6 @@ from dfo_apis.search.models.spec.observations import (
     omitted_observations,
 )
 from dfo_apis.search.models.spec.spec import NearestRealSpec, Relaxation
-from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.reading.matches.exclusion_admission import ExcludedItem, SourceRequest
 from dfo_apis.search.reading.matches.source_scan import find_source_hits
 from dfo_apis.search.render.heading import heading_for
@@ -115,7 +113,6 @@ from search.engine.events import ResponseEvent
 from search.engine.options.population import _widen_hierarchical_slots
 from search.engine.region import phase_intake, phase_rank_bind, place_roles
 from search.engine.region import pipeline as pipeline_module
-from search.engine.region.resubmit_request import confirmed_named_sets
 from search.engine.region.result import RegionResult
 from search.engine.region.state import ResolveState, UnPool
 from tests.apis.search.support._alternate_replay import assert_stand_in_replays
@@ -511,25 +508,6 @@ def test_uk_aid_filed_under_several_agencies(monkeypatch: pytest.MonkeyPatch, ot
             assert origin.text == f"{len(agencies)} {plural_noun(role_noun(_EXTENDER.donor))}"
         else:
             assert group.label not in origin.text
-
-
-def test_a_recorded_party_read_through_its_agencies_is_confirmed_by_the_code_index():
-    """A set of a posted question record on a donor country is kept when its members are
-    agencies the code index lists under the country, and drops when they are not."""
-    release = current_release()
-    views = dataclasses.replace(release.views, code_index=_extender_index(((FCDO_PARTY, GBR),)))
-    graph = FakeGraph(nodes={GBR: {"label": "United Kingdom", "type": "Country"}})
-    recorded = [
-        AskedSet(role="origin", group=EntityGroup(ref=GBR, label="the UK"), members=[member])
-        for member in (FCDO_PARTY, KEN)
-    ]
-
-    with bound_release(dataclasses.replace(release, views=views)):
-        kept, dropped = confirmed_named_sets(recorded, graph=graph, deadline=None)
-
-    assert kept is not None
-    assert (kept.group.label, kept.members) == ("United Kingdom", [FCDO_PARTY])
-    assert dropped is None
 
 
 def test_uk_aid_on_the_crs_binds_the_uk_alone():

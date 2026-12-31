@@ -1,6 +1,6 @@
 """A resubmit of an identity that binds measure axes serves the family a Datasets mint of it
 serves (`dfo_data_tools.indexes.code_index.views.members.index_family`): members asserting a slot the identity omits stay
-out (conformance-search C184, conformance-datasets C157), and a measure axis bound to a set
+out, and a measure axis bound to a set
 serves every value of the set.
 
 The fixture index holds Net rows under CRSPurposeCode700 that carry crsCooperationModality,
@@ -24,9 +24,6 @@ from dfo_apis.search.families.values.measure_families import (
     elect_default_partition,
     measure_family_partitions,
 )
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.terms.grammar import (
     BindingUnbound,
     BindingValue,
@@ -39,7 +36,8 @@ from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.views.members import index_family
-from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.state import EngineOptions
 from search.engine.spec_build import _measure_alternatives
 from tests.apis.search.reading.model_reads.test_candidates_measure_alternatives import (
@@ -217,9 +215,9 @@ def resubmit_over_rows(monkeypatch, identity, rows):
         }
     graph = FakeGraph(nodes=nodes, obs={})
     dcids = [row.dcid for row in rows]
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(identity=identity),
+        inp=DefinitionPayload(identity=identity),
         graph=graph,
         sdmx=_multi_sibling_sdmx(dcids),
         coverage=_coverage_for_svs(monkeypatch, dcids),
@@ -428,7 +426,7 @@ def test_the_net_alternative_round_trips_definite_and_remints_its_own_spec_id(
     crsCooperationModality, an axis the minted sibling identity never names
     at all: `mint_sibling_identity` pads no member-only axis onto a
     sibling's slot set, and a resubmit's own declared slot keys are the
-    posted identity's own (region.resubmit_promote's _phase_build_shape),
+    posted identity's own (region.definition_phases's _phase_build_shape),
     not the union of what its resolved members happen to assert. The
     resolved spec re-mints the identical spec_id. This sibling round-trips
     through its own posted definition unchanged.
@@ -479,9 +477,9 @@ def test_the_net_alternative_round_trips_definite_and_remints_its_own_spec_id(
     materialise_graph = axis_confirming_reader(*(row.dcid for row in augmented), graph=graph)
 
     identity = net_alt.definition.identity
-    inp = ResubmitIdentityPayload(identity=identity)
+    inp = DefinitionPayload(identity=identity)
 
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=graph,

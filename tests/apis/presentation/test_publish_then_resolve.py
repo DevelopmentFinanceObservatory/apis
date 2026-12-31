@@ -15,25 +15,22 @@ from fastapi.testclient import TestClient
 
 from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
-from dfo_apis.datasets.wire.codes.catalogue import DATASETS_CODE_CATALOGUE
-from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.presentation.frames.frame_store import LiveFrameStore
-from dfo_apis.presentation.wire.reply import serialize_create_reply
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_data_tools.assembler.catalogue import CatalogueRelease
 from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
+from dfo_data_tools.assembler.intents.reply import WriteReply
 from dfo_data_tools.assembler.pipeline.export_component import export_component_data
-from dfo_data_tools.assembler.pipeline.write import write_component
 from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry, FakeRevisionStore
-from dfo_data_tools.platform.web.app import Surface, create_app
-from dfo_data_tools.platform.web.doors import endpoint_exemplars
+from dfo_data_tools.platform.web.app import create_app
 from tests.apis.datasets._deps_doubles import fake_deps_cell
-from tests.apis.datasets._published_frames import PUBLISH_PATH, publisher_door
+from tests.apis.datasets._published_frames import PUBLISH_PATH, publisher_surface
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.apis.presentation.frames.test_frame_store import FakeGraphReader, FakeReferenceWriter
 from tests.apis.stores.artifacts.conftest import FakeGCSClient
+from tests.stored_components import create_component
 
 _FRAME_REF = {"spec_id": "ops_" + "a" * 32, "content_version": "ocv_" + "b" * 32}
 _FRAME_UNIT = {"numerator": "USDollar", "denominator": {"stat_var": "dcid:Count_Person"}}
@@ -67,15 +64,15 @@ class _Deployment:
     revision_store: FakeRevisionStore
     release_registry: FakeReleaseRegistry
 
-    def create(self, member: str, *, select: dict[str, object]) -> dict[str, object]:
-        reply = write_component(
+    def create(self, member: str, *, select: dict[str, object]) -> WriteReply:
+        reply = create_component(
             intent={"type": member, "frame_ref": _FRAME_REF, "select": select},
             frame_store=self.frame_store,
             revision_store=self.revision_store,
             release_registry=self.release_registry,
         )
         assert reply.revision == 1
-        return serialize_create_reply(reply)
+        return reply
 
     def publish_with_steps(self, body: dict[str, object]) -> None:
         """Publish `body`, whose record is written to the store the frame store
@@ -96,23 +93,12 @@ def deployment(release: CatalogueRelease) -> Iterator[_Deployment]:
         client=FakeGCSClient(),
     )
     snapshot_reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
-    publisher = publisher_door(
+    datasets = publisher_surface(
         fake_deps_cell(
             artifact_store=artifact_store,
             snapshot_reader=snapshot_reader,
             version_writer=LiveVersionRecordWriter(store=store),
         )
-    )
-    datasets = Surface(
-        name="datasets",
-        prefix="/api/datasets",
-        router=publisher.router,
-        capability_version=DATASETS_CAPABILITY_VERSION,
-        codes=DATASETS_CODE_CATALOGUE,
-        classify=publisher.classify,
-        exception_types=publisher.exception_types,
-        exception_exemplars=endpoint_exemplars((publisher,)),
-        middleware=publisher.middleware,
     )
     frame_store = LiveFrameStore(
         snapshots=snapshot_reader,
@@ -160,9 +146,9 @@ def test_a_published_composed_unit_frame_resolves_to_cards_naming_both_sides(
     select = {"stat_var": "dcid:MalariaGrantDisbursements", "recipient": "country/ETH"}
     components = {}
     for member in ("stat_card", "table", "line_chart", "bar_chart"):
-        body = deployment.create(member, select=select)
-        assert body["fact_summary"]["unit"] == _PAYLOAD_UNIT
-        components[member] = body["resolved_payload"]["component"]
+        reply = deployment.create(member, select=select)
+        assert reply.fact_summary["unit"] == _PAYLOAD_UNIT
+        components[member] = reply.resolved_payload["component"]
 
     assert components["stat_card"]["unit"] == _PAYLOAD_UNIT
     assert [row["unit"] for row in components["table"]["rows"]] == [_PAYLOAD_UNIT] * 2
@@ -218,15 +204,15 @@ def test_a_published_composed_stat_var_names_its_series_on_every_card(deployment
     for member in ("line_chart", "stat_card", "table"):
         components[member] = deployment.create(member, select={"stat_var": stat_var})
 
-    line_chart = components["line_chart"]["resolved_payload"]["component"]
+    line_chart = components["line_chart"].resolved_payload["component"]
     assert [series["label"] for series in line_chart["series"]] == [label]
     assert line_chart["y_axis"]["label"] == label
-    assert components["stat_card"]["resolved_payload"]["component"]["label"] == label
-    assert [one["label"] for one in components["line_chart"]["fact_summary"]["series"]] == [label]
+    assert components["stat_card"].resolved_payload["component"]["label"] == label
+    assert [one["label"] for one in components["line_chart"].fact_summary["series"]] == [label]
     table = components["table"]
     exported = export_component_data(
-        component_id=table["component_id"],
-        revision=table["revision"],
+        component_id=table.component_id,
+        revision=table.revision,
         format="csv",
         bundle=False,
         revision_store=deployment.revision_store,
@@ -270,11 +256,11 @@ def test_a_published_share_names_its_series_and_carries_the_percent_unit(
     for member in ("line_chart", "stat_card"):
         components[member] = deployment.create(member, select={"stat_var": stat_var})
 
-    line_chart = components["line_chart"]["resolved_payload"]["component"]
+    line_chart = components["line_chart"].resolved_payload["component"]
     assert [series["label"] for series in line_chart["series"]] == [label]
     assert [series["unit"] for series in line_chart["series"]] == ["Percent"]
-    assert components["stat_card"]["resolved_payload"]["component"]["label"] == label
-    fact_summary = components["line_chart"]["fact_summary"]
+    assert components["stat_card"].resolved_payload["component"]["label"] == label
+    fact_summary = components["line_chart"].fact_summary
     assert fact_summary["unit"] == "Percent"
     assert [one["label"] for one in fact_summary["series"]] == [label]
 
@@ -310,7 +296,7 @@ def test_a_composed_stat_var_beside_a_graph_one_leads_its_series_label(deploymen
     for member in ("line_chart", "table"):
         components[member] = deployment.create(
             member, select={"stat_var": ["dcid:Amount_ODA", composed]}
-        )["resolved_payload"]["component"]
+        ).resolved_payload["component"]
 
     line_chart, table = components["line_chart"], components["table"]
     assert [series["label"] for series in line_chart["series"]] == [

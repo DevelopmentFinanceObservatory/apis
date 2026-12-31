@@ -54,7 +54,6 @@ from dfo_data_tools.assembler.testing.fakes import FakeFrameStore
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from dfo_data_tools.platform.telemetry.job_output import key_digest
-from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 from tests.apis.datasets import test_component_retention_live as dataset_fixtures
 from tests.apis.datasets.serving.builds._support import grant_for
 from tests.apis.datasets.serving.builds.test_takedown_live import ROWS, leave_rows_uncompared
@@ -2771,8 +2770,7 @@ def test_a_takedown_withholds_and_names_what_stored_payloads_show_of_its_version
         ):
             with pytest.raises(share_operations.ShareDataWithdrawn) as refused:
                 post(payloads[name])
-            with bound_registry_endpoint("presentation.shares"):
-                problem = share_operations.classify_shares_exception(refused.value)
+            problem = share_operations.classify_shares_exception(refused.value)
             assert (problem.status, problem.code) == (404, "frame_unavailable")
             named = [(issue.pointer, issue.member) for issue in problem.issues]
             assert named == issues, name
@@ -2795,8 +2793,7 @@ def test_a_takedown_withholds_and_names_what_stored_payloads_show_of_its_version
             with pytest.raises(FrameUnavailable) as refused:
                 read(share_id)
             assert refused.value.reason == "revoked"
-            with bound_registry_endpoint("presentation.shares"):
-                problem = share_operations.classify_shares_exception(refused.value)
+            problem = share_operations.classify_shares_exception(refused.value)
             assert (problem.status, problem.code) == (404, "frame_unavailable")
         page = read(talked).json()["payload"]
         _withheld_words(page)

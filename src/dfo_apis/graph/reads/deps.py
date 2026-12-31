@@ -1,25 +1,24 @@
-"""Dependencies shared by the Graph doors and published during the surface lifespan.
+"""Dependencies the Graph operations share, published during the surface lifespan.
 
-The node, sources, and resolve doors share the graph reader and the bounded
+Node, source, and resolve reads share the graph reader and the bounded
 DCP-read executor, which refuses a read when every worker is busy instead of
 queueing it. Resolve also uses the resolver and generation provider.
-Resolvekit owns a separate single-worker executor. The sources door reads
+Resolvekit owns a separate single-worker executor. Source documentation reads
 currency from the bound release's coverage, and keeps the
 source documents it reads in `provenance_docs`. A variable's facet
 profile comes from the process's shared `FacetProfileCache` for its source
 (`dfo_data_tools.materialise.facets.shared_profiles`), whose flights run on an executor no request
 runs on. The national currencies and node facts a
 variable's availability reads beside its profile (`CardReadCaches`) run their
-flights on the DCP-read executor. The node routes keep the envelopes they build in
-`node_entries`, which guards every operation with its lock. The schema routes keep
+flights on the DCP-read executor. Node reads keep the envelopes they build in
+`node_entries`, which guards every operation with its lock. Schema reads keep
 their built bodies in `schema`, whose one build runs on the DCP-read executor. The UN terms
-route reads the UN deployment's client and keeps its body in `un_terms`, on a dedicated executor. The node view route reads the mixer's and the UN deployment's clients and keeps
+read uses the UN deployment's client and keeps its body in `un_terms`, on a dedicated executor. The node view reads the mixer's and the UN deployment's clients and keeps
 each view in `node_views`, built and read on two dedicated executors, so it does not take any DCP-read
 worker.
 
-This module has the bundle and the doors' one way onto the executor,
-`run_dcp_read`, to keep door imports separate from the composition root,
-which imports every door.
+This module has the bundle and the operations' one way onto the executor,
+`run_dcp_read`, apart from the composition root, which imports the operations.
 """
 
 from __future__ import annotations
@@ -131,7 +130,7 @@ class GraphDeps:
     # The base and UN usage bodies, keyed by origin and the release's content key under the
     # catalogue build's stamp.
     origin_usage: SingleFlightCache[OriginUsageKey, FrozenJSON]
-    # The executor every `POST /api/graph/schema/check` job runs on, apart from
+    # The executor every `POST /internal/graph/schema/check` job runs on, apart from
     # `dcp_executor`, with `GRAPH_SCHEMA_CHECK_CONCURRENCY` workers.
     check_executor: DcpReadExecutor
     # The process's shared facet profiles on a live surface. An injected graph uses a separate

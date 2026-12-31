@@ -176,7 +176,7 @@ class Version:
     `None` on a version kept from a frame v1 pinned, which no release built. `manifest` is the
     v1 manifest facts the build described
     (`dfo_apis.stores.dataset_records.snapshot.manifest_facts_document`), from which
-    Presentation's v1 doors load the version, `None` on a version published without one."""
+    Presentation's frame store loads the version, `None` on a version published without one."""
 
     version_id: str
     dataset_id: str
@@ -1971,6 +1971,24 @@ def get_held_id(tx: Transaction, old_id: str) -> HeldId | None:
         "SELECT reason, taxonomy_digest FROM datasets.held_id WHERE old_id = %s", (old_id,)
     )
     return None if row is None else HeldId(**cast("dict[str, Any]", row))
+
+
+@dataclass(frozen=True, slots=True)
+class OldId:
+    """An old id that was read for the change of identity. `new_id` is its identity version 2 id,
+    or `None` for one the importer set aside."""
+
+    new_id: str | None
+
+
+def get_old_id(tx: Transaction, old_id: str) -> OldId | None:
+    """What became of `old_id`, or `None` when neither the id map nor `datasets.held_id` has it."""
+    row = tx.fetch_one(
+        "SELECT new_id FROM datasets.id_map WHERE old_id = %s "
+        "UNION ALL SELECT NULL FROM datasets.held_id WHERE old_id = %s LIMIT 1",
+        (old_id, old_id),
+    )
+    return None if row is None else OldId(new_id=cast("str | None", row["new_id"]))
 
 
 def delete_held_id(tx: Transaction, old_id: str) -> bool:

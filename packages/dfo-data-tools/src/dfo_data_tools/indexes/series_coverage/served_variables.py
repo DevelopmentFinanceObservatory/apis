@@ -21,7 +21,7 @@ the Dataset refs that have it. A provenance's ref is its source-index entry
 (`dfo_data_tools.indexes.origin_catalogue.serving.catalogue.entry_ref`, its parent Dataset, else the provenance), unless that entry
 has some member provenances of a declared code index dataset and not all of them
 (`split_dataset`). Such an entry is no Dataset ref, since the code index records variables by
-dataset and not by member, and `GET /api/graph/node/{dcid}/members?relation=variables` refuses
+dataset and not by member, and `GET /v2/graph/node/members?relation=variable` refuses
 it naming the declared dataset. A provenance under it takes the declared dataset it is a member
 of (`CodeIndex.dataset_of`), or itself. `VariableRows.split_entries` maps each such entry to its
 declared dataset. `VariableRows.dataset_refs` has every Dataset ref a row can name, whether or
@@ -33,7 +33,7 @@ not a served variable names it. The refs with a variable come from:
 - for a variable the code index lists under a dataset (`CodeIndex.variables_by_provenance`),
   the one entry with every member provenance of that dataset (`CodeIndex.provenances_of`)
   where that entry is a ref, or else the code index's dataset id itself. This is the map
-  `GET /api/graph/node/{dcid}/members?relation=variables` reads, so each Dataset's rows are
+  `GET /v2/graph/node/members?relation=variable` reads, so each Dataset's rows are
   the code index variables that route lists for it.
 - the admitted provenance of each coverage facet containing it, where its group serves it.
 

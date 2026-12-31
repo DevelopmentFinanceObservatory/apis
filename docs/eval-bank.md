@@ -82,7 +82,7 @@ Each batch counts probes independently, even if another case is reading the same
 variable. The runner skips background warming beyond the cap. A timeout on
 a selected listing or an incomplete node check fails the bank. A list over
 the value or byte cap still takes the usual countries fallback.
-Replay compares the HTTP status, degraded flag and buffered answer, excluding
+Replay compares the HTTP status and the answer, excluding
 `trace_id` and `timing_ms`. A missing input fails even when Search recovers.
 A changed case set or stage also requires a fresh recording.
 
@@ -169,20 +169,41 @@ reasons and ambiguous evidence remain unverifiable.
 
 ### Paired and nightly runs
 
-The paired driver accepts `--api-version 2` to score native Search answers. The
-manually dispatched gate and nightly workflows expose the same choice through
-`native_v2`; their default is v1. A native gate run reports the check
-`Eval gate (v2)` and writes its report to the run summary, so `Eval gate` and the
-pull request comment always carry the v1 result. The native paired replay requires a
-complete guide index on each app and checks that its digest stays unchanged.
-It also uses a local reader-bank observer to count parser reads, and reads complete dataset
-membership as an account with the `records` grant: a test account of
-`tests/service_accounts.py` on the gate's local apps, and the nightly's own account, whose ID
-token `search.eval.apis_auth` sends in `x-dfo-service-token`, on dev. A missing proof,
-incomplete membership, or missing parser observation remains visible as an
-infrastructure failure or an unverifiable check. A check that neither side of a paired
-v2 run can verify does not fail the run, and nor does one the v2 nightly cannot verify,
-except `structural`. Both reports count and name these checks.
+The eval gate, the nightly run and CI all score `/v2` answers. The two workflows
+pass `--api-version 2`, the only value the drivers accept, and have no input to
+choose a version.
+
+`eval-gate.yml` runs `scripts/eval_paired.py` on a pull request's merge commit
+and on its base, in shards. It starts on a non-draft pull request into `main`,
+and on the `run-eval` or `run-eval-full` label (`eval-request.yml`). It runs the
+core cases and every case the pull request adds or changes, or every eligible
+case under the scope `full`. Each shard writes its report to its run summary. The
+workflow posts the merged report as one pull request comment, and its check is
+`Eval gate`. The check passes when the eval judged the pull request, whatever it
+found, and fails when it could not.
+
+`eval-nightly.yml` runs `search.eval.sync --nightly` against the deployed dev
+service: every eligible case on Sunday, and the core cases from Monday to
+Saturday. A dispatch takes the tier as its one input. The report goes to the run
+summary and to Langfuse.
+
+`ci.yml` replays the recorded bank with `search.eval.bank_cli replay` when
+`SEARCH_BANK_V2_SHA256` is set (see Pull requests above).
+
+Every question proves a service account with the `publish` grant, so the service
+counts it as a first-party caller's and not a guest's, and complete dataset membership
+is read with the `records` grant. On the gate's local apps these are the test accounts
+of `tests/service_accounts.py`. On dev they are the nightly's own account, whose ID
+token `search.eval.apis_auth` sends in `x-dfo-service-token`, so
+`DATASETS_PRINCIPAL_ACCOUNTS` there lists that account under both grants.
+
+The paired replay requires a complete guide index on each app and checks that its
+digest stays unchanged. It also uses a local reader-bank observer to count parser
+reads. A missing proof, incomplete membership, or missing parser observation remains
+visible as an infrastructure failure or an unverifiable check. A check that
+neither side of a paired run can verify does not fail the run, and nor does one
+the nightly cannot verify, except `structural`. Both reports count and name these
+checks.
 
 Each replay uses its own checkout's parser and fallback. The head's local driver
 counts calls around that parser by the `x-eval-request` id of each post, which the
@@ -192,21 +213,22 @@ recorded read and its counter before evaluation starts.
 
 The paired launcher injects a task client that rejects enqueues and lookups.
 This also prevents the Datasets startup sweep. Both sides use temporary
-databases. The driver seeds the unchanged resubmits before starting either
+databases. The driver seeds the datasets the cases describe before starting either
 server. The deployed nightly performs read-only membership checks for those
 in its selected tier before syncing or making any model requests. An absent
 or empty record stops the run and identifies the case.
 
 The deployed nightly does not expose the local replay's guide and parser proofs,
 so those assertions cannot be established there.
-The native nightly runs when it cannot identify the served data build; it does
-not use an uncertain fingerprint to skip evaluation.
+A scheduled core run is skipped when the graph release and origin catalogue the
+service serves are the ones the last judged run saw. It runs when it cannot
+identify either. The service does not report its catalogue build, so the core run
+is not skipped today.
 
 ### Native answer recordings
 
-Record into a fresh directory. Use the same version for both steps. A replay
-rejects a bank from a different API version. A recording without a version
-belongs to v1.
+Record into a fresh directory. A replay refuses a bank whose manifest does not
+state API version 2.
 
 ```sh
 .venv/bin/python -m search.eval.bank_cli record "$bank" --api-version 2
@@ -219,7 +241,7 @@ passed replay and its archive and digest have been reviewed.
 
 ## Step 1 measurement window
 
-Use the isolated project's linked dataset after checking the new sink with a known API event. Record start and end timestamps and the exact Cloud Run revision for each traffic sample. Compare the same approved requests in both runs. Run the query once per revision. Each run reports latency and swaps. A failed stream counts as an error even after HTTP 200. `wall_p95_ms` covers successful resolves and `all_requests_wall_p95_ms` includes failures. Token totals cover reported usage only. Check `missing_input_token_counts` and `uncounted_calls` before comparing arms. Aborted calls may still incur charges. Compare these counts with the client replay log, including errors that never reached Search.
+Use the isolated project's linked dataset after checking the new sink with a known API event. Record start and end timestamps and the exact Cloud Run revision for each traffic sample. Compare the same approved requests in both runs. Run the query once per revision. Each run reports latency and swaps. A failed stream counts as an error even after HTTP 200. `wall_p95_ms` covers successful resolves and `all_requests_wall_p95_ms` includes failures. Token totals cover reported usage only. Check `missing_input_token_counts` and `uncounted_calls` before comparing arms. Aborted calls may still incur charges. The query counts the questions whose log line carries `search.answered`. A question whose caller left before the result, and one refused before Search or for capacity, carries none and is not counted, so compare these counts with the client replay log.
 
 ```sh
 bq --project_id=v2-fin-observatory --location=northamerica-northeast1 query \

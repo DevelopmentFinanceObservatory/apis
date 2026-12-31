@@ -122,7 +122,7 @@ class EngineInfraError(Exception):
 
 class MintedQueryMismatch(Exception):
     """An answer whose member query differs from that of the identity it is minted as
-    (`ResubmitIdentityPayload.minted_as`): the engine read another dataset than the one the
+    (`DefinitionPayload.minted_as`): the engine read another dataset than the one the
     Spec would name, so it answers no Spec. `spec_id` is the dataset's id and `members` the
     identity members whose reading differs. No refusal maps it, so it is an internal error."""
 
@@ -250,11 +250,6 @@ def classify_refusal(exc: BaseException) -> ProblemSpec | None:
     if isinstance(exc, TimeoutError):
         return refusal.render_timeout_refusal()._replace(log="Request hit its hard deadline")
     return None
-
-
-def served_problem(exc: BaseException) -> ProblemSpec:
-    """The refusal the route serves for `exc`, Search's else the platform's."""
-    return classify_refusal(exc) or refusal.default_problem(exc)
 
 
 class LLMInfraError(EngineInfraError):

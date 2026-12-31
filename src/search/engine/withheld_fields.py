@@ -88,11 +88,6 @@ WARNINGS: Final[Mapping[str, bool]] = {
     "candidates_collapsed_no_data": True,
     # Counts the variables served.
     "catalogue_index_drift": False,
-    "child_places_clamped": True,
-    "conjunction_cross_shape": True,
-    "conjunction_part_ambiguous": True,
-    "conjunction_part_no_data": True,
-    "constraint_filter_fell_back": True,
     # Name the currencies and years the converted figures leave out.
     "currency_unmapped_omitted": False,
     "date_coverage_partial": False,
@@ -113,7 +108,6 @@ WARNINGS: Final[Mapping[str, bool]] = {
     # Counts the series the answer leaves out.
     "members_absent_from_graph": False,
     "membership_unverified": True,
-    "multi_recipient_truncated": True,
     "near_neighbor_ambiguous": True,
     "near_neighbor_pool_widened": True,
     # State the outcome of a read of the data.
@@ -150,8 +144,6 @@ WARNINGS: Final[Mapping[str, bool]] = {
     # Says the default holds no data.
     "slot_default_not_applied": False,
     "slot_defaulted": True,
-    "standard_probe_places_clamped": True,
-    "starved_axis_binding_restored": True,
     "stated_choice_not_applied": True,
     "time_text_not_parsed": True,
     "time_window_defaulted": True,
@@ -329,10 +321,6 @@ def _elected(refusal: outcomes.NoData) -> int | None:
     return None if refusal.elected_count is None else 0
 
 
-def _kept_entry_warnings(entry: request.ResubmitPlaceholderEntry) -> list[envelope.Warning]:
-    return [warning for warning in entry.warnings if not states_data(warning.code)]
-
-
 def _bare(
     stated: coverage.CoverageExact | coverage.CoverageBreadth | coverage.CoverageBare,
 ) -> coverage.CoverageBare:
@@ -341,8 +329,7 @@ def _bare(
 
 
 _PART: Final = (
-    "variable_text separate timing_ms restatement entity_refs operations assumptions origin entry"
-    " status"
+    "variable_text separate timing_ms restatement entity_refs operations assumptions status"
 )
 _WORDED: Final[Mapping[str, Rebuild | _Given]] = {
     "warnings": GIVEN,
@@ -381,11 +368,11 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
         rebuilt={"spec": GIVEN, **_WORDED},
     ),
     response.CandidatesPart: _row(
-        f"{_PART} reading_assumptions reading_entries search_unfinished",
+        f"{_PART} reading_assumptions search_unfinished",
         rebuilt={"candidates": GIVEN, **_WORDED, **_SENTENCE},
     ),
     response.NoDataPart: _row(
-        f"{_PART} sources", rebuilt={"no_data": GIVEN, **_WORDED, **_SENTENCE}
+        f"{_PART} sources form", rebuilt={"no_data": GIVEN, **_WORDED, **_SENTENCE}
     ),
     # It holds no Spec, so nothing in it is read from a dataset.
     response.UnsupportedPart: _row(
@@ -394,7 +381,7 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
     response.Unsupported: _row("code pointer detail cause definition"),
     response.EntityRefs: _row("text refs"),
     response.PartSource: _row(
-        "key label kind current status reason measure_label measure_differs caveats request"
+        "key label kind current status reason measure_label measure_differs caveats"
         " identity spec_id served",
         emptied={"years": None, "series": None},
         other="years series",
@@ -444,40 +431,9 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
     request.ParsedDate: _row("kind start end years", none="start end years"),
     request.ParsedUnit: _row("currency prices base_year", none="base_year"),
     request.ParsedQuantity: _row("form base scale", none="scale"),
-    request.PartOrigin: _row("identity entity_groups assumptions asked publishers offers"),
-    request.OriginPublisher: _row("ref label"),
-    request.DatasetResubmitInput: _row("kind entries raw_query"),
-    request.ResubmitIdentityEntry: _row(
-        "entry_kind variable_text identity entity_groups separate operations assumptions origin"
-        " asked excluded_sources scope_entries whole"
-    ),
-    request.WholeRequest: _row("axis option_id"),
-    request.ResubmitCandidatesEntry: _row(
-        "entry_kind variable_text ordering truncated candidates excluded_sources separate"
-        " operations"
-    ),
-    request.ResubmitCandidate: _row("identity entity_groups assumptions asked"),
-    request.ResubmitPlaceholderEntry: _row(
-        "entry_kind variable_text status reason code separate operations origin excluded_sources"
-        " restatement form bound_roles direction_readings untold_groups",
-        rebuilt={"warnings": _kept_entry_warnings},
-    ),
-    request.ResubmitParsedEntry: _row("entry_kind part"),
-    asked.PartAsked: _row("measure window excluded_datasets exclusions warnings question"),
+    asked.PartAsked: _row("measure window excluded_datasets whole_sides"),
     asked.AskedMeasure: _row("axis value kind"),
-    asked.AskedExclusion: _row("phrase organisations idle_measure"),
-    asked.AskedOrganisation: _row("name parties"),
-    # `ReadingWarningCode` admits only codes about the reading of the question.
-    asked.AskedWarning: _row("code on severity message measure"),
-    asked.AskedQuestion: _row(
-        "members_in_words entity_words entity_readings stated_scope named_sides whole_sides"
-        " dataset named_sets whole_named undirected noted_words"
-    ),
-    asked.AskedReading: _row("reading ref total group_id"),
     asked.AskedSide: _row("axis entities"),
-    asked.AskedSet: _row("role group members named_alone"),
-    asked.AskedPopulation: _row("words parties"),
-    asked.AskedDirection: _row("words places axis read_by listed_by listed_label"),
     # The definition, whose hash is the dataset's id. A composite answering "latest" can hold the
     # year it elected here, which cannot go without changing the id.
     definition.SpecDefinition: _row("schema_version spec_id identity"),

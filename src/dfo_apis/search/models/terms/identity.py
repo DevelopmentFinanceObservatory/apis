@@ -589,8 +589,7 @@ class BaseIdentity(StrictModel):
     verbatim -- never re-derived by a second, parallel implementation.
 
     Every Spec carries one, on `Spec.definition.identity` (see
-    `SpecDefinition`). A dataset_resubmit identity entry posts a prior Spec's own
-    `definition.identity` byte-for-byte as its edited `identity`. Directional
+    `SpecDefinition`). Directional
     entities live directly in `identity.entities.origin` and
     `identity.entities.destination`. StatVar members are graph state, derived from the
     identity, and no member here.
@@ -658,8 +657,8 @@ class BaseIdentity(StrictModel):
         ),
     )
 
-    # Last, so a request on `/api` that sends one is refused after its other faults, as any
-    # member the model does not know.
+    # Last, so a request that admits version 1 alone and sends one is refused after its other
+    # faults, as any member the model does not know.
     family: SkipJsonSchema[IdentityString | None] = Field(default=None, exclude_if=_absent)
     party_totals: SkipJsonSchema[Literal["kept", "left_out"] | None] = Field(
         default=None, exclude_if=_absent

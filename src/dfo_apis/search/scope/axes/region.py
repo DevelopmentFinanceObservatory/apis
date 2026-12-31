@@ -343,7 +343,7 @@ def region_rule(
     reading it resolved and a switch is the only thing that moves it. A part that does not
     sum the region (`sums_recipients`) offers the residuals as unavailable,
     `residuals_need_summed_region`, and takes the members alone. `record`, the binder's,
-    adds nothing the identity and `facts.part` do not state, so a dataset_resubmit, where
+    adds nothing the identity and `facts.part` do not state, so a described dataset, where
     no binder runs, builds the same table. The labels name the region by its total's
     declared name (`REGION_NAMES`, "Africa", or the reading's, "sub-Saharan Africa"), else
     by the total's graph label, whatever groups the request posts, so a search and its

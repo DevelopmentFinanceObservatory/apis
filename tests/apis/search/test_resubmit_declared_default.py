@@ -8,9 +8,6 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.families.shape import identity_shape_for
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.terms.grammar import (
     BindingSet,
     BindingUnbound,
@@ -23,7 +20,8 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
-from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.state import EngineOptions
 from tests.apis.search.reading.model_reads.test_candidates_measure_alternatives import (
     ROLE_RECIPIENT,
@@ -167,10 +165,10 @@ def _resolve(slots: list[Slot], *, monkeypatch):
     sdmx = _sdmx()
     seed_dcids = [_ODA_SV, _PRIVATE_DEV_FINANCE_SV]
     materialise_graph = axis_confirming_reader(*seed_dcids, graph=graph)
-    inp = ResubmitIdentityPayload(
+    inp = DefinitionPayload(
         identity=identity,
     )
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=graph,

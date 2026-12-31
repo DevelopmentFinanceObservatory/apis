@@ -1249,7 +1249,7 @@ def test_component_sample_requires_the_verify_grant_and_excludes_private_data():
     client = TestClient(outer)
     assert SAMPLE_PATH not in inner.openapi()["paths"]
     assert SAMPLE_PATH not in public_read_paths(inner)
-    assert client.get(SAMPLE_PATH + "?limit=invalid").status_code == 403
+    assert client.get(SAMPLE_PATH + "?limit=invalid").status_code == 401
     response = client.get(
         SAMPLE_PATH,
         params={"created_before": "9999-12-31T23:59:59-01:00"},

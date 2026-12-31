@@ -14,11 +14,10 @@ import pytest
 
 from dfo_apis.search.models.parts.warning_codes import DIRECTION_DISCARDED
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
     ParsedEntity,
+    ParsedInput,
     ParsedPart,
     ResolveRequest,
-    ResubmitParsedEntry,
 )
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.retrieval.units.departures import warning_key
@@ -27,6 +26,7 @@ from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNam
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine.region.pipeline import resolve_variable
 from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._described import describe_request
 from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
     empty_coverage_snapshot,
@@ -34,7 +34,6 @@ from tests.apis.search.support._fake_coverage import (
 )
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import door_roles_for_test_query, offline_resolve
-from tests.apis.search.test_dataset_resubmit import identity_entry_from_spec
 from tests.apis.search.test_role_bearing_pipeline_e2e import declaring_arcs
 from tests.fixtures import FakeGraph, make_resolver
 
@@ -272,11 +271,9 @@ def test_parsed_door_role_text_also_warns_when_the_shape_drops_it():
     """Parsed `role_text="to"` is dropped on a subject-only shape, with a warning.
 
     The part remains definite and binds Kenya as its subject."""
-    entry = ResubmitParsedEntry(
-        part=ParsedPart(
-            variable_text="inward remittances",
-            entities=[ParsedEntity(text="Kenya", role_text="to")],
-        )
+    part = ParsedPart(
+        variable_text="inward remittances",
+        entities=[ParsedEntity(text="Kenya", role_text="to")],
     )
     graph = _graph(
         resolve={"Kenya": _KEN},
@@ -285,7 +282,7 @@ def test_parsed_door_role_text_also_warns_when_the_shape_drops_it():
         obs={f"{_SV_DCID}|{_KEN}": [{"earliestDate": "2015", "latestDate": "2020", "obsCount": 3}]},
     )
     response = offline_resolve(
-        ResolveRequest(input=DatasetResubmitInput(entries=[entry])),
+        ResolveRequest(input=ParsedInput(parts=[part])),
         graph=graph,
         llm=_FixedBindLLM(),
     )
@@ -299,12 +296,12 @@ def test_parsed_door_role_text_also_warns_when_the_shape_drops_it():
 
 
 # ---------------------------------------------------------------------------
-# (c) The raw_text -> dataset_resubmit round trip keeps the status.
+# (c) The raw_text -> describe round trip keeps the status.
 # ---------------------------------------------------------------------------
 
 
 def test_directional_binding_replays_to_the_same_status(monkeypatch):
-    """A dataset-resubmit replay preserves the raw-text query's resolved direction."""
+    """A describe of the answered dataset preserves the raw-text query's resolved direction."""
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
         [(_SV_DCID, "f1", _NOR, _KEN, [2018, 2019, 2020])],
@@ -333,10 +330,9 @@ def test_directional_binding_replays_to_the_same_status(monkeypatch):
     )
     assert fresh.status == "definite", fresh
 
-    entry = identity_entry_from_spec(fresh.specs[0], "aid")
     replay_graph = _graph(resolve={"Kenya": _KEN}, sv_arcs=sv_arcs, detect_query=role_query)
     replay = offline_resolve(
-        ResolveRequest(input=DatasetResubmitInput(entries=[entry])),
+        describe_request(fresh.specs[0].definition.identity),
         graph=replay_graph,
         sdmx=_sdmx({}),
     )
@@ -351,9 +347,7 @@ def test_directional_binding_replays_to_the_same_status(monkeypatch):
 
 def test_parsed_door_roleless_place_on_a_role_bearing_shape_refuses_role_not_resolved():
     """A parsed place without `role_text` refuses before observation probing."""
-    entry = ResubmitParsedEntry(
-        part=ParsedPart(variable_text="aid", entities=[ParsedEntity(text="Kenya")])
-    )
+    part = ParsedPart(variable_text="aid", entities=[ParsedEntity(text="Kenya")])
     graph = _graph(
         resolve={"Kenya": _KEN},
         sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
@@ -361,7 +355,7 @@ def test_parsed_door_roleless_place_on_a_role_bearing_shape_refuses_role_not_res
     )
     sdmx = _sdmx({_SV_DCID: {(("debtor", _KEN),): [_facet()]}})
     response = offline_resolve(
-        ResolveRequest(input=DatasetResubmitInput(entries=[entry])),
+        ResolveRequest(input=ParsedInput(parts=[part])),
         graph=graph,
         llm=_FixedBindLLM(),
         sdmx=sdmx,
