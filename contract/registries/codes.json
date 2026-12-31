@@ -119,7 +119,7 @@
     {
       "code": "amounts_overlap",
       "classification": "warning",
-      "definition": "The figure counts the same amounts twice, or may do so, because the series it adds up, averages or takes away include one another, or because it adds amounts stated at one date over several years. It also marks a share whose whole may lack its part, and a figure for which one of these, or the base year of its constant prices, could not be checked.",
+      "definition": "The figure counts the same amounts twice, or may do so, because the series it adds up, averages or takes away include the same amounts, for example where one series is part of another or one donor passes on money that another gave it, or because it adds amounts stated at one date over several years. It also marks a share whose whole may lack its part, and a figure for which one of these, or the base year of its constant prices, could not be checked.",
       "owning_contract": "datasets",
       "owner": "platform",
       "introduced_in": "v2",
@@ -1165,7 +1165,7 @@
     {
       "code": "combinations_missing",
       "classification": "warning",
-      "definition": "A ranking or a total was calculated although under half of the combinations it reads have a value, such as the pairs of donor and recipient in each year.",
+      "definition": "A ranking, or an aggregate such as a total or a mean, was calculated although under half of the combinations it reads have a value, such as the pairs of donor and recipient in each year.",
       "owning_contract": "datasets",
       "owner": "platform",
       "introduced_in": "v2",
@@ -9589,7 +9589,7 @@
     {
       "code": "saved_edit_stale",
       "classification": "warning",
-      "definition": "A saved edit no longer matches the part of the question it was made on, so the answer leaves the edit out.",
+      "definition": "A saved search held an edit to this part. Saved edits are not applied, so the part is answered as the question states it.",
       "owning_contract": "search",
       "owner": "platform",
       "introduced_in": "v2",
@@ -12578,7 +12578,7 @@
     {
       "code": "unit_per_series",
       "classification": "warning",
-      "definition": "The series of the answer do not all share one unit, source or method, because each has its own, so their figures may not compare directly.",
+      "definition": "The series of the answer do not all share one unit, source or method, so their figures may not compare directly.",
       "owning_contract": "search",
       "owner": "platform",
       "introduced_in": "v2",

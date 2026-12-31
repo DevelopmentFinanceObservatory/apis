@@ -2,7 +2,7 @@
 
 Each API owns its surface-specific catalogue. This module defines codes shared across
 surfaces. The response combines catalogue titles and details with optional metadata from
-`V1_REGISTRY`, the code registry as the v1 surfaces read it.
+`V1_REGISTRY`, the code registry without the refusals only `/v2` answers.
 """
 
 from __future__ import annotations
@@ -143,7 +143,7 @@ def _v1_view(registry: CodeRegistry) -> CodeRegistry:
 
 
 V1_REGISTRY = _v1_view(REGISTRY)
-"""The code registry as the v1 surfaces read it, in `GET /codes/{code}` and the platform
+"""The code registry without the refusals only `/v2` answers, for `GET /codes/{code}` and the platform
 capability version's exemplars."""
 
 
