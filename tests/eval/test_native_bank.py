@@ -44,9 +44,6 @@ def test_the_native_bank_replays_a_real_answer(tmp_path, search_settings):
         _pinned_date,
     )
 
-    # An answer whose related read ran out of time is not stored, so a busy runner records none.
-    search_settings(**bank_cli.JOINED_READS)
-
     async def exercise():
         app = native_app(_cell(llm=SpendingLLM(PinnedReader())))
 
