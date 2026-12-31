@@ -1657,24 +1657,20 @@ def test_a_worker_builds_and_bundles_version_2_datasets(rig):
     sent = [shlex.split(line) for line in re.findall(r"`(curl [^`]+/v2?/[^`]+)`", readme)]
     answers = []
     for _, *options, url in sent:
-        path = urlsplit(url).path
+        address = urlsplit(url)
+        path = f"{address.path}?{address.query}"
         if "-d" in options:
             name, _, value = options[options.index("-H") + 1].partition(": ")
             body = options[options.index("-d") + 1]
-            answers.append(
-                rig.client.post(
-                    path,
-                    content=body,
-                    headers={name: value},
-                    follow_redirects="-L" in options,
-                )
-            )
+            answers.append(rig.client.post(path, content=body, headers={name: value}))
         else:
-            answers.append(rig.client.get(path, follow_redirects="-L" in options))
-    assert [answer.status_code // 100 for answer in answers] == [2, 2, 2]
-    exact, _rebuilt, latest = answers
-    assert exact.json()["id"] == version
-    assert latest.json()["id"] == _latest(rig, derived)
+            answers.append(rig.client.get(path))
+    assert _latest(rig, derived) == version
+    data = f"/v2/datasets/{derived}/versions/{version}/data"
+    assert [(answer.status_code, answer.headers["location"]) for answer in answers] == [
+        (303, f"{data}?format=bundle"),
+        (303, f"{data}?format=csv"),
+    ]
     for dataset in (base, derived):
         assert not _stale(rig, dataset)
 

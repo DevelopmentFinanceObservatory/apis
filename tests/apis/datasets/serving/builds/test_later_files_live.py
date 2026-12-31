@@ -339,7 +339,7 @@ def test_the_bundle_has_every_named_member_and_the_codes_the_rows_use(
     labels = {entry["code"]: entry["label"] for entry in codes}
     assert labels["country/KEN"] == "Kenya"
     assert f"/v/{version_id}/data?format=bundle" in readme
-    assert f"/v2/datasets/{dataset}/versions?format=csv" in readme
+    assert (f"{versions}?format=csv" in readme) != set_aside
 
 
 def test_a_file_written_after_the_keep_goes_to_the_pinned_bucket(
