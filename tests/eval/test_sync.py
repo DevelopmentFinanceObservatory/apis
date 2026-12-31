@@ -595,7 +595,9 @@ def _stub_nightly(monkeypatch, *, run_cases, graph, push_run) -> FakeLangfuse:
     monkeypatch.setattr(
         m,
         "_run_nightly",
-        lambda by_file, url, schema, release: m.nightly(by_file, url=url, ctx=score_context(graph)),
+        lambda by_file, url, schema, release, **_: m.nightly(
+            by_file, url=url, ctx=score_context(graph)
+        ),
     )
     return fake
 
@@ -705,11 +707,12 @@ def test_a_core_run_scores_the_core_cases_and_syncs_every_case(tmp_path, monkeyp
     assert _active(fake, "search-ken") == {f"search-ken:search-case-{c.id}" for c in kenya}
 
 
-def test_the_tier_is_the_nightly_s(tmp_path, capsys):
+@pytest.mark.parametrize("option", ["--tier=core", "--test-accounts"])
+def test_a_nightly_option_without_the_nightly_is_a_usage_error(tmp_path, capsys, option):
     with pytest.raises(SystemExit):
-        m.main([f"--corpus-dir={tmp_path}", "--tier=core"])
+        m.main([f"--corpus-dir={tmp_path}", option])
 
-    assert "--tier are the nightly's" in capsys.readouterr().err
+    assert option.partition("=")[0] in capsys.readouterr().err.splitlines()[-1]
 
 
 def test_the_nightly_counts_every_post_of_a_sample_that_answered(tmp_path):
@@ -1058,16 +1061,17 @@ def test_the_native_nightly_checks_the_served_release_and_required_operations(mo
 
 
 @pytest.mark.parametrize(
-    ("member_status", "members", "code", "failure"),
+    ("member_status", "members", "options", "code", "failure"),
     [
-        (200, [{"ref": "statVar/control"}], 0, ""),
-        (404, [], 3, "404"),
-        (200, [], 3, "has no members"),
+        (200, [{"ref": "statVar/control"}], ["--test-accounts"], 0, ""),
+        (200, [{"ref": "statVar/control"}], [], 0, ""),
+        (404, [], [], 3, "404"),
+        (200, [], [], 3, "has no members"),
     ],
-    ids=["registered", "unknown", "empty"],
+    ids=["registered", "registered-no-test-account", "unknown", "empty"],
 )
 def test_nightly_checks_selected_native_resubmits_before_sync_and_scoring(
-    tmp_path, monkeypatch, capsys, member_status, members, code, failure
+    tmp_path, monkeypatch, capsys, member_status, members, options, code, failure
 ):
     from search.eval.v2_requests import unchanged_base
 
@@ -1103,7 +1107,8 @@ def test_nightly_checks_selected_native_resubmits_before_sync_and_scoring(
         else:
             assert url == f"{prefix}/internal/datasets/records/{dataset}/members"
             assert kwargs["auth"] is m.apis_auth()
-            assert kwargs["headers"].items() >= service_headers("records").items()
+            sent = kwargs["headers"].get("x-dfo-service-token")
+            assert sent == (service_headers("records")["x-dfo-service-token"] if options else None)
             status = member_status
             body = {"members": members, "served_count": len(members)}
         return httpx.Response(status, json=body, request=httpx.Request("GET", url))
@@ -1126,6 +1131,7 @@ def test_nightly_checks_selected_native_resubmits_before_sync_and_scoring(
                 f"--nightly={prefix}",
                 "--tier=core",
                 "--api-version=2",
+                *options,
             ]
         )
         == code
@@ -1145,15 +1151,15 @@ def test_nightly_checks_selected_native_resubmits_before_sync_and_scoring(
 
 
 @pytest.mark.parametrize(
-    ("url", "records", "asks"),
+    ("test_accounts", "records", "asks"),
     [
-        ("http://127.0.0.1:8100", service_headers("records"), service_headers("publish")),
-        ("https://apis.example", {}, {}),
+        (True, service_headers("records"), service_headers("publish")),
+        (False, {}, {}),
     ],
-    ids=["local", "deployed"],
+    ids=["test-app", "unstated"],
 )
-def test_the_native_nightly_asks_a_local_app_as_its_test_accounts(
-    tmp_path, monkeypatch, url, records, asks
+def test_the_native_nightly_asks_as_the_test_accounts_only_when_told(
+    tmp_path, monkeypatch, test_accounts, records, asks
 ):
     import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_service
     import search.eval.live_clients as live_clients
@@ -1183,8 +1189,9 @@ def test_the_native_nightly_asks_a_local_app_as_its_test_accounts(
     with pytest.raises(Asked):
         m._run_nightly(
             by_file,
-            url,
+            "http://127.0.0.1:8100",
             {"components": {"schemas": {"Answer": {}}}},
             current_release(),
+            test_accounts=test_accounts,
         )
     assert seen == {"asks": asks, "records": records}

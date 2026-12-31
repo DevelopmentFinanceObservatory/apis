@@ -197,15 +197,11 @@ def test_the_process_auth_reads_the_override_from_the_environment(monkeypatch):
 
 
 @pytest.mark.parametrize("status", [401, 403])
-def test_a_refused_token_raises(status):
+@pytest.mark.parametrize("url", ["https://apis.example/a", "http://localhost/a"])
+def test_a_refused_caller_raises_with_or_without_a_token(url, status):
     auth = ApisAuth(static_token="t")
     with pytest.raises(ApisAuthError, match=f"HTTP {status}"):
-        _send(auth, "https://apis.example/a", status=status)
-
-
-def test_a_401_from_a_local_app_is_returned_as_the_response():
-    with httpx.Client(transport=httpx.MockTransport(_echo(401)), auth=ApisAuth()) as client:
-        assert client.get("http://localhost/a").status_code == 401
+        _send(auth, url, status=status)
 
 
 @pytest.mark.parametrize("flow", ["sync", "async"])

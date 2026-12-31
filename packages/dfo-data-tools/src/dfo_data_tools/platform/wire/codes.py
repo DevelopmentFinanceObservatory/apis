@@ -93,16 +93,6 @@ PLATFORM_CODE_CATALOGUE: dict[str, tuple[str, str]] = {
         "Upstream Version Changed",
         "The upstream source refreshed mid-materialisation and the retry did not converge.",
     ),
-    # The refusal of a caller without the `refresh` grant.
-    "refresh_not_permitted": (
-        "Refresh Not Permitted",
-        "The caller's service account does not have the refresh grant on this deployment.",
-    ),
-    # The refusal of a caller without the `verify` grant.
-    "verify_not_permitted": (
-        "Verify Not Permitted",
-        "The caller's service account does not have the verify grant on this deployment.",
-    ),
     # Served by the Datasets pin door and the Presentation share routes.
     "allowance_exhausted": (
         "Allowance Exhausted",

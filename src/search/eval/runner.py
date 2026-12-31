@@ -219,7 +219,8 @@ async def run_cases(
     calls running side by side share one bound.
 
     Every post proves the run's service account to a deployed app (``apis_auth.FIRST_PARTY``),
-    and ``headers`` prove one to an app on this machine. An account with the ``publish`` grant
+    and ``headers`` prove one to a test app. A 401 or 403 stops the run with ``ApisAuthError``,
+    raised by the client's auth in the task group's error. An account with the ``publish`` grant
     is answered at the first-party rate, and any other caller is counted as a guest.
     ``observer_url`` is the loopback parser server that counts each request's parser calls
     (``_ParserObserver``).

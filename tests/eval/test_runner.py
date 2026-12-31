@@ -11,7 +11,7 @@ import pytest
 
 from dfo_apis.datasets.admission.principals import Grant
 from search.eval import runner
-from search.eval.apis_auth import SERVICE_TOKEN_HEADER, ApisAuth, ApisAuthError, apis_auth
+from search.eval.apis_auth import SERVICE_TOKEN_HEADER, ApisAuth, apis_auth, auth_error
 from search.eval.cases import Case, validate_case
 from search.eval.runner import (
     CaseRun,
@@ -630,15 +630,22 @@ def test_the_runner_names_the_eval_and_sends_the_apis_token():
 
 
 @pytest.mark.parametrize("status", [401, 403])
-def test_a_service_refusing_the_token_fails_the_run_rather_than_counting_as_infra(status):
-    """Every question proves the run's account to the service. Cloud Run's refusal is an HTML
-    page, which the runner would otherwise score as an infrastructure failure. It has to stop
-    the run."""
+@pytest.mark.parametrize(
+    ("url", "refusal", "proof"),
+    [
+        ("https://apis.example", {"text": "<html>Forbidden</html>"}, "token"),
+        ("http://localhost:8080", {"json": {"code": "service_token_invalid"}}, None),
+    ],
+    ids=["cloud-run", "proxied"],
+)
+def test_a_service_refusing_the_caller_stops_the_run_unscored(url, refusal, proof, status):
+    """The runner would otherwise score Cloud Run's HTML page as an infrastructure failure, and
+    the problem document of a service behind the local proxy as a wrong answer."""
     proofs = []
 
     def refuse(request: httpx.Request) -> httpx.Response:
         proofs.append(request.headers.get(SERVICE_TOKEN_HEADER))
-        return httpx.Response(status, text="<html>Forbidden</html>")
+        return httpx.Response(status, **refusal)
 
     async def go() -> None:
         auth = ApisAuth(static_token="token")
@@ -646,7 +653,7 @@ def test_a_service_refusing_the_token_fails_the_run_rather_than_counting_as_infr
         async with httpx.AsyncClient(transport=transport, auth=auth) as client:
             await run_cases(
                 [_case()],
-                url="https://apis.example",
+                url=url,
                 samples=1,
                 concurrency=1,
                 client=client,
@@ -655,8 +662,8 @@ def test_a_service_refusing_the_token_fails_the_run_rather_than_counting_as_infr
 
     with pytest.raises(ExceptionGroup) as raised:
         asyncio.run(go())
-    assert raised.group_contains(ApisAuthError)
-    assert proofs == ["token"]
+    assert auth_error(raised.value) is not None
+    assert proofs == [proof]
 
 
 def test_the_vote_distinguishes_candidate_sets_refusals_and_steps():

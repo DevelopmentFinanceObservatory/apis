@@ -192,9 +192,11 @@ summary and to Langfuse.
 
 Every question proves a service account with the `publish` grant, so the service
 counts it as a first-party caller's and not a guest's, and complete dataset membership
-is read with the `records` grant. On the gate's local apps these are the test accounts
-of `tests/service_accounts.py`. On dev they are the nightly's own account, whose ID
-token `search.eval.apis_auth` sends in `x-dfo-service-token`, so
+is read with the `records` grant. The gate's local apps admit the test accounts of
+`tests/service_accounts.py`, which the gate asks as because it passes `--test-accounts`.
+Without that option an eval sends no test token. A target that answers 401 or 403 stops
+the run with exit code 2, and no refusal is scored. On dev the caller is the nightly's
+own account, whose ID token `search.eval.apis_auth` sends in `x-dfo-service-token`, so
 `DATASETS_PRINCIPAL_ACCOUNTS` there lists that account under both grants.
 
 The paired replay requires a complete guide index on each app and checks that its

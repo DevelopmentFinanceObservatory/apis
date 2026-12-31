@@ -18,7 +18,7 @@ def members_reader(
     """Read each dataset once, refusing partial, malformed, or inaccessible results.
 
     The caller needs the ``records`` grant. ``apis_auth`` proves it to a deployed service, and
-    ``headers`` to an app on this machine.
+    ``headers`` to a test app.
     """
     sent = {**(headers or {}), **EVAL_HEADERS}
     cached: dict[str, list[str]] = {}

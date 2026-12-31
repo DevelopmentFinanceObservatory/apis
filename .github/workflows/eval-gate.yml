@@ -642,6 +642,7 @@ jobs:
             --head-url "http://127.0.0.1:$HEAD_PORT" \
             --base-url "http://127.0.0.1:$BASE_PORT" \
             --base-ref "$BASE_SHA" \
+            --test-accounts \
             --shard "$SHARD/$EVAL_SHARDS" \
             "${tier_args[@]}" \
             --concurrency "$EVAL_CONCURRENCY" \

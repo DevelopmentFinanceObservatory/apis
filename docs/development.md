@@ -162,9 +162,9 @@ A run record contains one trial per case, its modal sample, with every check's v
 ```bash
 just corpus-check                                  # validate cases, list those that cannot gate
 just eval-app 8100                                 # serve an app with the eval profile (no response cache, no LLM memo)
-just eval-run http://127.0.0.1:8100 --file crs     # score eligible cases; or --case <id>, repeatable
-just eval-run http://127.0.0.1:8100 --records runs  # also write a dfo-evals run record under runs/apis-search/
-just eval-paired http://127.0.0.1:8100 http://127.0.0.1:8101 <base-sha>   # head against base
+just eval-run http://127.0.0.1:8100 --test-accounts --file crs     # score eligible cases; or --case <id>, repeatable
+just eval-run http://127.0.0.1:8100 --test-accounts --records runs  # also write a dfo-evals run record under runs/apis-search/
+just eval-paired http://127.0.0.1:8100 http://127.0.0.1:8101 <base-sha> --test-accounts   # head against base
 ```
 
 ### The paired gate

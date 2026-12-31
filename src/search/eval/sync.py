@@ -100,7 +100,7 @@ from pydantic_evals.reporting import EvaluationReport
 from dfo_data_tools.indexes.binding.release import bound_release, current_release, release_uri
 from dfo_data_tools.platform.web.app import COMMIT_HEADER
 from dfo_data_tools.release.serving.service import Release, get_release_service
-from search.eval.apis_auth import ApisAuthError, apis_auth
+from search.eval.apis_auth import apis_auth, auth_error
 from search.eval.cases import (
     CHECK_NAMES,
     DEFAULT_CORPUS_DIR,
@@ -680,14 +680,14 @@ def _check_native_target(url: str, schema: Mapping[str, Any], expected: str) -> 
 
 
 def _check_native_resubmits(
-    cases: Mapping[str, Sequence[Case]], *, url: str, release: Release
+    cases: Mapping[str, Sequence[Case]], *, url: str, release: Release, test_accounts: bool
 ) -> None:
     """Prove that the selected unchanged resubmits have readable native records."""
     from search.eval.local_proof import local_proof
     from search.eval.v2_members import members_reader
     from search.eval.v2_requests import unchanged_base
 
-    read = members_reader(url, headers=local_proof(url, "records"))
+    read = members_reader(url, headers=local_proof("records") if test_accounts else {})
     with bound_release(release):
         for file in cases.values():
             for case in file:
@@ -700,7 +700,7 @@ def _check_native_resubmits(
                     raise _InfraError(f"Native resubmit {case.id} needs an edit before resolution")
                 try:
                     members = read(dataset, {})
-                except (ApisAuthError, httpx.HTTPError, MembersRefused) as exc:
+                except (httpx.HTTPError, MembersRefused) as exc:
                     raise _InfraError(
                         f"Native resubmit {case.id} ({dataset}) could not read members: {_describe(exc)}"
                     ) from exc
@@ -734,6 +734,8 @@ def _run_nightly(
     url: str,
     schema: Mapping[str, Any],
     release: Release,
+    *,
+    test_accounts: bool,
 ) -> NightlyRun:
     """``nightly`` under the served origin catalogue and ``release``, with live clients."""
     from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
@@ -753,8 +755,8 @@ def _run_nightly(
             catalogue=catalogue,
             parser_observer=os.environ.get("NIGHTLY_PARSER_OBSERVER_URL") or None,
             source_url=url,
-            records_headers=local_proof(url, "records"),
-            first_party_headers=local_proof(url, "publish"),
+            records_headers=local_proof("records") if test_accounts else {},
+            first_party_headers=local_proof("publish") if test_accounts else {},
         )
         return nightly(by_file, url=url, ctx=ctx)
 
@@ -770,6 +772,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         choices=(_API_VERSION,),
         default=_API_VERSION,
         help="Search API version for the nightly",
+    )
+    parser.add_argument(
+        "--test-accounts",
+        action="store_true",
+        help="the app at URL admits the test accounts of tests/service_accounts.py: ask as them",
     )
     parser.add_argument("--summary", type=Path, help="write the nightly Markdown summary here")
     parser.add_argument(
@@ -789,14 +796,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="the cases the nightly runs: core, or every eligible case (default: full)",
     )
     args = parser.parse_args(argv)
-    if (args.records or args.run_id or args.tier != FULL_TIER) and not args.nightly:
-        parser.error("--records, --run-id and --tier are the nightly's")
+    if (
+        args.records or args.run_id or args.tier != FULL_TIER or args.test_accounts
+    ) and not args.nightly:
+        parser.error("--records, --run-id, --tier and --test-accounts are the nightly's")
     # A crash must not read as an unmarked failure (1) or infrastructure (3), which the
     # nightly workflow can report and pass, so every unexpected error exits 2.
     try:
         return _main(args)
-    except Exception:
-        traceback.print_exc()
+    except Exception as exc:
+        if refused := auth_error(exc):
+            print(f"eval setup error: {refused}", file=sys.stderr)
+        else:
+            traceback.print_exc()
         return 2
 
 
@@ -864,7 +876,9 @@ def _nightly_with(
         # Only the tier's cases run. The sync and the push read every case.
         cases = cases_in_tier(by_file, args.tier)
         _check_native_target(args.nightly, schema, release.release_id)
-        _check_native_resubmits(cases, url=args.nightly, release=release)
+        _check_native_resubmits(
+            cases, url=args.nightly, release=release, test_accounts=args.test_accounts
+        )
         sync_crash: Exception | None = None
         if langfuse is not None:
             try:
@@ -884,7 +898,7 @@ def _nightly_with(
                     unreachable = (
                         f"the dataset sync failed, so the run was not pushed ({_describe(exc)})"
                     )
-        run = _run_nightly(cases, args.nightly, schema, release)
+        run = _run_nightly(cases, args.nightly, schema, release, test_accounts=args.test_accounts)
     except _InfraError as exc:
         print(f"eval infrastructure error: {exc}", file=sys.stderr)
         return _EXIT_INFRA
