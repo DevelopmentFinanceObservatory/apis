@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 import threading
 import time
@@ -47,8 +48,9 @@ from dfo_apis.search.models.spec.observations import (
 from dfo_apis.search.runtime.answer_profile import API, current
 from dfo_apis.search.runtime.clients.spend import active_scope
 from dfo_apis.search.runtime.durable_memo import Memo
+from dfo_apis.search.runtime.errors import GraphInfraError, LLMInfraError, QuestionUnread
 from dfo_apis.search.runtime.response_cache import ResponseCache
-from dfo_apis.stores.database.errors import DatasetStoreConnectionError
+from dfo_apis.stores.database.errors import DatasetStoreConnectionError, PoolTimeoutError
 from dfo_apis.stores.database.withheld_rows import WithheldRows
 from dfo_apis.stores.specs.errors import SpecRegistryStoreError
 from dfo_apis.stores.specs.v2 import FamilyUnplaced
@@ -69,7 +71,7 @@ from dfo_data_tools.datacommons.sdmx import request_tally
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.runtime.config import CallerSettings
-from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR, JsonFormatter
 from search.engine import core
 from search.engine.core import RequestBudget, ResolveRecord
 from search.engine.deps import SearchDepsCell, search_deps
@@ -1609,6 +1611,45 @@ def test_an_answer_no_family_holds_is_a_typed_problem():
     assert buffered.json()["detail"] == FamilyUnplaced.detail
     kind, problem = streamed.events()[-1]
     assert (kind, problem["code"]) == ("error", "facet_not_available")
+
+
+@pytest.mark.parametrize(
+    ("failure", "event"),
+    [
+        pytest.param(LLMInfraError("zebra: key rejected"), True, id="model"),
+        pytest.param(GraphInfraError("zebra: 500", upstream_status=500), True, id="graph"),
+        pytest.param(QuestionUnread(), True, id="unread"),
+        pytest.param(PoolTimeoutError("zebra"), False, id="store"),
+    ],
+)
+def test_an_answer_a_service_fails_logs_the_cause_without_the_question(failure, event):
+    """The alert on searches counts the event, once for each answer on either transport."""
+
+    async def engine(request: ResolveRequest, **_: object) -> ResolveResponse:
+        raise failure
+
+    formatted: list[dict[str, Any]] = []
+    formatter = JsonFormatter(project=None)
+
+    class Lines(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            if record.levelno >= logging.ERROR:
+                formatted.append(json.loads(formatter.format(record)))
+
+    handler = Lines()
+    route.logger.addHandler(handler)
+    try:
+        with patch.object(route, "resolve_async", engine):
+            replies = _both(_app(_services(Definitions(), Ledger())), {"question": "zebra"})
+    finally:
+        route.logger.removeHandler(handler)
+
+    assert replies[0].status == 503
+    assert len(formatted) == 2
+    for line in formatted:
+        assert line.get("event") == ("search_engine_infra_error" if event else None)
+        assert type(failure).__name__ in line["message"]
+        assert "zebra" not in json.dumps(line)
 
 
 @pytest.mark.parametrize("phase", ["engine", "projection"])
