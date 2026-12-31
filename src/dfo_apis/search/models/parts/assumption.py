@@ -7,7 +7,7 @@ from pydantic import Field
 from dfo_apis.search.models.terms.base import StrictModel
 from dfo_apis.search.models.terms.vocab import AssumptionKind
 
-# A string holds what the identity's does: a value dcid is an identity string (1,024 code points).
+# A string is bounded as the identity's is: a value dcid is an identity string (1,024 code points).
 _MAX_REF_CHARS = 1024
 # A declared default fixes one code (`DeclaredDefault.code`, `ShapeSlotDefault.value_dcid`), and
 # a name correction reads one entity.
@@ -28,7 +28,7 @@ class Assumption(StrictModel):
     in `text` and for code in `kind`, `binding_ref` and `refs`.
 
     Assumptions live on the part (`_PartBase.assumptions`), and a candidates part holds
-    each shown reading's own list as well (`CandidatesPart.reading_assumptions`). The sentence that
+    each shown reading's list as well (`CandidatesPart.reading_assumptions`). The sentence that
     carries the part closes with them as one clause: "Assumed: official development
     assistance; every provider."
     """

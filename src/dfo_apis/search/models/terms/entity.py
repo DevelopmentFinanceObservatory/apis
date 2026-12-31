@@ -156,7 +156,7 @@ class EntityGroup(StrictModel):
     whether the source publishes its own figure for the group in `sum_differs`
     (`spec_build.with_members_left_out`). A Spec serves its groups on
     `ResolvedSpec.entity_groups`, and a merge's preview posts them beside the identity
-    (`ResubmitIdentityPayload.entity_groups`)."""
+    (`DefinitionPayload.entity_groups`)."""
 
     ref: IdentityString | None = Field(
         default=None,

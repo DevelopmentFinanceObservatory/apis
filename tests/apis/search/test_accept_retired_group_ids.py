@@ -9,15 +9,13 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.spec.spec_id import build_spec_identity
 from dfo_apis.search.models.terms.entity import (
     EntityGroup,
 )
 from dfo_apis.search.runtime.errors import EngineInputError
-from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from tests.apis.search.support._base_identity import PERSON_COUNT_SHAPE, subject_entity
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -85,9 +83,9 @@ def _identity():
 def _resubmit(group: EntityGroup):
     identity = _identity()
     graph = FakeGraph(nodes=_NODES, obs=_OBS)
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(identity=identity, entity_groups={"observationAbout": group}),
+        inp=DefinitionPayload(identity=identity, entity_groups={"observationAbout": group}),
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         coverage=empty_coverage_snapshot(),

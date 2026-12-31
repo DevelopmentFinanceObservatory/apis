@@ -6,9 +6,6 @@ from pydantic import ValidationError
 from dfo_apis.search.models.outcomes import (
     CandidateSet,
 )
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.response import Resolution
 from dfo_apis.search.models.spec.coverage import (
     BreadthDim,
@@ -121,23 +118,6 @@ class TestEntityRole:
         with pytest.raises(ValidationError):
             EntityRoleDirectional.model_validate(
                 {"kind": "directional", "role": {"ref": "Recipient", "label": "recipient"}}
-            )
-
-    @pytest.mark.parametrize("legacy_field", ["donor_dcid", "donor_dcids"])
-    def test_resubmit_rejects_legacy_donor_fields(self, legacy_field: str):
-        with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
-            ResubmitIdentityPayload.model_validate(
-                {
-                    "identity": {
-                        "shape": {"kind": "statvar_schema", "population_type": "Person"},
-                        "slots": [],
-                        "entities": {},
-                        "requested_window": {"kind": "all"},
-                    },
-                    legacy_field: "country/FRA"
-                    if legacy_field == "donor_dcid"
-                    else ["country/FRA"],
-                }
             )
 
     @pytest.mark.parametrize("legacy_role", ["provider", "recipient", "from", "to"])

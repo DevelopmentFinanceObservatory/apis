@@ -5,11 +5,7 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
-from dfo_apis.search.models.request import (
-    ResolveOptions,
-    ResolveRequest,
-    ResubmitIdentityPayload,
-)
+from dfo_apis.search.models.request import ResolveOptions, ResolveRequest
 from dfo_apis.search.models.response import (
     ResolveResponse,
 )
@@ -22,8 +18,9 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.runtime.degraded_reads import fail_open_reads
 from dfo_apis.search.runtime.errors import GraphInfraError
 from search.engine import core
-from search.engine.region import resubmit as resubmit_module
-from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region import definition_read as resubmit_module
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
 from search.engine.response_cache_keys import is_region_storable
@@ -77,10 +74,8 @@ def _identity(slots: list) -> BaseIdentity:
 def _payload(
     identity: BaseIdentity | None = None,
     entity_groups: dict[str, EntityGroup] | None = None,
-) -> ResubmitIdentityPayload:
-    return ResubmitIdentityPayload(
-        identity=identity or _identity([_FEMALE]), entity_groups=entity_groups
-    )
+) -> DefinitionPayload:
+    return DefinitionPayload(identity=identity or _identity([_FEMALE]), entity_groups=entity_groups)
 
 
 def test_a_resubmit_passes_the_preview_years_its_options_name_to_the_promote(monkeypatch):
@@ -92,10 +87,10 @@ def test_a_resubmit_passes_the_preview_years_its_options_name_to_the_promote(mon
         bound.append(preview_years)
         raise _Stopped
 
-    monkeypatch.setattr(resubmit_module, "_resolve_standard_promote", recording)
+    monkeypatch.setattr(resubmit_module, "_read_by_phases", recording)
     for years in (frozenset({2019, 2020}), None):
         with pytest.raises(_Stopped):
-            resolve_spec_resubmit(
+            resolve_definition(
                 identity_version="spec1",
                 inp=_payload(),
                 graph=FakeGraph(),
@@ -118,7 +113,7 @@ class _GroupReadFails(FakeGraph):
 
 def _edited_debt_resubmit(
     member_graph, *, group_read_fails: bool = False
-) -> tuple[ResubmitIdentityPayload, RegionResult]:
+) -> tuple[DefinitionPayload, RegionResult]:
     """Edit a recipient-only debt total to the public guarantee, so the mint's walk elects
     the members. With `group_read_fails` the identity also names a destination group the
     membership policy does not hold, whose members read fails, which drops the group and
@@ -134,7 +129,7 @@ def _edited_debt_resubmit(
             ],
         }
     )
-    payload = ResubmitIdentityPayload(
+    payload = DefinitionPayload(
         identity=edited,
         entity_groups=(
             {"destination": EntityGroup(ref="testonia", label="Testonia")}
@@ -148,7 +143,7 @@ def _edited_debt_resubmit(
         resolve={"Kenya": "country/KEN"},
         obs={f"{dcid}|country/KEN": OBS for dcid in DEBT_NODES},
     )
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
         inp=payload,
         graph=graph,
@@ -200,7 +195,7 @@ def test_one_identity_posted_with_and_without_a_group_gets_an_answer_for_each(gr
 
     served = []
     for entity_groups in order:
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=_payload(identity, entity_groups),
             graph=graph,
@@ -260,7 +255,7 @@ def test_a_part_whose_read_its_budget_cut_is_served_whole(monkeypatch):
         )
 
     clean = _resolve()
-    promote = resubmit_module._resolve_standard_promote
+    promote = resubmit_module._read_by_phases
     fired: list[str] = []
 
     def cut_then_promote(*args, **kwargs):
@@ -269,7 +264,7 @@ def test_a_part_whose_read_its_budget_cut_is_served_whole(monkeypatch):
             raise TimeoutError("the promote read ran past its budget")
         return promote(*args, **kwargs)
 
-    monkeypatch.setattr(resubmit_module, "_resolve_standard_promote", cut_then_promote)
+    monkeypatch.setattr(resubmit_module, "_read_by_phases", cut_then_promote)
     cut = _resolve()
 
     assert fired == ["promote read"]

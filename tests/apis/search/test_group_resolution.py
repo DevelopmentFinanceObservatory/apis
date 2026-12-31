@@ -12,17 +12,14 @@ import json
 import pytest
 from dfo_spec_kit.identity import spec_id_from_value
 
-from dfo_apis.search.models.request import (
-    RawTextInput,
-    ResolveRequest,
-    ResubmitIdentityPayload,
-)
+from dfo_apis.search.models.request import RawTextInput, ResolveRequest
 from dfo_apis.search.models.spec.resolved_facts import (
     ResolvedFacet,
 )
 from dfo_apis.search.models.terms.entity import (
     EntityGroup,
 )
+from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.retrieval.units.departures import spec_departure_facts
 from dfo_apis.search.runtime.config import settings
@@ -32,8 +29,9 @@ from dfo_data_tools.indexes.entity_resolution.types import Ambiguous, Entity, Gr
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine.core import resolve_async
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.pipeline import resolve_variable
-from search.engine.region.resubmit import resolve_spec_resubmit
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
@@ -620,13 +618,14 @@ class TestGroupRoleBearingExpansion:
         assert served.resolved.group_totals == {group_role: total}
 
         wire = json.loads(served.model_dump_json(exclude_none=True))
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
-            inp=ResubmitIdentityPayload.model_validate(
-                {
-                    "identity": wire["definition"]["identity"],
-                    "entity_groups": wire["resolved"]["entity_groups"],
-                }
+            inp=DefinitionPayload(
+                identity=BaseIdentity.model_validate(wire["definition"]["identity"]),
+                entity_groups={
+                    role: EntityGroup.model_validate(posted)
+                    for role, posted in wire["resolved"]["entity_groups"].items()
+                },
             ),
             graph=graph,
             sdmx=FakeSdmxClient(observations={}),

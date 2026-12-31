@@ -2,13 +2,13 @@
 
 A described dataset (`entry.describe.DescribeEntry`) is read as stored. No containing total,
 bilateral line or latest window is chosen for it as a fresh search would choose. Its members
-are elected from its identity (`region.resubmit.resolve_spec_resubmit`), and its Spec is minted
-as its definition, under its id (`ResubmitIdentityPayload.minted_as`). Its scope sets every
+are elected from its identity (`region.definition_read.resolve_definition`), and its Spec is minted
+as its definition, under its id (`DefinitionPayload.minted_as`). Its scope sets every
 axis to the option the definition selects and compiles to the definition (`_described_scope`).
 
 A composite definition reads the table identity its option was set on
 (`identity_edit.composite_table_identity`) with no observation preview and mints its Spec as
-the composite (`ResubmitIdentityPayload.composite`). The composite's preview reads each of its
+the composite (`DefinitionPayload.composite`). The composite's preview reads each of its
 components (`composite_answer`), where the request embeds observations. Before it, and on a
 request reading no preview, each component's read plan resolves with no row read, and the part
 states the continuation and excluded runs those plans serve
@@ -18,18 +18,18 @@ states the continuation and excluded runs those plans serve
 An `EngineInputError` is the engine's refusal of the definition. A timeout or an
 infrastructure error fails the request. Any other outcome is a part.
 
-The promote elects its members as the Datasets mint does. A member walk whose first page
+The definition read elects its members as the Datasets mint does. A member walk whose first page
 truncates without proof reads the whole filtered set under a deadline
-`resubmit_full_read_timeout_s` (90 s) from request start, and the promote's later phases share
-it. The wait for the promote is bound by that deadline, since its reads end at
+`resubmit_full_read_timeout_s` (90 s) from request start, and the definition read's later phases share
+it. The wait for the definition read is bound by that deadline, since its reads end at
 `params.deadline` (45 s) unless its walk ran the full read. A composite's component reads and
 the sources listing run to `RegionResult.reads_deadline`, so they keep the request deadline
-unless the promote ran the full read.
+unless the definition read ran the full read.
 
 The part books the time `_described_scope` and `_as_composite` take under the `served_entry` and
 `as_composite` steps of its `timing_by_step`, a composite preview's read under
 `composite_preview`, and the component-plan resolves under `composite_plans`, beside the steps
-`resolve_spec_resubmit` books.
+`resolve_definition` books.
 
 A part whose answer stands on less than a later request may read (`RegionResult.degraded`)
 marks the `DoneEvent` `degraded_leg`, as the parsed door does.
@@ -43,7 +43,6 @@ from collections.abc import AsyncGenerator
 
 from dfo_apis.search.families.identity_edit import composite_table_identity
 from dfo_apis.search.models.parts.envelope import QueryEcho
-from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.scope import PartScope
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
@@ -73,7 +72,8 @@ from search.engine.region.composite_answer import (
     CompositePreview,
     settled_composite,
 )
-from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.result import (
     RegionResult,
     any_degraded,
@@ -93,8 +93,8 @@ def full_read_deadline_for(deadline: float) -> float:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class _Promoted:
-    """A stored definition's promote: the scope it has, the table identity it read, the region
+class _ReadDefinition:
+    """A stored definition as read: the scope it has, the table identity it read, the region
     and the ms its scope took to read (`_described_scope`)."""
 
     scope: PartScope
@@ -118,11 +118,11 @@ def _described_scope(
 def _as_composite(
     region: RegionResult, identity: BaseIdentity, *, reads: ComponentReads
 ) -> RegionResult:
-    """`region`, whose Spec `resolve_spec_resubmit` minted as composite `identity`
-    (`ResubmitIdentityPayload.composite`), including the composite's preview still to be read
+    """`region`, whose Spec `resolve_definition` minted as composite `identity`
+    (`DefinitionPayload.composite`), including the composite's preview still to be read
     per component over `reads` (`composite_answer.CompositePreview`), which
     `composite_answer.settled_composite` reads."""
-    assert region.spec.definition.identity == identity, "the promote minted another Spec"
+    assert region.spec.definition.identity == identity, "the definition read minted another Spec"
     return dataclasses.replace(
         region, pending_preview=CompositePreview(spec=region.spec, reads=reads)
     )
@@ -171,7 +171,7 @@ async def handle(
 ) -> AsyncGenerator[Event]:
     """The events of the answer to one stored dataset (module docstring)."""
     identity = inp.entry.identity
-    # One request-scoped semaphore bounds the promote and a composite's component reads.
+    # One request-scoped semaphore bounds the definition read and a composite's component reads.
     sem = bounded_semaphore()
     full_read_deadline = full_read_deadline_for(params.deadline)
 
@@ -196,8 +196,8 @@ async def handle(
         catalogue=current_catalogue(),
     )
 
-    def _promote() -> _Promoted:
-        """The definition promoted in one worker thread. Its scope and its promote both read
+    def _read() -> _ReadDefinition:
+        """The definition read in one worker thread. Its scope and its members both read
         coverage and scan families."""
         # A composite its components cannot serve refuses before its scope compiles.
         table = composite_table_identity(
@@ -210,9 +210,9 @@ async def handle(
         served_entry_ms = now_ms() - started
         read = table.identity
         is_composite = read is not identity
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version=params.identity_version,
-            inp=ResubmitIdentityPayload(
+            inp=DefinitionPayload(
                 identity=read,
                 entity_groups=stored_region_groups(read, index=get_index()),
                 populations=dict(table.populations),
@@ -232,27 +232,29 @@ async def handle(
             ),
             full_read_deadline=full_read_deadline,
         )
-        return _Promoted(scope=scope, read=read, region=region, served_entry_ms=served_entry_ms)
+        return _ReadDefinition(
+            scope=scope, read=read, region=region, served_entry_ms=served_entry_ms
+        )
 
     async def _resolve() -> RegionResult:
         async with sem:
-            promoted = await asyncio.to_thread(_promote)
-        region = promoted.region
+            described = await asyncio.to_thread(_read)
+        region = described.region
         definite = region.status == "definite"
-        is_composite = promoted.read is not identity
-        steps = {"served_entry": promoted.served_entry_ms}
+        is_composite = described.read is not identity
+        steps = {"served_entry": described.served_entry_ms}
         if definite and not is_composite:
             # It reads coverage and scans families, so it runs off the event loop.
             region = await asyncio.to_thread(
                 _with_withheld_reading,
                 region,
-                promoted.scope,
+                described.scope,
                 coverage=params.coverage,
                 identity_version=params.identity_version,
             )
         if definite and is_composite:
             started = now_ms()
-            # The components read to the deadline the promote's reads ran to, the
+            # The components read to the deadline the definition read's reads ran to, the
             # full-read bound where its member walk ran the full read.
             reads = (
                 component_reads
@@ -264,9 +266,8 @@ async def handle(
         answered = dataclasses.replace(
             region,
             timing_by_step={**region.timing_by_step, **steps},
-            variable_text=None,
             earliest_index=0,
-            scope_choices=promoted.scope if definite else None,
+            scope_choices=described.scope if definite else None,
             posted_identity=True,
         )
         # The official providers its dataset reads.
@@ -283,7 +284,7 @@ async def handle(
             )
         return answered
 
-    # A promote that ran no full read ends by its reads' deadline, `params.deadline`.
+    # A definition read that ran no full read ends by its reads' deadline, `params.deadline`.
     region = await await_bounded(_resolve(), deadline=full_read_deadline)
     response = assemble_region(
         region,

@@ -51,10 +51,10 @@ from search.engine.events import ResponseEvent
 from search.engine.region import (
     candidate_collapse,
     candidate_grounding,
+    definition_read,
     phase_place_materialise,
     pipeline,
     reading,
-    resubmit,
 )
 from search.engine.region.grounding import carrier_flag_warnings
 from search.engine.region.result import (
@@ -79,13 +79,13 @@ from tests.apis.search.test_dac2a_destination_populations import (
     base_identity,
     conversion_doubles,
     counted,
+    definition_request,
     fake_sdmx,
     fresh_request,
     in_unit,
     offer_the_bilateral_composite,
     patched_coverage,
     resolve_resubmit,
-    resubmit_request,
     shared_fields,
     table_reads,
 )
@@ -298,7 +298,7 @@ def test_each_candidate_converts_the_years_its_resubmit_does(
         candidates = answered(asked)
         assert isinstance(candidates, CandidatesPart), candidates
         specs = candidates.candidates.specs
-        again = [answered(resubmit_request(spec.definition.identity)) for spec in specs]
+        again = [answered(definition_request(spec.definition.identity)) for spec in specs]
 
     assert len(specs) == 2
     for spec, posted in zip(specs, again, strict=True):
@@ -352,14 +352,14 @@ def test_a_set_whose_elected_reading_s_read_holds_no_row_answers_no_data(
 def refuse_the_recipient_reading_s_mint(monkeypatch: pytest.MonkeyPatch) -> None:
     """The mint of the composite at India as the recipient raises, so that reading is dropped
     (`candidate_grounding.ground_candidates`) and the donor reading is left alone."""
-    mint = resubmit.composite_mint
+    mint = definition_read.composite_mint
 
     def refusing(identity: BaseIdentity, **kwargs: Any) -> Any:
         if identity.entities.get("destination") == [IND]:
             raise RuntimeError("mint failed")
         return mint(identity, **kwargs)
 
-    monkeypatch.setattr(resubmit, "composite_mint", refusing)
+    monkeypatch.setattr(definition_read, "composite_mint", refusing)
 
 
 def test_a_set_whose_elected_reading_cannot_be_minted_fails_closed(
@@ -369,14 +369,14 @@ def test_a_set_whose_elected_reading_cannot_be_minted_fails_closed(
     composite cannot be minted, so its rows have no label to stand under. The part fails
     closed as the definite answer does (`phase_answer.failed_closed`), describing the
     donor reading, and the recipient reading does not answer in its place."""
-    mint = resubmit.composite_mint
+    mint = definition_read.composite_mint
 
     def refusing(identity: BaseIdentity, **kwargs: Any) -> Any:
         if identity.entities.get("destination") != [IND]:
             raise RuntimeError("mint failed")
         return mint(identity, **kwargs)
 
-    monkeypatch.setattr(resubmit, "composite_mint", refusing)
+    monkeypatch.setattr(definition_read, "composite_mint", refusing)
     closed: list[Any] = []
     close = candidate_collapse.failed_closed
 
@@ -690,13 +690,13 @@ def test_each_candidate_is_minted_under_the_request_s_catalogue(
     (`reading.decide_read_scope`), as the definite answer's is, so a source scope its own
     reads ran under narrows none of its figures."""
     scopes: list[frozenset[str] | None] = []
-    mint = resubmit.composite_mint
+    mint = definition_read.composite_mint
 
     def recording(identity: BaseIdentity, **kwargs: Any) -> Any:
         scopes.append(current_catalogue().scope)
         return mint(identity, **kwargs)
 
-    monkeypatch.setattr(resubmit, "composite_mint", recording)
+    monkeypatch.setattr(definition_read, "composite_mint", recording)
     decide = candidate_grounding.decide_read_scope
 
     def narrowed(*args: Any, **kwargs: Any) -> Any:
@@ -727,13 +727,13 @@ def test_a_candidate_repeating_an_earlier_one_mints_no_composite(
     decided (`candidate_grounding.ground_candidates`), so its composite is not minted again
     and the set keeps one Spec per reading."""
     minted: list[str] = []
-    mint = resubmit.composite_mint
+    mint = definition_read.composite_mint
 
     def recording(identity: BaseIdentity, **kwargs: Any) -> Any:
         minted.append(identity_spec_id(identity))
         return mint(identity, **kwargs)
 
-    monkeypatch.setattr(resubmit, "composite_mint", recording)
+    monkeypatch.setattr(definition_read, "composite_mint", recording)
     ground = candidate_collapse.ground_candidates
 
     def repeated(state: Any, candidates: list[Any]) -> Any:

@@ -17,9 +17,6 @@ from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_NO_POINTS,
     OBSERVATIONS_PROBE_FAILED,
 )
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.spec.observations import (
     ObservationPoint,
     ObservationSeries,
@@ -33,10 +30,11 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     FacetNotAvailableError,
     UpstreamResponseError,
 )
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.observations import fetch as region_fetch
 from search.engine.region.observations.entities import _flat_obs_entities, _observation_entities
 from search.engine.region.pipeline import resolve_variable
-from search.engine.region.resubmit import resolve_spec_resubmit
 from tests.apis.search.support._base_identity import make_identity
 from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
@@ -466,10 +464,10 @@ def test_build_observations_rows_over_search_obs_preview_max_rows_now_truncates_
 # Structured resubmits and text queries check role vocabulary before resolve.
 
 
-def test_resolve_spec_resubmit_standard_without_origins_is_unaffected():
+def test_resolve_definition_standard_without_origins_is_unaffected():
     """A standard resubmit without origin refs answers no data for a shape no StatVar
     carries, with no role refusal."""
-    inp = ResubmitIdentityPayload(
+    inp = DefinitionPayload(
         identity=make_identity(
             {
                 "kind": "statvar_schema",
@@ -479,7 +477,7 @@ def test_resolve_spec_resubmit_standard_without_origins_is_unaffected():
         )
     )
 
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=_empty_fake_graph(),

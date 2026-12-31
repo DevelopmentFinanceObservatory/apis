@@ -697,14 +697,14 @@ class TestUnrealisableValuesUnbound:
         flags the male-rural read, as the text doors do, where the resubmit answered
         definite with a `measure_not_applied` departure. A posted value with no name still
         refuses, named by its dcid."""
-        from search.engine.region import promote_reread, resubmit_promote
-        from search.engine.region.promote_bindings import _phase_build_bindings
+        from search.engine.region import definition_phases, definition_reread
+        from search.engine.region.definition_bindings import _phase_build_bindings
 
         members = {
             _MALE_RURAL_SV: _two_axis_arcs(gender="Male", residence="Rural"),
             _FEMALE_RURAL_SV: _two_axis_arcs(gender="Female", residence="Rural"),
         }
-        monkeypatch.setattr(promote_reread, "_elected_members", lambda _state: list(members))
+        monkeypatch.setattr(definition_reread, "_elected_members", lambda _state: list(members))
 
         def _binding_posted_urban(state):
             result = _phase_build_bindings(state)
@@ -715,11 +715,11 @@ class TestUnrealisableValuesUnbound:
             return result
 
         monkeypatch.setattr(
-            resubmit_promote,
-            "_PROMOTE_PHASES",
+            definition_phases,
+            "_DEFINITION_PHASES",
             tuple(
                 _binding_posted_urban if phase is _phase_build_bindings else phase
-                for phase in resubmit_promote._PROMOTE_PHASES
+                for phase in definition_phases._DEFINITION_PHASES
             ),
         )
         region = _resubmit_unemployment({"gender": "Male", "residence": posted}, members)
@@ -737,14 +737,14 @@ class TestUnrealisableValuesUnbound:
         and every member stands, male-rural first. Its Male is not the posted Female, so
         the resubmit refuses on Female, and on the Urban it filtered out, where it
         answered definite under Male."""
-        from search.engine.region import promote_reread
+        from search.engine.region import definition_reread
 
         members = {
             _MALE_RURAL_SV: _two_axis_arcs(gender="Male", residence="Rural"),
             _FEMALE_RURAL_SV: _two_axis_arcs(gender="Female", residence="Rural"),
             _MALE_PERI_SV: _two_axis_arcs(gender="Male", residence=_UNNAMED_RESIDENCE),
         }
-        monkeypatch.setattr(promote_reread, "_elected_members", lambda _state: list(members))
+        monkeypatch.setattr(definition_reread, "_elected_members", lambda _state: list(members))
 
         region = _resubmit_unemployment(
             {"gender": "Female", "residence": ["Rural", "Urban"]}, members
@@ -759,13 +759,13 @@ class TestUnrealisableValuesUnbound:
         """A resubmit posts gender=Male and residence {Rural, Urban} over male-rural and
         male-peri-urban. Male holds; the set keeps Rural and filters out Urban, which no
         member carries, so the resubmit refuses on Urban where it dropped it silently."""
-        from search.engine.region import promote_reread
+        from search.engine.region import definition_reread
 
         members = {
             _MALE_RURAL_SV: _two_axis_arcs(gender="Male", residence="Rural"),
             _MALE_PERI_SV: _two_axis_arcs(gender="Male", residence=_UNNAMED_RESIDENCE),
         }
-        monkeypatch.setattr(promote_reread, "_elected_members", lambda _state: list(members))
+        monkeypatch.setattr(definition_reread, "_elected_members", lambda _state: list(members))
 
         region = _resubmit_unemployment(
             {"gender": "Male", "residence": ["Rural", "Urban"]}, members
@@ -859,8 +859,8 @@ def _two_axis_graph(members: dict[str, dict]) -> FakeGraph:
 def _resubmit_unemployment(posted: dict[str, str | list[str]], members: dict[str, dict]):
     """Resubmit an unemployment identity posting `posted` values on their properties, a
     list as a set binding, over `members`."""
-    from dfo_apis.search.models.request import ResubmitIdentityPayload
-    from search.engine.region.resubmit import resolve_spec_resubmit
+    from search.engine.region.definition_read import resolve_definition
+    from search.engine.region.definition_request import DefinitionPayload
     from tests.apis.search.support._base_identity import make_identity, subject_entity
     from tests.apis.search.support._builders import binding_set_slot, value_slot
 
@@ -879,9 +879,9 @@ def _resubmit_unemployment(posted: dict[str, str | list[str]], members: dict[str
         ],
         entities=[subject_entity(RECIPIENT)],
     )
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(
+        inp=DefinitionPayload(
             identity=identity,
         ),
         graph=_two_axis_graph(members),
@@ -1955,8 +1955,8 @@ class TestFamilyTotalAbsentWarning:
             FAMILY_TOTAL_ABSENT,
             MEMBERSHIP_UNVERIFIED,
         )
-        from dfo_apis.search.models.request import ResubmitIdentityPayload
-        from search.engine.region.resubmit import resolve_spec_resubmit
+        from search.engine.region.definition_read import resolve_definition
+        from search.engine.region.definition_request import DefinitionPayload
         from search.engine.region.state import EngineOptions
         from tests.apis.search.support._harness import member_walk_reader
 
@@ -1965,9 +1965,9 @@ class TestFamilyTotalAbsentWarning:
         graph = _chad_graph(members, with_data=with_data)
         first = resolve_child_mortality_in_chad(members, with_data=with_data)
         identity = first.spec.definition.identity
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
-            inp=ResubmitIdentityPayload(identity=identity),
+            inp=DefinitionPayload(identity=identity),
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),
@@ -2008,9 +2008,9 @@ class TestFamilyTotalAbsentWarning:
         import asyncio
 
         from dfo_apis.search.models.parts.warning_codes import FAMILY_TOTAL_ABSENT
-        from dfo_apis.search.models.request import ResubmitIdentityPayload
+        from search.engine.region.definition_read import resolve_definition
+        from search.engine.region.definition_request import DefinitionPayload
         from search.engine.region.pipeline import resolve_variable
-        from search.engine.region.resubmit import resolve_spec_resubmit
         from search.engine.region.state import EngineOptions
         from tests.apis.search.support._harness import member_walk_reader
 
@@ -2074,9 +2074,9 @@ class TestFamilyTotalAbsentWarning:
             "Under-five mortality rate, male."
         ]
         identity = first.spec.definition.identity
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
-            inp=ResubmitIdentityPayload(identity=identity),
+            inp=DefinitionPayload(identity=identity),
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),
@@ -2117,11 +2117,11 @@ class TestFamilyTotalAbsentWarning:
         ],
     )
     def test_the_message_names_the_total_only_when_the_family_holds_one(self, fact, message):
-        from search.engine.region.materialise_step import resubmit_family_total_absent_departure
+        from search.engine.region.materialise_step import definition_family_total_absent_departure
 
         labels = {"total": "Total", "shown": "Shown", "country/TCD": "Chad"}
 
-        warning, _departure = resubmit_family_total_absent_departure(
+        warning, _departure = definition_family_total_absent_departure(
             fact, spec=None, label_of=lambda dcids: [labels[dcid] for dcid in dcids]
         )
 

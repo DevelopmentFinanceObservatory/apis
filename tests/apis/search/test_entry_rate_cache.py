@@ -22,7 +22,7 @@ from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from search.engine.entry import dataset_resubmit, parsed, raw_text
+from search.engine.entry import described_dataset, parsed, raw_text
 from search.engine.entry.params import EntryParams
 from search.engine.region.result import RegionResult
 from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
@@ -185,15 +185,15 @@ def gdp_identity():
     return make_identity(GDP_SHAPE, entities=[subject_entity(_INDIA)])
 
 
-def test_a_describe_forwards_rate_cache_and_full_read_deadline_to_resolve_spec_resubmit():
-    """A describe passes the request's cache to `resolve_spec_resubmit`, and the deadline
+def test_a_describe_forwards_rate_cache_and_full_read_deadline_to_resolve_definition():
+    """A describe passes the request's cache to `resolve_definition`, and the deadline
     a member walk's full read runs to: `resubmit_full_read_timeout_s` from request start,
     where the request's own deadline is `request_timeout_s` from it."""
     sentinel = RateTableCache()
     captured: list[object] = []
     full_read: list[float | None] = []
 
-    def _fake_resolve_spec_resubmit(**kwargs):
+    def _fake_resolve_definition(**kwargs):
         captured.append(kwargs["options"].rate_cache)
         full_read.append(kwargs["full_read_deadline"])
         return stub_region(None)
@@ -201,10 +201,10 @@ def test_a_describe_forwards_rate_cache_and_full_read_deadline_to_resolve_spec_r
     graph = FakeGraph()
     deadline = time.monotonic() + 30
     with patch(
-        "search.engine.entry.dataset_resubmit.resolve_spec_resubmit", _fake_resolve_spec_resubmit
+        "search.engine.entry.described_dataset.resolve_definition", _fake_resolve_definition
     ):
         _drain_scoped(
-            dataset_resubmit.handle(
+            described_dataset.handle(
                 describe_request(gdp_identity()).input,
                 graph=graph,
                 sdmx=FakeSdmxClient(observations={}, availability={}),

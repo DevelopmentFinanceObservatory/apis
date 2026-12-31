@@ -84,7 +84,7 @@ _WIRE_IDENTITY: TypeAdapter[BaseIdentity] = TypeAdapter(WireIdentity)
 
 class PartSource(StrictModel):
     """One source of a part's answer: a dataset the code index declares to publish the
-    quantity the part's answer shows, or another publisher of the answer's own
+    quantity the part's answer shows, or another publisher of the answer's
     StatVars. One entry of DefinitePart.sources or NoDataPart.sources."""
 
     key: str = Field(

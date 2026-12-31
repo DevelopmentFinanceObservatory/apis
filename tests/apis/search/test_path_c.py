@@ -4,9 +4,6 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.terms.grammar import (
     BindingSet,
     GraphRef,
@@ -23,7 +20,8 @@ from dfo_apis.search.models.terms.identity import (
     IdentityWindowRange,
 )
 from dfo_apis.search.runtime.errors import EngineInputError
-from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._axis_doubles import axis_confirming_reader
 from tests.apis.search.support._base_identity import (
@@ -69,36 +67,11 @@ _PURPOSE_SLOT = _value_slot(
 
 
 # ---------------------------------------------------------------------------
-# ResubmitIdentityPayload contract: the identity alone
+# BaseIdentity contract
 # ---------------------------------------------------------------------------
 
 
-class TestResubmitIdentityPayloadFields:
-    @pytest.mark.parametrize(
-        "field", ["base_spec_id", "base_identity", "removed", "resolved_stat_var_dcids"]
-    )
-    def test_a_removed_field_is_refused(self, field):
-        """The identity alone defines a resubmit; a posted base or member list is refused."""
-        from pydantic import ValidationError
-
-        with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
-            ResubmitIdentityPayload.model_validate(
-                {"identity": make_identity(shape_for("s")).model_dump(), field: None}
-            )
-
-    def test_legacy_flat_definition_fields_are_rejected(self):
-        """The edited definition is accepted only through nested identity."""
-        from pydantic import ValidationError
-
-        with pytest.raises(ValidationError):
-            ResubmitIdentityPayload.model_validate(
-                {
-                    "identity": make_identity(shape_for("s")).model_dump(),
-                    "shape": shape_for("s"),
-                    "slots": [],
-                }
-            )
-
+class TestBaseIdentityFields:
     def test_base_identity_extra_field_forbidden(self):
         """BaseIdentity is a closed schema, same as every other request-side model."""
         from pydantic import ValidationError
@@ -239,14 +212,14 @@ class TestStandardPromote:
         posted_slots = list(slots) if slots is not None else [_ACTIVITY_SOURCE_SLOT]
         identity_entities = [*(entities or [])]
         identity_entities.extend(origin_entity(dcid) for dcid in origin_dcids or [])
-        return ResubmitIdentityPayload(
+        return DefinitionPayload(
             identity=make_identity(GDP_SHAPE, posted_slots, entities=identity_entities),
         )
 
     def test_definite_from_re_read_anchors(self):
         """Standard promote with valid SV + entity → definite."""
         inp = self._make_inp()
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
@@ -259,7 +232,7 @@ class TestStandardPromote:
     def test_shape_anchors_from_graph_not_posted_shape(self):
         """Five-tuple anchors come from re-reading SV arcs, not from the posted shape."""
         inp = self._make_inp()
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
@@ -301,8 +274,8 @@ class TestStandardPromote:
         """An identity whose five-tuple and bindings elect no StatVar answers
         `no_matching_slice`. One that names no measured property anchors no member walk,
         which the mint refuses, so it answers `variable_not_resolved`."""
-        inp = ResubmitIdentityPayload(identity=make_identity(shape, entities=entities))
-        region = resolve_spec_resubmit(
+        inp = DefinitionPayload(identity=make_identity(shape, entities=entities))
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
@@ -316,7 +289,7 @@ class TestStandardPromote:
         """A standard shape rejects origin refs with `role_incompatible`."""
         inp = self._make_inp(origin_dcids=["country/USA"])
         with pytest.raises(EngineInputError) as exc_info:
-            resolve_spec_resubmit(
+            resolve_definition(
                 identity_version="spec1",
                 inp=inp,
                 graph=FakeGraph(),
@@ -333,7 +306,7 @@ class TestStandardPromote:
         """A graph-missing `observationAbout` ref raises `invalid_role_ref` (422)."""
         inp = self._make_inp(entity_dcid="NONEXISTENT_ENTITY_XYZ")
         with pytest.raises(EngineInputError) as exc_info:
-            resolve_spec_resubmit(
+            resolve_definition(
                 identity_version="spec1",
                 inp=inp,
                 graph=FakeGraph(),
@@ -346,13 +319,13 @@ class TestStandardPromote:
 
     def test_a_shape_no_statvar_carries_answers_no_matching_slice(self):
         """A posted shape the graph's StatVars do not carry elects no member."""
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_identity(
                 {**shape_for("completely_wrong_shape"), "measured_property": "count"},
                 entities=[subject_entity(_ENTITY_DCID)],
             ),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
@@ -367,10 +340,10 @@ class TestStandardPromote:
         # Count_Person carries no constraintProperties whatsoever.
         unbound_slot = _unbound_slot("how", "age", "age")
         entities = [subject_entity(_ENTITY_DCID)]
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_identity(PERSON_COUNT_SHAPE, [unbound_slot], entities=entities),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
@@ -388,7 +361,7 @@ class TestStandardPromote:
     def test_nested_entity_not_treated_as_refine_edit(self):
         """An identity entity is not a what/how refine constraint."""
         inp = self._make_inp(entity_dcid="country/BRA")
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
@@ -401,7 +374,7 @@ class TestStandardPromote:
     def test_no_entity_degrades_to_no_data(self):
         """A standard promote without an entity returns `no_data`."""
         inp = self._make_inp(slots=[_ACTIVITY_SOURCE_SLOT], entity_dcid=None)
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
@@ -516,12 +489,12 @@ def standard_refine_graph() -> FakeGraph:
     return FakeGraph(nodes=nodes, obs=obs)
 
 
-def _resubmit_refine(inp: ResubmitIdentityPayload):
+def _resubmit_refine(inp: DefinitionPayload):
     """Resubmit `inp` over `_standard_refine_graph`, whose person counts the mint's walk
     reads as the family an edit elects."""
     graph = standard_refine_graph()
     family = (PERSON_FEMALE_SV, PERSON_MALE_SV, PERSON_URBAN_FEMALE_SV, _PERSON_RURAL_FEMALE_SV)
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=graph,
@@ -540,7 +513,7 @@ class TestStandardRefine:
         """Changing gender from Female to Male confirms `Count_Person_Male`."""
         edited_slot = _value_slot("how", "gender", "gender", "Male", "Male")
         entities = [subject_entity(REFINE_ENTITY_DCID)]
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_identity(PERSON_COUNT_SHAPE, [edited_slot], entities=entities),
         )
         region = _resubmit_refine(inp)
@@ -558,7 +531,7 @@ class TestStandardRefine:
             "Urban",
         )
         entities = [subject_entity(REFINE_ENTITY_DCID)]
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_identity(
                 PERSON_COUNT_SHAPE,
                 [added_slot, _value_slot("how", "gender", "gender", "Female", "Female")],
@@ -573,7 +546,7 @@ class TestStandardRefine:
         """An absent sibling returns `no_data`, not a request error."""
         edited_slot = _value_slot("what", "gender", "gender", "Nonbinary", "Nonbinary")
         entities = [subject_entity(REFINE_ENTITY_DCID)]
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_identity(PERSON_COUNT_SHAPE, [edited_slot], entities=entities),
         )
         region = _resubmit_refine(inp)
@@ -596,7 +569,7 @@ class TestStandardRefine:
             ),
         )
         entities = [subject_entity(REFINE_ENTITY_DCID)]
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_identity(
                 PERSON_COUNT_SHAPE,
                 [binding_set_slot, _value_slot("how", "gender", "gender", "Female", "Female")],
@@ -611,7 +584,7 @@ class TestStandardRefine:
     def test_promote_regression_unaffected_by_refine_path(self):
         """An identity its members match exactly promotes without narrowing."""
         entities = [subject_entity(REFINE_ENTITY_DCID)]
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_identity(
                 PERSON_COUNT_SHAPE,
                 [_value_slot("how", "gender", "gender", "Female", "Female")],
@@ -633,10 +606,10 @@ class TestRefineSupported:
         """Standard shapes must have refine_supported=True (construct-and-confirm
         refine is supported, same as named families)."""
         entities = [subject_entity(_ENTITY_DCID)]
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_identity(GDP_SHAPE, [_ACTIVITY_SOURCE_SLOT], entities=entities),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
@@ -650,7 +623,7 @@ class TestRefineSupported:
     def test_ratio_backed_standard_shape_refine_supported_false(self):
         """Ratio-backed shapes cannot construct sibling StatVars, so refinement is disabled."""
         entities = [subject_entity(_RATIO_ENTITY_DCID)]
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             # ageGroupClassification is this SV's only shape-declared what/how
             # slot key; required present (unbound is fine).
             identity=make_identity(
@@ -659,7 +632,7 @@ class TestRefineSupported:
                 entities=entities,
             ),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
@@ -681,11 +654,11 @@ class TestRefineSupported:
             "Youth",
         )
         entities = [subject_entity(_RATIO_ENTITY_DCID)]
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_identity(_RATIO_SHAPE, [edit_slot], entities=entities),
         )
         graph = FakeGraph()
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=graph,
@@ -703,7 +676,7 @@ class TestRefineSupported:
 
 
 # ---------------------------------------------------------------------------
-# spec_id identity floor, end to end via resolve_spec_resubmit
+# spec_id identity floor, end to end via resolve_definition
 # ---------------------------------------------------------------------------
 
 
@@ -714,13 +687,13 @@ class TestSpecIdIdentityFloor:
         """Different subject entities produce different spec IDs."""
         india_entities = [subject_entity("country/IND")]
         brazil_entities = [subject_entity("country/BRA")]
-        inp_india = ResubmitIdentityPayload(
+        inp_india = DefinitionPayload(
             identity=make_identity(GDP_SHAPE, [_ACTIVITY_SOURCE_SLOT], entities=india_entities),
         )
-        inp_brazil = ResubmitIdentityPayload(
+        inp_brazil = DefinitionPayload(
             identity=make_identity(GDP_SHAPE, [_ACTIVITY_SOURCE_SLOT], entities=brazil_entities),
         )
-        region_india = resolve_spec_resubmit(
+        region_india = resolve_definition(
             identity_version="spec1",
             inp=inp_india,
             graph=FakeGraph(),
@@ -728,7 +701,7 @@ class TestSpecIdIdentityFloor:
             coverage=empty_coverage_snapshot(),
             options=walk_options(FakeGraph()),
         )
-        region_brazil = resolve_spec_resubmit(
+        region_brazil = resolve_definition(
             identity_version="spec1",
             inp=inp_brazil,
             graph=FakeGraph(),
@@ -745,7 +718,7 @@ class TestSpecIdIdentityFloor:
         carried_requested_window = TimeWindow(start_year=2010, end_year=2020)
         entities = [subject_entity(_ENTITY_DCID)]
 
-        inp_first = ResubmitIdentityPayload(
+        inp_first = DefinitionPayload(
             identity=make_identity(
                 GDP_SHAPE,
                 [_ACTIVITY_SOURCE_SLOT],
@@ -753,7 +726,7 @@ class TestSpecIdIdentityFloor:
                 requested_window=carried_requested_window,
             ),
         )
-        inp_promoted = ResubmitIdentityPayload(
+        inp_promoted = DefinitionPayload(
             identity=make_identity(
                 GDP_SHAPE,
                 [_ACTIVITY_SOURCE_SLOT],
@@ -761,7 +734,7 @@ class TestSpecIdIdentityFloor:
                 requested_window=carried_requested_window,
             ),
         )
-        region_first = resolve_spec_resubmit(
+        region_first = resolve_definition(
             identity_version="spec1",
             inp=inp_first,
             graph=fake_graph_with_provenances(GDP_INDIA_PROVENANCES),
@@ -769,7 +742,7 @@ class TestSpecIdIdentityFloor:
             coverage=empty_coverage_snapshot(),
             options=walk_options(fake_graph_with_provenances(GDP_INDIA_PROVENANCES)),
         )
-        region_promoted = resolve_spec_resubmit(
+        region_promoted = resolve_definition(
             identity_version="spec1",
             inp=inp_promoted,
             graph=fake_graph_with_provenances(GDP_INDIA_PROVENANCES),
@@ -789,7 +762,7 @@ class TestSpecIdIdentityFloor:
         edited_window = TimeWindow(start_year=2015, end_year=2018)
         entities = [subject_entity(_ENTITY_DCID)]
 
-        inp_original = ResubmitIdentityPayload(
+        inp_original = DefinitionPayload(
             identity=make_identity(
                 GDP_SHAPE,
                 [_ACTIVITY_SOURCE_SLOT],
@@ -797,7 +770,7 @@ class TestSpecIdIdentityFloor:
                 requested_window=original_window,
             ),
         )
-        inp_edited = ResubmitIdentityPayload(
+        inp_edited = DefinitionPayload(
             identity=make_identity(
                 GDP_SHAPE,
                 [_ACTIVITY_SOURCE_SLOT],
@@ -805,7 +778,7 @@ class TestSpecIdIdentityFloor:
                 requested_window=edited_window,
             ),
         )
-        region_original = resolve_spec_resubmit(
+        region_original = resolve_definition(
             identity_version="spec1",
             inp=inp_original,
             graph=fake_graph_with_provenances(GDP_INDIA_PROVENANCES),
@@ -813,7 +786,7 @@ class TestSpecIdIdentityFloor:
             coverage=empty_coverage_snapshot(),
             options=walk_options(fake_graph_with_provenances(GDP_INDIA_PROVENANCES)),
         )
-        region_edited = resolve_spec_resubmit(
+        region_edited = resolve_definition(
             identity_version="spec1",
             inp=inp_edited,
             graph=fake_graph_with_provenances(GDP_INDIA_PROVENANCES),
@@ -836,13 +809,13 @@ class TestSpecIdIdentityFloor:
     def test_all_window_identity_is_stable(self):
         """An identity that asks for all dates stays stable across a resubmit."""
         entities = [subject_entity(_ENTITY_DCID)]
-        inp_a = ResubmitIdentityPayload(
+        inp_a = DefinitionPayload(
             identity=make_identity(GDP_SHAPE, [_ACTIVITY_SOURCE_SLOT], entities=entities),
         )
-        inp_b = ResubmitIdentityPayload(
+        inp_b = DefinitionPayload(
             identity=make_identity(GDP_SHAPE, [_ACTIVITY_SOURCE_SLOT], entities=entities),
         )
-        region_a = resolve_spec_resubmit(
+        region_a = resolve_definition(
             identity_version="spec1",
             inp=inp_a,
             graph=FakeGraph(),
@@ -850,7 +823,7 @@ class TestSpecIdIdentityFloor:
             coverage=empty_coverage_snapshot(),
             options=walk_options(FakeGraph()),
         )
-        region_b = resolve_spec_resubmit(
+        region_b = resolve_definition(
             identity_version="spec1",
             inp=inp_b,
             graph=FakeGraph(),
@@ -873,7 +846,7 @@ class TestReversedRequestedWindowRefuses:
         from pydantic import ValidationError
 
         with pytest.raises(ValidationError):
-            ResubmitIdentityPayload(
+            DefinitionPayload(
                 identity=BaseIdentity(
                     shape=GDP_SHAPE,
                     slots=[],

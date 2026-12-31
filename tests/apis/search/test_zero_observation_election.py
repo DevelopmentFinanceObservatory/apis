@@ -1008,14 +1008,14 @@ def test_placeless_sibling_reelects_over_its_own_default_scope(monkeypatch):
     the answer covers and reads those two, warns once that the scope was defaulted, and
     resubmits to the same spec."""
     read_entities: list[dict[str, list[str]]] = []
-    observation_entities = phase_answer._observation_entities
+    observation_entities = phase_answer.answer_observation_entities
 
-    def recording_observation_entities(shape, **kwargs):
-        entities_read, warning = observation_entities(shape, **kwargs)
+    def recording_observation_entities(*args):
+        entities_read, warning = observation_entities(*args)
         read_entities.append(entities_read)
         return entities_read, warning
 
-    monkeypatch.setattr(phase_answer, "_observation_entities", recording_observation_entities)
+    monkeypatch.setattr(phase_answer, "answer_observation_entities", recording_observation_entities)
     result = _run_placeless(_SIBLING_OBS)
 
     assert result.status == "definite", result

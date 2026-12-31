@@ -18,7 +18,7 @@ from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.v2.answer.describe import describe
 from search.engine.deps import search_deps
 from search.engine.entry.describe import DescribeEntry, DescribeInput, DescribeRequest
-from search.engine.region import promote_validate
+from search.engine.region import definition_validate
 from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import member_walk_reader, offline_resolve
@@ -128,7 +128,7 @@ def test_describe_entry_refuses_an_answer_read_as_another_query():
         return identity.model_copy(update={"requested_window": IdentityWindowLatest()})
 
     with (
-        patch.object(promote_validate, "canonicalise_identity", side_effect=_read_elsewhere),
+        patch.object(definition_validate, "canonicalise_identity", side_effect=_read_elsewhere),
         pytest.raises(MintedQueryMismatch, match=stored.spec_id) as mismatch,
     ):
         offline_resolve(_described(stored), llm=_NoModelLLM())

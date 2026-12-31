@@ -159,7 +159,7 @@ def test_a_merged_composite_reads_a_preview_its_members_left_out_only_where_it_n
             for (sv, donor, recipient), value in held.items()
         }
     )
-    real = composite_answer.resolve_spec_resubmit
+    real = composite_answer.resolve_definition
     previewed: list[int] = []
 
     def resolve(**given: Any) -> Any:
@@ -168,7 +168,7 @@ def test_a_merged_composite_reads_a_preview_its_members_left_out_only_where_it_n
             previewed.append(len(getattr(slots["nettingBasis"], "refs", ("one",))))
         return real(**given)
 
-    monkeypatch.setattr(composite_answer, "resolve_spec_resubmit", resolve)
+    monkeypatch.setattr(composite_answer, "resolve_definition", resolve)
     bilateral = base_identity(BILATERAL)
 
     def merged(profile: AnswerProfile) -> tuple[ResolvedSpec, list[dict[str, Any]]]:

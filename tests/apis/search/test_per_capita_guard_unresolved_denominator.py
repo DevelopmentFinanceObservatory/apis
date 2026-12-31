@@ -27,7 +27,7 @@ from dfo_apis.search.binding.bind import _UniversalBindOutput
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
-from dfo_apis.search.models.request import ParsedQuantity, ResubmitIdentityPayload
+from dfo_apis.search.models.request import ParsedQuantity
 from dfo_apis.search.models.response import NoDataPart, Resolution
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.terms.grammar import GraphRef
@@ -44,8 +44,9 @@ from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from search.engine.conjoin import assemble_region
 from search.engine.envelope import now_ms
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.pipeline import resolve_variable
-from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._binders import RatingBinder, elected_reply
 from tests.apis.search.support._fake_coverage import (
@@ -1057,9 +1058,9 @@ def test_an_offered_level_answers_when_a_client_posts_it_back(words, side, monke
         }
     )
 
-    back = resolve_spec_resubmit(
+    back = resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(identity=level.definition.identity),
+        inp=DefinitionPayload(identity=level.definition.identity),
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         coverage=coverage,

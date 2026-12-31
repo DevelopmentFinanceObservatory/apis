@@ -27,8 +27,8 @@ from dfo_apis.search.runtime.errors import (
 )
 from dfo_data_tools.platform.wire.problem import Alternative, Cause, ProblemSpec
 from search.engine.core import resolve_async
-from search.engine.region import phase_shared, pipeline, resubmit_promote
-from search.engine.region.promote_state import _PromoteState
+from search.engine.region import definition_phases, phase_shared, pipeline
+from search.engine.region.definition_state import _DefinitionState
 from search.engine.region.state import ResolveState
 from tests.apis.search.support import _harness
 from tests.apis.search.support._binders import FakeAsk
@@ -36,7 +36,7 @@ from tests.apis.search.support._described import describe_request
 from tests.apis.search.support._harness import make_request, offline_resolve
 from tests.apis.search.test_dataset_resubmit import _INDIA, gdp_identity
 
-type _States = list[weakref.ref[ResolveState | _PromoteState]]
+type _States = list[weakref.ref[ResolveState | _DefinitionState]]
 
 
 @pytest.fixture
@@ -53,7 +53,7 @@ def states(monkeypatch: pytest.MonkeyPatch) -> Iterator[_States]:
             built.append(weakref.ref(state))
             return state
 
-    class WatchedPromoteState(_PromoteState):
+    class WatchedPromoteState(_DefinitionState):
         __slots__ = ("__weakref__",)
 
         def __new__(cls, *_args: object, **_kwargs: object) -> WatchedPromoteState:
@@ -62,7 +62,7 @@ def states(monkeypatch: pytest.MonkeyPatch) -> Iterator[_States]:
             return state
 
     monkeypatch.setattr(pipeline, "ResolveState", WatchedResolveState)
-    monkeypatch.setattr(resubmit_promote, "_PromoteState", WatchedPromoteState)
+    monkeypatch.setattr(definition_phases, "_DefinitionState", WatchedPromoteState)
     collecting = gc.isenabled()
     gc.disable()
     try:
@@ -191,10 +191,10 @@ def test_a_refusal_keeps_its_fields_and_frees_its_state(
         "retryable": True,
     }
 
-    def _phase_refused(state: _PromoteState) -> NoReturn:
+    def _phase_refused(state: _DefinitionState) -> NoReturn:
         raise EngineInputError("the members share no shape", pointer=pointer, **stated)
 
-    monkeypatch.setattr(resubmit_promote, "_PROMOTE_PHASES", (_phase_refused,))
+    monkeypatch.setattr(definition_phases, "_DEFINITION_PHASES", (_phase_refused,))
     monkeypatch.setattr(_harness, "resolve_async", _served_refusal)
     assert offline_resolve(describe_request(gdp_identity(_INDIA))) == ProblemSpec(
         detail="the members share no shape", pointer=pointer, **stated

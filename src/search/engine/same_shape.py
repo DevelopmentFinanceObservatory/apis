@@ -1370,7 +1370,7 @@ def _merged_counts(
 
     `definition` is the merged identity's definition plan. The merged plan elects only among
     the facets it admits (`DefinitionPlan.admits_facet`), those of the datasets its family
-    publishes, as a resubmit of the identity does (`resubmit_request.plan_scoped_reads`).
+    publishes, as a resubmit of the identity does (`definition_request.plan_scoped_reads`).
     Raises `_RefuseMerge` when none of them serves a row, so the members answer apart.
 
     The result is None, and the merged spec states the coverage, excluded runs, unserved

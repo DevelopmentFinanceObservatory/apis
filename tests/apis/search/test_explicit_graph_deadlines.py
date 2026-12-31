@@ -13,7 +13,7 @@ from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from dfo_data_tools.platform.telemetry.request_metrics import RequestMetrics, current_metrics
-from search.engine.region.resubmit_request import resubmit_named_groups
+from search.engine.region.definition_request import definition_named_groups
 from tests.apis.search.test_graph_client_node_subjects import _group_payload, _subjects_post
 
 
@@ -43,7 +43,7 @@ def test_a_read_gets_all_the_time_its_deadlines_leave(kind, monkeypatch):
         deadline = time.monotonic() + 12
         with request_deadline(time.monotonic() + 9):
             if kind == "group":
-                assert resubmit_named_groups(payload, graph=client, deadline=deadline)
+                assert definition_named_groups(payload, graph=client, deadline=deadline)
             else:
                 client.observation_facets_batch(
                     ["Count_Person"],

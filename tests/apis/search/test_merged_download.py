@@ -599,7 +599,7 @@ def _refuse_resubmits(monkeypatch) -> None:
     def refuse(**_kwargs):
         raise AssertionError("the merged preview resolved its identity")
 
-    monkeypatch.setattr(composite_answer, "resolve_spec_resubmit", refuse)
+    monkeypatch.setattr(composite_answer, "resolve_definition", refuse)
 
 
 @pytest.mark.usefixtures(

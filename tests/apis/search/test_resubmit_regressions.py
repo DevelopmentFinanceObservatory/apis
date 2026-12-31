@@ -10,9 +10,6 @@ from dfo_apis.search.models.parts.warning_codes import (
     NO_MEMBER_HAS_DATA_AT_PLACE,
     PLACE_SCOPE_DEFAULTED,
 )
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.spec.coverage import (
     CoverageExact,
 )
@@ -24,9 +21,10 @@ from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
 from search.engine.conjoin import _build_part
-from search.engine.region.resubmit import (
-    resolve_spec_resubmit,
+from search.engine.region.definition_read import (
+    resolve_definition,
 )
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._base_identity import (
     GDP_SHAPE,
@@ -104,7 +102,7 @@ class TestResubmitResolvedSources:
         graph_obs.json has no provenanceId, so resolved_sources must be [].
         """
         entities = [subject_entity(_GDP_ENTITY_DCID)]
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_identity(
                 GDP_SHAPE,
                 # activitySource is this SV's only shape-declared what/how
@@ -113,7 +111,7 @@ class TestResubmitResolvedSources:
                 entities=entities,
             ),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
@@ -184,11 +182,9 @@ SOURCE_BOUND_OUT_OF_WINDOW_OBS = {
 }
 
 
-def _resolve_standard_with_window(
-    inp: ResubmitIdentityPayload, *, include_observations: bool = False
-):
+def _resolve_standard_with_window(inp: DefinitionPayload, *, include_observations: bool = False):
     materialise_graph, materialise_sdmx = materialise_double_from_obs(_WINDOW_GDP_OBS)
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=FakeGraph(obs=_WINDOW_GDP_OBS),
@@ -211,9 +207,9 @@ def standard_window_inp(
     *,
     requested_window: TimeWindow | None,
     extra_slots: list[Slot] | None = None,
-) -> ResubmitIdentityPayload:
+) -> DefinitionPayload:
     entities = [subject_entity(_GDP_ENTITY_DCID)]
-    return ResubmitIdentityPayload(
+    return DefinitionPayload(
         identity=make_identity(
             GDP_SHAPE,
             [_ACTIVITY_SOURCE_SLOT, *(extra_slots or [])],
@@ -241,10 +237,10 @@ def test_resubmit_property_label_miss_is_humanized_in_slots() -> None:
     base_spec_id, _base_identity = make_base(
         PERSON_COUNT_SHAPE, slots=[residence_slot], entities=entities
     )
-    inp = ResubmitIdentityPayload(
+    inp = DefinitionPayload(
         identity=make_identity(PERSON_COUNT_SHAPE, [residence_slot], entities=entities),
     )
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=MissingResidenceLabelGraph(),
@@ -265,7 +261,7 @@ def test_resubmit_property_label_miss_is_humanized_in_slots() -> None:
 
 
 class TestRequestedWindowAppliedToStandardRetrieval:
-    """ResubmitIdentityPayload.requested_window carrying a concrete TimeWindow (not
+    """DefinitionPayload.requested_window carrying a concrete TimeWindow (not
     the "latest" sentinel) with no matching when-slot binding must apply
     directly to retrieval, not resolve against the full history."""
 
@@ -352,7 +348,7 @@ class TestRequestedWindowAppliedToStandardRetrieval:
             materialise_graph, materialise_sdmx = materialise_double_from_obs(
                 SOURCE_BOUND_OUT_OF_WINDOW_OBS
             )
-            region = resolve_spec_resubmit(
+            region = resolve_definition(
                 identity_version="spec1",
                 inp=inp,
                 graph=FakeGraph(obs=SOURCE_BOUND_OUT_OF_WINDOW_OBS),
@@ -370,7 +366,7 @@ class TestRequestedWindowAppliedToStandardRetrieval:
                 ),
             )
         else:
-            region = resolve_spec_resubmit(
+            region = resolve_definition(
                 identity_version="spec1",
                 inp=inp,
                 graph=FakeGraph(obs=SOURCE_BOUND_OUT_OF_WINDOW_OBS),
@@ -387,7 +383,7 @@ class TestRequestedWindowAppliedToStandardRetrieval:
     def test_requested_window_exhaustion_names_the_span_the_series_runs(self):
         """The series holds 2005 and 2010 and the resubmit asks for 2015 to 2018: the
         sentence names the years read and the span, as the first resolve's does."""
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=standard_window_inp(requested_window=WINDOW_REQUESTED),
             graph=FakeGraph(obs=SOURCE_BOUND_OUT_OF_WINDOW_OBS),
@@ -420,7 +416,7 @@ class TestRequestedWindowAppliedToStandardRetrieval:
     def test_no_where_slot_still_reports_the_requested_window(self):
         """The entity-less resubmit uses the Earth/Country scope. Its concrete
         requested window applies to the entity probe."""
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_identity(
                 GDP_SHAPE, [_ACTIVITY_SOURCE_SLOT], requested_window=WINDOW_REQUESTED
             ),
@@ -435,7 +431,7 @@ class TestRequestedWindowAppliedToStandardRetrieval:
     def test_flagged_unavailable_carrier_reports_the_requested_window(self):
         """The flagged unavailable carrier retains the requested window."""
         inp = standard_window_inp(requested_window=WINDOW_REQUESTED)
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(obs={}),
@@ -468,7 +464,7 @@ class TestRequestedWindowAppliedToStandardRetrieval:
         )
 
         inp = standard_window_inp(requested_window=WINDOW_REQUESTED)
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(obs={}),
@@ -508,10 +504,10 @@ class TestResubmitBoundToLiteralEarth:
 
     def test_earth_bound_where_slot_resolves_as_ordinary_bound_place(self):
         entities = [subject_entity("Earth", label="World")]
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_identity(GDP_SHAPE, [_ACTIVITY_SOURCE_SLOT], entities=entities),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(obs=_EARTH_BOUND_GDP_OBS),

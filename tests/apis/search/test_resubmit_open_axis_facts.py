@@ -6,9 +6,9 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.terms.grammar import GraphRef
-from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -33,10 +33,10 @@ def test_a_widened_axis_the_served_member_still_declares_is_reported_open():
     """The widened activitySource stays unbound and reports the member's
     GrossDomesticProduction value as an open-axis fact."""
     entities = [subject_entity(GDP_ENTITY_DCID)]
-    inp = ResubmitIdentityPayload(
+    inp = DefinitionPayload(
         identity=make_identity(GDP_SHAPE, [ACTIVITY_SOURCE_UNBOUND], entities=entities),
     )
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=FakeGraph(),
@@ -74,10 +74,10 @@ def test_a_widened_axis_the_served_member_still_declares_is_reported_open():
 def test_a_request_with_no_open_axis_still_publishes_none():
     """A bound activitySource leaves no constraint axis open."""
     entities = [subject_entity(GDP_ENTITY_DCID)]
-    inp = ResubmitIdentityPayload(
+    inp = DefinitionPayload(
         identity=make_identity(GDP_SHAPE, [ACTIVITY_SOURCE_BOUND], entities=entities),
     )
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=FakeGraph(),

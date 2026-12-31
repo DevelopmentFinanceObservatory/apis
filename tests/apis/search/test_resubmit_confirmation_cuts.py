@@ -8,7 +8,7 @@ import pytest
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.runtime.degraded_reads import fail_open_reads, recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphDeadlineFailure
-from search.engine.region.resubmit_request import resubmit_named_groups
+from search.engine.region.definition_request import definition_named_groups
 from tests.apis.search.test_graph_client_node_subjects import _group_payload, _GroupGraph
 
 
@@ -25,7 +25,7 @@ def test_a_confirmation_its_budget_cuts_is_noted_and_names_no_posted_id(read, ca
     caplog.set_level(logging.INFO)
     graph = cast(EngineGraphClient, _GroupGraph(("a",), fail=read, error=_failure()))
     with recording_degraded_reads() as lost, fail_open_reads("outer", budget_s=0):
-        assert resubmit_named_groups(_group_payload(), graph=graph, deadline=None) == ()
+        assert definition_named_groups(_group_payload(), graph=graph, deadline=None) == ()
     assert lost.cut == [f"named group {read}"]
     assert not lost.reads
     assert not lost.storable
@@ -37,6 +37,6 @@ def test_a_confirmation_its_budget_cuts_is_noted_and_names_no_posted_id(read, ca
 def test_a_members_read_past_its_deadline_degrades_the_description() -> None:
     graph = cast(EngineGraphClient, _GroupGraph(("a",), fail="members", error=_failure()))
     with recording_degraded_reads() as lost:
-        assert resubmit_named_groups(_group_payload(), graph=graph, deadline=None) == ()
+        assert definition_named_groups(_group_payload(), graph=graph, deadline=None) == ()
     assert lost.reads == ["named group members"]
     assert lost.degraded and not lost.storable

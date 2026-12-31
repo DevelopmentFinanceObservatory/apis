@@ -19,7 +19,7 @@ from dfo_apis.search.models.request import (
 from dfo_apis.search.models.response import ResolveResponse
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.identity import BaseIdentity
-from search.engine.entry import dataset_resubmit
+from search.engine.entry import described_dataset
 from search.engine.entry.describe import DescribeEntry, DescribeInput
 from search.engine.entry.params import EntryParams
 from search.engine.events import Event
@@ -48,7 +48,7 @@ async def _region(identity: BaseIdentity, given: dict[str, Any]) -> RegionResult
     """The region a describe of `identity` answers over the clients and options of `given`,
     the arguments of a leg (`pipeline.resolve_variable`)."""
     options = given["options"]
-    events: AsyncGenerator[Event] = dataset_resubmit.handle(
+    events: AsyncGenerator[Event] = described_dataset.handle(
         DescribeInput(entry=DescribeEntry(identity_spec_id(identity), identity)),
         graph=given["graph"],
         sdmx=given["sdmx"],
@@ -92,7 +92,7 @@ def _identity_parts(
     parts = [ParsedPart(variable_text=text, separate=by_text[text][1]) for text in texts]
     with (
         patch("search.engine.fanout.resolve_variable", leg),
-        patch.object(dataset_resubmit, "assemble_region", _answered),
+        patch.object(described_dataset, "assemble_region", _answered),
     ):
         yield ResolveRequest(input=ParsedInput(parts=parts), response_options=options)
 

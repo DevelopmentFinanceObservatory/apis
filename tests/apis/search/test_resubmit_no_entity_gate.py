@@ -6,8 +6,8 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.request import ResubmitIdentityPayload
-from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from tests.apis.search.support._base_identity import make_identity
 from tests.apis.search.support._builders import value_slot as _value_slot
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
@@ -28,7 +28,7 @@ _POP_TYPE = "TestSplitOwnershipEvent"
 _MEAS_PROP = "testSplitOwnershipIncidence"
 _STAT_TYPE = "measuredValue"
 # Mirrors _sv_arcs' own populationType/measuredProperty/statType below --
-# resolve_spec_resubmit's standard path re-derives the shape from the posted
+# resolve_definition's standard path re-derives the shape from the posted
 # resolved_stat_var_dcids' real arcs and requires it to match the posted
 # shape structurally.
 _SHAPE: dict = {
@@ -94,9 +94,9 @@ def test_no_entity_split_ownership_neither_asserter_answers_no_matching_slice():
 
     graph = FakeGraph(nodes=_NODES, resolve={}, obs={})
 
-    inp = ResubmitIdentityPayload(identity=make_identity(_SHAPE, [gender_slot, residence_slot]))
+    inp = DefinitionPayload(identity=make_identity(_SHAPE, [gender_slot, residence_slot]))
 
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=graph,

@@ -6,6 +6,7 @@ import logging
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager
+from dataclasses import dataclass, field
 from typing import Final
 
 from dfo_spec_kit.identity import IdentityError
@@ -21,9 +22,6 @@ from dfo_apis.search.families.places.named_group import NamedGroup
 from dfo_apis.search.families.places.place import expand_places
 from dfo_apis.search.families.series.facts import read_constraints
 from dfo_apis.search.families.values.measure_election import identity_dataset
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.spec.scope import (
     Entry,
 )
@@ -52,10 +50,6 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetBinding,
     IdentityFacetValueAbsent,
     IdentityFacetValueRequest,
-    IdentityShape,
-    IdentityShapeDenominatorRef,
-    IdentityShapeDenominatorUnresolved,
-    IdentityShapePin,
     IdentitySlot,
     IdentityWindow,
     IdentityWindowAll,
@@ -91,6 +85,7 @@ from dfo_data_tools.indexes.binding.catalogue import (
 )
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.scope_conventions import RolePopulation
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import ANY_DATASET
 from dfo_data_tools.indexes.code_index.views.members import pinned_refs
@@ -115,7 +110,6 @@ from search.engine.region.facets import (
     unit_binding_unheld,
 )
 from search.engine.region.grounding import (
-    reject_reversed_window,
     requested_window_from_date_request,
 )
 from search.engine.region.refs import provenance_labels
@@ -129,19 +123,41 @@ UNCONFIRMED: Final = "unconfirmed"
 holds its id, which is then the caller's text."""
 
 
-def _describe_shape(shape: IdentityShape) -> str:
-    """Render a described shape for diagnostic text only."""
-    if isinstance(shape, IdentityShapePin):
-        return shape.id
-    parts = [p for p in (shape.population_type, shape.measured_property, shape.stat_type) if p]
-    if shape.measurement_qualifier:
-        parts.append(shape.measurement_qualifier)
-    denom = shape.measurement_denominator
-    if isinstance(denom, IdentityShapeDenominatorRef):
-        parts.append(f"per {denom.ref}")
-    elif isinstance(denom, IdentityShapeDenominatorUnresolved):
-        parts.append("per unresolved")
-    return " ".join(parts) if parts else "shape"
+@dataclass(frozen=True, slots=True, kw_only=True)
+class DefinitionPayload:
+    """One identity to re-materialise, built for a described dataset
+    (`entry.described_dataset`) and for a merged or composite answer's preview
+    (`composite_answer`)."""
+
+    identity: BaseIdentity
+    """The complete definition. The engine derives its StatVar members: from the packaged code
+    index when it decides the identity, else from the graph walk the Datasets mint runs."""
+
+    entity_groups: Mapping[EntityRoleKey, EntityGroup] | None = None
+    """The group each role's entities were asked for as, by entity role key, kept where the
+    graph confirms it for the identity's entities on that role (`definition_named_groups`)."""
+
+    populations: Mapping[str, RolePopulation] = field(default_factory=dict)
+    """The population of each `entities` key of `identity` that binds one in place of posted
+    names (`dfo_data_tools.indexes.code_index.model.composites.TableIdentity.populations`),
+    read as open within its members (`region.definition_read.resolve_definition`)."""
+
+    composite: BaseIdentity | None = None
+    """The composite whose table identity `identity` is
+    (`dfo_data_tools.indexes.code_index.model.composites.table_identity`), which the Spec is
+    minted as (`spec_build.build_spec` with a `scope.composite.CompositeMint`)."""
+
+    minted_as: BaseIdentity | None = None
+    """The identity the Spec is minted as, under its spec_id, when it is not `identity`: an
+    identity version 2 definition whose member query is `identity`, or a described stored
+    definition (`entry.describe.DescribeEntry`). An answer whose member query differs from it
+    is refused (`definition_ground.minted_answer`). A caller posts a version 2 definition as
+    `identity`: only the resolver splits the two (`definition_read._member_query_payload`), after
+    it has taken the definition's plan."""
+
+    stored: bool = False
+    """Whether the identity is a stored dataset's, whose id covers every year of its window
+    (`definition_ground.keeps_every_year`), a composite included."""
 
 
 def _binding_from_dcids(dcids: list[str], value_kind: ValueKind) -> Binding:
@@ -279,20 +295,6 @@ def options_definition_plan(identity: BaseIdentity | None) -> DefinitionPlan | N
         return None
     validate_edited_identity(identity, pointer="/identity")
     return posted_definition_plan(identity, pointer="/identity")
-
-
-def payload_definition_plan(inp: ResubmitIdentityPayload) -> DefinitionPlan | None:
-    """The definition plan a resubmit of `inp` reads under: that of the composite it is minted as,
-    else of the version 2 definition it is minted as (`ResubmitIdentityPayload.minted_as`),
-    else of its posted version 2 identity. `None` for a spec1 read.
-
-    Raises:
-        EngineInputError: as `posted_definition_plan`.
-    """
-    for posted in (inp.composite, inp.minted_as, inp.identity):
-        if posted is not None and posted.identity_version == 2:
-            return posted_definition_plan(posted)
-    return None
 
 
 def plan_scoped_reads(plan: DefinitionPlan | None) -> AbstractContextManager[object]:
@@ -542,12 +544,6 @@ def served_posted_identity(
     return without_uncounted_inclusive(bound, entries, facts=facts)
 
 
-def _date_request_for_resubmit(inp: ResubmitIdentityPayload) -> DateRequest | None:
-    """Build the materialisation window from the identity's requested window
-    (`posted_date_request`)."""
-    return posted_date_request(inp.identity.requested_window)
-
-
 def posted_date_request(window: IdentityWindow) -> DateRequest | None:
     """The date request a posted identity's `window` reads, None for every year.
 
@@ -570,19 +566,9 @@ def posted_date_request(window: IdentityWindow) -> DateRequest | None:
     return None
 
 
-def _reject_reversed_resubmit_window(
-    inp: ResubmitIdentityPayload,
-    date_request: DateRequest | None,
-) -> None:
-    """Reject reversed windows with `request_invalid` before materialisation or graph reads."""
-    reject_reversed_window(_requested_window_from_identity(inp.identity.requested_window))
-    if date_request is not None:
-        reject_reversed_window(date_request.window)
-
-
 def _requested_window_for_id(date_request: DateRequest | None) -> RequestedWindow | None:
     """Return the identity's window for both materialisation and `spec_id` construction: the
-    window `date_request` reads, the posted one (`_date_request_for_resubmit`) or the period
+    window `date_request` reads, the posted one (`posted_date_request`) or the period
     a unit request narrows it to (`convertibility.unit_request_period`)."""
     return requested_window_from_date_request(date_request)
 
@@ -642,14 +628,14 @@ def _refuse_retired_group_id(group: EntityGroup, role: str) -> None:
     Raises:
         EngineInputError: `group.ref` or `group.group_id` is a retired group id.
     """
-    for field, posted in (("ref", group.ref), ("group_id", group.group_id)):
+    for name, posted in (("ref", group.ref), ("group_id", group.group_id)):
         if posted is None or (current := replacing_group_id(posted)) is None:
             continue
         raise EngineInputError(
             f"group id {posted!r} is retired; post {current!r}",
             code="request_invalid",
             status=422,
-            pointer=f"/input/entity_groups/{role}/{field}",
+            pointer=f"/input/entity_groups/{role}/{name}",
         )
 
 
@@ -715,8 +701,8 @@ def _confirmation_read(name: str, dcids: list[str]) -> AbstractContextManager[fl
     )
 
 
-def resubmit_named_groups(
-    inp: ResubmitIdentityPayload, *, graph: EngineGraphClient, deadline: float | None
+def definition_named_groups(
+    inp: DefinitionPayload, *, graph: EngineGraphClient, deadline: float | None
 ) -> tuple[NamedGroup, ...]:
     """The groups posted beside the identity that the graph or the code index confirms.
 

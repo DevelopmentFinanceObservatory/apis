@@ -167,7 +167,7 @@ def with_containing_total(identity: BaseIdentity, *, coverage: CoverageIndex) ->
     each flow side the identity leaves open, binding no entity there and not asking for every
     member (`BaseIdentity.open_roles`), where `coverage` has observations for the variables the
     identity serves (`bound_values.served_members`) at the total beside its other places. A
-    resubmit reads its posted identity so (`entry.dataset_resubmit`), as a fresh search binds
+    resubmit reads its posted identity so (`entry.described_dataset`), as a fresh search binds
     the total on a side the part totals (`place_roles.whole_total_candidates`), so a no-op
     resubmit of a fresh answer answers the same Spec. Any other identity is returned as it
     is."""
@@ -519,7 +519,7 @@ def whole_total_warnings(
         id: it applies to that reading alone, in a candidate set as in a definite answer.
 
         A side the answer reads open within a population (`populations`, the roles a composite
-    binds to one, `ResubmitIdentityPayload.populations`) is offered that population's
+    binds to one, `DefinitionPayload.populations`) is offered that population's
         total (`RolePopulation.total`, "Developing Countries, Total" for DAC2a's bilateral side)
         in place of the side's whole totals, since those count destinations off the population
         ("All Recipients, Total" counts the agencies too) (`_population_reading`).

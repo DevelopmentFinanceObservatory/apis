@@ -2,7 +2,7 @@
 ResolveInput.kind entry module reads. Built once by
 search.engine.core._resolve_pipeline_events before it dispatches on
 inp.kind, and threaded unchanged into entry.raw_text, entry.parsed and
-entry.dataset_resubmit.
+entry.described_dataset.
 """
 
 from __future__ import annotations

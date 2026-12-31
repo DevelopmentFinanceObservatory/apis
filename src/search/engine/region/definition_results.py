@@ -1,4 +1,4 @@
-"""Shared `no_data` and `scope_too_broad` result builders for the standard-promote phases."""
+"""Shared `no_data` and `scope_too_broad` result builders for the definition-read phases."""
 
 from __future__ import annotations
 
@@ -32,13 +32,11 @@ from search.engine.region.result import RegionResult
 
 
 def _no_data_region(
-    variable_text: str,
     reason: NoDataReason = "variable_not_resolved",
     *,
     warnings: tuple[Warning, ...] = (),
     flagged_match: tuple[Spec, ...] | None = None,
     gate: NoDataGate | None = None,
-    alternate_match: Spec | None = None,
     elected_stat_vars: list[GraphRef] | None = None,
     window_gap_fact: DepartureFact | None = None,
     cause: Cause | None = None,
@@ -57,7 +55,7 @@ def _no_data_region(
 
     Resubmits omit `nearest_real` because their definitions come from the client."""
     return RegionResult(
-        variable_text=variable_text,
+        variable_text=None,
         status="no_data",
         specs=(),
         no_data_reason=reason,
@@ -65,7 +63,6 @@ def _no_data_region(
         timing_by_step={},
         flagged_match=flagged_match,
         gate=gate,
-        alternate_match=alternate_match,
         elected_stat_vars=elected_stat_vars,
         window_gap_fact=window_gap_fact,
         cause=cause,
@@ -75,12 +72,12 @@ def _no_data_region(
 
 
 def _scope_too_broad_region(
-    variable_text: str, identity: BaseIdentity, reason: str, *, warnings: tuple[Warning, ...] = ()
+    identity: BaseIdentity, reason: str, *, warnings: tuple[Warning, ...] = ()
 ) -> RegionResult:
     """Build the `scope_too_broad` part for a family the mint refuses as too broad to
     settle. It points at the posted identity, which its definition restates."""
     return RegionResult(
-        variable_text=variable_text,
+        variable_text=None,
         status="unsupported",
         specs=(),
         no_data_reason=None,

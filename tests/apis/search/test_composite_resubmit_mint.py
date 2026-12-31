@@ -45,13 +45,13 @@ from tests.apis.search.test_dac2a_destination_populations import (
     VARIABLE,
     answer,
     base_identity,
+    definition_request,
     fake_sdmx,
     graph_with_parties,
     materialise,
     patched_coverage,
     resolve_fresh,
     resolve_resubmit,
-    resubmit_request,
 )
 from tests.apis.search.test_promote_shape_sample import (
     HEADLINE,
@@ -104,7 +104,7 @@ def dac2a(
     def resubmitted() -> DefinitePart:
         return _part(
             offline_resolve(
-                resubmit_request(identity),
+                definition_request(identity),
                 graph=graph_with_parties(),
                 llm=ScriptedLLM(VARIABLE),
                 sdmx=fake_sdmx(held),

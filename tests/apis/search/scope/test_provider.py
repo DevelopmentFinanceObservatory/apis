@@ -101,10 +101,10 @@ from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMe
 from search.engine import core as search_core
 from search.engine.asked import excluded_datasets_of
 from search.engine.assemble import ScopeNotServedError, with_scope_choices
-from search.engine.entry import dataset_resubmit
+from search.engine.entry import described_dataset
 from search.engine.events import DoneEvent, ResponseEvent
 from search.engine.region import pipeline
-from search.engine.region.resubmit_request import served_posted_identity
+from search.engine.region.definition_request import served_posted_identity
 from search.engine.region.result import RegionResult
 from search.engine.region.scope_decision import (
     ScopeDecision,
@@ -987,7 +987,7 @@ def test_a_resubmit_of_a_composite_identity_answers_the_composite(monkeypatch):
 
 def test_a_describe_of_a_composite_times_its_scope_compile_and_composite_answer(monkeypatch):
     """The part books its scope's compile and `_as_composite`, which run outside
-    `resolve_spec_resubmit`, as steps of its own."""
+    `resolve_definition`, as steps of its own."""
     _cover(monkeypatch, _ALL_YEARS)
     first = _ask("total health aid from the United States to Kenya, 2015 to 2020", time="2015-2020")
     response = offline_resolve(
@@ -1806,7 +1806,7 @@ def test_a_part_whose_scope_compiles_another_identity_fails_closed(
         monkeypatch.setattr(pipeline, "_with_scope_choices", other_scope)
     if mismatched and door == "describe":
         monkeypatch.setattr(
-            dataset_resubmit,
+            described_dataset,
             "_described_scope",
             lambda _identity, **_facts: _scope(bilateral.spec),
         )

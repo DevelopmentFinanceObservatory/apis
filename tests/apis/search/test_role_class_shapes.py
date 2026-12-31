@@ -59,12 +59,7 @@ from dfo_apis.search.families.values.walked_members import (
     bind_shared_values,
     query_phrases_read,
 )
-from dfo_apis.search.models.request import (
-    Operation,
-    ParsedEntity,
-    ParsedPart,
-    ResubmitIdentityPayload,
-)
+from dfo_apis.search.models.request import Operation, ParsedEntity, ParsedPart
 from dfo_apis.search.models.spec.coverage import (
     CoverageBare,
 )
@@ -116,11 +111,17 @@ from search.engine.fanout import (
 from search.engine.options.population_memo import _population_key
 from search.engine.region import (
     candidate_collapse,
+    definition_materialise,
     phase_election,
     phase_place_materialise,
-    promote_materialise,
 )
 from search.engine.region.candidates import _Alternate, _materialise_alt_shapes
+from search.engine.region.definition_materialise import _phase_materialise
+from search.engine.region.definition_read import (
+    resolve_definition,
+)
+from search.engine.region.definition_request import DefinitionPayload
+from search.engine.region.definition_state import _DefinitionState
 from search.engine.region.phase_place_materialise import (
     _declined_open_roles,
     _members_holding_bound_values,
@@ -128,11 +129,6 @@ from search.engine.region.phase_place_materialise import (
 from search.engine.region.phase_rank_bind import _phase_prune_and_rank
 from search.engine.region.pipeline import (
     resolve_variable,
-)
-from search.engine.region.promote_materialise import _phase_materialise
-from search.engine.region.promote_state import _PromoteState
-from search.engine.region.resubmit import (
-    resolve_spec_resubmit,
 )
 from search.engine.region.result import with_runnable_operations
 from search.engine.region.state import EngineOptions, shape_vocabulary
@@ -827,9 +823,9 @@ def _resubmit(
         resolve={"Kenya": "country/KEN"},
         obs={f"{dcid}|country/KEN": OBS for dcid in nodes},
     )
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(identity=identity),
+        inp=DefinitionPayload(identity=identity),
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         coverage=coverage
@@ -1638,15 +1634,15 @@ def test_a_parsed_unsupported_definition_keeps_the_open_axes_the_part_asks_for(
 
 def _open_creditor_promote_state(
     monkeypatch: pytest.MonkeyPatch, *, posted_open: list[RoleAxis], result: Materialised
-) -> _PromoteState:
+) -> _DefinitionState:
     """A resubmit state at materialisation over the debt family at Kenya, whose identity
     names `posted_open` as its open roles. The materialise returns `result`."""
-    monkeypatch.setattr(promote_materialise, "run_materialise", lambda *_, **__: result)
+    monkeypatch.setattr(definition_materialise, "run_materialise", lambda *_, **__: result)
     shape = debt_shape()
     roles = dataclasses.replace(
         flow_place_roles(shape, destination=["country/KEN"]), open_axes=frozenset(posted_open)
     )
-    state = _PromoteState(
+    state = _DefinitionState(
         identity_version="spec1",
         inp=cast(
             Any,
