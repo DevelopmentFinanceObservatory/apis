@@ -44,7 +44,9 @@ graph has no node for answers `422 requested_option_unavailable` at its axis, su
 A definition no version of which can build is refused in every form but a trusted restore
 (`edit_checks.check_buildable`): `422 requested_option_unavailable` at `open_roles` for an open
 role other than provider and recipient, at `roles/<role>` for a role no data has, such as
-`recipent`, and at `facets/provenance` for a null provenance. The
+`recipent`, and at `facets/provenance` for a null provenance. A definition or an edit that
+states a graph's name for a side of a measured flow, such as `creditor`, answers the same at the
+role (`edit_checks.check_stated_roles`), and a stored one keeps its edits. The
 detail says what to state instead, which for `place` is nothing, since a definition that names
 no place holds every place.
 
@@ -160,6 +162,7 @@ from dfo_apis.v2.edit_checks import (
     check_buildable,
     check_graph_refs,
     check_slot_codes,
+    check_stated_roles,
     checked_edit,
     edit_checks,
     shape_slots,
@@ -284,6 +287,8 @@ def _post(runtime: DatasetsRuntime, body: object, headers: Mapping[str, str]) ->
             if supplied_id is None:
                 dataset_id, canonical = _with_party_totals_in_force(runtime, dataset_id, canonical)
             check_buildable(canonical, pointer=lambda member: f"/definition/{member}")
+            if isinstance(roles := definition.get("roles"), dict):
+                check_stated_roles(definition, roles, at="/definition/roles")
         if stated is not None:
             with runtime.request_scope():
                 checks = stored_edit_checks(runtime)

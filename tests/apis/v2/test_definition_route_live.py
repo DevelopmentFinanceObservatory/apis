@@ -44,7 +44,7 @@ from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.registry import LiveSpecRegistry, V2Stored, store_v2_definition
 from dfo_apis.stores.specs.v2 import canonicalize
 from dfo_apis.v2 import builds, definitions
-from dfo_apis.v2.answer.identity_entry import NotDescribable, PinnedVariable, describe_entry
+from dfo_apis.v2.answer.identity_entry import PinnedVariable, describe_entry
 from dfo_apis.v2.known import known_definition
 from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
@@ -365,8 +365,7 @@ _NO_PARTY = {key: value for key, value in _FULL.items() if key != "open_roles"}
         {**_FULL, "roles": {"recipient": ["country/KEN", "country/SEN"]}},
         {**_NO_PARTY, "roles": {"provider": ["country/FRA"], "recipient": ["country/KEN"]}},
         {**_NO_PARTY, "roles": {"place": ["country/KEN"]}},
-        {**_NO_PARTY, "roles": {"creditor": ["country/FRA"]}},
-        {**_NO_PARTY, "roles": {"financingRecipient": ["country/KEN"]}},
+        {**_V2_DEFINITION, "roles": {"creditor": ["country/FRA"]}},
         {**_FULL, "window": {"kind": "latest"}},
         {**_FULL, "window": {"kind": "range", "from": 2015, "to": 2020}},
         {**_FULL, "window": {"kind": "range", "from": 2015}},
@@ -390,19 +389,14 @@ def test_every_reader_reads_each_definition_the_route_accepts(
         stored = known_definition(tx, dataset_id).stored
     assert stored is not None
     assert legacy_build_definition(stored).spec_id == dataset_id
-    # A pinned variable has no question to describe, and Search names a flow's parties alone.
-    if "variable" in definition["shape"]:
-        expected = pytest.raises(PinnedVariable)
-    elif {"creditor", "financingRecipient"} & definition.get("roles", {}).keys():
-        expected = pytest.raises(NotDescribable)
-    else:
-        expected = nullcontext()
+    # A pinned variable has no question to describe.
+    expected = pytest.raises(PinnedVariable) if "variable" in definition["shape"] else nullcontext()
     with expected:
         assert describe_entry(stored).dataset_id == dataset_id
 
 
-@pytest.mark.parametrize("role", ["recipent", "donor", "sector"])
-def test_a_role_no_data_has_is_refused_at_the_role(client: TestClient, role: str):
+@pytest.mark.parametrize("role", ["recipent", "donor", "sector", "creditor", "financingRecipient"])
+def test_a_role_no_measure_has_is_refused_at_the_role(client: TestClient, role: str):
     stated = {**_NO_PARTY, "roles": {role: ["country/KEN"]}}
     refused = client.post("/v2/datasets", json={"definition": stated})
     problem = _problem(refused, 422, "requested_option_unavailable")
@@ -414,6 +408,26 @@ def test_a_role_no_data_has_is_refused_at_the_role(client: TestClient, role: str
     )
     assert edited.status_code in (400, 422), edited.text
     assert _sql("SELECT count(*) FROM datasets.v2_dataset") == [(1,)]
+
+
+def test_a_stored_measure_keyed_by_a_graph_role_keeps_its_edits(
+    client: TestClient, store: LiveDatasetStore
+):
+    stated = {**_NO_PARTY, "roles": {"creditor": ["country/FRA"]}}
+    base, canonical = _canonical(stated)
+    _store_definition(store, base, canonical)
+    latest = {"window": {"kind": "latest"}}
+
+    assert client.post("/v2/datasets", json={"base": base, "set": latest}).status_code == 201
+    renamed = {"set": {"roles": {"provider": ["country/FRA"]}}, "clear": ["roles.creditor"]}
+    edited = client.post("/v2/datasets", json={"base": base, **renamed})
+    assert edited.status_code == 201, edited.text
+    assert edited.json()["definition"]["roles"] == {"provider": ["country/FRA"]}
+    refused = client.post(
+        "/v2/datasets", json={"base": base, "set": {"roles": {"debtor": ["country/KEN"]}}}
+    )
+    problem = _problem(refused, 422, "requested_option_unavailable")
+    assert problem["pointer"] == "/set/roles/debtor"
 
 
 def _registry_bytes(dataset_id: str) -> list[bytes]:
