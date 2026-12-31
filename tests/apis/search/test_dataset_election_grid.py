@@ -91,9 +91,6 @@ from dfo_apis.search.families.values.walked_members import (
     stated_members,
 )
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
-    ResolveRequest,
-    ResubmitIdentityEntry,
     SourceMention,
 )
 from dfo_apis.search.models.response import (
@@ -259,6 +256,7 @@ from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.search.support._binders import as_bound
 from tests.apis.search.support._builders import place_sets, settled_place_roles
+from tests.apis.search.support._described import describe_request
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot, patch_coverage
 from tests.apis.search.support._harness import offline_resolve
 from tests.apis.search.support._index_slots import read_text
@@ -1188,9 +1186,8 @@ def _worded_resolve(
     return _minted(state.shape_draft, list(state.bind_result.bindings), roles)
 
 
-def _resubmit_door(monkeypatch: pytest.MonkeyPatch, outcome: Outcome) -> Spec:
-    """The spec the dataset_resubmit door rebuilds from `outcome`'s identity, posted
-    unchanged, where each member of the outcome holds a series from Germany to Kenya under
+def _described_spec(monkeypatch: pytest.MonkeyPatch, outcome: Outcome) -> Spec:
+    """The spec a describe answers for `outcome`'s identity, where each member of the outcome holds a series from Germany to Kenya under
     the dataset that serves it."""
     assert outcome.identity is not None
     assert outcome.spec_id is not None
@@ -1226,12 +1223,8 @@ def _resubmit_door(monkeypatch: pytest.MonkeyPatch, outcome: Outcome) -> Spec:
                 },
             },
         }
-    entry = ResubmitIdentityEntry(
-        variable_text="aid",
-        identity=outcome.identity,
-    )
     response = offline_resolve(
-        ResolveRequest(input=DatasetResubmitInput(entries=[entry])),
+        describe_request(outcome.identity),
         graph=FakeGraph(nodes=nodes, obs={}),
         materialise_graph=FakeGraphReader(
             arcs={
@@ -1268,8 +1261,8 @@ def test_source_words_name_the_table_the_identity_binds(
     Words excluding a table name the one the election serves
     among the others: `_DETAIL` for the shared sector C row once `_BROAD` is out, and the
     rank's `_BROAD` for a donor-only question once the donor-only `_DONORS` is out. The
-    identity names the table, so it is the identity a part naming it mints, the
-    dataset_resubmit door rebuilds it under the same spec_id, and every door agrees."""
+    identity names the table, so it is the identity a part naming it mints, a
+    describe answers it under the same spec_id, and every door agrees."""
     outcome = _worded_resolve(_SHARED, source, roles, {"sector": sector})
 
     assert isinstance(outcome, Outcome)
@@ -1279,10 +1272,10 @@ def test_source_words_name_the_table_the_identity_binds(
     facets = outcome.identity.model_dump(mode="json", exclude_none=True)["facets"]
     assert facets["provenance"]["ref"] == named
     assert outcome.spec_id == first_resolve(_SHARED, named, roles, {"sector": sector}).spec_id
-    resubmitted = _resubmit_door(monkeypatch, outcome)
-    assert resubmitted.spec_id == outcome.spec_id
-    assert identity_dataset(resubmitted.definition.identity) == named
-    assert resubmitted.resolved.shape.member_digest == member_digest(outcome.members)
+    described = _described_spec(monkeypatch, outcome)
+    assert described.spec_id == outcome.spec_id
+    assert identity_dataset(described.definition.identity) == named
+    assert described.resolved.shape.member_digest == member_digest(outcome.members)
     _assert_doors_agree(outcome, index)
 
 
@@ -1301,7 +1294,7 @@ def test_an_exclusion_that_changes_no_election_leaves_the_part_unnamed(
     """`_BROAD` serves the shared sector A row to a donor-and-recipient question, so
     excluding `_DETAIL`, the opt-in `_BESIDE` or the donor-only `_DONORS` leaves the
     election where it was. The part names no table and mints the plain question's identity,
-    which the dataset_resubmit door rebuilds under the same spec_id."""
+    which a describe answers under the same spec_id."""
     outcome = _worded_resolve(_SHARED, source, roles, {"sector": sector})
     plain = first_resolve(_SHARED, None, roles, {"sector": sector})
 
@@ -1310,9 +1303,9 @@ def test_an_exclusion_that_changes_no_election_leaves_the_part_unnamed(
     assert outcome.identity is not None
     assert identity_query(outcome.identity).source is None
     assert outcome.spec_id == plain.spec_id
-    resubmitted = _resubmit_door(monkeypatch, outcome)
-    assert resubmitted.spec_id == plain.spec_id
-    assert resubmitted.resolved.shape.member_digest == member_digest(outcome.members)
+    described = _described_spec(monkeypatch, outcome)
+    assert described.spec_id == plain.spec_id
+    assert described.resolved.shape.member_digest == member_digest(outcome.members)
     _assert_doors_agree(outcome, index)
 
 
@@ -2306,15 +2299,15 @@ def test_an_option_another_table_serves_under_another_pinned_value_elects_that_t
     for slot in document["slots"]:
         if slot["property"] == "sector":
             slot["binding"] = {"state": "value", "ref": "D"}
-    resubmitted = canonicalise_identity(mint_identity(document)[1])
+    described = canonicalise_identity(mint_identity(document)[1])
 
     fresh = first_resolve(_SHARED, None, "donor-recipient", {"sector": "D"})
 
     assert answer.elected == BROAD
     assert families is not None
-    assert families["D"].provenance == identity_dataset(resubmitted) == fresh.elected == _DETAIL
+    assert families["D"].provenance == identity_dataset(described) == fresh.elected == _DETAIL
     assert [row.dcid for row in families["D"].rows] == sorted(fresh.members)
-    assert resubmitted == fresh.identity
+    assert described == fresh.identity
     _assert_doors_agree(fresh, index)
 
 
@@ -2839,7 +2832,7 @@ def test_every_binding_of_the_pins_that_elects_one_family_reaches_one_spec_id(mo
     family = family_for_five_tuple(index, identity_family_query(index, document))
 
     canonical = canonical_identity(index, document)
-    resubmitted = canonicalise_identity(mint_identity(document)[1])
+    described = canonicalise_identity(mint_identity(document)[1])
     shape = _derived_shape(_TWO_PINS, index_rows=rows)
     drafted = [
         SlotBindingDraft(axis="how", property_dcid=prop, kind="value", value_dcids=[value])
@@ -2850,7 +2843,7 @@ def test_every_binding_of_the_pins_that_elects_one_family_reaches_one_spec_id(mo
     assert family.provenance == _PAIRED
     assert [row.dcid for row in family.rows] == ["two_paired_a", "two_paired_b"]
     assert mint_identity(canonical)[0] == expected_id
-    assert resubmitted == expected
+    assert described == expected
     assert _values(answered) == {"basis": "G", "flow": "F3"}
     assert family_for_five_tuple(index, identity_query(expected)) == family
 
@@ -3169,11 +3162,11 @@ def test_a_resubmit_that_changes_the_roles_reaches_the_family_a_fresh_question_r
     document["entities"] = fresh.identity.model_dump(mode="json", exclude_none=True)["entities"]
     _, posted = mint_identity(document)
 
-    resubmitted = canonicalise_identity(posted)
+    described = canonicalise_identity(posted)
 
     assert fresh.elected == elected
-    assert resubmitted == fresh.identity
-    _assert_doors_agree(dataclasses.replace(fresh, identity=resubmitted), index)
+    assert described == fresh.identity
+    _assert_doors_agree(dataclasses.replace(fresh, identity=described), index)
 
 
 # ---------------------------------------------------------------------------
@@ -4235,7 +4228,7 @@ def test_no_door_serves_a_part_from_a_table_it_excludes_or_does_not_own(monkeypa
     is not refused, and no door resolves a member for it. A part naming the one opt-in
     table that alone publishes its shape mints that part's identity and is treated alike.
     Where there are some, the first answer's members are among them, and the mint,
-    the resubmitted identity and the stated members read the identity back to the same
+    the described identity and the stated members read the identity back to the same
     table and members.
 
     Each part also asks no open axis, one, or both, less the axes its places bind. Search's
@@ -4355,8 +4348,8 @@ def test_no_door_serves_a_part_from_a_table_it_excludes_or_does_not_own(monkeypa
                 minted = _mint(outcome.identity, index)
                 assert minted == outcome.members, case
                 assert minted.keys() == set(admitted.surviving_svs), case
-                resubmitted = canonicalise_identity(outcome.identity)
-                assert identity_dataset(resubmitted) == outcome.elected, case
+                described = canonicalise_identity(outcome.identity)
+                assert identity_dataset(described) == outcome.elected, case
                 stated = stated_members(outcome.identity, None)
                 assert stated is not None and stated.family is not None, case
                 assert stated.family.digest == member_digest(outcome.members), case

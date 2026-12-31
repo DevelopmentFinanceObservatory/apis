@@ -144,7 +144,7 @@ def test_a_stored_answer_keeps_the_variables_every_spec_serves() -> None:
         return part.spec.model_copy(update={"resolved": resolved.stating_served_variables(served)})
 
     near = spec("nearest")
-    shared = {"variable_text": part.variable_text, "entry": part.entry}
+    shared = {"variable_text": part.variable_text}
     answer = base.model_copy(
         update={
             "parts": [

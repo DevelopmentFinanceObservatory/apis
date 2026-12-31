@@ -18,8 +18,8 @@ import pytest
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.runtime.errors import MintedQueryMismatch
 from dfo_apis.stores.specs.runtime import import_search_query
-from search.engine.region import promote_validate
-from search.engine.region.promote_ground import minted_answer
+from search.engine.region import definition_validate
+from search.engine.region.definition_ground import minted_answer
 from search.engine.spec_build import AnswerIdentity
 from tests.apis.search.scope import test_basis as basis
 from tests.apis.search.scope import test_described_scope as described
@@ -120,7 +120,7 @@ def test_an_answer_that_reads_other_rows_than_a_version_1_definition_is_an_error
 
     graph = world(monkeypatch)
     with (
-        patch.object(promote_validate, "canonicalise_identity", side_effect=read_elsewhere),
+        patch.object(definition_validate, "canonicalise_identity", side_effect=read_elsewhere),
         pytest.raises(MintedQueryMismatch) as mismatch,
     ):
         described._described(stored_version_1(document), graph)

@@ -27,12 +27,6 @@ from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_NO_MATCHING_SOURCE,
     OBSERVATIONS_PROBE_FAILED,
 )
-from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
-    ResolveRequest,
-    ResubmitIdentityEntry,
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.spec.coverage import (
     YearsWithData,
 )
@@ -51,16 +45,18 @@ from dfo_apis.search.retrieval.units.conversion_catalogue import (
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from search.engine.region import promote_ground
+from search.engine.region import definition_ground
 from search.engine.region.convertibility import elected_unit_refs
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.observations import dispatch as preview_dispatch
-from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._base_identity import make_identity, subject_entity
 from tests.apis.search.support._builders import binding_set_slot as _binding_set_slot
 from tests.apis.search.support._builders import value_slot
 from tests.apis.search.support._conjoin_fixtures import member_departures
+from tests.apis.search.support._described import describe_request
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
@@ -220,14 +216,14 @@ def _recipe_arcs() -> dict[str, dict[str, tuple[str, ...]]]:
 class _Request:
     """One resubmit of the fixture and the clients it reads through."""
 
-    inp: ResubmitIdentityPayload
+    inp: DefinitionPayload
     graph: FakeGraph
     sdmx: FakeSdmxClient
     coverage: CoverageSnapshot
     options: EngineOptions
 
     def resolve(self) -> RegionResult:
-        return resolve_spec_resubmit(
+        return resolve_definition(
             identity_version="spec1",
             inp=self.inp,
             graph=self.graph,
@@ -315,7 +311,7 @@ def conversion_resubmit(
         else IdentityUnitRequest(currency=currency, prices="constant", base_year=int(YEAR))
     )
     base_identity = make_identity(_SHAPE, slots=[_HOW_SET_SLOT], entities=entities)
-    inp = ResubmitIdentityPayload(
+    inp = DefinitionPayload(
         identity=base_identity.model_copy(
             update={"facets": {"unit": IdentityFacetValueRequest(request=request)}}
         ),
@@ -350,13 +346,13 @@ def _grounding_warns() -> Iterator[None]:
 
     The fixture's entity must stay labelled because the resubmit refuses an unlabelled ref
     before grounding, so the warning is appended to the real grounding result."""
-    real = promote_ground._ground_answer
+    real = definition_ground._ground_answer
 
     def _ground_answer(*args, **kwargs):
         *rest, warnings, labels = real(*args, **kwargs)
         return (*rest, [*warnings, _GROUND_WARNING], labels)
 
-    with patch.object(promote_ground, "_ground_answer", _ground_answer):
+    with patch.object(definition_ground, "_ground_answer", _ground_answer):
         yield
 
 
@@ -373,13 +369,13 @@ def _obs_entities_warns() -> Iterator[None]:
 
     The real role-to-entity map is kept, so only the warning is added, as for an unplaced
     role."""
-    real = promote_ground._observation_entities
+    real = definition_ground.answer_observation_entities
 
-    def _observation_entities(*args, **kwargs):
-        entities, _ = real(*args, **kwargs)
+    def _answer_entities(*args):
+        entities, _ = real(*args)
         return entities, _OBS_ENTITIES_WARNING
 
-    with patch.object(promote_ground, "_observation_entities", _observation_entities):
+    with patch.object(definition_ground, "answer_observation_entities", _answer_entities):
         yield
 
 
@@ -543,7 +539,7 @@ def test_a_null_method_pin_decides_the_unit_among_the_facets_with_no_method():
     )
     slot = value_slot("how", _PROP, "financing source", _VAL_A)
     base_identity = make_identity(_SHAPE, slots=[slot], entities=[subject_entity(ENTITY)])
-    inp = ResubmitIdentityPayload(
+    inp = DefinitionPayload(
         identity=base_identity.model_copy(
             update={
                 "facets": {
@@ -563,7 +559,7 @@ def test_a_null_method_pin_decides_the_unit_among_the_facets_with_no_method():
         return real_build_observations(*args, **kwargs)
 
     with patch.object(preview_dispatch, "_build_observations", _spy):
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=graph,
@@ -610,12 +606,12 @@ def _resubmit_source_b(extra_facets: dict):
     slot = value_slot("how", _PROP, "financing source", _VAL_B)
     base_identity = make_identity(_SHAPE, slots=[slot], entities=[subject_entity(ENTITY)])
     request = IdentityUnitRequest(currency="USD", prices="current")
-    inp = ResubmitIdentityPayload(
+    inp = DefinitionPayload(
         identity=base_identity.model_copy(
             update={"facets": {"unit": IdentityFacetValueRequest(request=request), **extra_facets}}
         ),
     )
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=graph,
@@ -821,14 +817,13 @@ def test_a_constant_price_answer_names_whose_prices_deflated_it_in_its_byline():
     response's byline names that basis."""
     year = int(YEAR)
     resubmit = conversion_resubmit(currency="EUR", deflators={ENTITY: {year: 100.0}})
-    entry = ResubmitIdentityEntry(variable_text="convert multi", identity=resubmit.inp.identity)
     catalogue = conversion_catalogue(
         {"USD": frozenset({year}), "EUR": frozenset({year})},
         deflator_years={ENTITY: frozenset({year})},
     )
     with bound_conversion_catalogue(catalogue):
         response = offline_resolve(
-            ResolveRequest(input=DatasetResubmitInput(entries=[entry])),
+            describe_request(resubmit.inp.identity),
             graph=resubmit.graph,
             sdmx=resubmit.sdmx,
             materialise_graph=resubmit.options.materialise_graph,

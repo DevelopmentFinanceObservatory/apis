@@ -24,14 +24,6 @@ from dfo_apis.search.models.outcomes import (
     NoDataDenominator,
     UnitAlternative,
 )
-from dfo_apis.search.models.parts.asked import (
-    AskedExclusion,
-    AskedReading,
-    PartAsked,
-)
-from dfo_apis.search.models.parts.assumption import (
-    Assumption,
-)
 from dfo_apis.search.models.parts.departure import WHERE_REF
 from dfo_apis.search.models.parts.envelope import (
     Warning,
@@ -46,8 +38,6 @@ from dfo_apis.search.models.parts.warning_codes import (
 from dfo_apis.search.models.request import (
     Operation,
     ParsedPart,
-    PartOrigin,
-    ResubmitIdentityEntry,
 )
 from dfo_apis.search.models.response import (
     Unsupported,
@@ -70,12 +60,11 @@ from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
     NoDataGate,
     NoDataReason,
-    Ordering,
     StatusLiteral,
 )
 from dfo_apis.search.reading.words.role_sets import GivingRole, Receiver, givers_noun
 from dfo_apis.search.reading.words.role_text import every_member_axis, every_member_breakdown
-from dfo_apis.search.render.facts.departure_fact import DepartureFact, StatedDirection
+from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.render.parts.departures import givers_not_marked_text
 from dfo_apis.search.render.parts.no_data import (
@@ -331,12 +320,6 @@ class RegionResult:
     # (`requirements.Judgement.met_exclusions`), as the request wrote them. The entry door
     # drops a phrase's warning on the parts whose regions contain it.
     met_exclusions: frozenset[str] = frozenset()
-    # The request-wide `QUERY_QUALIFIER_DROPPED` warnings whose phrase this region leaves
-    # unapplied (`dataset_entries`, `dataset_resubmit`). The envelope states such a
-    # warning only while no region admits its phrase. The part's departures read these
-    # alongside region and envelope warnings, so a phrase a sibling part applied still
-    # departs on this one. No part states them.
-    unapplied_qualifier_warnings: tuple[Warning, ...] = ()
     # The flow axes those every-member phrases name (`"all donors"` names the origin),
     # which the part's assumptions read as asked (`render.assumptions.assumptions_for`).
     # Outside the identity and its hash. Same-shape merges union the sets.
@@ -389,8 +372,7 @@ class RegionResult:
     # discloses them.
     unpublished_whole_facts: Mapping[str, tuple[DepartureFact, ...]] = field(default_factory=dict)
     # The providers whose rows of each Spec's variables the coverage build left out, by
-    # `spec_id`, for the Specs that leave some out (`whole_totals.withheld_donors`), which a
-    # rebuilt part's recorded populations are read against (`asked.restored_question`).
+    # `spec_id`, for the Specs that leave some out (`whole_totals.withheld_donors`).
     withheld_donors: Mapping[str, frozenset[str]] = field(default_factory=dict)
     # This region's LLM token usage. A same-shape merge keeps the first
     # member's value. Request-wide totals are aggregated separately.
@@ -399,41 +381,15 @@ class RegionResult:
     # materialisation. Excludes retrieval top-K and score-floor filtering.
     # Candidate assembly combines this with its cap for `truncated`.
     candidate_budget_truncated: bool = False
-    # The ordering a dataset resubmit posted back with a candidate set, which its part
-    # states. A candidate set the status rule builds is `intent_rank`: the elected reading
-    # first, then its rivals in menu order. Assembly keeps the specs' order either way.
-    candidate_ordering_override: Ordering | None = None
-    # The assumptions a dataset resubmit identity entry echoed back
-    # (`ResubmitIdentityEntry.assumptions`). A definite part restates assumptions that still apply
-    # (`render.assumptions.assumptions_for`). None when the entry echoes none and on every
-    # other door.
-    assumption_echo: tuple[Assumption, ...] | None = None
     # The measure-axis values the request named, as (axis, value dcid) pairs: those the
     # question's words name (`ResolveState.measure_query_matches`) and those the stated or
     # included measure-basis entry binds (`engine.asked.basis_values`). The part's `asked`
     # classifies each identity value against them as named or elected
     # (`engine.asked.part_asked`), each part from its region's set, a part a same-shape
-    # merge serves included. Outside the identity and its hash. Empty on the
-    # dataset_resubmit door, whose part reads every posted value as named
-    # (`posted_identity`).
+    # merge serves included. Outside the identity and its hash. Empty on a described
+    # dataset, whose part reads every value as named (`posted_identity`).
     named_measure: frozenset[tuple[str, str]] = frozenset()
-    # The first answer a dataset_resubmit identity entry switched this part from
-    # (`ResubmitIdentityEntry.origin`), echoed onto its part while its answer is one of that
-    # origin's offers (`sources.wire.keeps_origin`). None on every other door, on an entry
-    # that posts none, and on one whose edit leaves the origin's offers.
-    origin: PartOrigin | None = None
-    # What a dataset_resubmit identity entry's part that is its origin keeps of the
-    # `asked` its entry echoes (`ResubmitIdentityEntry.asked`, else its origin's): the
-    # excluded datasets, the exclusions, each measure value's kind, and the window the door
-    # read (`dataset_resubmit._part_origin`, `engine.asked.carried_asked`). Its part's `asked` reads them
-    # (`engine.asked.part_asked`). None on every other door and part.
-    carried_asked: PartAsked | None = None
-    # The identity entry a dataset_resubmit door answered this part from, which a no_data
-    # answer posts again as its entry (`Part.entry`), so the part stays editable. None on
-    # every other door and entry kind.
-    posted_entry: ResubmitIdentityEntry | None = None
-    # The member provenances the part's source mentions exclude (`SourceScope.excluded`), or
-    # those a dataset resubmit entry echoes (`ResubmitIdentityEntry.excluded_sources`), on
+    # The member provenances the part's source mentions exclude (`SourceScope.excluded`), on
     # every result of the part. A scope rebuilt over its answer reads them
     # (`PartFacts.excluded`), its part echoes them (`DefinitePart.excluded_sources`), and a
     # same-shape merge joins only members that agree on them.
@@ -450,44 +406,14 @@ class RegionResult:
     # (`same_shape._collapse_group`), from which its folded parts build their
     # `stated_choice_not_applied` warnings. None on every other result and door.
     scope_decision: ScopeDecision | None = None
-    # The assumptions each reading of a dataset resubmit candidates entry echoed back
-    # (`ResubmitCandidate.assumptions`), keyed by the rebuilt reading's spec_id. Its
-    # candidates part reads each reading with its echo (`render.assumptions.assumptions_for`).
-    # a reading absent here echoed none. Empty on every other door.
-    reading_assumption_echoes: Mapping[str, tuple[Assumption, ...]] = field(default_factory=dict)
-    # What each reading of a dataset resubmit candidates entry keeps of the `asked` its
-    # candidate echoed (`ResubmitCandidate.asked`, `engine.asked.carried_asked`), keyed by
-    # the rebuilt reading's spec_id, which its pick entry reads
-    # (`CandidatesPart.reading_entries`). Empty on every other result.
-    reading_carried_asked: Mapping[str, PartAsked] = field(default_factory=dict)
-    # The exclusions of the question that left organisations out as a source only, which
-    # the raw-text door, or the parsed door from a request's query, read for this part
-    # (`exclusions.OrganisationExclusion.asked`) and its `asked.exclusions` records. Empty
-    # on every other door, whose parts keep their echo's.
-    asked_exclusions: tuple[AskedExclusion, ...] = ()
     # The words of each excluding mention of the part's scope that removed nothing from its
-    # answer (`source_choice.idle_exclusion_words`), which its `asked.exclusions` records
-    # under the answer's spec_id. Empty where none was idle.
+    # answer (`source_choice.idle_exclusion_words`), which `interpreted.finished_region` reads.
+    # Empty where none was idle.
     idle_exclusions: tuple[str, ...] = ()
-    # The words of the question some declared dataset notes (`question_noted_words`), which
-    # its `asked.question` records, and the note each dataset a reading is served from
-    # declares on them, which the result's warnings state (`pipeline._stating_noted_words`).
-    # Empty on a refusal, which states no note.
-    noted_words: tuple[str, ...] = ()
-    noted_warnings: tuple[Warning, ...] = ()
     # The parties in each whole population the part names (`"all donors"`), by the
-    # text (`ResolveState.whole_named`), which its `asked.question` records. Empty on the
-    # dataset_resubmit door.
+    # text (`ResolveState.whole_named`), which its `asked.whole_sides` reads. Empty for a
+    # described dataset.
     whole_named: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
-    # The `direction_inferred` departure of a definite answer, with the places and declaring
-    # datasets a rebuilt part restates it from (`StatedDirection`), which its `asked.question`
-    # records. None where the answer states none.
-    stated_direction: StatedDirection | None = None
-    # The flow sides the question named something on, set on a part the dataset_resubmit
-    # door rebuilt from its `asked.question` (`engine.asked.rebuilt_question`): a side read
-    # whole that is absent here states that nothing was named on it. None on a question
-    # door, whose part reads that from its words (`departures.spec_departure_facts`).
-    named_sides: frozenset[RoleAxis] | None = None
     # What this region's facet options are judged over: its statistical variables, probe entities,
     # preview window and facet pins. Set on every definite result. A same-shape merge
     # builds the merged spec's probe from its members' and derives its options from it.
@@ -520,22 +446,12 @@ class RegionResult:
     # False only where the terminal came from the door's source and publisher-code refusals
     # (`source_refusal_result`, `source_code_refusal_result`, `empty_scope_result`) or from a
     # phase that runs before the first binder call (`pipeline._BINDER_FREE_PHASES`). Such a
-    # refusal is decided by reads, so its parsed form resolves to it again with no model call
-    # (`sources.wire._part_entry`).
+    # refusal is decided by reads, and its part states its form (`conjoin._open_form`).
     binder_awaited: bool = True
-    # The roles the places of a `unit_not_resolved` refusal were bound on when its unit text
-    # was read (`unit.bind.bind_unit_text`), which a rebuilt part reads its currencies under
-    # again. Empty for every other outcome.
-    unit_bound_roles: frozenset[EntityRoleKey] = frozenset()
-    # A dataset_resubmit placeholder's part rebuilt with no place read: a stub, or a choice
-    # its posted facts restate (`entry.placeholder_replay.choice_region`). Its part states
-    # no entity refs (`Part.entity_refs` empty), since it binds no place.
-    refs_unread: bool = False
     # The leg's part is compared with the others (`ParsedPart.separate`), so the fold
     # (`same_shape.fold_key`) keeps it its part.
     separate: bool = False
-    # The region answers the Spec a dataset_resubmit identity entry posted, whose identity
-    # names the figure it answers.
+    # The region describes a stored identity, which names the figure it answers.
     posted_identity: bool = False
     # Operations the question asks for over this region's data, echoed onto its
     # part. Like restatement, part assembly reads them from each original region.
@@ -603,7 +519,7 @@ class RegionResult:
     degraded: bool = False
     # The `time.monotonic()` instant this region's reads run
     # to: the request deadline, or the later full-read bound when a resubmit's member walk
-    # read the whole filtered set (`promote_reread._elected_members`). `None` when the region
+    # read the whole filtered set (`definition_reread._elected_members`). `None` when the region
     # was built without a deadline.
     reads_deadline: float | None = None
     # The departure facts raised beside this region's warnings, each under its warning's
@@ -618,10 +534,6 @@ class RegionResult:
     # `None` on a door that has no words for any entity (a resubmit), whose departures
     # then quote none.
     entity_words: Mapping[str, str] | None = field(default_factory=dict)
-    # The reading of a set the question named that each group label of `entity_words` names
-    # (`place_roles.group_request_names`), keyed by that label. A label naming a whole
-    # population has none. The question record gives it (`AskedQuestion.entity_readings`).
-    entity_readings: Mapping[str, AskedReading] = field(default_factory=dict)
     # The words resolution read beside each entity name, where they differ from it
     # (`surface_resolution.resolve_names`): the query's words where they occur in it on the
     # raw-text door, a posted row's text beside its name on the parsed door. A choice posts
@@ -697,13 +609,9 @@ def unserved_scope_refusal(region: RegionResult) -> RegionResult | None:
         separate=region.separate,
         operations=region.operations,
         entity_words=region.entity_words,
-        entity_readings=region.entity_readings,
         entity_refs=region.entity_refs,
         admitted_qualifier_phrases=region.admitted_qualifier_phrases,
-        unapplied_qualifier_warnings=region.unapplied_qualifier_warnings,
         name_corrections=region.name_corrections,
-        origin=region.origin,
-        posted_entry=region.posted_entry,
         degraded=True,
     )
 
@@ -788,12 +696,10 @@ def source_unanswered_result(region: RegionResult) -> RegionResult:
         operations=region.operations,
         separate=region.separate,
         entity_words=region.entity_words,
-        entity_readings=region.entity_readings,
         entity_surfaces=region.entity_surfaces,
         entity_refs=region.entity_refs,
         name_corrections=region.name_corrections,
         admitted_qualifier_phrases=region.admitted_qualifier_phrases,
-        unapplied_qualifier_warnings=region.unapplied_qualifier_warnings,
         whole_named=region.whole_named,
         source_unanswered=True,
         degraded=True,

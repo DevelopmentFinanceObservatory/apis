@@ -22,7 +22,7 @@ from dfo_apis.search.models.parts.warning_codes import (
     MEMBERSHIP_UNVERIFIED,
     PLACE_SCOPE_DEFAULTED,
 )
-from dfo_apis.search.models.request import DatasetResubmitInput, Operation, ResolveRequest
+from dfo_apis.search.models.request import Operation
 from dfo_apis.search.retrieval.clients.graph import force_full_facets
 from dfo_apis.search.runtime.degraded_reads import DegradedReads
 from search.engine.assemble import build_no_data_part
@@ -38,11 +38,11 @@ from search.engine.region.pipeline import (
 from search.engine.region.state import EngineOptions, ResolveState
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.search.support._binders import ReplyBinder, elected_reply
+from tests.apis.search.support._described import described
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._harness import offline_resolve, walk_options
+from tests.apis.search.support._harness import walk_options
 from tests.apis.search.support._replies import NO_RATING
-from tests.apis.search.test_dataset_resubmit import identity_entry_from_spec
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -995,14 +995,11 @@ def _run_placeless(
 
 def _resubmit_placeless(spec, obs: dict):
     graph = _placeless_graph(obs)
-    replay = offline_resolve(
-        ResolveRequest(
-            input=DatasetResubmitInput(entries=[identity_entry_from_spec(spec, _PLACELESS_QUERY)])
-        ),
+    return described(
+        spec.definition.identity,
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, scope_availability=graph.scope_availability),
     )
-    return replay.parts[0]
 
 
 def test_placeless_sibling_reelects_over_its_own_default_scope(monkeypatch):
@@ -1011,14 +1008,14 @@ def test_placeless_sibling_reelects_over_its_own_default_scope(monkeypatch):
     the answer covers and reads those two, warns once that the scope was defaulted, and
     resubmits to the same spec."""
     read_entities: list[dict[str, list[str]]] = []
-    observation_entities = phase_answer._observation_entities
+    observation_entities = phase_answer.answer_observation_entities
 
-    def recording_observation_entities(shape, **kwargs):
-        entities_read, warning = observation_entities(shape, **kwargs)
+    def recording_observation_entities(*args):
+        entities_read, warning = observation_entities(*args)
         read_entities.append(entities_read)
         return entities_read, warning
 
-    monkeypatch.setattr(phase_answer, "_observation_entities", recording_observation_entities)
+    monkeypatch.setattr(phase_answer, "answer_observation_entities", recording_observation_entities)
     result = _run_placeless(_SIBLING_OBS)
 
     assert result.status == "definite", result

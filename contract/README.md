@@ -15,7 +15,7 @@ Each contract answers one question that two or more services must answer identic
 - How do units compare? A unit ref reads as a typed value (money with a currency and price basis, a percent, a count, a rate per a stated base), and refuses comparisons that would mix price bases.
 - What does a card or chart look like on the wire? A catalogue of JSON schemas describes each presentation component.
 - How is a result documented? Step records and descriptions say what was done to a result, and provenance documents carry transformations, changelogs, and methodology.
-- What do the DFO clients expect from the API? The client contract holds the served OpenAPI document, the response members the clients act on, the next step for each refusal code, and recorded scenarios the clients replay. The API's CI checks its app against the same files.
+- What do the DFO clients expect from the API? The client contract holds the next step for each refusal code, the codes a client raises itself, the formats of the refs, saved files and provenance records a client writes, and the rules every client follows. The API's CI checks the same files.
 
 Every contract ships with conformance vectors, language-neutral fixtures that any implementation, in any language, can run against. Where prose and vectors disagree, the vectors win.
 
@@ -30,7 +30,7 @@ Six Python distributions live under `../packages/`. Each has its own version, de
 | `dfo-spec-kit-components`      | `dfo_spec_kit_components` | The presentation catalogue: envelope and component schemas, the write-side intent grammar, and fixtures, as package data. |
 | `dfo-spec-kit-provenance-docs` | `dfo_provenance_docs`     | Decoder and parsers for the Markdown documents a Provenance node carries.                                                 |
 | `dfo-spec-kit-descriptions`    | `dfo_descriptions`        | Step and description schemas, the operation list, and a check of the rules a step list must meet.                         |
-| `dfo-spec-kit-client-contract` | `dfo_client_contract`     | The contract the DFO clients are built to: served OpenAPI document, strict fields, refusal actions, scenarios, rules.     |
+| `dfo-spec-kit-client-contract` | `dfo_client_contract`     | The contract the DFO clients are built to: refusal actions, client codes, ref and saved-file formats, rules.               |
 
 `dfo-spec-kit-frame-grammar` depends on `dfo-spec-kit`. `dfo-spec-kit-components` depends on `dfo-spec-kit-descriptions`. The other four have no dependency inside the kit.
 

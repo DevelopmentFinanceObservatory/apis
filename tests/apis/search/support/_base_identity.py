@@ -94,7 +94,7 @@ def make_identity(
     requested_window: RequestedWindow | None = None,
     explicit_facets: Mapping[str, IdentityFacetBinding] | None = None,
 ) -> BaseIdentity:
-    """Build a posted ResubmitIdentityPayload identity with the production projection."""
+    """Build a posted DefinitionPayload identity with the production projection."""
     return make_base(
         shape,
         slots,

@@ -15,62 +15,29 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-import logging
 from typing import cast
 
 import pytest
 
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
-from dfo_apis.search.models.parts.asked import (
-    MAX_NOTED_WORD_CHARS,
-    MAX_NOTED_WORDS,
-    AskedWarning,
-    PartAsked,
-)
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
 from dfo_apis.search.models.parts.warning_codes import SLOT_DEFAULTED
-from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
-    PartOrigin,
-    ResolveRequest,
-    ResubmitCandidate,
-    ResubmitCandidatesEntry,
-    ResubmitIdentityEntry,
-)
-from dfo_apis.search.models.response import (
-    CandidatesPart,
-    DefinitePart,
-    Resolution,
-)
 from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
-from dfo_apis.search.models.terms.identity import (
-    IdentityBindingValue,
-)
 from dfo_apis.search.reading.words.dates import DateRequest
-from dfo_data_tools.indexes.code_index.model.declarations import DATASETS
 from dfo_data_tools.indexes.code_index.model.types import CodeRow, NotedWord, StatedWord
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
-from search.engine.asked import (
-    QuestionInputs,
-    asked_question,
-    measure_id,
-    noting_left_out_once,
-    part_asked,
-)
 from search.engine.region import pipeline
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import ResolveState
-from search.engine.sources.wire import _reading_asked
 from tests.apis.search.support._binders import MenuRecordingBinder, elected_reply
 from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._harness import door_roles_for_test_query, offline_resolve
+from tests.apis.search.support._harness import door_roles_for_test_query
 from tests.apis.search.test_recall_reading_families import (
-    ADAPTATION,
     CLIMATE,
     CLIMATE_ADAPTATION,
     CLIMATE_TOTAL,
@@ -284,10 +251,6 @@ def test_a_table_noting_no_word_answers_as_before(query, variable, recalled, ent
     assert _notes(result) == []
     if status == "no_data":
         assert [qualifier.text for qualifier in result.unbound_qualifiers] == ["aid"]
-    else:
-        asked = _first_asked(result)
-        assert asked.question is not None
-        assert asked.question.noted_words == ["oda"]
 
 
 _DAC2A = "provenance/OECDDAC2A"
@@ -401,13 +364,6 @@ _OECD_NOTE = "The OECD's figure counts other official flows as well as ODA."
 _CLIMATE_AID = "climate aid to Kenya"
 
 
-class _NoCall:
-    """A model a rebuilt part never calls."""
-
-    async def generate_structured(self, *, prompt, system, schema):
-        raise AssertionError(f"no model call expected; got {schema.__name__!r}")
-
-
 def _climate_aid_shared(*, oecd_opt_in: bool, one_notes: bool = True, oecd_notes: bool = True):
     """The test index with ONE's climate finance total published by the OECD's
     climate-related development finance too, which notes "aid" in its own words, its rows,
@@ -483,219 +439,31 @@ def _first_answer(shared, rows, coverage, *, date_request=None):
     return first, graph
 
 
-def _first_asked(result) -> PartAsked:
-    """The `asked` of the definite part `result` answers, as assembly records it
-    (`conjoin._status_part`)."""
-    return part_asked(
-        result.spec,
-        named=(),
-        posted=False,
-        origin=None,
-        excluded=(),
-        warnings=result.warnings,
-        question=QuestionInputs.of(result),
-        noted_stated=result.noted_warnings,
-    )
-
-
-def _with_slot(identity, prop: str, value: str):
-    """`identity` with its slot on `prop` binding `value`."""
-    slots = [
-        slot.model_copy(update={"binding": IdentityBindingValue(ref=value)})
-        if slot.property == prop
-        else slot
-        for slot in identity.slots
-    ]
-    return identity.model_copy(update={"slots": slots})
-
-
-def _provenance_click(pinned: str):
-    def click(identity):
-        return identity.model_copy(
-            update={"facets": {"provenance": IdentityBindingValue(ref=pinned)}}
-        )
-
-    return click
-
-
-def _legacy(asked: PartAsked, identity) -> PartAsked:
-    """`asked` as an entry issued before `PartAsked.question` records the question's words:
-    the note as a ``slot_defaulted`` reading warning, and no words."""
-    return asked.model_copy(
-        update={
-            "question": None,
-            "warnings": [
-                AskedWarning(
-                    code="slot_defaulted",
-                    severity="warn",
-                    message=_NOTE,
-                    measure=measure_id(identity),
-                )
-            ],
-        }
-    )
-
-
 @pytest.mark.parametrize(
-    ("edit", "legacy", "kept", "notes", "oecd_notes"),
+    ("oecd_opt_in", "one_notes", "oecd_notes", "year", "status", "notes"),
     [
         pytest.param(
-            _provenance_click(_OECD_CLIMATE), False, True, [_OECD_NOTE], True, id="to-the-oecd"
-        ),
-        pytest.param(_provenance_click(CLIMATE), False, True, [_NOTE], True, id="to-one"),
-        pytest.param(
-            _provenance_click(_OECD_CLIMATE),
-            True,
-            True,
-            [_NOTE],
-            True,
-            id="legacy-origin-replays",
+            False, True, True, None, "definite", [_NOTE], id="serving-one-of-two-noting-tables"
         ),
         pytest.param(
-            lambda identity: _with_slot(identity, "climatePolicyObjective", ADAPTATION),
-            False,
-            False,
-            [_NOTE],
-            True,
-            id="measure-edit-on-the-same-dataset",
+            True, True, True, None, "definite", [_NOTE], id="beside-an-opt-in-noting-table"
         ),
-        pytest.param(
-            _provenance_click(_OECD_CLIMATE), False, True, [], False, id="to-a-table-noting-none"
-        ),
-    ],
-)
-def test_a_source_click_states_the_note_of_the_publisher_it_reads(
-    edit,
-    legacy: bool,
-    kept: bool,
-    notes: list[str],
-    oecd_notes: bool,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    """ "climate aid to Kenya" answers from ONE's climate finance table, which the OECD's
-    climate-related development finance, an opt-in table noting "aid" in its own words,
-    publishes too. The answer states ONE's note, and its `asked` records the word "aid"
-    and no note. A click pinning the answer to either publisher keeps its origin, and the
-    rebuilt part states the note of the publisher it reads, with no model call; an edit of
-    the measure on the same table keeps ONE's note. Where the OECD's table notes no word,
-    a click to it states no note. An origin issued before the words were recorded, its
-    note a reading warning, states that note again verbatim."""
-    shared, rows, index, records, role_names = _climate_aid_shared(
-        oecd_opt_in=True, oecd_notes=oecd_notes
-    )
-    with serving_index(index):
-        # The dataset_resubmit door reads the process coverage service.
-        coverage = patch_coverage(
-            monkeypatch,
-            records,
-            role_names=role_names,
-            facet_metadata={
-                dataset: FacetMetadata(provenance_id=dataset, observation_period="P1Y")
-                for dataset in (CRS, DAC1, CLIMATE, _OECD_CLIMATE)
-            },
-        )
-        first, graph = _first_answer(shared, rows, coverage)
-        assert first.status == "definite", first
-        assert _notes(first) == [_NOTE]
-        identity = first.spec.definition.identity
-        asked = _first_asked(first)
-        assert asked.question is not None
-        assert asked.question.noted_words == ["aid"]
-        assert [item.code for item in asked.warnings if item.code == SLOT_DEFAULTED] == []
-        origin = PartOrigin(
-            identity=identity,
-            entity_groups=first.spec.resolved.entity_groups,
-            asked=_legacy(asked, identity) if legacy else asked,
-        )
-        click = ResubmitIdentityEntry(
-            variable_text="climate aid",
-            identity=edit(identity),
-            entity_groups=first.spec.resolved.entity_groups,
-            origin=origin,
-        )
-        response = offline_resolve(
-            ResolveRequest(input=DatasetResubmitInput(entries=[click])),
-            graph=graph,
-            llm=_NoCall(),
-            sdmx=FakeSdmxClient(observations={}),
-        )
-
-    assert isinstance(response, Resolution), response
-    (part,) = response.parts
-    assert isinstance(part, DefinitePart), part
-    assert (part.origin == origin) is kept
-    assert _notes(part) == notes
-
-
-def test_a_click_from_a_table_noting_no_word_states_the_publishers_note(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    """ "climate aid to Kenya" answers from ONE's climate finance table, here stating "aid"
-    of its rows and noting no word, so the answer states no note, while its `asked` records
-    the word "aid", which the OECD's opt-in table publishing the same total notes. A click
-    pinning the answer to the OECD's table states the OECD's note, as the question answered
-    from that table does."""
-    shared, rows, index, records, role_names = _climate_aid_shared(
-        oecd_opt_in=True, one_notes=False
-    )
-    with serving_index(index):
-        # The dataset_resubmit door reads the process coverage service.
-        coverage = patch_coverage(
-            monkeypatch,
-            records,
-            role_names=role_names,
-            facet_metadata={
-                dataset: FacetMetadata(provenance_id=dataset, observation_period="P1Y")
-                for dataset in (CRS, DAC1, CLIMATE, _OECD_CLIMATE)
-            },
-        )
-        first, graph = _first_answer(shared, rows, coverage)
-        assert first.status == "definite", first
-        assert _notes(first) == []
-        identity = first.spec.definition.identity
-        asked = _first_asked(first)
-        assert asked.question is not None
-        assert asked.question.noted_words == ["aid"]
-        origin = PartOrigin(
-            identity=identity, entity_groups=first.spec.resolved.entity_groups, asked=asked
-        )
-        click = ResubmitIdentityEntry(
-            variable_text="climate aid",
-            identity=_provenance_click(_OECD_CLIMATE)(identity),
-            entity_groups=first.spec.resolved.entity_groups,
-            origin=origin,
-        )
-        response = offline_resolve(
-            ResolveRequest(input=DatasetResubmitInput(entries=[click])),
-            graph=graph,
-            llm=_NoCall(),
-            sdmx=FakeSdmxClient(observations={}),
-        )
-
-    assert isinstance(response, Resolution), response
-    (part,) = response.parts
-    assert isinstance(part, DefinitePart), part
-    assert part.origin == origin
-    assert _notes(part) == [_OECD_NOTE]
-
-
-@pytest.mark.parametrize(
-    ("oecd_opt_in", "oecd_notes", "year", "status", "notes"),
-    [
-        pytest.param(False, True, None, "definite", [_NOTE], id="serving-one-of-two-noting-tables"),
+        pytest.param(True, False, True, None, "definite", [], id="serving-the-table-noting-none"),
         pytest.param(
             False,
+            True,
             False,
             None,
             "definite",
             [_NOTE],
             id="serving-the-noting-table-of-a-shape-a-table-noting-none-publishes",
         ),
-        pytest.param(True, True, 2010, "no_data", [], id="refused"),
+        pytest.param(True, True, True, 2010, "no_data", [], id="refused"),
     ],
 )
 def test_a_first_answer_states_the_notes_of_the_tables_it_serves(
     oecd_opt_in: bool,
+    one_notes: bool,
     oecd_notes: bool,
     year: int | None,
     status: str,
@@ -707,10 +475,11 @@ def test_a_first_answer_states_the_notes_of_the_tables_it_serves(
     the answer binds ONE's provenance and states ONE's note alone, the one table it
     serves. Where the OECD's table notes no word, the coverage rule still reads "aid",
     since ONE's table notes it (`phase_rank_bind._noted_words_read`), so the answer states
-    ONE's note and no `query_qualifier_dropped` on the word. A part asking for a year
+    ONE's note and no `query_qualifier_dropped` on the word. Where ONE's table notes no word
+    and the OECD's is opt-in, no table it serves has a note. A part asking for a year
     neither table covers refuses no_observations, and a refusal states no note."""
     shared, rows, index, records, role_names = _climate_aid_shared(
-        oecd_opt_in=oecd_opt_in, oecd_notes=oecd_notes
+        oecd_opt_in=oecd_opt_in, one_notes=one_notes, oecd_notes=oecd_notes
     )
     date_request = (
         None
@@ -732,48 +501,6 @@ def test_a_first_answer_states_the_notes_of_the_tables_it_serves(
     assert first.status == status, first
     assert _notes(first) == notes
     assert [w.code for w in first.warnings if w.code == "query_qualifier_dropped"] == []
-
-
-def test_every_noted_word_fits_an_asked_noted_word_list():
-    """A part records each word some dataset notes that its question uses
-    (`AskedQuestion.noted_words`), which must hold every word the code index declares."""
-    words = {noted.word for dataset in DATASETS for noted in dataset.noted_words}
-
-    assert words
-    assert len(words) <= MAX_NOTED_WORDS
-    assert max(len(word) for word in words) <= MAX_NOTED_WORD_CHARS
-
-
-def test_a_record_logs_each_field_it_leaves_out_once_per_request(
-    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
-):
-    """A question record leaves out a noted word over its bound and logs the field at
-    WARNING with the count left out, once in a request however many records leave it out
-    (`asked.noting_left_out_once`), and once for each record outside a request."""
-    shared, rows, index, records, role_names = _climate_aid_shared(oecd_opt_in=True)
-    question = QuestionInputs(
-        entity_words={}, noted_words=("aid", "x" * (MAX_NOTED_WORD_CHARS + 1))
-    )
-    with serving_index(index):
-        coverage = patch_coverage(
-            monkeypatch,
-            records,
-            role_names=role_names,
-            facet_metadata={
-                dataset: FacetMetadata(provenance_id=dataset, observation_period="P1Y")
-                for dataset in (CRS, DAC1, CLIMATE, _OECD_CLIMATE)
-            },
-        )
-        first, _ = _first_answer(shared, rows, coverage)
-        with caplog.at_level(logging.WARNING, logger="search.engine.asked"):
-            with noting_left_out_once():
-                recorded = [asked_question(first.spec, question) for _ in range(2)]
-            recorded.append(asked_question(first.spec, question))
-
-    assert [record.noted_words for record in recorded] == [["aid"]] * 3
-    assert [
-        (log.field, log.left_out) for log in caplog.records if log.name == "search.engine.asked"
-    ] == [("noted_words", 1), ("noted_words", 1)]
 
 
 _OTHER_CLIMATE = "provenance/OtherClimateFinance"
@@ -833,24 +560,21 @@ def _scoped_notes(warnings) -> list[tuple[str, str | None]]:
 _OTHER_NOTE = "The other publisher counts pledges as well as disbursements."
 
 
-@pytest.mark.parametrize("rebuilt", [False, True], ids=["first-answer", "rebuilt"])
 @pytest.mark.parametrize(
     "other_notes", [False, True], ids=["other-notes-none", "other-notes-climate"]
 )
 def test_a_candidates_part_states_a_note_on_the_reading_it_is_true_of(
-    rebuilt: bool, other_notes: bool, monkeypatch: pytest.MonkeyPatch
+    other_notes: bool, monkeypatch: pytest.MonkeyPatch
 ):
     """ "climate aid to Kenya" offers ONE's climate finance, which notes "aid", beside
     another publisher's, whose rows state the word. The note is stated under ONE's reading
-    alone, on the first answer and on the set its readings' entries rebuild through the
-    dataset_resubmit door with no model call, so the other reading carries no note. Where
+    alone, so the other reading carries no note. Where
     the other publisher notes "climate", a word of the question ONE's table does not
     note, its reading states its own note under its spec_id."""
     index, records, recipient, graph = _noted_word_candidates(
         (NotedWord(word="climate", note=_OTHER_NOTE),) if other_notes else ()
     )
     with serving_index(index):
-        # The dataset_resubmit door reads the process coverage service.
         coverage = patch_coverage(
             monkeypatch,
             records,
@@ -891,34 +615,7 @@ def test_a_candidates_part_states_a_note_on_the_reading_it_is_true_of(
         noted = [(_NOTE, one)]
         if other_notes:
             noted.append((_OTHER_NOTE, _reading_of(first, _OTHER_CLIMATE_TOTAL.dcid)))
-        if not rebuilt:
-            assert _scoped_notes(first.warnings) == noted
-            return
-        entry = ResubmitCandidatesEntry(
-            variable_text="climate aid",
-            ordering="intent_rank",
-            truncated=False,
-            candidates=[
-                ResubmitCandidate(
-                    identity=spec.definition.identity,
-                    entity_groups=spec.resolved.entity_groups,
-                    asked=_reading_asked(first, spec),
-                )
-                for spec in first.specs
-            ],
-        )
-        response = offline_resolve(
-            ResolveRequest(input=DatasetResubmitInput(entries=[entry])),
-            graph=graph,
-            llm=_NoCall(),
-            sdmx=FakeSdmxClient(observations={}),
-        )
-
-    assert isinstance(response, Resolution), response
-    (part,) = response.parts
-    assert isinstance(part, CandidatesPart), part
-    assert one in {spec.spec_id for spec in part.candidates.specs}
-    assert _scoped_notes(part.warnings) == noted
+        assert _scoped_notes(first.warnings) == noted
 
 
 def test_a_definite_answer_states_each_note_once_however_many_specs_serve_it(
@@ -939,5 +636,4 @@ def test_a_definite_answer_states_each_note_once_however_many_specs_serve_it(
 
     stated = pipeline._stating_noted_words(region, cast("ResolveState", None))
 
-    assert stated.noted_warnings == (note,)
     assert [w for w in stated.warnings if w.code == SLOT_DEFAULTED] == [note]

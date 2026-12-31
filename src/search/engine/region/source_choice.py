@@ -15,16 +15,13 @@ from __future__ import annotations
 
 import dataclasses
 import re
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from collections.abc import Set as AbstractSet
 from typing import TYPE_CHECKING, Literal
 
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.measure_election import shape_listed_rows
 from dfo_apis.search.families.values.measure_families import shape_datasets
-from dfo_apis.search.models.parts.asked import (
-    AskedExclusion,
-)
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
@@ -170,8 +167,7 @@ def idle_exclusion_warnings(scope: SourceScope | None) -> list[Warning]:
 
 
 def idle_exclusion_words(scope: SourceScope | None) -> list[str]:
-    """The words of each excluding mention of `scope` marked idle, in posted order, which a
-    part's `asked.exclusions` records (`models.AskedExclusion.idle_measure`)."""
+    """The words of each excluding mention of `scope` marked idle, in posted order."""
     return _idle_words(scope, "exclude")
 
 
@@ -204,51 +200,6 @@ def idle_exclusion_warning(words: str) -> Warning:
     )
 
 
-def asked_exclusion_warnings(
-    spec: Spec, exclusions: Sequence[AskedExclusion], *, measure: str
-) -> list[Warning]:
-    """The warnings `spec`, a rebuilt part's answer reading `measure`, its measure_id
-    (`engine.asked.measure_id`), states for the exclusions its question asked
-    (`PartAsked.exclusions`), with no model call: one per mention that removed nothing from
-    an answer of the same measure (`idle_exclusion_warning`), then one for the
-    organisations the exclusions name that `spec` counts or may count as parties
-    (`organisation_exclusion_warning`), which stands for the first of the same organisation."""
-    idle = {
-        normalise_source_text(e.phrase): e.idle_measure == measure
-        for e in exclusions
-        if e.idle_measure is not None
-    }
-    counts = [
-        warning
-        for exclusion in exclusions
-        if exclusion.organisations
-        and (
-            warning := organisation_exclusion_warning(
-                spec,
-                phrase=exclusion.phrase,
-                organisations=[(o.name, frozenset(o.parties)) for o in exclusion.organisations],
-                idle=idle,
-            )
-        )
-        is not None
-    ]
-    named = {
-        normalise_source_text(name) for warning in counts for name in _organisations_of(warning)
-    }
-    alone = [
-        e.phrase
-        for e in exclusions
-        if e.idle_measure == measure and normalise_source_text(e.phrase) not in named
-    ]
-    return [*map(idle_exclusion_warning, alone), *counts]
-
-
-def _organisations_of(warning: Warning) -> list[str]:
-    """The organisations an `organisation_exclusion_warning` names."""
-    names = (warning.params or {}).get("organisations")
-    return names if isinstance(names, list) else []
-
-
 def with_article(name: str, phrase: str) -> str:
     """`name` with the article `phrase` writes before it: "the World Bank" from "excluding the
     World Bank", "IMF" from "excluding IMF"."""
@@ -261,7 +212,7 @@ def organisation_exclusion_warning(
     *,
     phrase: str,
     organisations: Sequence[tuple[str, AbstractSet[str]]],
-    idle: Mapping[str, bool],
+    idle: Collection[str],
 ) -> Warning | None:
     """The `query_qualifier_dropped` warning of the exclusion quoted as `phrase`, which left
     `organisations`, each by its name with its parties, out as a source, on `spec`, under
@@ -273,11 +224,10 @@ def organisation_exclusion_warning(
     order, each one's roles, " or "-joined (`roles`), and whether the reading counts it there
     or those roles may include it, "counted" or "eligible" (`evidence`): an organisation
     counted on one role and eligible on another is named twice, once with each. `idle` has the
-    normalised name (`normalise_source_text`) of each organisation whose exclusion removed no data, with whether that holds for the data `spec`
-    reads: the message says the exclusion was not applied to it, in place of saying it was left
+    normalised name (`normalise_source_text`) of each organisation whose exclusion removed no data:
+    the message says the exclusion was not applied to it, in place of saying it was left
     out as a source. None where
-    `spec` counts none. The raw-text door and the dataset_resubmit door both state it, so a
-    part rebuilt on another dataset identifies that dataset's roles."""
+    `spec` counts none."""
     read: list[tuple[str, tuple[RoleNoun, ...], bool]] = []
     for name, parties in organisations:
         if counted := parties_counted(spec, parties):
@@ -312,8 +262,6 @@ def organisation_exclusion_warning(
         reason = (
             f"no data this question reads is published by {shown}, and the figure {includes} "
             "its money"
-            if idle[normalise_source_text(name)]
-            else f"the figure {includes} money of {shown}"
         )
         said.append(f'The requested exclusion "{phrase}" was not applied: {reason}.')
     return Warning(

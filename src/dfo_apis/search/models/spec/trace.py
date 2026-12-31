@@ -203,8 +203,8 @@ class ResolutionTrace(StrictModel):
         default_factory=list,
         description=(
             "each narrowing term the request's text named, and what became "
-            "of it (see ResolvedQualifier). Defaulted empty: a dataset_resubmit "
-            "identity entry carries no query text to re-derive this from, and every "
+            "of it (see ResolvedQualifier). Defaulted empty: a described "
+            "dataset carries no query text to re-derive this from, and every "
             "hand-built fixture and same-shape merge that predates this field "
             "still validates."
         ),
@@ -219,11 +219,8 @@ class ResolutionTrace(StrictModel):
             'signal at all), since a resubmit of a "latest" spec must re-resolve '
             "to whatever year is CURRENTLY latest, not pin to the year this "
             "response happened to resolve. spec_id is anchored on this value, not "
-            "on the served window, so identity stays stable across a resubmit even "
-            "when coverage narrows the dates. Preserve the returned "
-            "Spec.definition.identity when resubmitting; if editing it, carry this "
-            "value at ResubmitIdentityPayload.identity.requested_window to keep that "
-            "stability."
+            "on the served window, so identity stays stable even "
+            "when coverage narrows the dates."
         ),
     )
     capability_version: str | None = Field(

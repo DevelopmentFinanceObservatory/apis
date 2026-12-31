@@ -7,9 +7,6 @@ import asyncio
 
 import pytest
 
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
@@ -23,8 +20,9 @@ from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.pipeline import resolve_variable
-from search.engine.region.resubmit import resolve_spec_resubmit
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import (
     FIXTURE_PROVENANCE,
@@ -141,7 +139,7 @@ def fresh_discover(
 ):
     """A fresh, unfiltered discovered-scope resolve_variable() call -- the
     Spec a real client would have already downloaded and now edits with a
-    facets binding, echoed via ResubmitIdentityPayload below."""
+    facets binding, echoed via DefinitionPayload below."""
     graph = FakeGraph(
         nodes=nodes(resolve=resolve, label_dcids=label_dcids),
         detect={"aid disbursed": {"svs": [SV_DCID], "cosine_scores": [0.9]}},
@@ -176,18 +174,18 @@ def _resubmit_with_facets(
     facets: dict,
     coverage: CoverageSnapshot | None = None,
 ):
-    """Echo `fresh_spec`'s own identity back through resolve_spec_resubmit,
+    """Echo `fresh_spec`'s own identity back through resolve_definition,
     adding `facets` as a fresh binding this edit posts -- no facet axis is
     bound in the base, so this is a genuine new constraint."""
     graph = FakeGraph(
         nodes=nodes(resolve=resolve, label_dcids=label_dcids), detect={}, resolve={}, obs={}
     )
-    echo = ResubmitIdentityPayload(
+    echo = DefinitionPayload(
         identity=BaseIdentity.model_validate(
             {**fresh_spec.definition.identity.model_dump(mode="python"), "facets": facets or None}
         ),
     )
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
         inp=echo,
         graph=graph,
@@ -213,7 +211,7 @@ def _resubmit_with_source_slot(
     identity_facets = {"provenance": IdentityBindingValue(ref=source_dcid)}
     if facets:
         identity_facets.update(facets)
-    echo = ResubmitIdentityPayload(
+    echo = DefinitionPayload(
         identity=BaseIdentity.model_validate(
             {
                 **fresh_spec.definition.identity.model_dump(mode="python"),
@@ -221,7 +219,7 @@ def _resubmit_with_source_slot(
             }
         ),
     )
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
         inp=echo,
         graph=graph,

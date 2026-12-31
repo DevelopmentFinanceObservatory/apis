@@ -82,7 +82,7 @@ def response_only(document: dict[str, Any]) -> set[str]:
             for parameter in operation.get("parameters", []):
                 requests |= _names(_refs(parameter))
             requests |= _names(_refs(operation.get("requestBody", {})))
-            for key in ("responses", "x-sse-events", "x-mcp-structured-content"):
+            for key in ("responses", "x-sse-events"):
                 responses |= _names(_refs(operation.get(key, {})))
     requests |= _names(_refs(parameters))
     responses |= _names(_refs(document["components"].get("responses", {})))

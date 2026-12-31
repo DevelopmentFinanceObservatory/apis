@@ -25,12 +25,10 @@ from dfo_apis.search.models.outcomes import (
     NoData,
 )
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
     ResolveRequest,
-    ResubmitPlaceholderEntry,
 )
 from dfo_apis.search.models.response import (
     RESOLVE_RESPONSE_ADAPTER,
@@ -49,6 +47,8 @@ from dfo_data_tools.platform.wire.caller import (
 from search.engine import resolve_trace
 from search.engine.core import ResolveRecord, resolve_line
 from search.engine.envelope import make_diagnostics, make_query_echo
+from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
+from tests.apis.search.support._described import describe_request
 from tests.apis.search.support._harness import make_request, resolve_log_lines
 
 pytestmark = pytest.mark.usefixtures(
@@ -64,15 +64,7 @@ _TRACE_ID = "0123456789abcdef0123456789abcdef"
 _KEYS = {"LANGFUSE_PUBLIC_KEY": "pk-test", "LANGFUSE_SECRET_KEY": "sk-test"}
 _ON = {**_KEYS, "SEARCH_TRACE_ENABLED": "true"}
 _ENV_VARS = (*_KEYS, "SEARCH_TRACE_ENABLED")
-_RESUBMIT = ResolveRequest(
-    input=DatasetResubmitInput(
-        entries=[
-            ResubmitPlaceholderEntry(
-                variable_text="aid", status="no_data", reason="variable_not_resolved"
-            )
-        ]
-    )
-)
+_DESCRIBE = describe_request(make_identity(GDP_SHAPE, entities=[subject_entity("country/IND")]))
 
 
 def _drain() -> None:
@@ -461,7 +453,7 @@ def test_a_drain_past_its_deadline_cancels_the_queued_traces(monkeypatch, held_w
         pytest.param(_ON, _TRACE_ID, "api", None, "skipped", id="api"),
         pytest.param(_ON, _TRACE_ID, "direct", None, "skipped", id="direct"),
         pytest.param(_ON, _TRACE_ID, "unknown", None, "skipped", id="unknown"),
-        pytest.param(_ON, _TRACE_ID, "mcp", _RESUBMIT, "skipped", id="dataset_resubmit"),
+        pytest.param(_ON, _TRACE_ID, "mcp", _DESCRIBE, "skipped", id="describe"),
     ],
 )
 def test_nothing_is_sent_without_the_opt_in_both_keys_a_trace_id_and_a_traced_request(

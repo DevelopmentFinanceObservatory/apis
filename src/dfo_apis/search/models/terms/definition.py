@@ -42,8 +42,7 @@ class SpecDefinition(StrictModel):
     identity: WireIdentity = Field(
         description=(
             "the identity-core projection this Spec's spec_id was minted from, "
-            "serialised once and never re-derived; post it back byte-for-byte as "
-            "ResubmitIdentityPayload.identity to edit this Spec. Directional edits "
-            "change identity.entities.origin or identity.entities.destination directly"
+            "serialised once and never re-derived. Directional entities are in "
+            "identity.entities.origin and identity.entities.destination"
         )
     )

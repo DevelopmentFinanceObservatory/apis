@@ -63,9 +63,6 @@ from dfo_apis.search.families.values.walked_members import (
     canonicalise_identity,
     stated_members,
 )
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.terms.grammar import (
     BindingValue,
 )
@@ -105,7 +102,8 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     OverCeilingError,
 )
 from search.engine.options.population import options_population
-from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.state import EngineOptions
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
@@ -605,9 +603,9 @@ def _resubmit_disagreements(drawn: _Drawn, monkeypatch, kinds: dict[str, int]):
         canonical is not identity
     )
     try:
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
-            inp=ResubmitIdentityPayload(
+            inp=DefinitionPayload(
                 identity=identity,
             ),
             graph=graph,

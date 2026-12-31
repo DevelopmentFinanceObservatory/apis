@@ -18,7 +18,7 @@ from search.engine.deps import SearchDeps
 from search.engine.options.options_response_cache import ComputedOptions, options_response_cache_key
 from search.engine.options.resolve import resolve_options_target
 from search.engine.options.surface import compute_options
-from search.engine.region.resubmit_request import options_definition_plan, plan_scoped_reads
+from search.engine.region.definition_request import options_definition_plan, plan_scoped_reads
 
 
 async def role_options(
@@ -29,8 +29,8 @@ async def role_options(
     `directional_coverage` is `compute_options`'s, which route 7 sets.
 
     An identity version 2 `body.identity` is read under its definition plan's scope
-    (`resubmit_request.plan_scoped_reads`), the datasets a build and a describe of it read,
-    the plan read once the identity validates (`resubmit_request.options_definition_plan`).
+    (`definition_request.plan_scoped_reads`), the datasets a build and a describe of it read,
+    the plan read once the identity validates (`definition_request.options_definition_plan`).
     The one plan reaches both the cache key and the compute, so a definition that leaves
     party totals out never shares options with one that keeps them.
 
@@ -41,7 +41,7 @@ async def role_options(
         EngineInputError: a refusal `resolve_options_target` or `compute_options` raises,
             the identity core's refusals at `/identity` first, and
             `requested_option_unavailable` at `/identity/family` for a family the working
-            taxonomy does not state (`resubmit_request.options_definition_plan`).
+            taxonomy does not state (`definition_request.options_definition_plan`).
         EngineInfraError: the materialise graph client is not initialised.
         TimeoutError: the request deadline passed.
     """

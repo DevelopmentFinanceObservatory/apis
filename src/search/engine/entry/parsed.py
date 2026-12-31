@@ -362,8 +362,7 @@ def interpret_parts(
     table_words: Sequence[str] | None = None,
     door: EntryPath = "parsed",
 ) -> InterpretedRequest:
-    """Interpret posted parts for the parsed door and for `dataset_resubmit`'s parsed
-    entries, so identical parts include the same inputs and warnings on either door, one
+    """Interpret posted parts for the parsed door and for a reader's parts, one
     `InterpretedPart` each, in posted order.
 
     Only absent time text gets `time_window_defaulted`. Unrecognised text gets the
@@ -389,7 +388,7 @@ def interpret_parts(
     measure's words. A request with no query reads each part's words in its place
     (`parsed_fields.part_words`), so a resubmit leaves out what the part posts.
     `reader` is the reader on the parser contract that read the parts from its query
-    (`ReaderContext`), `None` for a client's post, a dataset resubmit or a replay. A
+    (`ReaderContext`), `None` for a client's post or a replay. A
     reader's parts are read in their normal form (`corrections.normalise_read`), which is
     each part's restatement, so a client posting the restatements back reads what the
     reader's request read, apart from what only its query states: its parts state a role only

@@ -64,10 +64,6 @@ from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.families.values.walked_members import (
     phrases_within,
 )
-from dfo_apis.search.models.parts.asked import (
-    AskedReading,
-    AskedReadingKind,
-)
 from dfo_apis.search.models.request import (
     MAX_DIRECTION_READINGS,
 )
@@ -2155,31 +2151,29 @@ def _end_reading(readings: Mapping[str, PlaceSet], place_set: PlaceSet, axis: Ro
     return by_end or readings.get(named_place(place_set), place_set)
 
 
-def group_request_names(state: ResolveState) -> dict[str, tuple[str, AskedReading | None]]:
+def group_request_names(state: ResolveState) -> dict[str, str]:
     """The query's name for each group `request_named_groups` labels otherwise, keyed by that
     label ("EU" for "European Union"), so a departure asks for the group in the request's
-    words (`RegionResult.entity_words`), with the reading of the set the label names
-    (`RegionResult.entity_readings`). Key each set by its label, its OECD reading's label
+    words (`RegionResult.entity_words`). Key each set by its label, its OECD reading's label
     (`PlaceSet.oecd`, the registry's label for the DAC group: "South
     of Sahara (DAC)" for "Sub-Saharan Africa"), and its total's and its OECD reading's total's
     (`whole_reading.total_label`: "DAC countries" for "DAC"). Every label maps to the set's
     name (`part_sets`), the words of its first text that is no pin, whichever text gave the
     set its reading. Skip labels already posted as separate query texts. A whole population
     the query names (`"all donors"`, `ResolveState.whole_named`) is keyed by the label the side reading it includes
-    (`whole_totals.named_whole_label`), with no reading, since it names several parties, and
+    (`whole_totals.named_whole_label`), and
     by the label of its official members where the datasets of the elected shape or of a bind
-    menu alternate read those alone (`official_members`). A label a reading and its total share ("South of Sahara (DAC)")
-    names the reading."""
+    menu alternate read those alone (`official_members`)."""
     groups = {
-        label: (named.name, _label_reading(named, place_set, kind))
+        label: named.name
         for named in part_sets(state).values()
         for place_set in (named, named.oecd)
         if place_set is not None and place_set.members
-        for label, kind in _set_labels(place_set)
+        for label in _set_labels(place_set)
         if label != named.name and label not in state.entities
     }
     wholes = {
-        label: (text, None)
+        label: text
         for text, dcids in state.whole_named.items()
         if (label := named_whole_label(dcids)) is not None
     }
@@ -2193,31 +2187,16 @@ def group_request_names(state: ResolveState) -> dict[str, tuple[str, AskedReadin
         for text, dcids in state.whole_named.items():
             kept = official_members(dcids, datasets=datasets)
             if kept != dcids and (label := named_whole_label(kept)) is not None:
-                wholes.setdefault(label, (text, None))
+                wholes.setdefault(label, text)
     return {**groups, **wholes}
 
 
-def _set_labels(place_set: PlaceSet) -> Iterator[tuple[str, AskedReadingKind]]:
-    """The labels `place_set` lists with the reading each names, its label first and
-    its total's second. A label the two share names the set's reading."""
-    own = place_set.label
-    if own is not None:
-        yield own, "oecd" if place_set.oecd_read else "node"
-    if place_set.total is not None and (total := total_label(place_set.total)) != own:
-        yield total, "total"
-
-
-def _label_reading(
-    named: PlaceSet, place_set: PlaceSet, kind: AskedReadingKind
-) -> AskedReading | None:
-    """The reading a label of `place_set`, the set `named` or its OECD reading, names as
-    `kind`, stated against `named`'s ref: its node, else its registry id, else its
-    total. None for a set with none of them."""
-    node = None if named.node is None else named.node.dcid
-    ref = next((d for d in (node, named.group_id, named.total) if d), None)
-    if ref is None:
-        return None
-    return AskedReading(reading=kind, ref=ref, total=place_set.total, group_id=place_set.group_id)
+def _set_labels(place_set: PlaceSet) -> Iterator[str]:
+    """The labels `place_set` lists: its own first, then its total's."""
+    if place_set.label is not None:
+        yield place_set.label
+    if place_set.total is not None:
+        yield total_label(place_set.total)
 
 
 def single_node_dcids(state: ResolveState) -> dict[str, str]:

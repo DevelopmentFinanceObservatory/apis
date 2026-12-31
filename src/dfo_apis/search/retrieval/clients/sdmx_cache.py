@@ -8,7 +8,7 @@ pass through uncached. This module must not import ``search.eval``.
 
 Misses read on ``_SERIES_FLIGHTS`` under the flight's deadline,
 ``resubmit_full_read_timeout_s + finalise_grace_s`` from when it starts. That
-is the hard cap of a ``dataset_resubmit``, the longest of any request that reads
+is the hard cap of a described dataset, the longest of any request that reads
 through this cache. The caller that starts a read waits for it only until its
 deadline, so a request near its cap never cuts a value others reuse.
 """

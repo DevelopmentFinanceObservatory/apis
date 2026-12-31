@@ -26,9 +26,6 @@ from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.families.values.walked_members import (
     held_family_memo,
 )
-from dfo_apis.search.models.parts.asked import (
-    AskedReading,
-)
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
@@ -55,7 +52,7 @@ from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.reading.words.role_sets import GivingRole
 from dfo_apis.search.reading.words.role_text import DoorRole
-from dfo_apis.search.render.facts.departure_fact import DepartureFact, StatedDirection
+from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.render.phrases.labels import join_labels
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, late_families_of
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
@@ -84,7 +81,6 @@ from dfo_apis.search.runtime.errors import (
     DefaultScopeIndexSourcedError,
     EngineInfraError,
     EngineInputError,
-    graph_read_cut,
     may_answer_later,
 )
 from dfo_apis.search.scope.axes.basis import identity_basis_record
@@ -169,7 +165,6 @@ from search.engine.region.place_roles import (
     bound_entity_refs,
     group_request_names,
     stated_party_words,
-    undirected_set,
 )
 from search.engine.region.reading import noting_refusals_once
 from search.engine.region.related_read import cancel_related_reads, settle_related_reads
@@ -617,8 +612,7 @@ async def resolve_variable(
                     "the party reading of part %d (%r) failed", variable_index, variable
                 )
             if failed_read:
-                notes = lost.cut if graph_read_cut(exc) else lost.reads
-                notes.append("party reading")
+                lost.reads.append("party reading")
             raise PartyReadingWithdrawn(lost=lost) from exc
         if result.specs and state.scope is not None and state.scope.named:
             # An included source none of whose provenances serves the answer served nothing of
@@ -832,8 +826,7 @@ def _with_scope_choices(result: RegionResult) -> RegionResult:
     fault and raises `TypeError`. A result that is not definite states none and is returned
     as it is.
     The rules read the bound release's code index, the request's coverage snapshot and the
-    part's operations, groups and served datasets (`scope_facts`). Only a dataset_resubmit's
-    posted `scope_entries` refuse 422.
+    part's operations, groups and served datasets (`scope_facts`).
 
     When the binders settle a composite option (the inclusive provider scope, the OECD
     headline per year), the scope's base is the composite. The answer phase mints the
@@ -1193,10 +1186,7 @@ async def _default_after_others(
         _log_default_after_others(first, result, outcome=outcome, ms=now_ms() - t0)
         if isinstance(exc, _UPSTREAM_FAILURES):
             started.unfinished = may_answer_later(exc)
-            if graph_read_cut(exc):
-                note_lost_read("default-after-others pass", exc, cut=True)
-            else:
-                note_degraded_read("default-after-others pass")
+            note_degraded_read("default-after-others pass")
         elif not withdrawn and not isinstance(exc, _REQUEST_REFUSALS):
             logger.exception(
                 "the default-after-others pass of part %d failed", first.variable_index
@@ -1667,7 +1657,7 @@ def _stating_idle_exclusions(result: RegionResult, state: ResolveState) -> Regio
     mention is idle when it removed no recalled shape (`source_choice.with_idle_exclusions`)
     and withheld no composite the outcome's scope choices offer (`with_withheld_composites`).
     The decided marks stay on `state.scope`, which a refusal identifies its sources from, and the
-    idle words on the result (`RegionResult.idle_exclusions`), which its `asked` records."""
+    idle words on the result (`RegionResult.idle_exclusions`)."""
     if state.scope is None:
         return result
     stated = (result.scope_choices, *(spec.resolved.scope_choices for spec in result.specs))
@@ -1687,10 +1677,7 @@ def _stating_noted_words(result: RegionResult, state: ResolveState) -> RegionRes
     notes (`phase_rank_bind.question_noted_words`, `asked.noted_warnings`): a definite
     answer's unscoped, each note once however many of its specs are served from a dataset
     declaring it, and each reading's of a candidates part under its spec_id, so a reading
-    served from a dataset noting none of the words states none. The words and the
-    stated notes ride on the result (`RegionResult.noted_words`,
-    `RegionResult.noted_warnings`), which its `asked.question` records once, as words. A
-    refusal states no note."""
+    served from a dataset noting none of the words states none. A refusal states no note."""
     if result.status not in ("definite", "candidates"):
         return result
     words = question_noted_words(state)
@@ -1705,12 +1692,7 @@ def _stating_noted_words(result: RegionResult, state: ResolveState) -> RegionRes
             for warning in noted_warnings(spec, words, spec_id=spec.spec_id if scoped else None)
         }.values()
     )
-    return dataclasses.replace(
-        result,
-        warnings=(*result.warnings, *noted),
-        noted_words=words,
-        noted_warnings=noted,
-    )
+    return dataclasses.replace(result, warnings=(*result.warnings, *noted))
 
 
 async def _run_phases(state: ResolveState, *, ends_on_doubt: bool = False) -> RegionResult:
@@ -1797,7 +1779,6 @@ async def _run_phases(state: ResolveState, *, ends_on_doubt: bool = False) -> Re
                         else {}
                     )
                     admitted = _admitted_phrases(state, result, every_member)
-                    group_words, group_readings = _group_labels(state)
                     # Every requirement departs here, once, as the judgement of the part's
                     # final answer leaves it (`with_requirement_departures`).
                     log_would_refuse(state, result)
@@ -1817,8 +1798,7 @@ async def _run_phases(state: ResolveState, *, ends_on_doubt: bool = False) -> Re
                                 state.measure_query_matches, state.scope_selection
                             ),
                             timing_by_step={**result.timing_by_step, **unbooked},
-                            entity_words=group_words,
-                            entity_readings=group_readings,
+                            entity_words=group_request_names(state),
                             entity_refs=bound_entity_refs(state),
                             listed_axes=frozenset(state.whole_listed.values()),
                             binder_awaited=phase not in _BINDER_FREE_PHASES,
@@ -1826,9 +1806,6 @@ async def _run_phases(state: ResolveState, *, ends_on_doubt: bool = False) -> Re
                                 tuple(state.inferred_facts) if result.status == "definite" else ()
                             ),
                             whole_named=dict(state.whole_named),
-                            stated_direction=(
-                                _stated_direction(state) if result.status == "definite" else None
-                            ),
                         ),
                         state,
                     )
@@ -1860,24 +1837,6 @@ def _stating_currencies(result: RegionResult, state: ResolveState) -> RegionResu
     return dataclasses.replace(result, warnings=(*result.warnings, *warnings))
 
 
-def _stated_direction(state: ResolveState) -> StatedDirection | None:
-    """The `direction_inferred` departure the pass `state` resolved states, with the places
-    its binding assigns to the words it names (`place_roles.bound_entity_refs`) and, for a
-    `declaration` reading, the datasets that declare them a provider, which a rebuilt part
-    restates it from (`asked.restated_direction`). None where it states none."""
-    fact = next((f for f in state.inferred_facts if f.code == "direction_inferred"), None)
-    place_set = undirected_set(state)
-    if fact is None or place_set is None:
-        return None
-    reading = state.undirected
-    listed = reading.listed_by if reading is not None and fact.read_by == "declaration" else ()
-    return StatedDirection(
-        fact=fact,
-        places=bound_entity_refs(state).get(place_set.name, place_set.dcids()),
-        listed_by=listed,
-    )
-
-
 def _with_pass_facts(result: RegionResult, state: ResolveState) -> RegionResult:
     """`result`, the pass's terminal result, including whether it rests only on measures the
     request's words for the part's tables do not name
@@ -1893,7 +1852,7 @@ def _admitted_phrases(
     state: ResolveState, result: RegionResult, every_member: Mapping[str, RoleAxis]
 ) -> frozenset[str]:
     """The phrases the part's `result` admits, which no dropped-qualifier warning names
-    (`assemble.unapplied_qualifier_warnings`). Only a vetted election can report qualifier
+    (`interpreted.finished_region`). Only a vetted election can report qualifier
     matches: earlier terminals may include pre-bind candidates without a forced binding or
     elected shape, and admit only what their refusal names. A measure value is admitted
     when the elected shape includes it or every final answer meets it
@@ -2034,15 +1993,3 @@ _PHASES: tuple[Callable[[ResolveState], Awaitable[RegionResult | None]], ...] = 
 _BINDER_FREE_PHASES = frozenset(
     {_phase_resolve_places, _phase_check_entities, _phase_derive_shapes}
 )
-
-
-def _group_labels(
-    state: ResolveState,
-) -> tuple[dict[str, str], dict[str, AskedReading]]:
-    """The request's words for each group label of the part and the reading each label
-    names (`RegionResult.entity_words`, `entity_readings`), split from one map
-    (`place_roles.group_request_names`)."""
-    names = group_request_names(state)
-    words = {label: words for label, (words, _reading) in names.items()}
-    readings = {label: reading for label, (_words, reading) in names.items() if reading is not None}
-    return words, readings

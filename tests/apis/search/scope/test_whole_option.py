@@ -43,7 +43,7 @@ from dfo_apis.search.scope.tables import AxisTable, PartFacts, ScopeFacts
 from dfo_data_tools.indexes.code_index.model.composites import destination_population
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.region import whole_totals
-from search.engine.region.resubmit_request import served_posted_identity
+from search.engine.region.definition_request import served_posted_identity
 from search.scope import side
 from search.scope.side import AGENCIES_COUNTED_TWICE
 from search.scope.whole import WholeRefusal, derive_whole

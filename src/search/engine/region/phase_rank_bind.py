@@ -222,7 +222,6 @@ from dfo_apis.search.runtime.degraded_reads import (
     DegradedReads,
     carry,
     note_degraded_read,
-    note_lost_read,
     note_words_read,
     recording_degraded_reads,
 )
@@ -230,7 +229,6 @@ from dfo_apis.search.runtime.errors import (
     GraphInfraError,
     LLMOutputRefused,
     RoleSignatureError,
-    graph_read_cut,
 )
 from dfo_apis.search.scope.axes.basis import entry_measure
 from dfo_apis.search.scope.axes.sector import concept_grouping
@@ -458,8 +456,6 @@ async def _read_denominators(state: ResolveState, shapes: list[ShapeDraft]) -> N
         logger.warning(
             "denominator read failed; the quantity read lists no denominator", exc_info=True
         )
-        if graph_read_cut(exc):
-            note_lost_read("quantity denominators", exc)
         state.denominator_reads = {}
         # The traceback refers to this frame, and so to the state.
         state.denominator_read_failure = exc.with_traceback(None)
@@ -3889,10 +3885,7 @@ def dataset_noted_words(
 def question_noted_words(state: ResolveState) -> tuple[str, ...]:
     """Each word some declared dataset notes (`DatasetDeclaration.noted_words`) that the part
     states (`place_roles.part_states`), once, in the code index's dataset order. The answer
-    states the note each dataset it is served from declares on them (`asked.noted_warnings`),
-    and its `asked.question` records them, so a rebuilt part states the notes of the
-    datasets it then reads: a switch from a dataset noting none of the words to one noting
-    "aid" states that dataset's note."""
+    states the note each dataset it is served from declares on them (`asked.noted_warnings`)."""
     return tuple(
         dict.fromkeys(
             noted.word

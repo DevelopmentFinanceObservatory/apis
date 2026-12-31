@@ -23,9 +23,6 @@ from dfo_apis.search.models.parts.warning_codes import (
     UN_SYSTEM_UNAVAILABLE,
     WITHHELD_BY_REGISTRY,
 )
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.spec.observations import (
     SeriesFacetRef,
     omitted_observations,
@@ -81,9 +78,9 @@ from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.single_flight_cache import WaitTimeout
 from search.engine.core import _with_stale_catalogue_warning
 from search.engine.events import ResponseEvent
-from search.engine.region import resubmit, withheld
+from search.engine.region import definition_read, withheld
+from search.engine.region.definition_request import DefinitionPayload, _rebind_source_slot
 from search.engine.region.facets import _resolved_facets
-from search.engine.region.resubmit_request import _rebind_source_slot
 from search.engine.region.result import RegionResult
 from search.engine.region.un_system import (
     NO_LABELS,
@@ -878,12 +875,12 @@ _RESUBMIT_SHAPE = {
 
 def test_a_resubmit_promote_reports_places_the_un_refused(monkeypatch):
     promoted = dataclasses.replace(_no_data([_subject("country/XYZ")]), status="definite")
-    monkeypatch.setattr(resubmit, "_resolve_standard_promote", _refusing_read(promoted))
-    inp = ResubmitIdentityPayload(
+    monkeypatch.setattr(definition_read, "_read_by_phases", _refusing_read(promoted))
+    inp = DefinitionPayload(
         identity=make_identity(_RESUBMIT_SHAPE, [], entities=[subject_entity("country/XYZ")]),
     )
 
-    region = resubmit.resolve_spec_resubmit(
+    region = definition_read.resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=FakeGraph(),
@@ -908,12 +905,12 @@ def test_a_resubmit_names_a_failed_un_part_from_its_members_with_the_un_down(mon
     )
     spec = spec.model_copy(update={"resolved": spec.resolved.stating_members([member])})
     promoted = dataclasses.replace(_no_data([]), status="definite", specs=(spec,))
-    monkeypatch.setattr(resubmit, "_resolve_standard_promote", _failing_read(promoted))
-    inp = ResubmitIdentityPayload(
+    monkeypatch.setattr(definition_read, "_read_by_phases", _failing_read(promoted))
+    inp = DefinitionPayload(
         identity=make_identity(_RESUBMIT_SHAPE, [], entities=[subject_entity("country/KEN")]),
     )
 
-    region = resubmit.resolve_spec_resubmit(
+    region = definition_read.resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=_UnDown(),
@@ -947,12 +944,12 @@ def test_a_resubmit_states_the_refused_places_it_names_as_unavailable(
         ],
     )
     promoted = dataclasses.replace(_no_data([]), status="definite", specs=(spec,))
-    monkeypatch.setattr(resubmit, "_resolve_standard_promote", _refusing_read(promoted))
-    inp = ResubmitIdentityPayload(
+    monkeypatch.setattr(definition_read, "_read_by_phases", _refusing_read(promoted))
+    inp = DefinitionPayload(
         identity=make_identity(_RESUBMIT_SHAPE, [], entities=[subject_entity("country/XYZ")]),
     )
 
-    region = resubmit.resolve_spec_resubmit(
+    region = definition_read.resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=FakeGraph(),

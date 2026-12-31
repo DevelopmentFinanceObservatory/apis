@@ -162,12 +162,24 @@ def build_request(case: Case) -> dict:
                 "variable_text": case.resubmit.variable_text,
                 "identity": identity.model_dump(mode="json", exclude_unset=True),
             }
-            request_input = {"kind": "dataset_resubmit", "entries": [entry]}
-    options: dict = {"include_skills": True}
+            # The app of an older revision answers it as posted, and `route_4_body` asks for
+            # the same dataset by id.
+            return {
+                "input": {"kind": "dataset_resubmit", "entries": [entry]},
+                "response_options": _options(case),
+            }
+    request = ResolveRequest.model_validate(
+        {"input": request_input, "response_options": _options(case)}
+    )
+    return request.model_dump(mode="json", exclude_unset=True)
+
+
+def _options(case: Case) -> dict[str, bool]:
+    """The response options every request of `case` states."""
+    options = {"include_skills": True}
     if case.include_observations:
         options["include_observations"] = True
-    request = ResolveRequest.model_validate({"input": request_input, "response_options": options})
-    return request.model_dump(mode="json", exclude_unset=True)
+    return options
 
 
 async def fetch_schema(

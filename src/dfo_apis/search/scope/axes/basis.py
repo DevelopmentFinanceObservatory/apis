@@ -12,7 +12,7 @@ disbursements. An explicit or included entry on the axis wins
 over the convention (`elect_basis`), and the house policies elect the shape and dataset that
 publish the elected basis (`binders.house_policy`).
 
-`basis_rule` is the axis rule. It reads the base identity alone, so a dataset_resubmit,
+`basis_rule` is the axis rule. It reads the base identity alone, so a described dataset,
 where no binder runs, offers what the parsed door offered: every declared basis,
 available where the identity's dataset publishes observations covered by the index,
 with the identity's basis first in the preference, so a part's derived default is
@@ -438,7 +438,7 @@ def identity_basis_record(
     identity: BaseIdentity, index: CodeIndex, entries: Sequence[Entry]
 ) -> AxisRecord | None:
     """The measure-basis record a search of `identity` wrote when no binder runs (a
-    dataset_resubmit, a same-shape merge), read from the identity as `_record_basis` in
+    described dataset, a same-shape merge), read from the identity as `_record_basis` in
     `phase_election` reads the search: `SERVED_DIFFERS_RULE` where `identity` has a basis
     that is not the convention's for its shape (`identity_part_shape`) and window
     (`identity.requested_window`) and no entry of `entries` settles the axis. None

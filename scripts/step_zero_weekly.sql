@@ -9,20 +9,18 @@ FROM `dfo_logs._AllLogs`
 WHERE timestamp >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 7 DAY)
   AND JSON_VALUE(json_payload.event) = 'request_metrics';
 
--- Daily tails. Size hedges from eligible interactive graph reads, even before rollout.
+-- Daily tails of each endpoint. The percentiles leave out the reads that a deadline cut or that
+-- were sent twice (SDMX alone sends a read twice).
 SELECT day, JSON_VALUE(r.endpoint) AS endpoint, COUNT(*) AS reads,
-  COUNTIF(LAX_BOOL(r.hedge_eligible)) AS eligible_reads,
-  COUNTIF(LAX_BOOL(r.hedge_eligible) AND NOT LAX_BOOL(r.hedged) AND NOT LAX_BOOL(r.cut)) AS p90_samples,
-  APPROX_QUANTILES(IF(LAX_BOOL(r.hedge_eligible) AND NOT LAX_BOOL(r.hedged) AND NOT LAX_BOOL(r.cut),
+  COUNTIF(NOT LAX_BOOL(r.hedged) AND NOT LAX_BOOL(r.cut)) AS timed_reads,
+  APPROX_QUANTILES(IF(NOT LAX_BOOL(r.hedged) AND NOT LAX_BOOL(r.cut),
+    LAX_FLOAT64(r.latency_ms), NULL), 100)[SAFE_OFFSET(50)] AS p50_ms,
+  APPROX_QUANTILES(IF(NOT LAX_BOOL(r.hedged) AND NOT LAX_BOOL(r.cut),
     LAX_FLOAT64(r.latency_ms), NULL), 100)[SAFE_OFFSET(90)] AS p90_ms,
   COUNTIF(LAX_FLOAT64(r.latency_ms) > 2000) AS over_2s,
   COUNTIF(LAX_FLOAT64(r.latency_ms) > 25000) AS over_25s,
   COUNTIF(LAX_BOOL(r.cut)) AS cuts,
-  COUNTIF(LAX_BOOL(r.hedge_eligible) AND LAX_FLOAT64(r.latency_ms) > 2000) AS eligible_over_2s,
-  COUNTIF(LAX_BOOL(r.hedge_eligible) AND LAX_FLOAT64(r.latency_ms) > 25000) AS eligible_over_25s,
-  COUNTIF(LAX_BOOL(r.hedge_eligible) AND LAX_BOOL(r.cut)) AS eligible_cuts,
-  SAFE_DIVIDE(COUNTIF(LAX_BOOL(r.hedge_eligible) AND LAX_BOOL(r.hedged)),
-    COUNTIF(LAX_BOOL(r.hedge_eligible))) AS hedge_share
+  SAFE_DIVIDE(COUNTIF(LAX_BOOL(r.hedged)), COUNT(*)) AS hedge_share
 FROM requests, UNNEST(JSON_QUERY_ARRAY(p.upstream_reads)) AS r
 GROUP BY day, endpoint ORDER BY day, endpoint;
 

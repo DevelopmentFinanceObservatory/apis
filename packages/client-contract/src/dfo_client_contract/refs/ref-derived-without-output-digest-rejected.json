@@ -2,7 +2,6 @@
   "format_version": 1,
   "name": "ref-derived-without-output-digest-rejected",
   "description": "A derived member carries the output digest same_data compares.",
-  "scenario": "fetch-spec-known-sentence",
   "ref": {
     "format_version": 2,
     "members": [

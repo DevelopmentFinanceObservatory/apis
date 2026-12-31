@@ -45,16 +45,12 @@ async def combined_answer_events(
     `scope` records it, and the `DoneEvent` includes it. `is_storable` decides cache
     eligibility from this report and the response. A same-shape merge reads its preview through `preview_reads`, the request's clients, and a
     merge's read that leaves its region degraded (`RegionResult.degraded`) marks the
-    leg degraded. The merged reads run to `params.deadline`, the bound the combine
-    runs under, whatever deadline `preview_reads` was built with, so a door
-    that extends its deadline after building them (dataset_resubmit after a full read)
-    extends theirs too.
+    leg degraded.
     """
     degraded_leg = any_degraded(regions)
     if scope is not None:
         scope.note_health(timed_out=timed_out, degraded_leg=degraded_leg)
     regions = [dataclasses.replace(region, earliest_index=i) for i, region in enumerate(regions)]
-    preview_reads = dataclasses.replace(preview_reads, deadline=params.deadline)
     total_usage = initial_llm_usage
     for region in regions:
         total_usage = sum_usage(total_usage, region.llm_usage)
