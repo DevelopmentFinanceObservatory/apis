@@ -165,6 +165,17 @@ class StoredFault(Finding):
 
 
 @dataclass(frozen=True)
+class NoRows(Finding):
+    """The steps leave no row, as a filter on a name where the column has ids does."""
+
+    code = "empty_result"
+    kind = FindingKind.CODED
+
+    def stated(self, words: Words) -> Stated:
+        return "The calculation has no rows: no data meet the conditions of its steps.", None
+
+
+@dataclass(frozen=True)
 class BaseYearNotChecked(Finding):
     """The base year of the series combined at `places` cannot be checked
     (`base_years.places_unchecked`). `two_series` says whether the series are two or more than
@@ -1142,6 +1153,8 @@ def findings_of_run(
     found: list[Finding] = []
     if checked.stored_fault is not None:
         found.append(StoredFault(checked.stored_fault))
+    if evaluation.frame.table.num_rows == 0:
+        found.append(NoRows())
     if checked.unchecked_at:
         two_series = len(frozenset().union(*checked.held.values())) == 2
         found.append(BaseYearNotChecked(tuple(checked.unchecked_at), two_series))

@@ -433,6 +433,8 @@ def build_v2_app(
         openapi_url=None,
         docs_url=None,
         redoc_url=None,
+        # A path with a slash too many answers the contract's 404 problem.
+        redirect_slashes=False,
         lifespan=lifespan,
         dependencies=[Depends(refuse_zero_character)],
     )

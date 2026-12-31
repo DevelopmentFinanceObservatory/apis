@@ -93,16 +93,17 @@ def _prefer(value: str) -> Request:
     return Request({"type": "http", "headers": [(b"prefer", value.encode())]})
 
 
-@pytest.mark.parametrize(("value", "wait"), [("wait=9999", 60), ("respond-async, wait=7", 7)])
+@pytest.mark.parametrize(
+    ("value", "wait"),
+    [
+        ("wait=9999", 60),
+        ("wait=" + "9" * 5_000, 60),
+        ("wait=" + "0" * 5_000 + "7", 7),
+        ("respond-async, wait=7", 7),
+    ],
+)
 def test_a_wait_of_four_digits_is_read_and_capped(value: str, wait: int) -> None:
     assert prefer_wait(_prefer(value), default=25) == wait
-
-
-def test_a_wait_of_more_digits_than_int_reads_is_request_invalid() -> None:
-    with pytest.raises(ProblemError) as raised:
-        prefer_wait(_prefer("wait=" + "9" * 5_000), default=25)
-
-    assert raised.value.code == "request_invalid"
 
 
 def test_page_reads_admit_up_to_their_limit_and_free_a_read_as_it_ends() -> None:

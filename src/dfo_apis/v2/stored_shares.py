@@ -23,7 +23,7 @@ from dfo_apis.presentation.store.shares import ShareNotFound
 from dfo_apis.presentation.wire.headers import WRITE_TOKEN_HEADER
 from dfo_apis.presentation.wire.path_params import PathParamInvalid
 from dfo_apis.stores.database.store import DatasetStore
-from dfo_apis.v2.components import saved_drawing
+from dfo_apis.v2.components import saved_drawing, search_part_references
 from dfo_apis.v2.limits.ledger import READ_HEAVY_CLASS
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
@@ -118,6 +118,16 @@ def stored_shares_router(
                 raise ProblemError("request_invalid", pointer="/write_token")
             if body.answer is not None and not deps.answer_shares:
                 raise ProblemError("request_invalid", pointer="/answer")
+            if (
+                body.kind == "search"
+                and body.answer is None
+                and search_part_references(body.payload) is None
+            ):
+                raise ProblemError(
+                    "request_invalid",
+                    pointer="/payload/parts",
+                    detail="A search share needs its parts, each with a part_index of its own.",
+                )
             return await shares.create_answer_share(body, request, deps, private_reply=True)
 
     @router.delete(_SHARE)

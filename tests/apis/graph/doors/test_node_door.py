@@ -304,6 +304,26 @@ class TestSourceShape:
         assert provenance["earliest_observation_date"] == "1973"
         assert provenance["latest_observation_date"] == "2024"
 
+    def test_a_dataset_has_its_own_name_and_a_provenance_that_of_its_dataset(self):
+        nodes = {
+            "dc/s/WorldBank": {"typeOf": ("Source",), "name": ("World Bank",)},
+            "dc/d/WorldBank_WDI": {
+                "typeOf": ("Dataset",),
+                "name": ("World Development Indicators",),
+                "isPartOf": ("dc/s/WorldBank",),
+            },
+            "dc/base/WDI": {
+                "typeOf": ("Provenance",),
+                "name": ("WDI_csv",),
+                "isPartOf": ("dc/d/WorldBank_WDI",),
+            },
+        }
+
+        with make_client(graph=FakeGraphNodeReader(nodes=nodes)) as client:
+            labels = [client.get(f"/api/graph/node/{node}").json()["label"] for node in nodes]
+
+        assert labels == ["World Bank"] + ["World Development Indicators"] * 2
+
     def test_publisher_and_dataset_resolve_via_one_batched_second_call(self):
         graph = FakeGraphNodeReader(
             nodes={

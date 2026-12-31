@@ -148,6 +148,7 @@ def graph_client(
                 "name": ("Kenya",),
                 "description": (_KENYA["description"],),
             },
+            "country/GBR": {"typeOf": ("Country",), "name": ("United Kingdom",)},
             "CRSPurposeCode12220": {"typeOf": (_CRS_SYSTEM,), "name": ("basic health care",)},
             "CRSPurposeCode11260": {
                 "typeOf": (_CRS_SYSTEM,),
@@ -618,6 +619,9 @@ def test_indicator_detail_uses_the_coverage_index_for_each_published_aid_role(gr
         result = client.get(f"{_PATH}/detail", params={"id": CRS_VARIABLE, "place": place})
         assert result.status_code == 200, result.text
         assert result.json()["coverage"] == {"place": place, "years": expected, "complete": True}
+    unknown = client.get(f"{_PATH}/detail", params={"id": CRS_VARIABLE, "place": "nope"})
+    assert (unknown.status_code, unknown.json()["code"]) == (404, "not_found")
+    assert unknown.json()["parameter"] == "place"
 
 
 def test_indicator_detail_does_not_cache_empty_coverage_after_a_un_refusal(graph_client) -> None:

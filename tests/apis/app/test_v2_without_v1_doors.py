@@ -483,6 +483,19 @@ def test_v2_without_v1_doors(live_database, tmp_path, serve_catalogue, monkeypat
         )
         assert missing.status_code == 404, missing.text
         assert missing.json()["code"] == "not_found"
+        for payload in ({"query": "q"}, {"parts": [{}]}):
+            unreadable = client.post(
+                "/internal/presentation/shares",
+                json={
+                    "kind": "search",
+                    "latest": True,
+                    "payload": payload,
+                    "write_token": "t" * 43,
+                },
+                headers={"x-dfo-principal": _REFRESH},
+            )
+            assert unreadable.status_code == 400, unreadable.text
+            assert unreadable.json()["pointer"] == "/payload/parts"
         created = client.post(
             f"/v2/datasets/{rig.dataset}/versions",
             json={},

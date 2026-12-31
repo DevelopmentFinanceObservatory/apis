@@ -49,17 +49,17 @@ Generated from `openapi.yaml` by `policy.py`.
 | `POST /internal/datasets/records/{id}/versions/{cv}/verify` | no-store | — | capacity_exhausted, request_invalid, unauthenticated, forbidden, not_found, version_unknown, version_expired, version_replaced, version_withdrawn, identity_quarantined, internal_error, service_unavailable |
 | `GET /internal/presentation/datasets/{id}/versions/{cv}/download` | no-store | — | capacity_exhausted, request_invalid, unauthenticated, forbidden, not_found, version_unknown, version_expired, version_replaced, version_withdrawn, identity_quarantined, internal_error, service_unavailable |
 | `GET /internal/presentation/datasets/{id}/versions/{cv}/drawing` | no-store | — | capacity_exhausted, request_invalid, unauthenticated, forbidden, not_found, version_unknown, version_expired, version_replaced, version_withdrawn, internal_error, service_unavailable |
-| `GET /internal/graph/schema` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, service_unavailable |
-| `GET /internal/graph/schema/terms` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, service_unavailable |
-| `GET /internal/graph/schema/terms/un_system` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, service_unavailable |
-| `GET /internal/graph/schema/usage` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, service_unavailable |
-| `GET /internal/graph/schema/usage/base` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, service_unavailable |
-| `GET /internal/graph/schema/usage/un_system` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, service_unavailable |
-| `GET /internal/graph/schema/node` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, service_unavailable |
-| `POST /internal/graph/schema/check` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, service_unavailable |
-| `GET /internal/graph/schema/search` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, service_unavailable |
-| `GET /internal/graph/nodes` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, service_unavailable |
-| `GET /internal/graph/names` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, service_unavailable |
+| `GET /internal/graph/schema` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, upstream_error, service_unavailable, deadline_exceeded |
+| `GET /internal/graph/schema/terms` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, upstream_error, service_unavailable, deadline_exceeded |
+| `GET /internal/graph/schema/terms/un_system` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, upstream_error, service_unavailable, deadline_exceeded |
+| `GET /internal/graph/schema/usage` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, upstream_error, service_unavailable, deadline_exceeded |
+| `GET /internal/graph/schema/usage/base` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, upstream_error, service_unavailable, deadline_exceeded |
+| `GET /internal/graph/schema/usage/un_system` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, upstream_error, service_unavailable, deadline_exceeded |
+| `GET /internal/graph/schema/node` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, upstream_error, service_unavailable, deadline_exceeded |
+| `POST /internal/graph/schema/check` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, upstream_error, service_unavailable, deadline_exceeded |
+| `GET /internal/graph/schema/search` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, upstream_error, service_unavailable, deadline_exceeded |
+| `GET /internal/graph/nodes` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, upstream_error, service_unavailable, deadline_exceeded |
+| `GET /internal/graph/names` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, upstream_error, service_unavailable, deadline_exceeded |
 | `GET /internal/graph/codes` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, rate_limited, upstream_error, service_unavailable, deadline_exceeded |
 
 ## Compatibility

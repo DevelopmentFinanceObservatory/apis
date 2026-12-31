@@ -351,7 +351,13 @@ def test_the_first_party_operations_reach_the_v2_app() -> None:
 
 
 @pytest.mark.parametrize(
-    "path", ["/internal/presentation/other", "/internal/graph/nodes/extra", "/internal/graph/"]
+    "path",
+    [
+        "/internal/presentation/other",
+        "/internal/graph/nodes/extra",
+        "/internal/graph/",
+        "/v2/graph/node/",
+    ],
 )
 def test_an_unknown_path_under_a_claimed_prefix_is_the_v2_apps_404(path: str) -> None:
     response = _stand_in([RouteGroup.COMPONENTS, RouteGroup.GRAPH]).get(path)

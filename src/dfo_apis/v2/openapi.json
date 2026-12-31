@@ -687,7 +687,6 @@
    "status": 422,
    "action": "fix"
   },
-  "description": "Problem statuses and actions. policy.py checks the response statuses declared for each route.",
   "request_invalid": {
    "status": 400,
    "action": "fix",
@@ -2122,7 +2121,7 @@
       }
      },
      "201": {
-      "description": "None stored, built inside the wait. The new version's facts.",
+      "description": "None stored, or a rebuild, and built inside the wait. The facts of the version the build made. A rebuild whose data are unchanged returns the version it names, with the built_at it had.",
       "headers": {
        "Cache-Control": {
         "$ref": "#/components/headers/CacheNoStore"
@@ -2219,6 +2218,9 @@
        },
        "X-RateLimit-Reset": {
         "$ref": "#/components/headers/RateLimitReset"
+       },
+       "Preference-Applied": {
+        "$ref": "#/components/headers/PreferenceApplied"
        }
       }
      },
@@ -5331,9 +5333,6 @@
      "410": {
       "$ref": "#/components/responses/Problem"
      },
-     "413": {
-      "$ref": "#/components/responses/Problem"
-     },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
      },
@@ -5523,9 +5522,6 @@
       "$ref": "#/components/responses/Problem"
      },
      "410": {
-      "$ref": "#/components/responses/Problem"
-     },
-     "422": {
       "$ref": "#/components/responses/Problem"
      },
      "429": {
@@ -7133,7 +7129,9 @@
      "forbidden",
      "not_found",
      "internal_error",
-     "service_unavailable"
+     "upstream_error",
+     "service_unavailable",
+     "deadline_exceeded"
     ],
     "responses": {
      "200": {
@@ -7181,10 +7179,16 @@
      "500": {
       "$ref": "#/components/responses/ProblemRetry"
      },
+     "502": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "504": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "default": {
@@ -7218,7 +7222,9 @@
      "forbidden",
      "not_found",
      "internal_error",
-     "service_unavailable"
+     "upstream_error",
+     "service_unavailable",
+     "deadline_exceeded"
     ],
     "responses": {
      "200": {
@@ -7266,10 +7272,16 @@
      "500": {
       "$ref": "#/components/responses/ProblemRetry"
      },
+     "502": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "504": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "default": {
@@ -7303,7 +7315,9 @@
      "forbidden",
      "not_found",
      "internal_error",
-     "service_unavailable"
+     "upstream_error",
+     "service_unavailable",
+     "deadline_exceeded"
     ],
     "responses": {
      "200": {
@@ -7351,10 +7365,16 @@
      "500": {
       "$ref": "#/components/responses/ProblemRetry"
      },
+     "502": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "504": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "default": {
@@ -7388,7 +7408,9 @@
      "forbidden",
      "not_found",
      "internal_error",
-     "service_unavailable"
+     "upstream_error",
+     "service_unavailable",
+     "deadline_exceeded"
     ],
     "responses": {
      "200": {
@@ -7436,10 +7458,16 @@
      "500": {
       "$ref": "#/components/responses/ProblemRetry"
      },
+     "502": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "504": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "default": {
@@ -7473,7 +7501,9 @@
      "forbidden",
      "not_found",
      "internal_error",
-     "service_unavailable"
+     "upstream_error",
+     "service_unavailable",
+     "deadline_exceeded"
     ],
     "responses": {
      "200": {
@@ -7521,10 +7551,16 @@
      "500": {
       "$ref": "#/components/responses/ProblemRetry"
      },
+     "502": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "504": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "default": {
@@ -7558,7 +7594,9 @@
      "forbidden",
      "not_found",
      "internal_error",
-     "service_unavailable"
+     "upstream_error",
+     "service_unavailable",
+     "deadline_exceeded"
     ],
     "responses": {
      "200": {
@@ -7606,10 +7644,16 @@
      "500": {
       "$ref": "#/components/responses/ProblemRetry"
      },
+     "502": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "504": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "default": {
@@ -7651,7 +7695,9 @@
      "forbidden",
      "not_found",
      "internal_error",
-     "service_unavailable"
+     "upstream_error",
+     "service_unavailable",
+     "deadline_exceeded"
     ],
     "responses": {
      "200": {
@@ -7699,10 +7745,16 @@
      "500": {
       "$ref": "#/components/responses/ProblemRetry"
      },
+     "502": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "504": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "default": {
@@ -7738,7 +7790,9 @@
      "forbidden",
      "not_found",
      "internal_error",
-     "service_unavailable"
+     "upstream_error",
+     "service_unavailable",
+     "deadline_exceeded"
     ],
     "responses": {
      "200": {
@@ -7780,10 +7834,16 @@
      "500": {
       "$ref": "#/components/responses/ProblemRetry"
      },
+     "502": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "504": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "default": {
@@ -7837,7 +7897,9 @@
      "forbidden",
      "not_found",
      "internal_error",
-     "service_unavailable"
+     "upstream_error",
+     "service_unavailable",
+     "deadline_exceeded"
     ],
     "responses": {
      "200": {
@@ -7879,10 +7941,16 @@
      "500": {
       "$ref": "#/components/responses/ProblemRetry"
      },
+     "502": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "504": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "default": {
@@ -7926,7 +7994,9 @@
      "forbidden",
      "not_found",
      "internal_error",
-     "service_unavailable"
+     "upstream_error",
+     "service_unavailable",
+     "deadline_exceeded"
     ],
     "responses": {
      "200": {
@@ -7968,10 +8038,16 @@
      "500": {
       "$ref": "#/components/responses/ProblemRetry"
      },
+     "502": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "504": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "default": {
@@ -8026,7 +8102,9 @@
      "forbidden",
      "not_found",
      "internal_error",
-     "service_unavailable"
+     "upstream_error",
+     "service_unavailable",
+     "deadline_exceeded"
     ],
     "responses": {
      "200": {
@@ -8068,10 +8146,16 @@
      "500": {
       "$ref": "#/components/responses/ProblemRetry"
      },
+     "502": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "504": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "default": {

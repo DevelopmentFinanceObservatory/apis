@@ -91,7 +91,6 @@ def code_rules() -> Mapping[str, CodeRule]:
     return {
         code: CodeRule(status=entry["status"], action=entry["action"])
         for code, entry in registry.items()
-        if isinstance(entry, dict)
     }
 
 

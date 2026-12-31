@@ -88,6 +88,12 @@ def _standing(tx: Transaction, dataset_id: str, version_id: str) -> None:
             raise version_unknown(version_id, dataset_id)
 
 
+def _no_calculation(version_id: str) -> ProblemError:
+    """The refusal of a stored version that has no calculation on record, such as one read
+    straight from its source."""
+    return ProblemError("not_found", detail=f"Version {version_id} has no recorded calculation.")
+
+
 def _inputs(runtime: DatasetsRuntime, dataset_id: str, version_id: str) -> dict[str, Any]:
     with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         tx.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
@@ -116,6 +122,8 @@ def _inputs(runtime: DatasetsRuntime, dataset_id: str, version_id: str) -> dict[
             tx, dataset_id=dataset_id, version_id=version_id, require_record=True
         )
         _standing(tx, dataset_id, version_id)
+        if not version.inputs:
+            raise _no_calculation(version_id)
         inputs = recorded_inputs(tx, version_id)
         if not inputs or inputs.keys() != version.inputs.keys():
             raise version_unknown(version_id, dataset_id)
@@ -160,7 +168,7 @@ def _verify(
                 trace_id=trace_id,
             )
         except (VerificationRecordMissing, RootRecipeMissing, RootNotStored):
-            raise version_unknown(version_id, dataset_id) from None
+            raise _no_calculation(version_id) from None
         except VerificationRecordWithdrawn as exc:
             with runtime.store.transaction(deadline=deps.deadline) as tx:
                 raise withdrawal_problem(tx, exc.withdrawal) from None

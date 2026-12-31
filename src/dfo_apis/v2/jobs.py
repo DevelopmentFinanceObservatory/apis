@@ -84,26 +84,19 @@ REBUILD_PREFIX = "rebuild:"
 RECOVERY_MARGIN_SECONDS = 2.0
 
 _JOB_ID = re.compile(r"job_[0-9A-HJKMNP-TV-Z]{26}")
-_WAIT = re.compile(r"(?:^|[,;\s])wait\s*=\s*(\d+)", re.IGNORECASE)
-# The most digits a wait is read with, so `int` never meets a number past its digit limit.
-_WAIT_DIGITS_MAX = 4
+_WAIT = re.compile(r"(?:^|[,;\s])wait\s*=\s*0*(\d+)", re.IGNORECASE)
 
 
 def prefer_wait(request: Request, *, default: int) -> int:
     """The seconds `Prefer: wait=N` asks for, at most `MAX_WAIT_SECONDS`, or `default` when the
-    request states none.
-
-    Raises:
-        ProblemError: `400 request_invalid` for a wait of more than four digits.
-    """
+    request states none."""
     header = request.headers.get("prefer")
     found = _WAIT.search(header) if header else None
     if found is None:
         return default
     digits = found.group(1)
-    if len(digits) > _WAIT_DIGITS_MAX:
-        raise ProblemError("request_invalid", detail="Prefer: wait= takes at most 4 digits.")
-    return min(int(digits), MAX_WAIT_SECONDS)
+    # `int` refuses a number past its digit limit, so a longer one is capped unread.
+    return min(int(digits), MAX_WAIT_SECONDS) if len(digits) <= 4 else MAX_WAIT_SECONDS
 
 
 def job_href(job_id: str) -> str:

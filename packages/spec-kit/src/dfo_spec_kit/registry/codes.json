@@ -1599,9 +1599,20 @@
           "endpoint": "v2",
           "operations": [
             "GET /internal/graph/codes",
+            "GET /internal/graph/names",
+            "GET /internal/graph/nodes",
+            "GET /internal/graph/schema",
+            "GET /internal/graph/schema/node",
+            "GET /internal/graph/schema/search",
+            "GET /internal/graph/schema/terms",
+            "GET /internal/graph/schema/terms/un_system",
+            "GET /internal/graph/schema/usage",
+            "GET /internal/graph/schema/usage/base",
+            "GET /internal/graph/schema/usage/un_system",
             "GET /v2/graph/node",
             "GET /v2/graph/node/detail",
             "GET /v2/graph/node/members",
+            "POST /internal/graph/schema/check",
             "POST /v2/datasets/{id}/versions"
           ],
           "channel": "problem_details",
@@ -6413,6 +6424,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "GET /v2/datasets/{id}/options",
             "POST /v2/datasets"
           ],
           "channel": "problem_details",
@@ -11892,10 +11904,21 @@
           "endpoint": "v2",
           "operations": [
             "GET /internal/graph/codes",
+            "GET /internal/graph/names",
+            "GET /internal/graph/nodes",
+            "GET /internal/graph/schema",
+            "GET /internal/graph/schema/node",
+            "GET /internal/graph/schema/search",
+            "GET /internal/graph/schema/terms",
+            "GET /internal/graph/schema/terms/un_system",
+            "GET /internal/graph/schema/usage",
+            "GET /internal/graph/schema/usage/base",
+            "GET /internal/graph/schema/usage/un_system",
             "GET /v2/datasets/{id}/options",
             "GET /v2/graph/node",
             "GET /v2/graph/node/detail",
             "GET /v2/graph/node/members",
+            "POST /internal/graph/schema/check",
             "POST /v2/datasets/{id}/versions"
           ],
           "channel": "problem_details",

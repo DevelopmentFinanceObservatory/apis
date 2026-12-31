@@ -67,7 +67,7 @@ def rules_for(definition: dict) -> IdentityRules:
 RUNS = HERE / "runs"
 SPEC = yaml.safe_load((HERE / "openapi.yaml").read_text())
 SCHEMAS = SPEC["components"]["schemas"]
-REGISTRY = {k: v for k, v in SPEC["x-problem-registry"].items() if isinstance(v, dict)}
+REGISTRY = SPEC["x-problem-registry"]
 REGISTRY["mock_miss"] = {"status": 501, "action": "stop"}
 # A derive step its input rules out answers derive_step_invalid, with the reason as cause.
 DERIVE_CAUSES = frozenset(REGISTRY["derive_step_invalid"]["causes"])
@@ -439,7 +439,7 @@ class Ctx:
         reg = REGISTRY.get(code, {"status": 500, "action": "retry"})
         status = members.pop("status", None) or reg["status"]
         body: dict = {
-            "type": f"https://docs.developmentfinance.org/codes/{code}",
+            "type": f"https://developmentfinance.org/codes/{code}",
             "title": code.replace("_", " ").capitalize(),
             "status": status,
             "code": code,
@@ -3198,7 +3198,7 @@ async def handle(world: str, rest: str, request: Request) -> Response:
         response = Response(
             json.dumps(
                 {
-                    "type": "https://docs.developmentfinance.org/codes/mock_miss",
+                    "type": "https://developmentfinance.org/codes/mock_miss",
                     "status": 501,
                     "code": "mock_miss",
                     "action": "stop",

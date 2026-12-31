@@ -42,11 +42,7 @@ RUNS = HERE / "runs"
 GUIDES = HERE / "fixtures" / "guides"
 TOOLS = {t["name"]: t for t in json.loads((HERE / "tool-schemas.json").read_text())["tools"]}
 CODES = json.loads((HERE / "fixtures" / "codes.json").read_text())
-REGISTRY = {
-    k: v
-    for k, v in yaml.safe_load((HERE / "openapi.yaml").read_text())["x-problem-registry"].items()
-    if isinstance(v, dict)
-}
+REGISTRY = yaml.safe_load((HERE / "openapi.yaml").read_text())["x-problem-registry"]
 REGISTRY.setdefault("share_of_key_unmatched", {"status": 422, "action": "fix"})
 REGISTRY.setdefault("mock_miss", {"status": 501, "action": "stop"})
 LIMIT = 2000

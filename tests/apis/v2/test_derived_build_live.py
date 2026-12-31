@@ -56,6 +56,7 @@ from dfo_apis.datasets.frames.groupby import bare_dcid
 from dfo_apis.datasets.identities.adapter import build_identity_document
 from dfo_apis.datasets.identities.shape import resolve_shape
 from dfo_apis.datasets.models.options import Scope
+from dfo_apis.datasets.runtime import delivery
 from dfo_apis.datasets.serving.builds import price_basis, takedown, wrong_figures
 from dfo_apis.datasets.serving.builds.build import release_read_time
 from dfo_apis.datasets.serving.builds.keeping import file_location
@@ -125,6 +126,7 @@ from dfo_data_tools.materialise.output.formats import frame_entity_columns
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.run import dependencies
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.telemetry.job_output import failure_fields
 from dfo_data_tools.release.format import SOURCE_REVISIONS_PART
 from search.engine.core import resolve_async
@@ -455,6 +457,22 @@ def test_a_derived_build_builds_its_input_first_and_publishes_with_its_inputs(ri
 
     assert again.status_code == 200, again.text
     assert again.json()["id"] == facts["id"]
+
+
+def test_a_filter_that_keeps_nothing_says_that_the_version_is_empty(rig, caplog):
+    base, _ = _recipients(rig, {"country/GHA": 1000, "country/KEN": 3000})
+    named = {"column": "recipient", "in": ["Kenya"]}
+    kept = {"as": "one", "op": "filter", "input": "aid", "where": named}
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": [kept]})
+    caplog.set_level("INFO", logger=delivery.logger.name)
+
+    built = _build(rig, derived)
+
+    assert built.status_code == 201, built.text
+    assert built.json()["coverage"]["rows"] == 0
+    assert "empty_result" in [each["code"] for each in built.json()["warnings"]]
+    lines = [getattr(record, JSON_FIELDS_ATTR, {}) for record in caplog.records]
+    assert [line["door"] for line in lines if "door" in line] == ["calculation_request"]
 
 
 def test_routes_6_and_10_state_what_a_calculation_is_at_every_depth(rig, monkeypatch):

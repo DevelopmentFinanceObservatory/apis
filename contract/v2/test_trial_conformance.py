@@ -2029,7 +2029,7 @@ def test_a_refusal_states_its_elected_count_as_a_param():
     assert schema_errors({**refusal, "params": {"elected_count": 3}}, "Refusal") == []
     assert schema_errors({**refusal, "params": {"elected_count": "3"}}, "Refusal")
     problem = {
-        "type": "https://docs.developmentfinance.org/codes/not_found",
+        "type": "https://developmentfinance.org/codes/not_found",
         "status": 404,
         "code": "not_found",
         "action": "stop",
