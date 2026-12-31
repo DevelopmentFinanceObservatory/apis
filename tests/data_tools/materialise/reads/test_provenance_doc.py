@@ -35,6 +35,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, UN_SYST
 from dfo_data_tools.materialise.reads.provenance_doc import (
     CONFLICTING_VALUES,
     DATASET_PROPERTIES,
+    DOCUMENT_PROPERTIES,
     NODE_PROPERTIES,
     PUBLISHER_PROPERTIES,
     ROLLUP_PROPERTIES,
@@ -143,7 +144,10 @@ class TestOrphanProvenance:
         # climb and no children read.
         assert graph.node_arcs_many_calls == [
             (("provenance/Orphan",), NODE_PROPERTIES),
-            (("provenance/Orphan",), (*ROLLUP_PROPERTIES, *SOLE_CHILD_PROPERTIES)),
+            (
+                ("provenance/Orphan",),
+                (*ROLLUP_PROPERTIES, *SOLE_CHILD_PROPERTIES, *DOCUMENT_PROPERTIES),
+            ),
             (("PublicDomain",), LICENCE_PROPERTIES),
         ]
         assert graph.calls["node_subjects"] == 0
@@ -1233,7 +1237,7 @@ class TestDocuments:
 
         assert graph.node_arcs_many_calls[-1] == (
             ("dc/base/Child1",),
-            (*ROLLUP_PROPERTIES, *SOLE_CHILD_PROPERTIES),
+            (*ROLLUP_PROPERTIES, *SOLE_CHILD_PROPERTIES, *DOCUMENT_PROPERTIES),
         )
         assert len(doc.transformation_log) == 2
         assert len(doc.version_history) == 2
@@ -1289,7 +1293,7 @@ class TestDocuments:
             (("dc/d/Dataset1",), NODE_PROPERTIES),
             (
                 ("dc/s/Publisher", "dc/base/ChildA", "dc/base/ChildB"),
-                (*PUBLISHER_PROPERTIES, *ROLLUP_PROPERTIES),
+                (*PUBLISHER_PROPERTIES, *ROLLUP_PROPERTIES, *DOCUMENT_PROPERTIES),
             ),
             (("PublicDomain",), LICENCE_PROPERTIES),
         ]
@@ -1559,7 +1563,7 @@ class TestLiveFixtures:
         child_arcs = _wire_arcs(
             "node_world_development_indicators.json",
             "dc/base/WorldDevelopmentIndicators",
-            (*ROLLUP_PROPERTIES, *SOLE_CHILD_PROPERTIES),
+            (*ROLLUP_PROPERTIES, *SOLE_CHILD_PROPERTIES, *DOCUMENT_PROPERTIES),
         )
 
         graph = FakeGraphReader(
@@ -1601,7 +1605,7 @@ class TestLiveFixtures:
         arcs = _wire_arcs(
             "node_oecd_crs_provenance.json",
             "provenance/OECDCreditorReportingSystem",
-            (*NODE_PROPERTIES, *ROLLUP_PROPERTIES, *SOLE_CHILD_PROPERTIES),
+            (*NODE_PROPERTIES, *ROLLUP_PROPERTIES, *SOLE_CHILD_PROPERTIES, *DOCUMENT_PROPERTIES),
         )
         assert arcs["isPartOf"] == ()
 
