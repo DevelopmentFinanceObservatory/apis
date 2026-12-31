@@ -7,6 +7,7 @@ All notable changes to the `dfo-spec-kit-client-contract` Python package will be
 ### Changed
 
 - `stored-versions.schema.json` takes `format_version` 2, a check of `/v2`, whose heads can name a calculation by its `ops_` id. Format 1 keeps `spec_` ids only.
+- `route-tombstones.json` has a row for every version 1 operation the website mirrors. `GET /api/graph/schema` and the routes under it, `POST /api/search/stated-scope`, and `GET /api/presentation/shares/{id}` join their groups, and the validator refuses a table that lacks an operation.
 - The served schema's `ObservationsOmission.reason` gains `observations_withdrawn` and `withdrawal_check_failed`.
 - `route-tombstones.json` makes `GET /api/datasets/{dataset}` and `GET /api/datasets/{dataset}/{version}` redirect rows. A `GET` or `HEAD` with an empty query on either path now answers `308` to the equivalent `/v2` read, which `next` names, where it answered `410 route_removed`. A request with a query on either path still answers `410 route_removed` with the row's detail and recovery requests.
 - `actions.json` gives the new `/v2` refusal code `version_unknown` the `check_id` action.

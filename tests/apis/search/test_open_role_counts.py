@@ -117,7 +117,7 @@ def test_every_surface_counts_91_members_of_which_10_are_residual() -> None:
     snapshot: Any = SimpleNamespace(
         _held_parties={"recipient": _MEMBERS, "donor": frozenset()},
         facts=SimpleNamespace(index=SimpleNamespace(parties=_PARTIES)),
-        _datasets=[_DAC2A],
+        datasets=[_DAC2A],
     )
     snapshot.party_split = lambda axis: CompositeMint.party_split(snapshot, axis)
     listed = CompositeMint.parties(snapshot, "destination")

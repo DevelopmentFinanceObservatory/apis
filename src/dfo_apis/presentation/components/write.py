@@ -11,7 +11,7 @@ import hashlib
 import json
 import logging
 from collections.abc import Callable, Generator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
@@ -24,7 +24,11 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from dfo_apis.datasets.admission.allowance import SharedAllowanceLedger
 from dfo_apis.datasets.admission.retention_admission import spend_keep_units
 from dfo_apis.datasets.serving.builds import component_retention, keeping
-from dfo_apis.presentation.components.withdraw import release_withdrawal, withdraw_component
+from dfo_apis.presentation.components.withdraw import (
+    NoLongerDrawn,
+    release_withdrawal,
+    withdraw_component,
+)
 from dfo_apis.presentation.store import v2_components
 from dfo_apis.presentation.store.ids import SHARE_ID_PATTERN, mint_v2_component_id
 from dfo_apis.presentation.store.v2_component_reads import StoredComponent, stored_component
@@ -358,6 +362,7 @@ def _run_intents(
             IntentAbandoned,
             SubjectInactive,
             v2_components.LegacyOutOfDate,
+            v2_components.SlotWithdrawn,
             component_retention.CountRefused,
             component_retention.ComponentWithdrawn,
             component_retention.ReservationCancelled,
@@ -819,7 +824,13 @@ def _check_legacy_projection(tx: Transaction, intent: _Intent, legacy: LegacyPro
         refilled_slot = (
             legacy.kind == "slot"
             and v2_components.can_replace_withdrawn_slot(mapped["cause"])
-            and prior_revision < legacy.revision
+            and (
+                prior_revision < legacy.revision
+                or (
+                    prior_revision == legacy.revision
+                    and not v2_components.page_has_revision(tx, legacy.old_id, legacy.revision)
+                )
+            )
         )
         if (
             mapped["authority"] != "v1"
@@ -830,6 +841,17 @@ def _check_legacy_projection(tx: Transaction, intent: _Intent, legacy: LegacyPro
     latest = v2_components.legacy_stamp(tx, legacy.old_id, kind=legacy.kind)
     if latest != (legacy.head_revision, legacy.legacy_owner, legacy.deleted_at):
         raise v2_components.LegacyOutOfDate
+    # A stored page revision never changes, so the slot would stay closed on it for good.
+    if (
+        legacy.kind == "share"
+        and (mapped is None or cast(int, mapped["legacy_revision"]) < legacy.revision)
+        and (
+            closed := v2_components.withdrawn_live_item(
+                tx, [item.id for item in intent.edit.items if item.revision is None]
+            )
+        )
+    ):
+        raise v2_components.SlotWithdrawn(closed)
 
 
 def _record_legacy_projection(tx: Transaction, intent: _Intent, legacy: LegacyProjection) -> None:
@@ -1088,7 +1110,11 @@ def _encode_failure(exc: Exception) -> str:
         case component_retention.CountRefused():
             count = (exc.caller_key, exc.metered_class, exc.limit)
             data = [count, exc.used, exc.day.isoformat(), exc.now.isoformat()]
-        case EditConflict() | component_retention.ComponentWithdrawn():
+        case (
+            EditConflict()
+            | component_retention.ComponentWithdrawn()
+            | v2_components.SlotWithdrawn()
+        ):
             data = [exc.component_id]
         case keeping.VersionUnknown():
             data = [exc.version_id]
@@ -1119,6 +1145,8 @@ def _recorded_refusal(failure: str | None) -> Exception | None:
             return EditConflict(component_id)
         case ["ComponentWithdrawn", [component_id]]:
             return component_retention.ComponentWithdrawn(component_id)
+        case ["SlotWithdrawn", [component_id]]:
+            return v2_components.SlotWithdrawn(component_id)
         case ["VersionUnknown", [version_id]]:
             return keeping.VersionUnknown(version_id)
         case ["VersionExpired", [version_id, detail]]:
@@ -1201,14 +1229,18 @@ def _close_intent(
         deadline=deadline,
     )
     if result.withdrawal is not None:
-        withdraw_component(
-            presentation=presentation,
-            datasets=datasets,
-            component_id=intent.component_id,
-            cause=f"takedown:{result.withdrawal.version_id}",
-            by=result.withdrawal.withdrawn_by,
-            deadline=deadline,
-        )
+        drawn = intent.edit.drawn_on or intent.edit.source_version
+        # A live slot can draw another version by the time a stopped write is settled.
+        with suppress(NoLongerDrawn):
+            withdraw_component(
+                presentation=presentation,
+                datasets=datasets,
+                component_id=intent.component_id,
+                cause=f"takedown:{result.withdrawal.version_id}",
+                by=result.withdrawal.withdrawn_by,
+                drawing=[drawn] if drawn else None,
+                deadline=deadline,
+            )
     elif _withdraws(intent.edit) and committed:
         release_withdrawal(
             presentation=presentation,

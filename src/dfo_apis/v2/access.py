@@ -260,7 +260,8 @@ def single_authorization(request: Request) -> list[str]:
 def verify_bearer(request: Request, keys: TokenKeys, settings: TokenSettings) -> Visitor | None:
     """Read and verify a single visitor credential. No `Authorization` means a tokenless
     request. An API key is refused, since the caller resolver reads a verified one first
-    (`api_keys.presented_key`).
+    (`api_keys.presented_key`). Where this service verifies keys, a key sent without `Bearer`
+    is told how to send it.
 
     Raises:
         ProblemError: what `single_authorization` raises, and `401` for a credential that is
@@ -271,7 +272,12 @@ def verify_bearer(request: Request, keys: TokenKeys, settings: TokenSettings) ->
         return None
     auth = authorization[0].strip()
     bearer = _bearer(auth)
-    if auth.startswith("dfo_") or (bearer or "").startswith("dfo_"):
+    if auth.startswith(_KEY_MARK) and keys_verified(request):
+        raise BearerRefused(
+            "invalid_api_key",
+            detail="Send the API key as `Authorization: Bearer <key>` or in X-API-Key.",
+        )
+    if auth.startswith(_KEY_MARK) or (bearer or "").startswith(_KEY_MARK):
         raise BearerRefused("invalid_api_key", detail="API keys must go through the website.")
     if bearer is None or not _COMPACT_JWS.fullmatch(bearer):
         _unauthenticated("Authorization must contain a compact Bearer token.")

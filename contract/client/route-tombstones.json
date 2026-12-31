@@ -774,6 +774,172 @@
       "methods": [
         "GET"
       ],
+      "path": "/api/graph/schema",
+      "redirect": false,
+      "detail": "List the graph's classes and properties, then read one by its id on GET /v2/graph/node/detail.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/graph/node?kind=class"
+        },
+        {
+          "method": "GET",
+          "href": "/v2/graph/node?kind=property"
+        }
+      ]
+    },
+    {
+      "group": "graph",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/graph/schema/check",
+      "redirect": false,
+      "detail": "v2 has no operation that checks rows against the graph's schema.",
+      "next": []
+    },
+    {
+      "group": "graph",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/graph/schema/node/{ref+}",
+      "redirect": false,
+      "detail": "Read the node detail.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/graph/node/detail?id={ref}"
+        }
+      ]
+    },
+    {
+      "group": "graph",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/graph/schema/search",
+      "redirect": false,
+      "detail": "v2 has no text search of the graph's schema, indicators or sources. Page the listing of the kind you need. GET /v2/graph/node?name= finds a place, organisation, group or code.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/graph/node?kind=indicator"
+        },
+        {
+          "method": "GET",
+          "href": "/v2/graph/node?kind=source"
+        },
+        {
+          "method": "GET",
+          "href": "/v2/graph/node?kind=class"
+        },
+        {
+          "method": "GET",
+          "href": "/v2/graph/node?kind=property"
+        }
+      ]
+    },
+    {
+      "group": "graph",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/graph/schema/terms",
+      "redirect": false,
+      "detail": "List the graph's classes and properties, then read one by its id on GET /v2/graph/node/detail.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/graph/node?kind=class"
+        },
+        {
+          "method": "GET",
+          "href": "/v2/graph/node?kind=property"
+        }
+      ]
+    },
+    {
+      "group": "graph",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/graph/schema/terms/un_system",
+      "redirect": false,
+      "detail": "List the graph's classes and properties, then read one by its id on GET /v2/graph/node/detail.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/graph/node?kind=class"
+        },
+        {
+          "method": "GET",
+          "href": "/v2/graph/node?kind=property"
+        }
+      ]
+    },
+    {
+      "group": "graph",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/graph/schema/usage",
+      "redirect": false,
+      "detail": "v2 does not report where the graph uses its schema. List the classes and properties, then read one by its id on GET /v2/graph/node/detail.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/graph/node?kind=class"
+        },
+        {
+          "method": "GET",
+          "href": "/v2/graph/node?kind=property"
+        }
+      ]
+    },
+    {
+      "group": "graph",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/graph/schema/usage/base",
+      "redirect": false,
+      "detail": "v2 does not report where the graph uses its schema. List the classes and properties, then read one by its id on GET /v2/graph/node/detail.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/graph/node?kind=class"
+        },
+        {
+          "method": "GET",
+          "href": "/v2/graph/node?kind=property"
+        }
+      ]
+    },
+    {
+      "group": "graph",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/graph/schema/usage/un_system",
+      "redirect": false,
+      "detail": "v2 does not report where the graph uses its schema. List the classes and properties, then read one by its id on GET /v2/graph/node/detail.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/graph/node?kind=class"
+        },
+        {
+          "method": "GET",
+          "href": "/v2/graph/node?kind=property"
+        }
+      ]
+    },
+    {
+      "group": "graph",
+      "methods": [
+        "GET"
+      ],
       "path": "/api/graph/sources",
       "redirect": false,
       "detail": "Read the source roots and their catalogue cards.",
@@ -901,6 +1067,36 @@
         {
           "method": "GET",
           "href": "/v2/openapi.json"
+        }
+      ]
+    },
+    {
+      "group": "search",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/search/stated-scope",
+      "redirect": false,
+      "detail": "Send the question to POST /v2/search/resolve. Its answer gives the dataset definition read from the question.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/openapi.json"
+        }
+      ]
+    },
+    {
+      "group": "share-slots",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/presentation/shares/{id}",
+      "redirect": false,
+      "detail": "Read the mapped page and its items.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/components/{id}?expand=items"
         }
       ]
     },
