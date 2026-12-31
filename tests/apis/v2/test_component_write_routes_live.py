@@ -5309,6 +5309,8 @@ def test_saved_derived_card_refuses_a_quarantined_input(store, presentation, tmp
 
 
 def test_private_search_share_follows_its_dataset_and_keeps_a_rollback_payload(share_service):
+    from dfo_apis.presentation.shares.models import SearchAnswerBody
+    from dfo_apis.presentation.shares.search_parts import read_answer
     from dfo_data_tools.assembler.core.write_token import SHARE_WRITE_TOKEN_PREFIX, mint_write_token
 
     client, rig = share_service.client, share_service.rig
@@ -5338,7 +5340,7 @@ def test_private_search_share_follows_its_dataset_and_keeps_a_rollback_payload(s
     with rig.runtime.store.transaction() as tx:
         assert v2_versions.put_held_id(tx, rig.dataset, v2_versions.HeldId("no_family", "0" * 64))
     [part] = body["answer"]["parts"]
-    follows, names_version = (
+    answers = [
         client.post(
             path,
             headers=_FIRST_PARTY,
@@ -5349,9 +5351,16 @@ def test_private_search_share_follows_its_dataset_and_keeps_a_rollback_payload(s
             },
         )
         for version_of in ({}, {"version": version})
+    ]
+    assert [(answer.status_code, answer.json().get("code")) for answer in answers] == [
+        (410, "dataset_not_carried_over")
+    ] * 2
+    # A live share keeps no version that a part names, and a snapshot does.
+    answer = SearchAnswerBody.model_validate(
+        {"query": "Aid", "parts": [part | {"version": version}]}
     )
-    assert (follows.status_code, follows.json()["code"]) == (410, "dataset_not_carried_over")
-    assert names_version.status_code == 201, names_version.text
+    kept = read_answer(rig.runtime.store, answer, live=False)
+    assert kept.versions[0].version_id == version
     assert client.get(f"{path}/{key}", headers=_FIRST_PARTY).json() == opened.json()
 
 

@@ -20,8 +20,8 @@ stored definition (`datasets.spec_registry`) and:
   or has no CSV, or the dataset has no version. A latest version that is withdrawn refuses
   `frame_unavailable` with cause `revoked`, since the share would open on the answer whose
   figures were taken down. A named version that is withdrawn, expired or without a CSV gives
-  way to the latest. A part that opens at the latest version of a dataset the importer set aside
-  (`datasets.held_id`) refuses (`DatasetNotCarriedOver`), since that dataset takes no new version.
+  way to the latest. A part of a dataset the importer set aside (`datasets.held_id`)
+  refuses (`DatasetNotCarriedOver`), since that dataset takes no new version.
 
 A dataset the registry does not record refuses `frame_unavailable` with cause `unknown`, and a
 quarantined one with cause `quarantined`. It reads the database alone: it builds nothing and
@@ -191,11 +191,8 @@ def _latest(tx: Transaction, dataset_id: str) -> PartVersion | None:
     """The dataset's latest version as a live part opens at it, or None when none is servable.
 
     Raises:
-        DatasetNotCarriedOver: the importer set the dataset aside.
         FrameUnavailable: the latest version is withdrawn.
     """
-    if v2_versions.get_held_id(tx, dataset_id) is not None:
-        raise DatasetNotCarriedOver(dataset_id)
     head = v2_versions.get_head(tx, dataset_id)
     latest_id = None if head is None else head.dataset.latest_version
     version = None if latest_id is None else v2_versions.get_version(tx, latest_id)
@@ -214,8 +211,7 @@ def read_answer(store: DatasetStore, answer: SearchAnswerBody, *, live: bool) ->
         VersionRequired: A snapshot part names no version, checked before any read.
         CreateRequestInvalid: A snapshot part names a version of another dataset, or one no
             dataset has.
-        DatasetNotCarriedOver: A live part opens at the latest version of a dataset the importer
-            set aside.
+        DatasetNotCarriedOver: A live part's dataset is one the importer set aside.
         FrameUnavailable: A dataset is quarantined or not registered, a snapshot part's
             version is withdrawn, expired or has no CSV, or a live part's dataset opens at a
             withdrawn latest version.
@@ -238,6 +234,11 @@ def read_answer(store: DatasetStore, answer: SearchAnswerBody, *, live: bool) ->
                 detail=f"dataset {missing[0]!r} is not registered; "
                 f"request a version with {version_request(missing[0])}",
             )
+        if live:
+            # The share keeps no version of a live part, a named one included (`answer_payload`).
+            for dataset_id in datasets:
+                if v2_versions.get_held_id(tx, dataset_id) is not None:
+                    raise DatasetNotCarriedOver(dataset_id)
         versions: dict[int, PartVersion] = {}
         latest: dict[str, PartVersion | None] = {}
         for index, part in enumerate(answer.parts):
