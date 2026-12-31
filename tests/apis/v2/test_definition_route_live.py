@@ -606,10 +606,12 @@ def _share(source: str, of: str, by: str | None = None, name: str = "shared") ->
 
 
 def _doubled(source: str, times: int) -> list[dict]:
-    """Steps that each compare the step before with itself, so the tree doubles each time."""
+    """Steps that each compare the step before with a year of it, so the tree doubles each time."""
     steps, previous = [], source
     for n in range(times):
-        steps.append({"as": f"d{n}", "op": "compare", "input": previous, "of": previous})
+        year = {"column": "period", "in": ["2020"]}
+        steps.append({"as": f"y{n}", "op": "filter", "input": previous, "where": year})
+        steps.append({"as": f"d{n}", "op": "compare", "input": previous, "of": f"y{n}"})
         previous = f"d{n}"
     return steps
 
@@ -1367,9 +1369,12 @@ def test_a_definition_no_version_of_which_can_build_is_refused(
 
 def test_a_share_by_a_column_states_whether_it_matches_keyed_or_pooled(client: TestClient):
     flow = _stored(client, {**_FLOW, "family": "test-flow"})
+    recent = _stored(
+        client, {**_FLOW, "family": "test-flow", "window": {"kind": "range", "from": 2020}}
+    )
     single = _stored(client, _V2_DEFINITION)
     steps = [
-        _share("f", "f", by="provider", name="keyed"),
+        _share("f", "r", by="provider", name="keyed"),
         {"as": "total", "op": "aggregate", "input": "f", "by": "period"},
         _share("f", "total", by="provider", name="pooled"),
         {**_share("f", "k", by="provider", name="stated"), "match": "pooled"},
@@ -1377,7 +1382,7 @@ def test_a_share_by_a_column_states_whether_it_matches_keyed_or_pooled(client: T
         {"as": "all", "op": "join", "input": "both", "of": "stated", "by": "provider"},
     ]
 
-    stored = client.post("/v2/datasets", json=_derive({"f": flow, "k": single}, steps))
+    stored = client.post("/v2/datasets", json=_derive({"f": flow, "k": single, "r": recent}, steps))
 
     assert stored.status_code == 201, stored.text
     definition = stored.json()["definition"]
@@ -1401,8 +1406,11 @@ def test_a_share_by_a_column_states_whether_it_matches_keyed_or_pooled(client: T
 
 def test_a_stored_compare_on_every_key_column_states_no_by(client: TestClient):
     flow = _stored(client, {**_FLOW, "family": "test-flow"})
-    step = {"as": "c", "op": "compare", "input": "f", "of": "f", "operation": "sum"}
-    posted = _derive({"f": flow}, [{**step, "by": {"provider": "provider"}}])
+    recent = _stored(
+        client, {**_FLOW, "family": "test-flow", "window": {"kind": "range", "from": 2020}}
+    )
+    step = {"as": "c", "op": "compare", "input": "f", "of": "r", "operation": "sum"}
+    posted = _derive({"f": flow, "r": recent}, [{**step, "by": {"provider": "provider"}}])
 
     definition = client.post("/v2/datasets", json=posted).json()["definition"]
 

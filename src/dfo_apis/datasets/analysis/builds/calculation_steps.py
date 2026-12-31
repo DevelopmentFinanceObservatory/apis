@@ -106,6 +106,8 @@ class CalculationStep:
                 params |= {"start": str(start), "end": str(end)}
         elif "by" in stated:
             params["by"] = [*pairs_of(stated["by"])]
+            if "match" in stated:
+                params["match"] = stated["match"]
         updated: dict[str, Any] = {"params": params or MISSING}
         if step.op == "compare" and step.inputs is not MISSING:
             # Each side of a comparison is stated, also where no filter narrows it to a party.

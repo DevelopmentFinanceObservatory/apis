@@ -261,6 +261,15 @@ def _rank(source: str, name: str = "top") -> dict:
     return {"as": name, "op": "rank", "input": source, "by": "value"}
 
 
+def _compared(source: str, of: str) -> list[dict]:
+    """The steps that subtract the amounts, none below zero, of `of`, which can be the rows of `source`."""
+    held = {"column": "value", "comparison": ">=", "value": 0}
+    return [
+        {"as": "held", "op": "filter", "input": of, "where": held},
+        {"as": "c", "op": "compare", "input": source, "of": "held", "operation": "difference"},
+    ]
+
+
 def test_a_calculation_from_a_stored_version_with_a_withheld_row_is_refused(rig, monkeypatch):
     """The input was stored before the row was named, and no takedown reached it. The refused build
     computes nothing, and answers for the next ones until the input has another version or the row is
@@ -2062,7 +2071,10 @@ _EACH_SHARE = {"as": "part", "op": "share", "input": "aid", "of": "total", "by":
     [
         ([_SUM], [(None, 6000)]),
         ([{**_SUM, "operation": "mean"}], [(None, 2000)]),
-        ([{"as": "part", "op": "share", "input": "aid", "of": "aid"}], [(None, 100)]),
+        (
+            [{**_EACH_SHARE, "of": "aid", "match": "pooled"}],
+            [("country/GHA", 100 / 6), ("country/KEN", 50), ("country/NGA", 100 / 3)],
+        ),
         (
             [_SUM, _EACH_SHARE],
             [("country/GHA", 100 / 6), ("country/KEN", 50), ("country/NGA", 100 / 3)],
@@ -4254,10 +4266,10 @@ def _mapped_to_two_recipients(rig) -> tuple[str, str]:
 def test_rebuild_uses_the_recorded_owner_for_input_lines(rig, nested):
     original, target = _mapped_to_two_recipients(rig)
     assert _build(rig, original).status_code == 201
-    step = {"as": "c", "op": "compare", "input": "a", "of": "b", "operation": "difference"}
-    derived = _derived(rig, {"inputs": {"a": original, "b": original}, "steps": [step]})
+    steps = _compared("a", "b")
+    derived = _derived(rig, {"inputs": {"a": original, "b": original}, "steps": steps})
     if nested:
-        derived = _derived(rig, {"inputs": {"a": derived, "b": derived}, "steps": [step]})
+        derived = _derived(rig, {"inputs": {"a": derived, "b": derived}, "steps": steps})
     built = _build(rig, derived)
     assert built.status_code == 201, built.text
     recorded = built.json()["id"]
@@ -4284,8 +4296,8 @@ def test_rebuild_uses_the_recorded_owner_for_input_lines(rig, nested):
 def test_a_restored_compare_reads_its_fixed_derives_recorded_lines(rig):
     original, target = _mapped_to_two_recipients(rig)
     assert _build(rig, original).status_code == 201
-    step = {"as": "c", "op": "compare", "input": "a", "of": "b", "operation": "difference"}
-    inner = _derived(rig, {"inputs": {"a": original, "b": original}, "steps": [step]})
+    steps = _compared("a", "b")
+    inner = _derived(rig, {"inputs": {"a": original, "b": original}, "steps": steps})
     assert _build(rig, inner).status_code == 201
     outer = _fixed_derive(rig, (inner, _latest(rig, inner)), (original, _latest(rig, original)))
     saved = rig.client.get(f"/v2/datasets/{outer}").json()["definition"]
@@ -4985,8 +4997,7 @@ def test_no_way_a_head_turns_stale_brings_a_blocked_dataset_back(
 
 def test_a_derived_build_over_the_ceiling_in_sum_is_refused(rig, monkeypatch: pytest.MonkeyPatch):
     base = _base(rig)
-    compare = {"as": "c", "op": "compare", "input": "a", "of": "b", "operation": "sum"}
-    derived = _derived(rig, {"inputs": {"a": base, "b": base}, "steps": [compare]})
+    derived = _derived(rig, {"inputs": {"a": base, "b": base}, "steps": _compared("a", "b")})
     one = tree_estimate(base, deps=rig.deps, store=rig.store).estimate
     assert one.rows > 0
     monkeypatch.setattr(v2_jobs, "CEILING_ROWS", one.rows)
@@ -5306,17 +5317,7 @@ def _fixed_derive(rig, *versions: tuple[str, str], follow: str | None = None) ->
     if follow is not None:
         inputs["g"] = follow
     names = sorted(inputs)
-    steps = [_rank(names[0])]
-    if len(names) > 1:
-        steps = [
-            {
-                "as": "c",
-                "op": "compare",
-                "input": names[0],
-                "of": names[1],
-                "operation": "difference",
-            }
-        ]
+    steps = [_rank(names[0])] if len(names) == 1 else _compared(*names)
     return _derived(rig, {"inputs": inputs, "steps": steps})
 
 
