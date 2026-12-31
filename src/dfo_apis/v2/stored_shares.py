@@ -31,7 +31,6 @@ from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.service import first_party_route_class
 from dfo_data_tools.assembler.pipeline.export_component import export_component_data
-from dfo_data_tools.platform.wire.caller import CallerUnresolved
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 from dfo_data_tools.platform.wire.problem import log_problem
 
@@ -73,8 +72,6 @@ def _operation(request: Request, runtime: DatasetsRuntime):
     except ShareNotFound:
         # A missing route or slot cannot prove that the owner can discard the write token.
         raise ProblemError("not_found", cause="share_not_found") from None
-    except CallerUnresolved:
-        raise ProblemError("service_unavailable") from None
     except PathParamInvalid as exc:
         raise ProblemError("request_invalid", parameter=exc.name) from None
     except Exception as exc:
@@ -93,7 +90,7 @@ def _operation(request: Request, runtime: DatasetsRuntime):
         elif code == "frame_expired":
             code = "version_expired"
         elif reason == "expired":
-            # The website answers this one by sharing the figures the page holds.
+            # The website then shares a canvas or a conversation with the figures the page holds.
             code = "not_found"
         elif code in _REDRAW_REFUSALS:
             code = "request_invalid"

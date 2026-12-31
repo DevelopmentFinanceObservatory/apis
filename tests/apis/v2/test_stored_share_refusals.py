@@ -16,6 +16,7 @@ from dfo_data_tools.assembler.core.errors import (
     SchemaInvalid,
 )
 from dfo_data_tools.assembler.core.ports import FRAME_UNAVAILABLE_OUTCOME, FrameUnavailable
+from dfo_data_tools.platform.wire.caller import CallerUnresolved
 from tests.apis.v2.test_components_routes import _REFRESH, Store, _client
 
 _FRAME_STATUS = {
@@ -50,6 +51,15 @@ def test_a_frame_that_cannot_be_read_answers_why(
     assert status == _FRAME_STATUS.get(reason, 404), body
     logged = [each for each in caplog.records if each.name == stored_shares.logger.name]
     assert len(logged) == (reason in _LOGGED_REASONS)
+
+
+def test_a_service_that_cannot_name_its_caller_answers_a_logged_fault(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    status, body = _answer(monkeypatch, CallerUnresolved("no key"))
+
+    assert (status, body["code"]) == (500, "internal_error")
+    assert [each for each in caplog.records if each.name == stored_shares.logger.name]
 
 
 def test_withdrawn_data_in_a_new_share_names_the_cards(monkeypatch: pytest.MonkeyPatch) -> None:
