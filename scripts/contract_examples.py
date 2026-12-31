@@ -306,6 +306,8 @@ def main(argv: list[str] | None = None) -> int:
     os.environ["DFO_V2_IDENTITY"] = "true"
     os.environ.setdefault("SEARCH_GRAPH_BASE", "https://graph.offline.invalid")
     os.environ.setdefault("DFO_PUBLIC_SITE_URL", "https://site.example")
+    # An example holds its related measures however slow the machine is.
+    os.environ.setdefault("SEARCH_RELATED_MEASURES_TIMEOUT_S", "30")
     from fastapi.testclient import TestClient
 
     spec = yaml.safe_load(SOURCE.read_text())
