@@ -41,6 +41,7 @@ from dfo_apis.search.models.request import (
 )
 from dfo_apis.search.reading.words.posted_unit import measure_text, unit_text
 from dfo_apis.search.reading.words.role_text import party_for_text
+from dfo_apis.search.reading.words.time_bind import last_year_alone
 from dfo_apis.v2.answer.part_ask import NotAskable, unwritten_phrases
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
 
@@ -66,7 +67,7 @@ PART_FIELDS: Mapping[str, str] = {
         "provider, and a restatement that has to keep it states it among its qualifiers"
     ),
     "separate": "separate",
-    "dates": "time, in words (_time_words), from the engine only",
+    "dates": "time, in words (_time_words)",
     "unit": "unit, in words, and text for the words that join the measure, from the engine only",
     "quantity": (
         "quantity: form, base and scale as given; a base the part's words do not ground "
@@ -271,7 +272,10 @@ def _parsed_part(part: Mapping[str, Any], *, pointer: str) -> ParsedPart:
     if (entities := part.get("entities")) is not None:
         data["entities"] = [_parsed_entity(row) for row in entities]
     if (time := part.get("time")) is not None:
-        data["time_text"] = time
+        if (last := last_year_alone(time)) is not None:
+            data["dates"] = [ParsedDate(kind="range", end=last)]
+        else:
+            data["time_text"] = time
     if (unit := part.get("unit")) is not None:
         data["unit_text"] = unit
     if (sources := part.get("sources")) is not None:
@@ -355,13 +359,13 @@ def _v2_part(part: ParsedPart) -> dict[str, Any]:
 
 
 def _time_words(dates: Sequence[ParsedDate]) -> str:
-    """The time words that read as `dates` (`time_bind.parse_time_text`).
+    """The time words that read as `dates` (`_parsed_part`).
 
     Several dates read as one window from the earliest start to the latest end
     (`dates.dates_to_request`), so closed ones are stated as that window.
 
     Raises:
-        NotAskable: the time words cannot state `dates`, such as a range with no start.
+        NotAskable: the time words cannot state `dates`, such as an open range beside a year.
     """
     if len(dates) == 1:
         (date,) = dates
@@ -372,6 +376,8 @@ def _time_words(dates: Sequence[ParsedDate]) -> str:
                 return f"last {date.years} years"
             case "range" if date.start is not None and date.end is None:
                 return f"since {date.start}"
+            case "range" if date.start is None:
+                return f"until {date.end}"
     starts = [date.start for date in dates if date.start is not None]
     ends = [
         end

@@ -14140,7 +14140,7 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 100,
-      "description": "The years in words, such as 2022, 2015 to 2020, since 2010, latest or last 5 years."
+      "description": "The years in words, such as 2022, 2015 to 2020, since 2010, until 2015, latest or last 5 years. before 2016 ends at 2015."
      },
      "unit": {
       "type": "string",

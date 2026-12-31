@@ -11,6 +11,8 @@ A request with parts has no reader to correct. It runs the steps marked `posted`
 from __future__ import annotations
 
 import dataclasses
+import re
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from typing import Literal, NamedTuple
 
@@ -28,6 +30,7 @@ from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_apis.search.reading.words.function_words import TIME_WORDS
 from dfo_apis.search.reading.words.word_runs import folded_words
 from dfo_apis.search.retrieval.plans.read_plan import current_year
+from dfo_apis.search.runtime import answer_profile
 from dfo_data_tools.platform.vocabulary.whole_sets import class_noun_axis
 from search.engine.entry.currency_words import with_written_currencies
 from search.engine.entry.interpreted import ReaderContext, Reading
@@ -112,6 +115,28 @@ def _without_invented_years(words: QuestionWords, reading: Reading) -> Parts:
         )
         for part in parts
     ]
+
+
+_BY_YEAR = re.compile(r"\bby\s+(?:the\s+end\s+of\s+)?(\d{4})\b", re.IGNORECASE)
+
+
+def _years_to_a_bound(words: QuestionWords, reading: Reading) -> Parts:
+    """Each part's lone past year that the question writes only after "by" as the years up to it.
+    A year to come stays the target of a forecast."""
+    bounds = Counter(map(int, _BY_YEAR.findall(words.query)))
+    if not bounds or not answer_profile.current().by_year_ends_window:
+        return reading.parts
+    written = Counter(map(int, re.findall(r"\d+", words.query)))
+
+    def bounded(part: ParsedPart) -> ParsedPart:
+        match part.dates:
+            case [date] if (year := _year(date)) is not None:
+                if year <= current_year() and 0 < bounds[year] == written[year]:
+                    end = ParsedDate(kind="range", end=year)
+                    return part.model_copy(update={"dates": [end]})
+        return part
+
+    return [bounded(part) for part in reading.parts]
 
 
 def _year(date: ParsedDate) -> int | None:
@@ -226,6 +251,7 @@ CORRECTIONS: Mapping[Literal["read", "asked", "normal"], tuple[Step, ...]] = {
     "read": (
         # First, on the reader's own fields: a word that a later step claims may be the hint.
         Step("dates", _without_invented_years),
+        Step("dates", _years_to_a_bound),
         Step("purpose_codes", _parts(with_written_codes)),
         # After the codes the question writes, which it can compare.
         Step(
