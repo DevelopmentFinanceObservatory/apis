@@ -1,91 +1,11 @@
 """Check candidate StatisticalVariable definitions against the deployment's schema.
 
-`SchemaLookup` has the schema document's nodes as the check reads them and the build's
-record of them (`dfo_apis.graph.schema.schema_document.Schema`), built once per document. `plan_reads`
-decides, before any read, how many rows from the first the check takes and which ids outside
-the document they read: it adds rows while their distinct ids stay within
-`CHECK_MAX_READ_IDS`, and always takes the first. `check_rows` answers each node a row names
-from the document and reads every other named id once, in one `node_arcs_many` call, for its
-`typeOf` and `name`, with no probe budget. It reads no ancestry. The served reader,
-`dfo_data_tools.indexes.origin_catalogue.serving.graph.OriginGraphClient`, answers an id the origin catalogue's arc tables have
-from those tables, a node with zero arcs in those tables as absent, and reads every other id from the
-graph. There an id a batch answers empty is read again alone, so `None` is the graph's answer
-for that id read alone. A node with neither a type nor a name reads as absent, and a node with a
-name and no `typeOf` is untyped. A read error propagates, so no node is reported absent because
-a read failed.
+`plan_reads` decides with no read how many rows one check takes, and `check_rows` reads every id the
+document lacks in one call. A row gets the same findings whichever rows are checked with it.
 
-The ids read are the shape fields, constraint properties, observation properties and
-constraint values the document does not have, less the cells no read can decide and the values
-under a document node that is no Property. The property's finding also marks its constraint values when that property is absent or
-is not a Property. Skip reads for values whose property lies outside dcid syntax
-or the served origins. One row names
-at most `CHECK_MAX_ROW_NAMED_IDS` (41) such ids, fewer than `CHECK_MAX_READ_IDS`, so the first
-row always fits. A row's findings depend only on the row, the document, the build's record and
-the answers to the row's ids, which are the same whichever rows share the read, so each
-row gets the findings it gets checked alone.
-
-A check reads at most `CHECK_MAX_READ_IDS` (200) ids, each once, in one `node_arcs_many` call.
-It reads fewer from the graph when the arc tables answer some. The call sends, for each backend
-its ids go to (the mixer, and the UN deployment where the deployment serves the UN origin), one
-POST per chunk of 50 of its ids, then one POST per id answered empty, 16 at a time. A check of
-k ids therefore sends at most k + ceil(k / 50) POSTs with one backend, 204 for 200 ids, and one
-more with two, 205. A front-door refusal splits a POST of several ids into two halves, so a
-chunk of j ids costs at most 2j - 1 POSTs, and a check of k ids at most 3k - ceil(k / 50), 596
-for 200 ids, on either kind of deployment. A continuation page adds one POST. Each POST is tried
-up to 3 times on a 5xx answer or a transport error. Every read includes the check's deadline,
-`GRAPH_SCHEMA_CHECK_TIMEOUT_SECONDS` (30 s) from the request's start.
-
-No read can decide three kinds of cell, so each gets its finding with no read: a string outside
-dcid syntax, a number or a boolean gets `not_a_node`, and an id of the UN origin on a
-deployment that does not serve it (`dfo_data_tools.indexes.origin_catalogue.serving.graph_reads.is_un_dcid`) gets
-`origin_not_served`. Every other id outside the document is read, whatever the range of its
-property.
-
-`check_rows` stops before the row whose findings would take the total past
-`CHECK_MAX_FINDINGS`, or the encoded response past `CHECK_MAX_BODY_BYTES`. It measures each
-finding as `SchemaCheckResponse` encodes it, plus a separating comma, over the encoded response
-with no finding and the widest `rows_checked`. One row yields at most 79 findings
-(`CHECK_MAX_FINDINGS` counts them), so the first row fits the findings cap, and the first row is
-taken whatever its size.
-
-Every row gets existence and kind checks. A row with no measured property gets `value_missing`.
-A population type must be a `Class` or a UN System SDMX `SERIES` node. The request's
-catalogue lists the UN node as a `populationType` (`Catalogue.un_series_members`) or an excluded
-node (`Catalogue.un_excluded_series_name`). Every UN System `StatVar` uses such a node as its
-population type. Its type is the agency's SDMX `SERIES` class, for example `undata/eclac/SERIES`
-for `undata/eclac/SERIES-INSUF_PENSION`. Any other
-population type gets `not_a_class`, a UN code-list member such as `undata/AGE-Y65T79` included.
-A constraint value, `stat_type`, `measurement_qualifier` and `measurement_denominator` must each
-name a resolved node, by `dfo_data_tools.indexes.code_index.views.constraint_values.constraint_value_fault`, the test the
-code index export refuses a release on for a constraint value. Range and domain rules apply
-only to a property the document has with `declared_by == "dfo"`, and both walk `subClassOf`
-chains over the document's nodes alone (`SchemaLookup.ancestry`).
-
-The range rule judges a constraint value, a resolved node, under a property with
-`rangeIncludes`. The value's types are its document node's `types`, or for a value the check
-read the types the read answered. A type is unknown when the graph answers a `typeOf` target it
-cannot resolve (the build's `unresolved_types` for a document node), when `_Unread.fault` names
-it, or when it is an id of the UN origin whether the document has it or not, since the build
-lists base ranges' descendants on the mixer alone. The value is in range when a type the document
-lists has an ancestry that meets a `rangeIncludes` class, whatever its other types. It gets
-`value_outside_range` when no type is in range, no type is unknown, every `rangeIncludes`
-class is in the build's `closed_ranges`, and the property has no `rangeIncludes` target the
-graph cannot resolve (the build's `unresolved_ranges`): the document has a closed range's
-whole descendant tree, so a type outside the document is no descendant of it. Otherwise it gets
-the warning `range_not_judged`. A property whose only `rangeIncludes` target is unresolved is
-ranged, so its values get `range_not_judged`.
-
-The domain rule judges the measured property and each constraint property against the row's
-population type. A property is outside its domain when the population type is a document node
-whose ancestry meets no `domainIncludes` class and is complete: no node on it includes a
-`subClassOf` target the graph cannot resolve (the build's `unresolved_parents`), and every
-parent it reaches is a document node or one the build read as absent. A population type outside
-the document, or one whose ancestry is incomplete, does not get any domain finding, nor does a property
-with a `domainIncludes` target the graph cannot resolve (the build's `unresolved_domains`),
-and the rule is
-skipped when the row names no population type. A property with no `rangeIncludes` or no
-`domainIncludes` admits anything. A row's `dcid` outside dcid syntax gets `not_a_node`. A row
-whose `dcid` the code index serves is compared with the served definition cell by cell.
+A finding never rests on a failed or partial read: a failed read fails the check, an incomplete
+`subClassOf` chain is not judged against a domain, and an open range gives a warning. Range and
+domain rules apply only to properties DFO declares.
 """
 
 from __future__ import annotations
@@ -132,16 +52,13 @@ _OBSERVATION: Final = "observation_properties"
 
 @dataclass(frozen=True)
 class _Node:
+    """Each `unresolved_*` marks a target of that arc the graph cannot resolve, which the field
+    for the arc leaves out."""
+
     types: frozenset[str]
     parents: tuple[str, ...] = ()
-    # Whether the graph answered a `typeOf` target it cannot resolve, a type of unknown kind
-    # that `types` leaves out.
     unresolved_type: bool = False
-    # Whether the graph answered a `subClassOf` target it cannot resolve, which leaves a chain
-    # through the node incomplete.
     unresolved_parent: bool = False
-    # Whether the graph answered a `rangeIncludes` or `domainIncludes` target it cannot
-    # resolve, a range or domain class of unknown name that `range` or `domain` leaves out.
     unresolved_range: bool = False
     unresolved_domain: bool = False
     dfo: bool = False
@@ -151,9 +68,8 @@ class _Node:
 
 @dataclass(frozen=True)
 class SchemaLookup:
-    """The schema document's nodes as the check reads them, the ids the build read that the
-    graph answered with no node and no unresolved target (`absent`), and the range classes
-    whose whole descendant tree the document has (`closed_ranges`)."""
+    """The document's nodes as the check reads them, with what `schema_document.Schema` records of
+    the build."""
 
     nodes: Mapping[str, _Node]
     absent: frozenset[str]
@@ -171,11 +87,6 @@ class SchemaLookup:
         absent: Collection[str],
         closed_ranges: Collection[str],
     ) -> SchemaLookup:
-        """The lookup of `document` with the build's record (`dfo_apis.graph.schema.schema_document.Schema`):
-        its nodes in `unresolved_types`, `unresolved_parents`, `unresolved_ranges` or
-        `unresolved_domains` had a `typeOf`, `subClassOf`, `rangeIncludes` or `domainIncludes`
-        target the graph cannot resolve, the graph answered the ids in `absent` with nothing,
-        and the document has the whole descendant tree of each class in `closed_ranges`."""
         nodes = {
             node.ref: _Node(
                 types=frozenset(node.types),
@@ -197,9 +108,8 @@ class SchemaLookup:
         )
 
     def ancestry(self, dcid: str) -> tuple[set[str], bool]:
-        """`dcid`, a document node, and every `subClassOf` ancestor of it among the document's
-        nodes, and whether that is every ancestor: no node reached includes an unresolved
-        parent, and every parent reached is a document node or in `absent`."""
+        """`dcid` and its `subClassOf` ancestors in the document, and whether those are all of them:
+        no parent is unresolved, and each parent outside the document is in `absent`."""
         seen: set[str] = set()
         complete = True
         stack = [dcid]
@@ -220,14 +130,13 @@ class SchemaLookup:
 
 @dataclass(frozen=True)
 class _Unread:
-    """Decides, with no read, the cells no read can answer."""
+    """Decides the cells no read can: an id outside dcid syntax, and a UN id on a deployment that
+    does not serve the UN origin."""
 
     lookup: SchemaLookup
     un_served: bool
 
     def fault(self, dcid: str) -> FindingCode | None:
-        """`not_a_node` for `dcid` outside dcid syntax, `origin_not_served` for an id of the UN
-        origin outside the document while the deployment does not serve it, else `None`."""
         if _DCID.fullmatch(dcid) is None:
             return "not_a_node"
         if not self.un_served and dcid not in self.lookup.nodes and is_un_dcid(dcid):
@@ -237,8 +146,7 @@ class _Unread:
 
 @dataclass(frozen=True)
 class ReadPlan:
-    """The rows from the first that one check takes, and the ids outside the document they
-    read."""
+    """How many rows from the first a check takes, and the ids it reads for them."""
 
     row_count: int
     ids: frozenset[str]
@@ -247,18 +155,8 @@ class ReadPlan:
 def plan_reads(
     rows: Sequence[SchemaCheckRow], *, lookup: SchemaLookup, un_served: bool
 ) -> ReadPlan:
-    """Take rows from the first while the distinct ids they read stay within
-    `CHECK_MAX_READ_IDS`, decided with no read. A row reads every shape field, constraint
-    property and observation property outside the document, and every constraint value outside
-    it that is a dcid, less the cells no read can decide and the values under a property no read
-    can decide or under a document node that is no Property. The first row is always taken.
-
-    Args:
-        rows: the candidate definitions, at least one.
-        lookup: the schema document's lookup.
-        un_served: whether the deployment serves the UN origin, whose ids
-            `dfo_data_tools.indexes.origin_catalogue.serving.graph_reads.is_un_dcid` names.
-    """
+    """Take rows from the first while the distinct ids they read stay within `CHECK_MAX_READ_IDS`.
+    The first row is always taken."""
     unread = _Unread(lookup, un_served)
     ids: set[str] = set()
     for count, row in enumerate(rows):
@@ -282,7 +180,7 @@ def _row_reads(row: SchemaCheckRow, unread: _Unread) -> set[str]:
 
 
 class _Nodes:
-    """The nodes the rows name: document nodes free, the rest read once each."""
+    """The nodes the rows name, from the document or read once."""
 
     def __init__(self, lookup: SchemaLookup, *, reader: GraphNodeReader, deadline: float) -> None:
         self.lookup = lookup
@@ -291,7 +189,7 @@ class _Nodes:
         self._deadline = deadline
 
     def read(self, dcids: Iterable[str]) -> None:
-        """Read `dcids` in one `node_arcs_many` call that confirms each empty answer alone."""
+        """Each empty answer is confirmed alone."""
         unknown = sorted(set(dcids))
         if not unknown:
             return
@@ -311,13 +209,11 @@ class _Nodes:
 
 
 def _resolved(arcs: Mapping[str, tuple[str, ...]], prop: str) -> tuple[str, ...]:
-    """The values of `prop` in `arcs`, less the mark of an unresolved node."""
     return tuple(value for value in arcs[prop] if value != UNRESOLVED_NODE)
 
 
 def _held(arcs: Mapping[str, tuple[str, ...]] | None) -> _Node | None:
-    """The node `node_arcs_many` answered with `arcs`, or `None` for a node with neither a
-    type nor a name."""
+    """`None` for a node with neither a type nor a name."""
     if arcs is None:
         return None
     types = frozenset(_resolved(arcs, "typeOf"))
@@ -328,8 +224,6 @@ def _held(arcs: Mapping[str, tuple[str, ...]] | None) -> _Node | None:
 
 @dataclass(frozen=True)
 class CheckedRows:
-    """The rows one check took, from the first, and their findings."""
-
     rows_checked: int
     findings: list[SchemaFinding]
 
@@ -346,32 +240,11 @@ def check_rows(
     generation: str | None,
     deadline: float,
 ) -> CheckedRows:
-    """Find the faults in candidate `StatVar` definitions, from the first row, stopping before
-    the row whose findings would take the total past `CHECK_MAX_FINDINGS`, or the encoded
-    response past `CHECK_MAX_BODY_BYTES`. The first row is always taken.
+    """Check `rows` from the first, stopping before the row that would take the response past
+    `CHECK_MAX_FINDINGS` or `CHECK_MAX_BODY_BYTES`. The first row is always checked.
 
-    Args:
-        rows: the rows `plan_reads` took.
-        reads: the ids `plan_reads` planned for `rows`.
-        lookup: the schema document's lookup, which answers most ids with no read.
-        reader: the graph reads for nodes the document does not have, called only when
-            `reads` names an id.
-        code_index: the code index whose `StatVar` rows the rows' dcids are compared with.
-        catalogue: the request's origin catalogue, whose UN tables contain population-type IDs of UN variables.
-        un_served: whether the deployment serves the UN origin, as `plan_reads` was told.
-        generation: the generation the response includes, which counts towards its size.
-        deadline: the absolute monotonic deadline passed to every read.
-
-    Returns:
-        The count of rows checked, at least one, and one finding per fault, in row order.
-        Within a row: `dcid`; the shape fields in the order `population_type`,
-        `measured_property`, `stat_type`, `measurement_qualifier`, `measurement_denominator`;
-        the constraint properties sorted, each property's finding before its value's; the
-        observation properties in row order. Then `definition_differs` findings in the same
-        field order.
-
-    Raises:
-        GraphReadError: a read failed.
+    Findings are in row order, then field order, with `definition_differs` last in each row. Raises
+    `GraphReadError` when a read fails.
     """
     unread = _Unread(lookup, un_served)
     nodes = _Nodes(lookup, reader=reader, deadline=deadline)
@@ -395,8 +268,7 @@ def check_rows(
 
 
 def _envelope_bytes(generation: str | None) -> int:
-    """The encoded response with `generation` and no finding, at its widest
-    `rows_checked`."""
+    """The size of the response with no finding, at its widest `rows_checked`."""
     envelope = SchemaCheckResponse(generation=generation, rows_checked=CHECK_MAX_ROWS, findings=[])
     return len(envelope.model_dump_json().encode())
 
@@ -406,8 +278,8 @@ def _is_dcid(value: ConstraintValue) -> bool:
 
 
 def _read_value(prop: str, value: ConstraintValue, unread: _Unread) -> str | None:
-    """`value` when the check answers it from a node, `None` when the value or the property
-    alone decides: a literal, or a value under a document node that is no Property."""
+    """`value` when a node decides it, `None` for a literal or a value under a document node that is
+    no Property, which has a finding already."""
     if not isinstance(value, str) or not _is_dcid(value):
         return None
     nodes = unread.lookup.nodes
@@ -417,8 +289,7 @@ def _read_value(prop: str, value: ConstraintValue, unread: _Unread) -> str | Non
 
 
 def _is_un_series(dcid: str, catalogue: Catalogue) -> bool:
-    """Whether `dcid` is a UN System population type with members in the UN tables or
-    an entry excluded by the registry."""
+    """A UN `StatVar`'s population type is its agency's `SERIES` node, which is no `Class`."""
     return is_un_dcid(dcid) and (
         bool(catalogue.un_series_members(dcid))
         or catalogue.un_excluded_series_name(dcid) is not None
@@ -430,8 +301,7 @@ def _is_property(node: _Node | None) -> bool:
 
 
 def _ranged(node: _Node | None) -> bool:
-    """Whether the range rule judges values under `node`: a DFO-declared Property whose
-    `rangeIncludes` has a resolved class or a target the graph cannot resolve."""
+    """Whether the range rule judges values under `node`."""
     return (
         node is not None
         and node.dfo
@@ -441,12 +311,11 @@ def _ranged(node: _Node | None) -> bool:
 
 
 def _range_fault(value: _Node, prop: _Node, unread: _Unread) -> FindingCode | None:
-    """`None` when a type of `value` the document has has an ancestry that meets `prop`'s
-    range; `value_outside_range` when no type does, no type is unknown, every range class is
-    closed and none is unresolved. `range_not_judged` otherwise. A type is unknown when it is
-    an id of the UN origin, whether or not the document includes it, since the build's descendant listings
-    of base ranges do not reach the UN origin, or when it is outside the document and
-    `_Unread.fault` names it."""
+    """In range when any type descends from a class of `prop.range`. Outside only when every type is
+    known and every range class is closed, since an unlisted type could descend from an open one.
+
+    A UN type is never known, because the build lists base ranges' descendants on the mixer alone.
+    """
     lookup = unread.lookup
     unknown = value.unresolved_type
     for type_ in value.types:
@@ -467,7 +336,6 @@ _NODE_FAULTS: Final[Mapping[ConstraintValueFault, FindingCode]] = MappingProxyTy
 
 
 def _node_fault(node: _Node | None) -> FindingCode | None:
-    """Why `node` is no resolved node, by `constraint_value_fault`, or `None` when it is."""
     fault = constraint_value_fault(None if node is None else node.types)
     return None if fault is None else _NODE_FAULTS[fault]
 
@@ -535,8 +403,8 @@ def _check_row(
             population = reached if complete else None
 
     def check_property(field: FindingField, prop: str, *, cell: bool) -> bool:
-        """Find the property's faults and return whether it is a stored Property. `cell` is true
-        when `prop` is a constraint property, which the finding then names as its subject."""
+        """Find the property's faults and return whether it is a stored Property. `cell` is true for
+        a constraint property, which the finding names as its subject."""
 
         def find_property(code: FindingCode) -> None:
             if cell:
@@ -609,8 +477,6 @@ def _check_row(
 
 
 def _differences(index: int, row: SchemaCheckRow, served: StatVarRow) -> list[SchemaFinding]:
-    """One `definition_differs` warning per cell where the row departs from `served`, including
-    what the row sent and what the code index serves."""
     differs = [
         _finding(index, field, sent, "definition_differs", served=getattr(served, field))
         for field in SHAPE_FIELDS
