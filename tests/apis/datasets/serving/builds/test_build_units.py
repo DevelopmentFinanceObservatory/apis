@@ -148,6 +148,11 @@ def _write_attempt(objects, chunks=None, progress=None):
     )
 
 
+_READS_BEFORE_THE_FILES = 1
+"""How often a write reads the frame before it encodes the first file: once, for what the variables
+are broken down by."""
+
+
 class TestSends:
     def test_the_four_files_are_sent_at_the_same_time(self):
         client = FakeGCSClient()
@@ -162,7 +167,7 @@ class TestSends:
         client = FakeGCSClient()
         sending = threading.Event()
         chunks = frame_chunks_of(_COLUMNS, [_ROWS])
-        encoded = 0
+        encoded = -_READS_BEFORE_THE_FILES
 
         def last_waits_for_a_send():
             nonlocal encoded
@@ -216,7 +221,7 @@ class TestSends:
         client = FakeGCSClient()
         encoding_failed = threading.Event()
         chunks = frame_chunks_of(_COLUMNS, [_ROWS])
-        encoded = 0
+        encoded = -_READS_BEFORE_THE_FILES
 
         def second_fails():
             nonlocal encoded
@@ -253,7 +258,7 @@ class TestSends:
         client = FakeGCSClient()
         progress = RowProgress()
         chunks = frame_chunks_of(_COLUMNS, [_ROWS])
-        encoded = 0
+        encoded = -_READS_BEFORE_THE_FILES
 
         def cancelling():
             nonlocal encoded
@@ -328,6 +333,9 @@ class TestFiles:
             "unit_label",
             "measurementMethod_label",
             "provenance_label",
+            "currency",
+            "price_basis",
+            "base_year",
         )
         assert header == ",".join((*columns, *enrichment))
         named = pq.read_table(io.BytesIO(stored[prefix + "data.parquet"]))

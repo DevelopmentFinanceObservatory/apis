@@ -715,6 +715,12 @@ failed transiently and left for the next run. It exits 1 when the store is unrea
 it read no version and at least one failed for a cause a retry clears (`_clears_on_retry`).
 It reads the settings `sweep` reads.
 
+`check-families` runs on every deploy run whose target image serves. It writes one
+`datasets_families_checked` line with `unplaced`, the sources the origin catalogue has data for
+that no family of the working identity taxonomy lists, and exits 1 when there is one
+(`family_coverage`). `scripts/identity_taxonomy.py` adds them. It reads `ORIGIN_CATALOGUE_URI`
+and opens no store.
+
 `backfill-warnings [--dry-run]` runs on every deploy run whose target image serves, after
 `rewrite-warnings`. It rewrites each stored
 `coverage_below_scope` member sentence that names members by ref into the counts and member
@@ -1329,6 +1335,7 @@ from dfo_apis.maintenance.descriptions import (
     remint_card_descriptions,
 )
 from dfo_apis.maintenance.excluded_versions import list_excluded_versions_command
+from dfo_apis.maintenance.family_coverage import check_families
 from dfo_apis.maintenance.frame1_backfill import backfill_frame1
 from dfo_apis.maintenance.frame_facts_backfills import (
     backfill_frame_summed,
@@ -1354,6 +1361,7 @@ from dfo_apis.maintenance.recipes.restore import (
 from dfo_apis.maintenance.recipes.upgrades import diff_recipes, record_recipe_golden
 from dfo_apis.maintenance.references import (
     FrameReferenceDisposition,
+    erase_taken_down_shares,
     list_frame_references,
     reference_citers,
     reference_gate,
@@ -1364,6 +1372,7 @@ from dfo_apis.maintenance.run_outcome import ACCEPTABLE_SHORTFALLS
 from dfo_apis.maintenance.slot_holds import reconcile_slot_holds_command
 from dfo_apis.maintenance.upkeep import (
     age_operations,
+    check_old_shares,
     delete_expired_pinned_command,
     lift_block_command,
     load_id_map_command,
@@ -1570,6 +1579,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="list and count what would map, get an intent or stay on v1, and write nothing",
     )
     mapper.set_defaults(run=map_components_command)
+    old_shares = admin_tasks.add_parser(
+        "check-old-shares",
+        help="check that every row of the website's old share table is held here; writes nothing",
+    )
+    old_shares.add_argument(
+        "listing",
+        metavar="PATH_OR_GS_URI",
+        help="the website's JSON object of each old share's id and creation date",
+    )
+    old_shares.set_defaults(run=check_old_shares)
     takedown = admin_tasks.add_parser(
         "takedown",
         help="withdraw a v2 version and every version derived from it, and tombstone their files; "
@@ -1719,7 +1738,22 @@ def build_parser() -> argparse.ArgumentParser:
     withdraw.add_argument("component_id", type=_component_id, metavar="comp_...")
     withdraw.add_argument("--reason", required=True)
     withdraw.add_argument("--by", required=True)
+    withdraw.add_argument(
+        "--erase-text",
+        action="store_true",
+        help="also erase, for good, the title, text and choices of every revision of it and of the "
+        "version 1 card it came from",
+    )
     withdraw.set_defaults(run=withdraw_component_command)
+    erase_shares = admin_tasks.add_parser(
+        "erase-taken-down-shares",
+        help="erase, for good, the title and payload of every version 1 share already taken down, "
+        "and the /v2 copies of those with no owner",
+    )
+    erase_shares.add_argument(
+        "--apply", action="store_true", help="erase them; without this, count them"
+    )
+    erase_shares.set_defaults(run=erase_taken_down_shares)
     admin_tasks.add_parser(
         "list-excluded-versions",
         help="list the stored versions with rows of a series the origin registry excludes; "
@@ -1860,6 +1894,10 @@ def build_parser() -> argparse.ArgumentParser:
         "rewrite-warnings",
         help="rewrite stored warnings in an old format",
     ).set_defaults(run=rewrite_warnings)
+    tasks.add_parser(
+        "check-families",
+        help="fail when a source with data is in no family of the identity taxonomy",
+    ).set_defaults(run=check_families)
     tasks.add_parser(
         "backfill-descriptions",
         help="write a description record for every version made before records existed",

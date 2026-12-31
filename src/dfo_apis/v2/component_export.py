@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import itertools
 import json
 import math
 import re
@@ -12,7 +13,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from itertools import pairwise
+from os.path import commonprefix
 from pathlib import Path
 from typing import Any
 
@@ -111,13 +112,32 @@ def _clip(text: object, size: int) -> str:
     return value if len(value) <= size else value[: size - 1] + "…"
 
 
-def _told_apart(label: str, taken: Collection[str], *, number: int, size: int) -> str:
-    """`label` cut to `size` characters, with `number` after it when `taken` holds the cut label."""
-    cut = _clip(label, size)
-    if cut not in taken:
-        return cut
-    suffix = f" ({number})"
-    return _clip(label, size - len(suffix)) + suffix
+def _short_labels(labels: Sequence[str], *, size: int) -> list[str]:
+    """`labels` within `size` characters each and all different. Labels that read the same once cut
+    lose the words they share instead ("Official…net disbursements"), and one that repeats another
+    has its position after it."""
+    alike: dict[str, set[str]] = {}
+    for label in labels:
+        alike.setdefault(_clip(label, size), set()).add(label)
+    short: list[str] = []
+    for number, label in enumerate(labels, start=1):
+        cut = _clip(label, size)
+        if len(group := alike[cut]) > 1:
+            cut = _from_difference(label, group, size=size)
+        base, suffixes = cut, itertools.count(number)
+        while cut in short:
+            suffix = f" ({next(suffixes)})"
+            cut = _clip(base, size - len(suffix)) + suffix
+        short.append(cut)
+    return short
+
+
+def _from_difference(label: str, group: Collection[str], *, size: int) -> str:
+    """The start of `label` and, from the first word in which the labels of `group` differ, the
+    rest."""
+    shared = re.sub(r"\w+$", "", commonprefix(list(group)))  # noqa: RUF071 (words, no path)
+    rest = _clip(label[len(shared) :], size - size // 3 - 1)
+    return f"{label[: size - len(rest) - 1].rstrip()}…{rest}"
 
 
 def _number(value: object) -> float | None:
@@ -307,29 +327,41 @@ def _series(
     varying = _varying_columns(
         list(representatives.values()), (c for c in coordinates if c != _SERIES_ID_COLUMN)
     )
-    results: dict[str, list[_Point]] = {}
-    for key, points in grouped.items():
+    labels: list[str] = []
+    for key in grouped:
         row = representatives[key]
         label = row.get(_SERIES_COLUMN) or " / ".join(
             text for column in varying if (text := _cell_text(row, column))
         )
         if not label:
             label = " / ".join(text for role in roles if (text := _cell_text(row, role)))
-        label = (
+        labels.append(
             label
             or _cell_text(row, selected or _SERIES_COLUMN)
             or _cell_text(row, STAT_VAR_COLUMN)
             or "Values"
         )
-        label = _told_apart(label, results, number=len(results) + 1, size=_LEGEND_TEXT)
-        results[label] = sorted(points, key=lambda point: point.tick)
-    return results
+    return {
+        label: sorted(points, key=lambda point: point.tick)
+        for label, points in zip(
+            _short_labels(labels, size=_LEGEND_TEXT), grouped.values(), strict=True
+        )
+    }
 
 
-def _segments(points: Sequence[_Point]) -> list[list[_Point]]:
-    """Break a line at an absent observation or a gap in its reporting periods."""
-    ticks = sorted({point.tick for point in points})
-    step = min((end - start for start, end in pairwise(ticks)), default=1)
+def _step(points: Sequence[_Point], *, chart: Iterable[Sequence[_Point]]) -> int:
+    """The periods between two neighbouring reports of a series, its shortest gap. Two reports tell
+    no gap from a step, so a series with fewer than three takes the shortest gap on the `chart`."""
+    ticks = {point.tick for point in points}
+    series = [ticks] if len(ticks) > 2 else [{point.tick for point in each} for each in chart]
+    return min(
+        (end - start for each in series for start, end in itertools.pairwise(sorted(each))),
+        default=1,
+    )
+
+
+def _segments(points: Sequence[_Point], *, step: int) -> list[list[_Point]]:
+    """Break a line at an absent observation or where a report `step` periods on is missing."""
     lines: list[list[_Point]] = []
     last: _Point | None = None
     for point in points:
@@ -371,13 +403,10 @@ def _table(
         if _varying_columns(rows, (_SERIES_ID_COLUMN, _SERIES_COLUMN)):
             labels.insert(0, _SERIES_COLUMN)
             for row in rows:
-                if (series := row.get(_SERIES_ID_COLUMN)) is not None and series not in names:
-                    names[series] = _told_apart(
-                        _cell_text(row, _SERIES_COLUMN) or "Values",
-                        names.values(),
-                        number=len(names) + 1,
-                        size=_CELL_TEXT,
-                    )
+                if (series := row.get(_SERIES_ID_COLUMN)) is not None:
+                    names.setdefault(series, _cell_text(row, _SERIES_COLUMN) or "Values")
+            short = _short_labels(list(names.values()), size=_CELL_TEXT)
+            names = dict(zip(names, short, strict=True))
         shown_columns = labels[:room] + values
     else:
         shown = {*[column for column in columns if column not in values][:room], *values}
@@ -402,10 +431,38 @@ def _table(
     )
 
 
-def _axes(draw: ImageDraw.ImageDraw, values: list[float], font: _Font) -> Callable[[float], float]:
+@dataclass(frozen=True, slots=True)
+class _ValueAxis:
+    """The scale and the bounds a chart states for its values, `None` for a bound that follows the
+    data."""
+
+    log: bool = False
+    low: float | None = None
+    high: float | None = None
+
+
+def _value_axis(chart: Mapping[str, Any]) -> _ValueAxis:
+    stated = chart.get("y_axis") or chart.get("value_axis") or {}
+    bounds = stated.get("range") or {}
+    return _ValueAxis(
+        log=stated.get("scale") == "log",
+        low=_number(bounds.get("min")),
+        high=_number(bounds.get("max")),
+    )
+
+
+def _axes(
+    draw: ImageDraw.ImageDraw, values: list[float], font: _Font, *, axis: _ValueAxis
+) -> Callable[[float], float]:
+    if axis.log:
+        return _log_axis(draw, values, font, axis=axis)
     left, top, right, bottom = _PLOT
-    scale = max(map(abs, values)) or 1.0
-    low, high = min(0.0, min(values) / scale), max(0.0, max(values) / scale)
+    ends = [
+        min(0.0, *values) if axis.low is None else axis.low,
+        max(0.0, *values) if axis.high is None else axis.high,
+    ]
+    scale = max(map(abs, ends)) or 1.0
+    low, high = (end / scale for end in ends)
     span = high - low or 1.0
     for number in range(5):
         fraction = number / 4
@@ -419,10 +476,35 @@ def _axes(draw: ImageDraw.ImageDraw, values: list[float], font: _Font) -> Callab
             anchor="rm",
         )
     zero = bottom + (bottom - top) * low / span
-    if low < 0:
+    if low < 0 <= high:
         draw.line((left, zero, right, zero), fill=_DARK)
     draw.line((left, top, left, bottom, right, bottom), fill=_DARK)
     return lambda value: bottom - (bottom - top) * (value / scale - low) / span
+
+
+def _log_axis(
+    draw: ImageDraw.ImageDraw, values: list[float], font: _Font, *, axis: _ValueAxis
+) -> Callable[[float], float]:
+    """The logarithmic value axis of `values`, which are all positive, as the drawing requires. A
+    bound that follows the data is the power of ten beyond it."""
+    left, top, right, bottom = _PLOT
+    low = math.log10(axis.low) if axis.low else math.floor(math.log10(min(values)))
+    high = math.log10(axis.high) if axis.high else math.ceil(math.log10(max(values)))
+    if high <= low:
+        low, high = low - 1, high + 1
+
+    def y(value: float) -> float:
+        return bottom - (bottom - top) * (math.log10(value) - low) / (high - low)
+
+    powers = range(math.ceil(low), math.floor(high) + 1)
+    marks = [10.0**power for power in powers[:: math.ceil(len(powers) / 6) or 1]]
+    if len(marks) < 3:
+        marks = [10 ** (low + (high - low) * number / 4) for number in range(5)]
+    for mark in marks:
+        draw.line((left, y(mark), right, y(mark)), fill=_GRID)
+        draw.text((left - 7, y(mark)), _axis_number(mark), fill=_DARK, font=font, anchor="rm")
+    draw.line((left, top, left, bottom, right, bottom), fill=_DARK)
+    return y
 
 
 def _rank_axis(
@@ -469,6 +551,7 @@ def _lines(
     font: _Font,
     *,
     continuation: Continuation | None,
+    axis: _ValueAxis,
     ordinal: bool = False,
 ) -> str:
     periods = {_period(row.get(TIME_PERIOD_COLUMN)) for row in rows}
@@ -488,7 +571,7 @@ def _lines(
     values = [point.value for _, points in visible for point in points if point.value is not None]
     if not values:
         return "No dated values to plot."
-    y = (_rank_axis if ordinal else _axes)(draw, values, font)
+    y = _rank_axis(draw, values, font) if ordinal else _axes(draw, values, font, axis=axis)
     left, _, right, _ = _PLOT
     first, last = min(dated), max(dated)
 
@@ -502,7 +585,7 @@ def _lines(
     _ticks(draw, [(x(tick), label) for tick, label in sorted(dated.items())], font)
     for index, (label, points) in enumerate(visible):
         colour = _COLOURS[index]
-        for series in _segments(points):
+        for series in _segments(points, step=_step(points, chart=grouped.values())):
             coords = [(x(p.tick), y(p.value)) for p in series if p.value is not None]
             if len(coords) > 1:
                 draw.line(coords, fill=colour, width=3)
@@ -522,6 +605,7 @@ def _bars(
     selected: str | None,
     font: _Font,
     *,
+    axis: _ValueAxis,
     ordinal: bool = False,
 ) -> str:
     values = [
@@ -534,31 +618,31 @@ def _bars(
     shown = values[:_BAR_MAX]
     if not shown:
         return "No values to plot."
-    y = _axes(draw, [value for _, value in shown], font)
-    left, _, right, _ = _PLOT
+    y = _axes(draw, [value for _, value in shown], font, axis=axis)
+    left, top, right, bottom = _PLOT
+    # A range with one stated bound can leave zero out, and the bars then start at its edge.
+    baseline = min(max(y(0.0), top), bottom)
     step = (right - left) / len(shown)
-    ticks: list[tuple[float, str]] = []
-    labels: set[str] = set()
+    centers: list[float] = []
+    labels: list[str] = []
     roles = _roles(columns=tuple(rows[0]))
     dimensions = (selected,) if selected is not None else (_SERIES_COLUMN, *roles, STAT_VAR_COLUMN)
     varying = _varying_columns(rows, (*dimensions, TIME_PERIOD_COLUMN))
     for index, (row, value) in enumerate(shown):
         center = left + step * (index + 0.5)
-        baseline, tip = y(0.0), y(value)
+        tip = y(value)
         draw.rectangle(
             (center - step * 0.3, min(tip, baseline), center + step * 0.3, max(tip, baseline)),
             fill=_ACCENT,
         )
-        label = (
+        centers.append(center)
+        labels.append(
             " · ".join(text for key in varying if (text := _cell_text(row, key)))
             or _cell_text(row, selected or _SERIES_COLUMN)
             or _cell_text(row, TIME_PERIOD_COLUMN)
             or str(index + 1)
         )
-        label = _told_apart(label, labels, number=index + 1, size=_TICK_TEXT)
-        labels.add(label)
-        ticks.append((center, label))
-    _ticks(draw, ticks, font)
+    _ticks(draw, list(zip(centers, _short_labels(labels, size=_TICK_TEXT), strict=True)), font)
     return (
         f"Showing {len(shown)} of {len(values)} observations." if len(shown) < len(values) else ""
     )
@@ -591,10 +675,7 @@ def _key_number(
     headline = _display_number(value) if value is not None else "No value"
     headline_font = _font(min(54, 1400 // max(len(headline), 1)))
     draw.text((30, 95), headline, fill=_ACCENT, font=headline_font)
-    stated = _stated_unit(row)
-    if stated is None or not isinstance(_unit_cell(row.get(UNIT_COLUMN)), Mapping):
-        stated = _unit_text(stated or row.get(UNIT_COLUMN), one=value == 1)
-    unit = stated
+    unit = _unit_of(row, one=value == 1)
     detail = " · ".join(part for part in (str(row.get(TIME_PERIOD_COLUMN) or ""), unit) if part)
     draw.text((31, 170), detail, fill=_DARK, font=font)
     change = row.get("change")
@@ -635,15 +716,50 @@ def _stated_unit(row: Mapping[str, Any]) -> str | None:
     return str(stated)
 
 
+def _unit_of(row: Mapping[str, Any], *, one: bool = False) -> str:
+    """The unit of `row` in the words of its label, else of its cell."""
+    stated, cell = _stated_unit(row), row.get(UNIT_COLUMN)
+    if stated is not None and isinstance(_unit_cell(cell), Mapping):
+        return stated
+    return _unit_text(stated or cell, one=one)
+
+
 def _names_both(label: str) -> bool:
     """Whether the `label` of a quotient names both units, where any other states its prices."""
     return label == RATIO or PER in label
 
 
+_SOURCE_HEIGHT = 50
+_CITE_AS_TOP = 366
+
+
+def _sources(draw: ImageDraw.ImageDraw, component: Mapping[str, Any], *, top: int) -> str:
+    """Draw each source of a source card or a citation from `top` down, its name over its licence,
+    and the citation link under them."""
+    name_font, small_font = _font(16), _font(13)
+    named = list(
+        dict.fromkeys(
+            (each["source"], each.get("licence") or "Licence not stated")
+            for each in component.get("citation", ())
+        )
+    )
+    shown = named[: (_CITE_AS_TOP - top) // _SOURCE_HEIGHT]
+    for place, (name, licence) in enumerate(shown):
+        y = top + place * _SOURCE_HEIGHT
+        draw.text((30, y), _clip(name, 76), fill=_ACCENT, font=name_font)
+        draw.text((30, y + 22), _clip(licence, 92), fill=_DARK, font=small_font)
+    draw.text((30, _CITE_AS_TOP), component["cite_as"], fill=_DARK, font=small_font)
+    return f"Showing {len(shown)} of {len(named)} sources." if len(shown) < len(named) else ""
+
+
 def component_png(
-    component: Mapping[str, Any], *, continuation: Continuation | None = None
+    component: Mapping[str, Any],
+    *,
+    continuation: Continuation | None = None,
+    dataset_title: str | None = None,
 ) -> bytes:
-    """Draw a labelled, bounded PNG preview of the component's displayed data."""
+    """Draw a labelled, bounded PNG preview of the component's displayed data, under its own title
+    or else that of its dataset."""
     image = Image.new("RGB", _SIZE, _BACKGROUND)
     draw = ImageDraw.Draw(image)
     title_font = _font(24)
@@ -652,7 +768,7 @@ def component_png(
     payload = component.get("payload") or {}
     chart = ((payload.get("chart") or {}).get("resolved_payload") or {}).get("component") or {}
     kind = component["kind"]
-    title = component.get("title") or (chart.get("title") or {}).get("text")
+    title = component.get("title") or (chart.get("title") or {}).get("text") or dataset_title
     draw.text(
         (30, 25),
         _clip(title or kind.replace("_", " ").capitalize(), 58),
@@ -680,7 +796,8 @@ def component_png(
         if len(units) > 1:
             footer = "Mixed units. " + _table(draw, rows, small_font, show_values=True)
         else:
-            unit = _unit_text(next(iter(units.values()), None))
+            stated = {_unit_of(row): None for row in rows}
+            unit = " · ".join(filter(None, stated))
             roles = _roles(columns=tuple(rows[0])) if rows and kind == "bar" and not chart else ()
             varying_roles = _varying_columns(rows, roles)
             constants = [
@@ -692,24 +809,41 @@ def component_png(
             # title may say "latest year" and the image outlives the data it was drawn from.
             periods = {_cell_text(row, TIME_PERIOD_COLUMN) for row in rows}
             period = periods.pop() if kind == "bar" and len(periods) == 1 else ""
-            detail = " · ".join(part for part in (period, unit, *constants) if part)
+            axis = _value_axis(chart)
+            scale = "log scale" if axis.log and not ordinal else ""
+            detail = " · ".join(part for part in (period, unit, scale, *constants) if part)
             if detail:
                 draw.text((82, 76), _clip(detail, 60), fill=_DARK, font=small_font)
             footer = (
-                _bars(draw, rows, selected, small_font, ordinal=ordinal and not chart)
+                _bars(
+                    draw,
+                    rows,
+                    selected,
+                    small_font,
+                    axis=axis,
+                    ordinal=ordinal and not chart,
+                )
                 if kind == "bar"
                 else _lines(
-                    draw, rows, selected, small_font, continuation=continuation, ordinal=ordinal
+                    draw,
+                    rows,
+                    selected,
+                    small_font,
+                    continuation=continuation,
+                    axis=axis,
+                    ordinal=ordinal,
                 )
             )
     else:
-        text = component.get("text", "")
-        if kind == "page" and not text:
-            text = f"{len(component.get('items', []))} items"
-        lines = textwrap.wrap(text, width=70)
-        draw.multiline_text((30, 88), "\n".join(lines[:12]), font=text_font, fill=_DARK)
-        if len(lines) > 12:
+        cited = "cite_as" in component
+        room = 3 if cited else 12
+        lines = textwrap.wrap(component.get("text", ""), width=70)
+        draw.multiline_text((30, 88), "\n".join(lines[:room]), font=text_font, fill=_DARK)
+        if len(lines) > room:
             footer = "Text continues in the component."
+        if cited:
+            top = 88 + 24 * min(len(lines), room) + (16 if lines else 0)
+            footer = " ".join(filter(None, (_sources(draw, component, top=top), footer)))
     if footer:
         draw.text((30, 397), footer, fill=_DARK, font=small_font)
     out = io.BytesIO()

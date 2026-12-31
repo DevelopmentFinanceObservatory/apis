@@ -45,7 +45,8 @@ class RefusedRead:
     """A build that began to read at `read_at`, by the database's clock, under the release of
     `activation`. Its rows gave `version_id`, `None` for a calculation refused before it was computed,
     and `uncut` are the ids they had before a cut. `knows_source` is `takedown_causes.Build`'s. `rows`
-    are the named ones it read, `None` where a withdrawal refused it. `followed` is the version it
+    are the named ones it read, `None` where a withdrawal refused it, and `rows_sha256` the digest of
+    what it read where a version with the same rows did. `followed` is the version it
     read of each dataset whose latest version a calculation follows."""
 
     version_id: str | None
@@ -55,6 +56,7 @@ class RefusedRead:
     activation: int | None
     read_at: datetime
     followed: Mapping[str, str] = field(default_factory=dict)
+    rows_sha256: str | None = None
 
     @classmethod
     def of(cls, stored: Mapping[str, Any]) -> RefusedRead:
@@ -67,6 +69,7 @@ class RefusedRead:
             activation=stored["activation"],
             read_at=datetime.fromisoformat(stored["read_at"]),
             followed=stored.get("followed", {}),
+            rows_sha256=stored.get("rows_sha256"),
         )
 
     @property
@@ -79,6 +82,7 @@ class RefusedRead:
             "activation": self.activation,
             "read_at": self.read_at.isoformat(),
             "followed": dict(self.followed),
+            "rows_sha256": self.rows_sha256,
         }
 
     def still_refused(
@@ -106,6 +110,7 @@ class RefusedRead:
             uncut=self.uncut,
             read_at=now,
             build=takedown_causes.Build(read_at=now, knows_source=self.knows_source),
+            rows_sha256=self.rows_sha256,
         )
         return refusal is not None
 

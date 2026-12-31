@@ -77,7 +77,7 @@ import re
 import shutil
 import sys
 from collections import Counter
-from collections.abc import Awaitable, Callable, Collection, Generator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Container, Generator, Mapping, Sequence
 from contextlib import closing, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
@@ -99,6 +99,7 @@ if str(REPO_ROOT) not in sys.path:
 from dfo_apis.search.render.parts.assumptions import CLAUSE_LEAD, CLAUSE_SEPARATOR  # noqa: E402
 from dfo_apis.search.runtime.clients.spend import unmetered  # noqa: E402
 from dfo_apis.v2.answer.served_warnings import DROPPED  # noqa: E402
+from dfo_apis.v2.scope_names import public_axis  # noqa: E402
 from scripts import consumer_equality as eq  # noqa: E402
 from search.eval.bank import CASE_SECONDS, Bank, BankError, canonical  # noqa: E402
 from search.eval.native_replay import (  # noqa: E402
@@ -667,8 +668,19 @@ def _active_scope(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str
             if choice.get("active") is None:
                 continue
             label = labels.get(choice["active"]) or choice["active"]
-            if active.get(choice.get("axis") or "") != {label}:
+            if active.get(public_axis(choice.get("axis") or "")) != {label}:
                 return False
+    return bool(pairs)
+
+
+def _axis_named(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
+    """Each v2 part's scope alternatives name v1's scope axes, each by its `/v2` name."""
+    pairs = _pairs(v1, v2)
+    for a, b in pairs:
+        choices = (_resolved_of(a).get("scope_choices") or {}).get("choices") or []
+        named = {alt.get("axis") for alt in b.get("alternatives") or []}
+        if not {public_axis(choice["axis"]) for choice in choices} <= named or "provider" in named:
+            return False
     return bool(pairs)
 
 
@@ -1332,24 +1344,28 @@ def _measure_as_basis(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping
 
 
 def _dropped_warnings(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]) -> bool:
-    """v1 states a warning whose code `served_warnings.DROPPED` names, and with every such
-    warning left out of v1's parts and diagnostics the row holds equal. A v1 warning of any
-    other code that v2 lacks still differs."""
+    """v1 states a warning whose code `served_warnings.DROPPED` names, or v2 one of its own
+    (`projection.OWN_WARNINGS`), and with every such warning left out of v1's parts and
+    diagnostics and of v2's parts the row holds equal. A v1 warning of any other code that v2
+    lacks still differs."""
+    from dfo_apis.v2.answer.projection import OWN_WARNINGS
 
-    def kept(holder: Mapping[str, Any]) -> dict[str, Any]:
+    left_out = False
+
+    def kept(holder: Mapping[str, Any], codes: Container[str]) -> dict[str, Any]:
+        nonlocal left_out
         warnings = holder.get("warnings") or []
-        return {**holder, "warnings": [w for w in warnings if w.get("code") not in DROPPED]}
+        stay = [w for w in warnings if w.get("code") not in codes]
+        left_out |= len(stay) < len(warnings)
+        return {**holder, "warnings": stay}
 
-    parts = v1.get("parts") or []
-    diagnostics = v1.get("diagnostics") or {}
-    if not any(
-        w.get("code") in DROPPED
-        for holder in (*parts, diagnostics)
-        for w in holder.get("warnings") or []
-    ):
-        return False
-    served = {**v1, "parts": [kept(p) for p in parts], "diagnostics": kept(diagnostics)}
-    return eq.outcome(row, served, v2)[0] != "different"
+    served = {
+        **v1,
+        "parts": [kept(p, DROPPED) for p in v1.get("parts") or []],
+        "diagnostics": kept(v1.get("diagnostics") or {}, DROPPED),
+    }
+    stated = {**v2, "parts": [kept(p, OWN_WARNINGS) for p in v2.get("parts") or []]}
+    return left_out and eq.outcome(row, served, stated)[0] != "different"
 
 
 CHECKS: dict[str, Callable[[Mapping[str, str], Mapping[str, Any], Mapping[str, Any]], bool]] = {
@@ -1370,6 +1386,7 @@ CHECKS: dict[str, Callable[[Mapping[str, str], Mapping[str, Any], Mapping[str, A
     "no_home": _no_home,
     "role_count_places": _role_count_places,
     "active_scope": _active_scope,
+    "axis_named": _axis_named,
     "in_v1_order": _in_v1_order,
     "stated_where_v1_states": _stated_where_v1_states,
     "dropped_group": _dropped_group,

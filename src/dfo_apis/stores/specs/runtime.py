@@ -40,6 +40,7 @@ from dfo_data_tools.indexes.code_index.model.declarations import (
     IDS,
 )
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
 logger = logging.getLogger(__name__)
 
@@ -126,8 +127,13 @@ def enabled_rules() -> IdentityRules:
 def unread_members(document: Mapping[str, Any]) -> tuple[str, ...]:
     """The members of the public base definition `document` that the engine projection cannot
     hold, so no version of it builds: `open_roles` for an open role other than provider and
-    recipient, and `facets/provenance` for a null provenance."""
-    unread = []
+    recipient, `roles/<role>` for a bound role that is neither public nor a graph role of a
+    flow, and `facets/provenance` for a null provenance."""
+    unread = [
+        f"roles/{role}"
+        for role in document.get("roles", ())
+        if role not in ENGINE_ROLES and role_key_axis(role) is None
+    ]
     if set(document.get("open_roles", ())) - PARTIES:
         unread.append("open_roles")
     if document.get("facets", {}).get("provenance", False) is None:
@@ -399,8 +405,8 @@ def registry_projection(document: dict, version: str) -> dict:
     own form. A version 2 document is its engine projection (`engine_definition`, its open roles
     sorted and an empty `facets` or `open_roles` omitted as the identity core sorts and omits
     them), except where that
-    projection would drop a member: a derived definition, an open role beyond provider and
-    recipient, and a null provenance facet keep the public document.
+    projection would drop a member or give one the engine cannot read: a derived definition and
+    one with `unread_members` keep the public document.
 
     Raises:
         IdentityError: the versions disagree, or the engine projection does not write

@@ -1331,16 +1331,19 @@ def _quotient(words: _Words) -> str:
 
 
 def _share(words: _Words) -> str:
+    match = _params(words.step).get("match")
     numerator = words.side("numerator", words.input_words("numerator"))
     if words.same_series("numerator", "denominator"):
-        head = f"Took {words.share_of(f'the total of {numerator}')}"
+        total = "its own total" if match == "keyed" else "the total"
+        head = f"Took {words.share_of(f'{total} of {numerator}')}"
         return _sentence(f"{head} for each {words.period()}", words)
     denominator = words.side("denominator", words.input_words("denominator"))
     if str(numerator) == str(denominator) and words.parties is not None:
         apart = words.counts_apart("numerator", "denominator")
         if apart is not None:
             numerator, denominator = (numerator.followed_by(f" ({each})") for each in apart)
-    head = f"Took {numerator} as a share of {denominator}"
+    whole = f"the total of {denominator}" if match == "pooled" else denominator
+    head = f"Took {numerator} as a share of {whole}"
     return _sentence(f"{head} {_both_report(words)}", words)
 
 

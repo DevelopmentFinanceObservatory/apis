@@ -93,8 +93,12 @@ def test_the_build_reads_the_version_1_query_of_every_imported_vector():
             key=name, definition=document, spec_id=identity.spec_id_from_value(document)
         )
         canonical = import_base(reference, _TAXONOMY, _TAXONOMY, {})
-        query = legacy_build_definition(_stored(json.loads(canonical)))
-        assert query.identity == project_v1(document, _RULES), name
+        stored = _stored(json.loads(canonical))
+        if name == "limit-schema-roles-at-limit":  # Its roles are made up.
+            with pytest.raises(DefinitionNotBuildable, match="a role other than"):
+                legacy_build_definition(stored)
+            continue
+        assert legacy_build_definition(stored).identity == project_v1(document, _RULES), name
 
 
 def test_a_version_1_definition_is_its_own_query():

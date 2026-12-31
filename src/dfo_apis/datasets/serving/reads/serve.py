@@ -713,6 +713,16 @@ class MaterialisedDefinition:
     un_blocked: UnBlockedPlaces | None
     component_runs: tuple[_ComponentRun, ...] | None
 
+    @property
+    def unsettled(self) -> bool:
+        """Whether the frame lacks places that a later run can serve: its default scope was a
+        countries fallback (`Dependencies.scope_unsettled`), or a UN read failed while the
+        rest of its read served. A place the UN refuses is no such place."""
+        records = (self.un_blocked, *(run.un_blocked for run in self.component_runs or ()))
+        return self.result.dependencies.scope_unsettled or any(
+            record is not None and record.failures() for record in records
+        )
+
 
 def materialise_definition(
     *,

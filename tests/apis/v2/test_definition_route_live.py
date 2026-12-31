@@ -10,6 +10,7 @@ import os
 import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -22,6 +23,7 @@ from httpx import Response
 from dfo_apis.contract import code_rules, document, input_bounds, minute_rates
 from dfo_apis.datasets.analysis.builds.stored_inputs import input_lines
 from dfo_apis.datasets.identities.import_v1 import Reference, import_base
+from dfo_apis.datasets.serving.builds.engine_query import legacy_build_definition
 from dfo_apis.stores.database import pinned_map
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.definition_rows import (
@@ -42,11 +44,14 @@ from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.registry import LiveSpecRegistry, V2Stored, store_v2_definition
 from dfo_apis.stores.specs.v2 import canonicalize
 from dfo_apis.v2 import builds, definitions
+from dfo_apis.v2.answer.identity_entry import PinnedVariable, describe_entry
+from dfo_apis.v2.known import known_definition
 from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.naming import Named, write_named
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import level_axes
+from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     connect_live,
@@ -280,6 +285,44 @@ def test_a_definition_without_party_totals_is_stored_left_out(client: TestClient
     assert response.json()["definition"]["party_totals"] == "left_out"
 
 
+def test_party_totals_of_a_variable_speak_of_the_parties_it_does_not_name(client: TestClient):
+    between = get_index().statvars[0].dcid
+    by_provider = next(
+        each.dcid
+        for each in get_index().statvars
+        if set(map(role_key_axis, each.observation_properties)) == {"origin"}
+    )
+    kenya = {"recipient": ["country/KEN"]}
+    left_out = {}
+    for name, variable, roles in (
+        ("flow", between, {}),
+        ("one-party", between, kenya),
+        ("two-parties", between, {**kenya, "provider": ["country/FRA"]}),
+        ("only-party", by_provider, {"provider": ["country/FRA"]}),
+        ("places", "Test_AtPlaces", {}),
+        ("a-place", "Test_AtPlaces", {"place": ["country/KEN"]}),
+    ):
+        base = _stored(client, {**_V2_DEFINITION, "roles": roles, "shape": {"variable": variable}})
+        edit = {"base": base, "set": {"party_totals": "left_out"}}
+        posted = {**_V2_DEFINITION, "roles": roles, "shape": {"variable": variable}}
+        ids = [
+            client.post("/v2/datasets", json=body).json()["id"]
+            for body in (edit, {"definition": {**posted, "party_totals": "left_out"}})
+        ]
+        assert ids[0] == ids[1]
+        stated = client.get(f"/v2/datasets/{ids[0]}").json()["definition"].get("party_totals")
+        left_out[name] = stated if ids[0] != base else None
+
+    assert left_out == {
+        "flow": "left_out",
+        "one-party": "left_out",
+        "two-parties": None,
+        "only-party": None,
+        "places": None,
+        "a-place": None,
+    }
+
+
 def test_a_restore_stores_as_written_without_the_family_requirement(client: TestClient):
     refused = client.post("/v2/datasets", json={"definition": _FLOW})
     assert "test-flow" in _problem(refused, 400, "request_invalid")["detail"]
@@ -303,6 +346,88 @@ def test_a_restore_stores_as_written_without_the_family_requirement(client: Test
     problem = _problem(changed, 422, "edit_changes_shape")
     assert problem["pointer"] == "/base"
     assert "test-flow" in problem["detail"]
+
+
+_FULL = {**_FLOW, "family": "test-flow"}
+_NO_PARTY = {key: value for key, value in _FULL.items() if key != "open_roles"}
+
+
+@pytest.mark.parametrize(
+    "definition",
+    [
+        _V2_DEFINITION,
+        {**_V2_DEFINITION, "roles": {}},
+        {**_V2_DEFINITION, "facets": {}},
+        _FULL,
+        _NO_PARTY,
+        {**_FULL, "party_totals": "kept"},
+        {**_FULL, "open_roles": ["provider", "recipient"]},
+        {**_FULL, "roles": {"recipient": ["country/KEN", "country/SEN"]}},
+        {**_NO_PARTY, "roles": {"provider": ["country/FRA"], "recipient": ["country/KEN"]}},
+        {**_NO_PARTY, "roles": {"place": ["country/KEN"]}},
+        {**_V2_DEFINITION, "roles": {"creditor": ["country/FRA"]}},
+        {**_FULL, "window": {"kind": "latest"}},
+        {**_FULL, "window": {"kind": "range", "from": 2015, "to": 2020}},
+        {**_FULL, "window": {"kind": "range", "from": 2015}},
+        {**_FULL, "unit": {"currency": "USD", "prices": "constant", "base_year": 2020}},
+        {**_FULL, "unit": {"currency": {"role": "recipient"}, "prices": "current"}},
+        {**_FULL, "facets": {"measurement_method": None}},
+    ],
+)
+def test_every_reader_reads_each_definition_the_route_accepts(
+    client: TestClient, store: LiveDatasetStore, definition: dict
+):
+    posted = client.post("/v2/datasets", json={"definition": definition})
+    assert posted.status_code == 201, posted.text
+    dataset_id = posted.json()["id"]
+
+    assert client.get(f"/v2/datasets/{dataset_id}").json() == posted.json()
+    assert posted.json()["as_input"]
+    assert client.post("/v2/datasets", json={"base": dataset_id, "set": {}}).status_code == 200
+    assert _derived(client, {"a": dataset_id})
+    with store.transaction() as tx:
+        stored = known_definition(tx, dataset_id).stored
+    assert stored is not None
+    assert legacy_build_definition(stored).spec_id == dataset_id
+    # A pinned variable has no question to describe.
+    expected = pytest.raises(PinnedVariable) if "variable" in definition["shape"] else nullcontext()
+    with expected:
+        assert describe_entry(stored).dataset_id == dataset_id
+
+
+@pytest.mark.parametrize("role", ["recipent", "donor", "sector", "creditor", "financingRecipient"])
+def test_a_role_no_measure_has_is_refused_at_the_role(client: TestClient, role: str):
+    stated = {**_NO_PARTY, "roles": {role: ["country/KEN"]}}
+    refused = client.post("/v2/datasets", json={"definition": stated})
+    problem = _problem(refused, 422, "requested_option_unavailable")
+    assert problem["pointer"] == f"/definition/roles/{role}"
+    assert client.post("/v2/datasets", json={"definition": _NO_PARTY}).status_code == 201
+    base = _canonical(_NO_PARTY)[0]
+    edited = client.post(
+        "/v2/datasets", json={"base": base, "set": {"roles": {role: ["country/KEN"]}}}
+    )
+    assert edited.status_code in (400, 422), edited.text
+    assert _sql("SELECT count(*) FROM datasets.v2_dataset") == [(1,)]
+
+
+def test_a_stored_measure_keyed_by_a_graph_role_keeps_its_edits(
+    client: TestClient, store: LiveDatasetStore
+):
+    stated = {**_NO_PARTY, "roles": {"creditor": ["country/FRA"]}}
+    base, canonical = _canonical(stated)
+    _store_definition(store, base, canonical)
+    latest = {"window": {"kind": "latest"}}
+
+    assert client.post("/v2/datasets", json={"base": base, "set": latest}).status_code == 201
+    renamed = {"set": {"roles": {"provider": ["country/FRA"]}}, "clear": ["roles.creditor"]}
+    edited = client.post("/v2/datasets", json={"base": base, **renamed})
+    assert edited.status_code == 201, edited.text
+    assert edited.json()["definition"]["roles"] == {"provider": ["country/FRA"]}
+    refused = client.post(
+        "/v2/datasets", json={"base": base, "set": {"roles": {"debtor": ["country/KEN"]}}}
+    )
+    problem = _problem(refused, 422, "requested_option_unavailable")
+    assert problem["pointer"] == "/set/roles/debtor"
 
 
 def _registry_bytes(dataset_id: str) -> list[bytes]:
@@ -623,10 +748,12 @@ def _share(source: str, of: str, by: str | None = None, name: str = "shared") ->
 
 
 def _doubled(source: str, times: int) -> list[dict]:
-    """Steps that each compare the step before with itself, so the tree doubles each time."""
+    """Steps that each compare the step before with a year of it, so the tree doubles each time."""
     steps, previous = [], source
     for n in range(times):
-        steps.append({"as": f"d{n}", "op": "compare", "input": previous, "of": previous})
+        year = {"column": "period", "in": ["2020"]}
+        steps.append({"as": f"y{n}", "op": "filter", "input": previous, "where": year})
+        steps.append({"as": f"d{n}", "op": "compare", "input": previous, "of": f"y{n}"})
         previous = f"d{n}"
     return steps
 
@@ -1385,9 +1512,12 @@ def test_a_definition_no_version_of_which_can_build_is_refused(
 
 def test_a_share_by_a_column_states_whether_it_matches_keyed_or_pooled(client: TestClient):
     flow = _stored(client, {**_FLOW, "family": "test-flow"})
+    recent = _stored(
+        client, {**_FLOW, "family": "test-flow", "window": {"kind": "range", "from": 2020}}
+    )
     single = _stored(client, _V2_DEFINITION)
     steps = [
-        _share("f", "f", by="provider", name="keyed"),
+        _share("f", "r", by="provider", name="keyed"),
         {"as": "total", "op": "aggregate", "input": "f", "by": "period"},
         _share("f", "total", by="provider", name="pooled"),
         {**_share("f", "k", by="provider", name="stated"), "match": "pooled"},
@@ -1395,7 +1525,7 @@ def test_a_share_by_a_column_states_whether_it_matches_keyed_or_pooled(client: T
         {"as": "all", "op": "join", "input": "both", "of": "stated", "by": "provider"},
     ]
 
-    stored = client.post("/v2/datasets", json=_derive({"f": flow, "k": single}, steps))
+    stored = client.post("/v2/datasets", json=_derive({"f": flow, "k": single, "r": recent}, steps))
 
     assert stored.status_code == 201, stored.text
     definition = stored.json()["definition"]
@@ -1419,8 +1549,11 @@ def test_a_share_by_a_column_states_whether_it_matches_keyed_or_pooled(client: T
 
 def test_a_stored_compare_on_every_key_column_states_no_by(client: TestClient):
     flow = _stored(client, {**_FLOW, "family": "test-flow"})
-    step = {"as": "c", "op": "compare", "input": "f", "of": "f", "operation": "sum"}
-    posted = _derive({"f": flow}, [{**step, "by": {"provider": "provider"}}])
+    recent = _stored(
+        client, {**_FLOW, "family": "test-flow", "window": {"kind": "range", "from": 2020}}
+    )
+    step = {"as": "c", "op": "compare", "input": "f", "of": "r", "operation": "sum"}
+    posted = _derive({"f": flow, "r": recent}, [{**step, "by": {"provider": "provider"}}])
 
     definition = client.post("/v2/datasets", json=posted).json()["definition"]
 
@@ -1793,8 +1926,20 @@ def test_a_base_route_6_refuses_is_refused_as_route_6_refuses_it(
 
 
 @pytest.mark.parametrize("role", ["dc/sector-owner", "lead-agency"])
-def test_an_edit_clears_a_role_whose_name_has_a_slash_or_a_hyphen(client: TestClient, role: str):
-    base_id = _stored(client, {**_FLOW, "family": "test-flow", "roles": {role: ["country/KEN"]}})
+def test_an_edit_clears_a_role_no_data_has_of_a_stored_definition(
+    client: TestClient, store: LiveDatasetStore, role: str
+):
+    stated = {**_FULL, "roles": {role: ["country/KEN"]}}
+    raw = canonicalize(stated, rules=identity_runtime.enabled_rules())
+    base_id = mint_spec_id(raw)
+    builds.store_definition(store, dataset_id=base_id, canonical=raw)
+    problem = _problem(
+        client.post("/v2/datasets", json={"definition": stated}),
+        422,
+        "requested_option_unavailable",
+    )
+    assert problem["pointer"] == f"/definition/roles/{role.replace('/', '~1')}"
+    assert "as_input" not in client.get(f"/v2/datasets/{base_id}").json()
 
     response = client.post("/v2/datasets", json={"base": base_id, "clear": [f"roles.{role}"]})
 

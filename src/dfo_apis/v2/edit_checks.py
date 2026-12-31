@@ -31,7 +31,7 @@ from dfo_apis.search.models.terms.role_kinds import (
     kinds_to_read,
 )
 from dfo_apis.search.runtime.errors import GraphInfraError
-from dfo_apis.stores.specs.definition import PARTIES
+from dfo_apis.stores.specs.definition import ENGINE_ROLES, PARTIES, ROLES
 from dfo_apis.stores.specs.runtime import left_out_codes, unread_members
 from dfo_apis.stores.specs.v2 import IdentityRules
 from dfo_apis.v2.builds import CAPACITY_RETRY_AFTER_SECONDS
@@ -40,6 +40,7 @@ from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.datacommons.graph.errors import GraphOmittedDcidsError, GraphReadError
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
+from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
 _GRAPH_ERRORS = (GraphReadError, GraphInfraError)
 """What the Datasets graph reader and Search's graph client raise when the graph does not
@@ -268,12 +269,36 @@ def check_buildable(canonical: bytes, *, pointer: Callable[[str], str]) -> None:
             opened = [role for role in document["open_roles"] if role not in PARTIES]
             adding_up, _ = left_out_codes(document)
             detail = " ".join(_named_instead(role, adding_up=adding_up) for role in opened)
+        elif member.startswith("roles/"):
+            role = member.removeprefix("roles/")
+            detail = f"No data has a role {role!r}. roles takes provider, recipient and place."
+            member = f"roles/{role.replace('~', '~0').replace('/', '~1')}"
         else:
             detail = (
                 "A version cannot be limited to figures with no provenance. Leave provenance "
                 "out of facets, or name a source."
             )
         raise ProblemError("requested_option_unavailable", detail=detail, pointer=pointer(member))
+
+
+def check_stated_roles(definition: Mapping[str, Any], roles: Iterable[str], *, at: str) -> None:
+    """Refuse a graph's name for a side of a flow, such as `creditor`, among `roles`, the roles
+    the request states under the pointer `at` for the public base definition `definition` of a
+    measure. Search describes a measure by provider and recipient alone. A definition of one
+    variable takes the names the variable declares, which tell two roles on one side apart.
+
+    Raises:
+        ProblemError: `422 requested_option_unavailable` at the role, naming the side.
+    """
+    if "variable" in definition["shape"]:
+        return
+    for role in roles:
+        if role not in ENGINE_ROLES and (axis := role_key_axis(role)) is not None:
+            raise ProblemError(
+                "requested_option_unavailable",
+                detail=f"A measure has no role {role}. Name this side {ROLES[axis]}.",
+                pointer=f"{at}/{role}",
+            )
 
 
 def _named_instead(role: str, *, adding_up: Collection[str]) -> str:
@@ -307,7 +332,8 @@ def checked_edit(
     """The id and canonical bytes of `edit` applied to the public definition `base` of
     `base_id`, checked as route 5 checks it. The checks run in order: the codes its `set.slots` binds
     (`check_slot_codes`), the edit itself (`edits.edited_definition`), whether the result can
-    build (`check_buildable`), the codes its `set.shape` binds, then the role members and facet
+    build (`check_buildable`), the names of the roles it states (`check_stated_roles`), the codes
+    its `set.shape` binds, then the role members and facet
     values its `set` binds (`check_graph_refs`). A code or facet value `base` binds already is
     accepted.
 
@@ -330,6 +356,8 @@ def checked_edit(
         return f"/set/{member}" if stated else "/base"
 
     check_buildable(edited[1], pointer=pointer)
+    if isinstance(roles := changes.get("roles"), dict):
+        check_stated_roles(base, roles, at="/set/roles")
     check_slot_codes(
         checks,
         shape_slots(changes),

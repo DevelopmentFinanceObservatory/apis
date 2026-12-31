@@ -163,6 +163,7 @@ from tests.apis.v2.support import contract, schema_errors, stored_facts_errors
 from tests.apis.v2.test_versions_live import (
     _JSON,
     _NO_WAIT,
+    _V2_DEFINITION,
     _enable_v2_identity,
     _imported,
     _rig,
@@ -261,6 +262,15 @@ def _build(rig, dataset_id: str, rebuild: str | None = None):
 
 def _rank(source: str, name: str = "top") -> dict:
     return {"as": name, "op": "rank", "input": source, "by": "value"}
+
+
+def _compared(source: str, of: str) -> list[dict]:
+    """The steps that subtract the amounts, none below zero, of `of`, which can be the rows of `source`."""
+    held = {"column": "value", "comparison": ">=", "value": 0}
+    return [
+        {"as": "held", "op": "filter", "input": of, "where": held},
+        {"as": "c", "op": "compare", "input": source, "of": "held", "operation": "difference"},
+    ]
 
 
 def test_a_calculation_from_a_stored_version_with_a_withheld_row_is_refused(rig, monkeypatch):
@@ -2080,7 +2090,10 @@ _EACH_SHARE = {"as": "part", "op": "share", "input": "aid", "of": "total", "by":
     [
         ([_SUM], [(None, 6000)]),
         ([{**_SUM, "operation": "mean"}], [(None, 2000)]),
-        ([{"as": "part", "op": "share", "input": "aid", "of": "aid"}], [(None, 100)]),
+        (
+            [{**_EACH_SHARE, "of": "aid", "match": "pooled"}],
+            [("country/GHA", 100 / 6), ("country/KEN", 50), ("country/NGA", 100 / 3)],
+        ),
         (
             [_SUM, _EACH_SHARE],
             [("country/GHA", 100 / 6), ("country/KEN", 50), ("country/NGA", 100 / 3)],
@@ -4283,10 +4296,10 @@ def _mapped_to_two_recipients(rig) -> tuple[str, str]:
 def test_rebuild_uses_the_recorded_owner_for_input_lines(rig, nested):
     original, target = _mapped_to_two_recipients(rig)
     assert _build(rig, original).status_code == 201
-    step = {"as": "c", "op": "compare", "input": "a", "of": "b", "operation": "difference"}
-    derived = _derived(rig, {"inputs": {"a": original, "b": original}, "steps": [step]})
+    steps = _compared("a", "b")
+    derived = _derived(rig, {"inputs": {"a": original, "b": original}, "steps": steps})
     if nested:
-        derived = _derived(rig, {"inputs": {"a": derived, "b": derived}, "steps": [step]})
+        derived = _derived(rig, {"inputs": {"a": derived, "b": derived}, "steps": steps})
     built = _build(rig, derived)
     assert built.status_code == 201, built.text
     recorded = built.json()["id"]
@@ -4313,8 +4326,8 @@ def test_rebuild_uses_the_recorded_owner_for_input_lines(rig, nested):
 def test_a_restored_compare_reads_its_fixed_derives_recorded_lines(rig):
     original, target = _mapped_to_two_recipients(rig)
     assert _build(rig, original).status_code == 201
-    step = {"as": "c", "op": "compare", "input": "a", "of": "b", "operation": "difference"}
-    inner = _derived(rig, {"inputs": {"a": original, "b": original}, "steps": [step]})
+    steps = _compared("a", "b")
+    inner = _derived(rig, {"inputs": {"a": original, "b": original}, "steps": steps})
     assert _build(rig, inner).status_code == 201
     outer = _fixed_derive(rig, (inner, _latest(rig, inner)), (original, _latest(rig, original)))
     saved = rig.client.get(f"/v2/datasets/{outer}").json()["definition"]
@@ -4913,6 +4926,53 @@ def test_a_derived_build_after_a_lift_issues_its_version_again_with_its_input(ri
     assert [rig.client.get(path).status_code for path in paths] == [200, 200]
 
 
+@pytest.mark.parametrize("base_first", [True, False])
+def test_a_calculation_taken_down_by_name_stays_closed_after_the_lift_of_its_base(
+    rig, monkeypatch, base_first
+):
+    from dfo_apis.datasets.serving.builds.takedown import lift_block
+
+    _known_by_release(monkeypatch)
+    base = _base(rig)
+    top = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    top_cv = _build(rig, top).json()["id"]
+    named = [_latest(rig, base), top_cv]
+    for version_id in named if base_first else reversed(named):
+        _take_down(rig, version_id)
+    _with_years(rig, (2015, 2016, 2017))
+    with bound_release(_later_release()):
+        lift_block(rig.store, base, lifted_by="ops", reason="fixed", serving=None, apply=True)
+
+        assert _build(rig, base).status_code == 201
+        assert _build(rig, top).status_code == 410
+
+
+def _refused_once(rig, dataset_id: str) -> None:
+    """Two requests for the dataset are refused, and the first alone runs a build."""
+    for _ in range(2):
+        refused = _build(rig, dataset_id)
+        assert (refused.status_code, refused.json()["code"]) == (410, "version_withdrawn")
+    [(jobs,)] = _sql("SELECT count(*) FROM datasets.operation WHERE dataset = %s", dataset_id)
+    assert jobs == 1
+
+
+def test_the_rows_taken_down_are_refused_to_a_definition_that_leaves_a_facet_unstated(rig):
+    from dfo_apis.datasets.serving.builds.takedown import lift_block
+
+    base = _base(rig)
+    first = _build(rig, base).json()
+    facets = {k: v for k, v in _V2_DEFINITION["facets"].items() if k != "measurement_method"}
+    definition = {**_V2_DEFINITION, "facets": facets}
+    other, _ = prepare_definition(definition, rules=identity_runtime.enabled_rules())
+    _store_definition(rig.store, other, definition)
+    _take_down(rig, first["id"])
+    _refused_once(rig, other)
+
+    lift_block(rig.store, base, lifted_by="ops", reason="fixed", serving=None, apply=True)
+    built = _build(rig, other)
+    assert (built.status_code, built.json()["rows_sha256"]) == (201, first["rows_sha256"])
+
+
 def test_a_derived_build_after_its_input_is_taken_down_publishes_nothing(rig):
     base = _base(rig)
     assert _build(rig, base).status_code == 201
@@ -5014,8 +5074,7 @@ def test_no_way_a_head_turns_stale_brings_a_blocked_dataset_back(
 
 def test_a_derived_build_over_the_ceiling_in_sum_is_refused(rig, monkeypatch: pytest.MonkeyPatch):
     base = _base(rig)
-    compare = {"as": "c", "op": "compare", "input": "a", "of": "b", "operation": "sum"}
-    derived = _derived(rig, {"inputs": {"a": base, "b": base}, "steps": [compare]})
+    derived = _derived(rig, {"inputs": {"a": base, "b": base}, "steps": _compared("a", "b")})
     one = tree_estimate(base, deps=rig.deps, store=rig.store).estimate
     assert one.rows > 0
     monkeypatch.setattr(v2_jobs, "CEILING_ROWS", one.rows)
@@ -5335,17 +5394,7 @@ def _fixed_derive(rig, *versions: tuple[str, str], follow: str | None = None) ->
     if follow is not None:
         inputs["g"] = follow
     names = sorted(inputs)
-    steps = [_rank(names[0])]
-    if len(names) > 1:
-        steps = [
-            {
-                "as": "c",
-                "op": "compare",
-                "input": names[0],
-                "of": names[1],
-                "operation": "difference",
-            }
-        ]
+    steps = [_rank(names[0])] if len(names) == 1 else _compared(*names)
     return _derived(rig, {"inputs": inputs, "steps": steps})
 
 

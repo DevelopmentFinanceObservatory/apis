@@ -26,7 +26,7 @@ import threading
 from datetime import timedelta
 from functools import partial
 from http.cookiejar import DefaultCookiePolicy
-from typing import Protocol, cast, override
+from typing import Literal, Protocol, cast, override
 from urllib.parse import quote, urlencode
 
 import google.auth
@@ -183,6 +183,9 @@ class ProcessCredentials:
 
 process_credentials = ProcessCredentials()
 
+SignedMethod = Literal["GET", "HEAD"]
+"""The method a URL is signed for. Storage refuses a URL sent with any other."""
+
 
 def sign_get_url(
     *,
@@ -193,8 +196,9 @@ def sign_get_url(
     ttl: timedelta,
     response_type: str,
     response_disposition: str,
+    method: SignedMethod = "GET",
 ) -> str:
-    """Sign one GET URL for `object_name` with the requested response type and disposition
+    """Sign one URL for a `method` request of `object_name` with the requested response type and disposition
     in its query. `digest` names the bytes in a signing error.
 
     On the local stack (`emulator_host`), returns the object's unsigned media link instead, on
@@ -234,7 +238,7 @@ def sign_get_url(
         return blob.generate_signed_url(
             version="v4",
             expiration=ttl,
-            method="GET",
+            method=method,
             credentials=_IamSigning(
                 request=process_credentials.signing_request,
                 email=credentials.service_account_email,

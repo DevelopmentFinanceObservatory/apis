@@ -102,7 +102,7 @@ def test_three_envelopes_project_onto_the_contract(repo: Path, tmp_path: Path) -
     definite = answers["answer-definite-fetch.json"]["parts"][0]
     assert definite["status"] == "definite"
     # Germany's imputed basic health care to Nigeria, as the recording's release serves it.
-    (inclusive,) = (a for a in definite["alternatives"] if a.get("id") == "provider:inclusive")
+    (inclusive,) = (a for a in definite["alternatives"] if a.get("id") == "flow_scope:inclusive")
     assert (inclusive["available"], inclusive["reason"], inclusive["years"]) == (
         True,
         "imputed_coverage",
@@ -312,7 +312,7 @@ def test_projection_restores_wire_admission_after_building_scope_edits() -> None
     assert projected.row["status"] == "valid", projected.row
     assert projected.answer is not None
     alternatives = projected.answer["parts"][0]["alternatives"]
-    assert any(option.get("id") == "provider:inclusive" for option in alternatives)
+    assert any(option.get("id") == "flow_scope:inclusive" for option in alternatives)
 
 
 def test_the_committed_v2_scenarios_match_their_projection() -> None:

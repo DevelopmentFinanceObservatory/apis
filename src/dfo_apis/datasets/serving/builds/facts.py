@@ -42,7 +42,7 @@ import io
 import json
 import math
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from decimal import ROUND_HALF_EVEN, Decimal, localcontext
 from types import MappingProxyType
 from typing import Any, cast
@@ -65,17 +65,21 @@ from dfo_apis.datasets.serving.builds.dataset_sentence import (
     dataset_sentence,
     plain_title,
 )
+from dfo_apis.datasets.serving.builds.left_out_series import NONE_LEFT_OUT, LeftOut
 from dfo_apis.datasets.serving.builds.native_units import (
     NativeBasis,
-    divided_by,
     native_label,
-    quotient_label,
-    stated_unit,
+    quotient_sides,
+    quotient_words,
     unit_words,
 )
 from dfo_apis.datasets.serving.builds.price_basis import NativePrices, stored_amounts
 from dfo_apis.datasets.serving.builds.publisher_names import PublisherNames, with_publisher_names
-from dfo_apis.datasets.serving.builds.years_not_final import run_entry, stated_run
+from dfo_apis.datasets.serving.builds.years_not_final import (
+    run_entry,
+    stated_missing,
+    stated_run,
+)
 from dfo_apis.datasets.serving.reads.other_amounts import names_read
 from dfo_apis.datasets.serving.reads.persisted_responses import (
     ServeDeps,
@@ -119,7 +123,6 @@ from dfo_data_tools.description.records.steps import Unit
 from dfo_data_tools.description.text.blocks import Words, held_sources, shared_unit
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.release import current_release
-from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
 from dfo_data_tools.indexes.code_index.views.labels import family_label
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import declared_digest
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
@@ -134,10 +137,10 @@ from dfo_data_tools.materialise.frames.statistics import (
 )
 from dfo_data_tools.materialise.output.profile import OutputProfile
 from dfo_data_tools.materialise.output.projection import PriceBasis
-from dfo_data_tools.materialise.output.unit_cells import unit_key_text
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.reads.provenance_doc import (
     SourceCitation,
+    listed_names,
     read_source_citations,
 )
 from dfo_data_tools.materialise.run.dependencies import Dependencies
@@ -223,8 +226,7 @@ def read_entity_fields(
 ) -> EntityFields:
     """The graph fields (`label`, `iso3` and the rest `EnrichmentLookup` reads) of `refs`, in
     one batched read bounded by `deadline`, with the publisher's name of a series the graph
-    misnames (`with_publisher_names`), and the declared name of a composite source, which has no
-    node in the graph.
+    misnames (`with_publisher_names`), and the name a citation gives a source (`listed_names`).
 
     Raises:
         GraphReadError: the read failed, one past its byte cap included, so the build's attempt
@@ -237,12 +239,10 @@ def read_entity_fields(
         fields = with_publisher_names(enrichment.lookup(requested, deadline=deadline))
     except GraphCapExceededError as exc:
         raise GraphReadError(f"the label read of {len(requested)} refs: {exc}") from exc
-    declared = {
-        ref: DECLARED_COMPOSITES[ref].label for ref in requested if ref in DECLARED_COMPOSITES
-    }
+    cited = listed_names(requested, catalogue=current_catalogue())
     return {
         **fields,
-        **{ref: {**fields.get(ref, {}), "label": name} for ref, name in declared.items()},
+        **{ref: {**fields.get(ref, {}), "label": name} for ref, name in cited.items()},
     }
 
 
@@ -539,19 +539,22 @@ def unit_text(
     basis: NativeBasis | None,
 ) -> str | None:
     """A unit's label: a native unit node's as v1's long download names it (`native_label`), with
-    what the row's `basis` says of it, a quotient in the words of `quotient_label`, and any other
-    converted or composed unit its key text (`unit_key_text`)."""
+    what the row's `basis` says of it, a converted unit's in the same words, and a quotient in those
+    of `quotient_words`, else both its sides by name."""
     if unit is None or isinstance(unit, str):
         name = None if unit is None else fields.get(unit, {}).get("label")
         return native_label(unit, basis, name) or name or unit
     if isinstance(unit, Mapping):
         cell = unit_cell_from_json(unit)
         if isinstance(cell, ComposedUnit):
-            named = quotient_label(cell, basis, lambda ref: fields.get(ref, {}).get("label"))
-            return named or unit_key_text(cast("Mapping[str, object]", unit))
-        if stated_unit(cell, basis) is not None:
-            return native_label(cell, basis, None)
-        return f"{unit_key_text(cast('Mapping[str, object]', unit))}{divided_by(cell, basis)}"
+
+            def name_of(ref: str) -> str | None:
+                return fields.get(ref, {}).get("label")
+
+            return (
+                quotient_words(cell, basis, name_of) or quotient_sides(cell, basis, name_of)
+            ).label
+        return native_label(cell, basis, None)
     return None
 
 
@@ -713,12 +716,18 @@ def _year(period: str | None) -> int | None:
 
 
 def coverage_facts(
-    manifest: Manifest, *, series: int, judged: bool, span: tuple[str, str] | None
+    manifest: Manifest,
+    *,
+    series: int,
+    judged: bool,
+    span: tuple[str, str] | None,
+    left_out: LeftOut = NONE_LEFT_OUT,
 ) -> dict[str, object]:
     """The version's `coverage`. `places` counts the first role on no origin axis, so a
     flow's recipients and a subject's places, and is absent where the rows have no such role,
     as those of providers alone. `held_back` names each run of partial or projected years, served or
-    left out, and `held_back_runs` has the same runs. `gaps_known` says the catalogue judged the
+    left out, and `held_back_runs` has the same runs. After them `held_back` counts the series
+    `left_out` of a latest year. `gaps_known` says the catalogue judged the
     rows."""
     coverage = manifest.coverage
     places = next(
@@ -737,8 +746,12 @@ def coverage_facts(
         "series": series,
         "rows": coverage.rows,
     }
+    held = [stated_run(run) for run in runs]
+    if left_out.counted is not None:
+        held.append(stated_missing(**asdict(left_out.counted)))
+    if held:
+        facts["held_back"] = held
     if runs:
-        facts["held_back"] = [stated_run(run) for run in runs]
         facts["held_back_runs"] = [run_entry(run) for run in runs]
     facts["gaps_known"] = judged
     return facts
@@ -809,11 +822,11 @@ def trace_facts(
 
 
 def resolved_period_facts(
-    dependencies: Dependencies, *, fields: EntityFields
+    dependencies: Dependencies, *, fields: EntityFields, left_out: LeftOut = NONE_LEFT_OUT
 ) -> dict[str, object] | None:
-    """What a `latest` read resolved: the period it served, by the rule `latest`, and the
-    variables that served nothing. `None` for every other window, and when the variables
-    served no one period."""
+    """What a `latest` read resolved: the period it served, by the rule `latest`, the variables that
+    served nothing, and the series listed of those the others `left_out`. `None` for every other
+    window, and when the variables served no one period."""
     served = {
         stat_var: year.served_period or (str(year.served) if year.served is not None else None)
         for stat_var, year in dependencies.latest_years
@@ -821,13 +834,23 @@ def resolved_period_facts(
     periods = {period for period in served.values() if period is not None}
     if len(periods) != 1:
         return None
+    unserved = [
+        stat_var.removeprefix(_STAT_VAR_PREFIX)
+        for stat_var, period in served.items()
+        if period is None
+    ]
     return {
         "period": periods.pop(),
         "rule": "latest",
         "left_out": [
-            {"label": _label(fields, stat_var.removeprefix(_STAT_VAR_PREFIX))}
-            for stat_var, period in served.items()
-            if period is None
+            *({"label": _label(fields, variable)} for variable in unserved),
+            *(
+                {
+                    "label": ", ".join(_label(fields, ref) for ref in series.refs),
+                    "last_year": series.last_year,
+                }
+                for series in left_out.listed
+            ),
         ],
     }
 
@@ -1011,6 +1034,7 @@ def version_facts(
     members_left_out: Mapping[str, Sequence[str]] = MappingProxyType({}),
     continuing: Sequence[ContinuedSeries] = (),
     party_totals_left_out: Sequence[str] | None = None,
+    left_out: LeftOut = NONE_LEFT_OUT,
 ) -> dict[str, object]:
     """The facts a base version stores (`stored_facts`): every member route 10 serves but `id`,
     `dataset`, `built_at` and `trace`, which route 10 renders from the version row.
@@ -1030,7 +1054,9 @@ def version_facts(
         warnings = warning_facts(
             manifest, countries_fallback=described.countries_fallback, fields=fields
         )
-    coverage = coverage_facts(manifest, series=series_count, judged=described.judged, span=span)
+    coverage = coverage_facts(
+        manifest, series=series_count, judged=described.judged, span=span, left_out=left_out
+    )
     unit = unit_facts(statistics, fields=fields, price_basis=prices.named_basis())
     citation = citation_facts(manifest)
     words = sentence_words(

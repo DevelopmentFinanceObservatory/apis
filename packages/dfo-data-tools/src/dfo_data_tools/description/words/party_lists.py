@@ -25,6 +25,7 @@ from dfo_data_tools.platform.vocabulary.roles import (
     RoleNoun,
     members_phrase,
     residual_members_text,
+    unnamed_text,
 )
 
 if TYPE_CHECKING:
@@ -61,11 +62,12 @@ def party_list(
     axis: RoleAxis | None,
     index: CodeIndex,
     datasets: Collection[str] = (),
+    count_unnamed: bool = False,
 ) -> PartyList | None:
     """The words for `refs`, the members of a role on the flow `axis` (`None` for places), each
     named by `name` and counted by `noun`. `datasets` are the sources whose residual members count
-    as such, every one where none is given. `None` where a member that the text names has no
-    name."""
+    as such, every one where none is given. The members that the text names and that have no name
+    are counted where `count_unnamed`, else the answer is `None`."""
     parties, residuals = _split(refs, axis=axis, index=index, datasets=datasets)
     found = None if len(parties) <= MAX_NAMED else _named_group(frozenset(parties))
     pieces: list[str] = []
@@ -80,10 +82,12 @@ def party_list(
         named = parties
     else:
         named, unnamed = parties[:MAX_NAMED], parties[MAX_NAMED:]
-    labels = [name(ref) for ref in named]
-    if any(label is None for label in labels):
-        return None
-    pieces += sorted(label for label in labels if label is not None)
+    labels = sorted(label for ref in named if (label := name(ref)) is not None)
+    pieces += labels
+    if nameless := len(named) - len(labels):
+        if not count_unnamed:
+            return None
+        pieces.append(unnamed_text(nameless, noun))
     if unnamed:
         pieces.append(f"{len(unnamed)} other {noun.plural}")
     if residuals and axis is not None:

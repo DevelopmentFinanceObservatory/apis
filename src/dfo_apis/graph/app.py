@@ -808,11 +808,13 @@ def graph_surface(
                 # `GET /internal/refresh` stays open for this task, so the build has CPU. On a
                 # service with no probe and no traffic the build can run past its deadline,
                 # and the first request then builds again.
-                with bound_catalogue(catalogue.snapshot()), bound_served_release(release):
-                    warming = asyncio.create_task(
-                        _warm(deps, timeout_s=SCHEMA_FLIGHT_TIMEOUT_SECONDS),
-                        name="graph-schema-warm",
-                    )
+                # The task binds the release itself: it would keep one bound around it, in the
+                # context it copies, until the app stops.
+                async def warm() -> None:
+                    with bound_catalogue(catalogue.snapshot()), bound_served_release(release):
+                        await _warm(deps, timeout_s=SCHEMA_FLIGHT_TIMEOUT_SECONDS)
+
+                warming = asyncio.create_task(warm(), name="graph-schema-warm")
                 STARTUP_BUILD_SLOT.set(_app, warming)
             yield
         finally:

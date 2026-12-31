@@ -515,10 +515,22 @@ def create_app(*, with_doors: bool = True, task_client: TaskClient | None = None
         v2: FastAPI | None = None
         v2_reads: tuple[str, ...] = ()
         v2_headers: tuple[str, ...] = ()
+        cors_methods = ("GET", "POST", "OPTIONS")
+        cors_headers = ("Content-Type", CLIENT_HEADER)
+        # Owner reads still need a visitor token while writes are frozen.
+        read_headers = ("Authorization",) if "components" in groups else ()
+        if component_writes:
+            cors_methods = (*cors_methods, "PATCH", "DELETE")
+            cors_headers = (*cors_headers, "Authorization")
         if groups:
             from dfo_apis.datasets.admission.principals import Principals
             from dfo_apis.v2.limits.ledger import RATE_LIMIT_HEADERS
-            from dfo_apis.v2.mount import RouteGroup, build_v2_app, public_read_paths
+            from dfo_apis.v2.mount import (
+                RouteGroup,
+                build_v2_app,
+                public_read_paths,
+                request_headers,
+            )
 
             # The datasets and jobs groups read the Datasets surface's `Deps`, the search group
             # Search's `SearchDeps`, and every `Origin` check reads the `DFO_CORS_ORIGINS`
@@ -537,13 +549,11 @@ def create_app(*, with_doors: bool = True, task_client: TaskClient | None = None
             )
             # The platform's CORS layer runs outside `/v2`: every `/v2` read, the service and
             # OpenAPI documents included, allows any origin, and browser scripts read the
-            # `/v2` rate headers.
-            v2_reads, v2_headers = public_read_paths(v2), RATE_LIMIT_HEADERS
-        cors_methods = ("GET", "POST", "OPTIONS")
-        cors_headers = ("Content-Type", CLIENT_HEADER)
+            # `/v2` rate headers and the wait a refusal states.
+            v2_reads, v2_headers = public_read_paths(v2), (*RATE_LIMIT_HEADERS, "Retry-After")
+            read_headers = (*read_headers, *request_headers(v2, methods=("GET",)))
+            cors_headers = (*cors_headers, *request_headers(v2, methods=cors_methods))
         if component_writes:
-            cors_methods = (*cors_methods, "PATCH", "DELETE")
-            cors_headers = (*cors_headers, "Authorization", "If-Match", "Idempotency-Key")
             v2_headers = (*v2_headers, "ETag", "Location")
         app = platform_create_app(
             deployed_surfaces(
@@ -561,8 +571,7 @@ def create_app(*, with_doors: bool = True, task_client: TaskClient | None = None
             cors_headers=cors_headers,
             cors_expose_headers=(*CORS_EXPOSE_HEADERS, *v2_headers),
             public_paths=v2_reads,
-            # Owner reads still need a visitor token while writes are frozen.
-            public_read_headers=("Authorization",) if "components" in groups else (),
+            public_read_headers=read_headers,
             title="DFO APIs",
             version="1.0",
         )

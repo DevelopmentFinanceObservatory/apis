@@ -3,7 +3,6 @@ another word, and the pairs of words other names hold."""
 
 from __future__ import annotations
 
-import functools
 from collections.abc import Mapping
 from itertools import pairwise
 
@@ -11,11 +10,12 @@ from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
 from dfo_apis.search.scope.axes.sector import SECTOR_PROPERTIES
 from dfo_data_tools.indexes.code_index.model.five_tuples import fold_word
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import per_index
 from dfo_data_tools.indexes.code_index.model.types import CodeRow
 from dfo_data_tools.indexes.code_index.tokens import words_of
 
 
-@functools.lru_cache(maxsize=4)
+@per_index
 def code_name_words(index: CodeIndex) -> Mapping[str, tuple[str, ...]]:
     """The folded words of each label and synonym of the codes of `index`, in order. Each text
     is split once, however many codes it names."""
@@ -28,7 +28,7 @@ def names_of(row: CodeRow) -> tuple[str, ...]:
     return (row.label, *row.synonyms)
 
 
-@functools.lru_cache(maxsize=4)
+@per_index
 def purpose_only_words(index: CodeIndex) -> frozenset[str]:
     """The folded words that the names of purpose codes hold and no name of another code
     system does: "secondary", and neither "bilateral" nor "development"."""
@@ -41,7 +41,7 @@ def purpose_only_words(index: CodeIndex) -> frozenset[str]:
     return frozenset(purposes - others - {fold_word(word) for word in FUNCTION_WORDS})
 
 
-@functools.lru_cache(maxsize=4)
+@per_index
 def other_name_pairs(index: CodeIndex) -> frozenset[tuple[str, str]]:
     """Each two adjacent folded words in a name of a code that is no purpose, neither of them a
     function word: "multilateral organisations", "budget support"."""
@@ -57,7 +57,7 @@ def other_name_pairs(index: CodeIndex) -> frozenset[tuple[str, str]]:
     )
 
 
-@functools.lru_cache(maxsize=4)
+@per_index
 def following_words(index: CodeIndex) -> frozenset[str]:
     """The folded words that the names of purpose codes hold only after another word that says
     which: "resource" in "mineral resources" and "water resources". "Reconstruction" opens a

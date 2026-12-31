@@ -260,6 +260,21 @@ def test_a_kept_part_serves_an_ask_for_no_more_than_it_has(
     assert (found is part) == serves
 
 
+def test_a_part_kept_in_one_year_does_not_serve_the_next(monkeypatch: pytest.MonkeyPatch) -> None:
+    stored = cast(Any, SimpleNamespace(spec_id="ds1", identity_digest="d1"))
+    part = cast(Any, SimpleNamespace(cut=False, coverage=True, answer=True))
+    parts = described.DescribedParts()
+    stamp = FakeGeneration(token="t").stamp().key
+    found = []
+    monkeypatch.setattr(described, "current_year", lambda: 2026)
+    parts.keep(stamp, stored, part, release="r")
+    for year in (2026, 2027):
+        monkeypatch.setattr(described, "current_year", lambda year=year: year)
+        found.append(parts.lookup(stamp, stored, release="r", coverage=True))
+
+    assert found == [part, None]
+
+
 @pytest.mark.parametrize("fell_back", [False, True])
 def test_a_part_that_lost_a_member_to_a_fallback_is_partial_and_not_kept(
     monkeypatch: pytest.MonkeyPatch, fell_back: bool

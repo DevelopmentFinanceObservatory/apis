@@ -170,7 +170,14 @@ class _Files:
         return (self.pinned if tier is StorageTier.pinned else self.objects).root
 
     def signed_url(
-        self, tier: StorageTier, object_name: str, *, sha256: str, content_type: str, filename: str
+        self,
+        tier: StorageTier,
+        object_name: str,
+        *,
+        sha256: str,
+        content_type: str,
+        filename: str,
+        method: str = "GET",
     ) -> str:
         if not (self._root(tier) / object_name).exists():
             raise ObjectMissing(bucket=tier.value, object_name=object_name)
@@ -561,7 +568,12 @@ def test_a_composite_answer_and_a_version_state_the_same_held_back_runs(
     keys = ("kind", "served", "source", "start_year", "end_year")
     assert [{key: run[key] for key in keys} for run in recorded] == expected
     stated = part["coverage"].get("held_back_runs", [])
-    assert built["coverage"].get("held_back_runs", []) == stated
+    of_version = built["coverage"].get("held_back_runs", [])
+    # Only a build reads the amounts that a share is of.
+    assert [run.pop("reported_share") for run in of_version] == [
+        {"basis": "value", "share": 1.0, "against": 2024} for _ in expected
+    ]
+    assert of_version == stated
     assert stated == [
         {
             "partial": run["kind"] == "partial",
@@ -569,6 +581,7 @@ def test_a_composite_answer_and_a_version_state_the_same_held_back_runs(
             "source": run["source"],
             "start_year": run["start_year"],
             "end_year": run["end_year"],
+            "source_name": run["source_name"],
         }
         for run in recorded
     ]
@@ -3250,12 +3263,26 @@ def test_a_bundle_of_a_source_on_the_deny_list_answers_403(store, tmp_path, monk
     )
 
 
+def test_a_link_checker_reaches_a_cited_version_with_head(store, tmp_path):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    for path in (f"/v/{cv}", f"/v/{cv}/data"):
+        cited = rig.client.head(path, follow_redirects=False)
+        assert (cited.status_code, cited.content) == (303, b"")
+        assert rig.client.head(cited.headers["location"], follow_redirects=False).status_code in {
+            200,
+            302,
+            303,
+            307,
+        }
+
+
 def test_a_post_to_the_data_link_is_not_allowed(store, tmp_path):
     rig = _rig(store, tmp_path)
     cv = _built(rig)["id"]
     response = rig.client.post(f"/v2/datasets/{rig.dataset}/versions/{cv}/data")
     assert response.status_code == 405
-    assert response.headers["allow"] == "GET"
+    assert response.headers["allow"] == "GET, HEAD"
     assert response.json()["code"] == "method_not_allowed"
 
 

@@ -25,7 +25,7 @@ from dfo_analysis_engine.definition.periods import (
 from dfo_analysis_engine.definition.values import Values
 from dfo_data_tools.description.text.citation import join_names
 from dfo_data_tools.description.text.steps_text import NAMED_LEFT_OUT
-from dfo_data_tools.platform.vocabulary.roles import RoleNoun
+from dfo_data_tools.platform.vocabulary.roles import RoleNoun, named
 
 _NAMED_IN_TEXT = 3
 """The most members of a filter that the text of the step names (`steps_text`)."""
@@ -63,10 +63,10 @@ _LEVELS = {
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class StepNames:
-    """What a sentence calls the things in a definition: a node by `name`, and a member of a column
-    by its noun in `nouns`, by the word that the definition names the column by."""
+    """What a sentence calls the things in a definition: a node by its `label`, and a member of a
+    column by its noun in `nouns`, by the word that the definition names the column by."""
 
-    name: Callable[[str], str]
+    label: Callable[[str], str | None]
     nouns: Mapping[str, RoleNoun | None]
 
     def one(self, column: str) -> str:
@@ -79,7 +79,7 @@ class StepNames:
         return noun.plural if noun else f"values of {self.one(column)}"
 
     def listed(self, refs: Iterable[str]) -> str:
-        return join_names([self.name(ref) for ref in refs])
+        return join_names(named(self.label, refs, noun=None))
 
 
 def bound_words(bound: object) -> str:

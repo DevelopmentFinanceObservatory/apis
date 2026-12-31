@@ -103,6 +103,7 @@ def _mounted_app(monkeypatch, *, with_doors: bool, admission: str):
         },
     )
     reads: list[str] = []
+    counted: list[str] = []
     fail_file = set()
 
     def read_rows(tier, name, size):
@@ -115,7 +116,7 @@ def _mounted_app(monkeypatch, *, with_doors: bool, admission: str):
         reads.append(name)
         if name in fail_file:
             raise ObjectMissing(bucket="test", object_name=name)
-        return "https://bucket.invalid/csv"
+        return f"https://bucket.invalid/csv{'' if options['method'] == 'GET' else '?head'}"
 
     def resolve_version(tx, *, dataset_id, version_id):
         if version_id == _ALIAS:
@@ -137,7 +138,7 @@ def _mounted_app(monkeypatch, *, with_doors: bool, admission: str):
                 store=SimpleNamespace(transaction=lambda **_: nullcontext()),
                 files=SimpleNamespace(open=read_rows, signed_url=signed_url),
                 caller_of=lambda _: "test",
-                admission=SimpleNamespace(count_file=lambda _: None),
+                admission=SimpleNamespace(count_file=counted.append),
                 page_reads=PageReads(),
                 request_scope=nullcontext,
                 principals=Principals(
@@ -169,13 +170,15 @@ def _mounted_app(monkeypatch, *, with_doors: bool, admission: str):
     monkeypatch.setattr(datasets, "later_files", lambda tx, version: {})
     monkeypatch.setattr(datasets, "read_traces", lambda tx, version: {})
     monkeypatch.setattr(datasets, "_frame_view", lambda runtime, version, **_: {})
-    return entrypoint.create_app(with_doors=with_doors), reads, fail_file
+    return entrypoint.create_app(with_doors=with_doors), reads, fail_file, counted
 
 
 @pytest.mark.parametrize("with_doors", (True, False), ids=("combined", "v2-only"))
 @pytest.mark.parametrize("admission", ("modules", "classes"))
 def test_public_delivery_counts_and_caller(monkeypatch, caplog, with_doors, admission):
-    app, reads, fail_file = _mounted_app(monkeypatch, with_doors=with_doors, admission=admission)
+    app, reads, fail_file, counted = _mounted_app(
+        monkeypatch, with_doors=with_doors, admission=admission
+    )
     caplog.set_level("INFO", logger=logger.name)
     definition = f"/v2/datasets/{_DATASET}"
     version = f"{definition}/versions/{_CV}"
@@ -193,6 +196,10 @@ def test_public_delivery_counts_and_caller(monkeypatch, caplog, with_doors, admi
         assert (
             answer.status_code == 302 and answer.headers["location"] == "https://bucket.invalid/csv"
         )
+        for path in (definition, version, rows):
+            assert client.head(path, headers=_HEADERS).status_code == 200
+        # Storage refuses a link signed for the other method.
+        assert client.head(file, headers=_HEADERS).headers["location"].endswith("csv?head")
         assert client.get(f"{definition}/versions/{_ALIAS}/data").status_code == 308
         assert client.get(f"{definition}/versions/{_WITHDRAWN}").status_code == 410
         assert client.get(rows + "&page_token=not-issued").status_code == 400
@@ -242,4 +249,5 @@ def test_public_delivery_counts_and_caller(monkeypatch, caplog, with_doors, admi
     assert deliveries[-1]["admission"] == "background"
     assert all(entry["trace_id"] for entry in deliveries)
     assert len({entry["trace_id"] for entry in deliveries}) == len(deliveries)
-    assert reads == ["parquet", "parquet", "csv", "csv"]
+    assert reads == ["parquet", "parquet", "csv", "parquet", "csv", "csv"]
+    assert counted == ["test"]

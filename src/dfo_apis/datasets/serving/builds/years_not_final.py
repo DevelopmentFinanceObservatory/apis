@@ -26,9 +26,18 @@ _KINDS = {"partial": "partial_years", "projected": "projected_years"}
 
 def stated_run(run: Mapping[str, Any]) -> str:
     """A `held_back` run in the words of the contract: "2026 to 2033 (projected, served)"."""
-    first, last = run["start_year"], run["end_year"]
-    span = str(first) if first == last else f"{first} to {last}"
+    span = _span(run["start_year"], run["end_year"])
     return f"{span} ({run['kind']}{', served' if run.get('served') else ''})"
+
+
+def stated_missing(*, series: int, start_year: int, end_year: int) -> str:
+    """The series a latest year leaves out in the words of the contract: "1992 to 2023 (latest year
+    of 675 series)"."""
+    return f"{_span(start_year, end_year)} (latest year of {series} series)"
+
+
+def _span(first: object, last: object) -> str:
+    return str(first) if first == last else f"{first} to {last}"
 
 
 def run_entry(run: Mapping[str, Any]) -> dict[str, Any]:
@@ -39,6 +48,7 @@ def run_entry(run: Mapping[str, Any]) -> dict[str, Any]:
         "partial": run["kind"] == "partial",
         "served": run["served"],
         "source": run["source"],
+        **{name: run[name] for name in ("source_name", "reported_share") if run.get(name)},
     }
 
 
@@ -129,6 +139,7 @@ __all__ = [
     "of_years",
     "projected_prices_caution",
     "run_entry",
+    "stated_missing",
     "stated_run",
     "year_words",
 ]

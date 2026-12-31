@@ -57,10 +57,11 @@ def test_resolve_by_arc_keys_every_requested_name_even_when_response_omits_one()
     assert result == {"Ghost": []}
 
 
-def test_resolve_by_arc_empty_names_makes_no_call():
+def test_resolve_by_arc_without_a_name_to_look_up_makes_no_call():
     def handler(request: httpx.Request) -> httpx.Response:
         raise AssertionError("resolve_by_arc must not call the transport for empty names")
 
     reader = GraphClient(base_url="https://x", transport=httpx.MockTransport(handler))
 
     assert reader.resolve_by_arc([], arc="<-description->dcid") == {}
+    assert reader.resolve_by_arc(["*"], arc="<-description->dcid") == {"*": []}

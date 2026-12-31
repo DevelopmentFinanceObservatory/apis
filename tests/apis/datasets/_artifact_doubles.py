@@ -102,6 +102,7 @@ class FakeArtifactStore:
         ttl: timedelta,
         response_type: str,
         response_disposition: str,
+        method: str = "GET",
     ) -> str:
         key = (digest, tier.value)
         if key not in self._objects:

@@ -19,7 +19,7 @@ totals out of its frame after materialisation (`build.leave_party_totals_out`).
 
 A version 2 definition the translation cannot express refuses with `DefinitionNotBuildable`:
 one whose registry form is its public document (`registry_projection` keeps `inputs`, `steps`,
-an open role beyond provider and recipient, or a null provenance facet public), and one whose
+a role beyond provider and recipient, or a null provenance facet public), and one whose
 family the working taxonomy does not state. After member resolution, `scope_to_family` refuses
 a build whose members the build core elected from a dataset its definition plan does not admit.
 The admitted datasets are the family's datasets and the component datasets of a declared composite the definition pins.
@@ -72,8 +72,8 @@ def legacy_build_definition(stored: StoredDefinition) -> StoredDefinition:
     shape = identity.get("shape")
     if not isinstance(shape, Mapping) or "kind" not in shape:
         raise DefinitionNotBuildable(
-            f"Dataset {stored.spec_id} uses inputs and steps, an open role other than provider "
-            "and recipient, or a null provenance, which versions cannot build yet."
+            f"Dataset {stored.spec_id} uses inputs and steps, a role other than provider and "
+            "recipient, or a null provenance, which versions cannot build yet."
         )
     query = _plan(stored).query
     return replace(stored, identity=query)

@@ -7,6 +7,8 @@ import json
 import zipfile
 from collections.abc import Mapping
 from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
 
 import frictionless
 import openpyxl
@@ -36,6 +38,7 @@ from dfo_data_tools.materialise.download.bundle_columns import (
     column_docs,
     summary_line,
 )
+from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 
 
 def test_an_xlsx_strips_a_header_and_a_cell_a_workbook_cannot_hold():
@@ -136,7 +139,7 @@ def test_a_codebook_documents_the_frame_as_a_scan_of_its_rows_does():
     for _ in direct.observe((frame,)):
         pass
 
-    stored = read_codebook(codebook(iter((frame,)), fields))
+    stored = read_codebook(codebook(iter((frame,)), CsvEnrichment(fields=fields, code_index=None)))
 
     assert column_docs(stored.scan, code_system_names={}) == column_docs(
         direct, code_system_names={}
@@ -193,6 +196,53 @@ def _row(stat_var: str, provider: str, **cells: object) -> dict[str, object]:
     }
 
 
+def _bundle(stored: Mapping[FileFormat, bytes], folder: Path) -> dict[str, Any]:
+    """Unpacks the bundle of `stored` into `folder`, checks it with frictionless as its README
+    recommends, and returns its data package."""
+    at = datetime(2026, 12, 31, tzinfo=UTC)
+    version = Version(
+        version_id="cv_" + "c" * 32,
+        dataset_id="spec_" + "d" * 32,
+        built_at=at,
+        read_at=at,
+        release="r1",
+        release_read_at=at,
+        facts={},
+        files={
+            name: RecordedFile(
+                object_name=name, bytes=len(data), sha256=hashlib.sha256(data).hexdigest()
+            )
+            for name, data in stored.items()
+        },
+    )
+    sink = io.BytesIO()
+
+    write_bundle(
+        version,
+        files=_Files(stored),
+        inputs=BundleInputs(
+            definition=StoredDefinition(
+                spec_id=version.dataset_id,
+                schema_version=1,
+                identity={},
+                identity_bytes=b"{}",
+                identity_digest="0" * 64,
+            ),
+            site_url="https://site.test",
+            data_built_at=None,
+            recorded_sources=(),
+        ),
+        sink=sink,
+    )
+
+    with zipfile.ZipFile(sink) as bundle:
+        bundle.extractall(folder)
+    package = json.loads((folder / "datapackage.json").read_text())
+    report = frictionless.validate(str(folder / "datapackage.json"))
+    assert report.valid, report.flatten(["type", "note"])
+    return package
+
+
 _CODED = {"stat_var", "financingProvider", "financingRecipient", "provenance"}
 
 
@@ -233,51 +283,101 @@ def test_every_relation_a_bundle_declares_joins_the_csv_in_it(tmp_path, rows, co
         enrichment=CsvEnrichment(fields=fields, code_index=None),
         formats=("parquet", "csv", "codes"),
     )
-    at = datetime(2026, 12, 31, tzinfo=UTC)
-    version = Version(
-        version_id="cv_" + "c" * 32,
-        dataset_id="spec_" + "d" * 32,
-        built_at=at,
-        read_at=at,
-        release="r1",
-        release_read_at=at,
-        facts={},
-        files={
-            name: RecordedFile(
-                object_name=name, bytes=len(data), sha256=hashlib.sha256(data).hexdigest()
-            )
-            for name, data in stored.items()
-        },
-    )
-    sink = io.BytesIO()
-
-    write_bundle(
-        version,
-        files=_Files(stored),
-        inputs=BundleInputs(
-            definition=StoredDefinition(
-                spec_id=version.dataset_id,
-                schema_version=1,
-                identity={},
-                identity_bytes=b"{}",
-                identity_digest="0" * 64,
-            ),
-            site_url="https://site.test",
-            data_built_at=None,
-            recorded_sources=(),
-        ),
-        sink=sink,
-    )
-
-    with zipfile.ZipFile(sink) as bundle:
-        bundle.extractall(tmp_path)
-    package = json.loads((tmp_path / "datapackage.json").read_text())
+    package = _bundle(stored, tmp_path)
     [data] = [entry for entry in package["resources"] if entry["name"] != "codes"]
     assert {key["fields"][0] for key in data["schema"]["foreignKeys"]} == coded
-    report = frictionless.validate(str(tmp_path / "datapackage.json"))
-    assert report.valid, report.flatten(["type", "note"])
     codes = list(csv.DictReader(io.StringIO((tmp_path / "data/codes.csv").read_text())))
     labels = {entry["code"]: entry["label"] for entry in codes}
     assert list(labels) == sorted(labels)
     assert labels["Aid_Health"] == "Aid for health"
     assert labels.get("Aid_Unnamed", "Aid_Unnamed") == "Aid_Unnamed"
+
+
+_CRS_VARIABLE = (
+    "dcid:Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_"
+    "CRSCooperationModalityA01_CRSPurposeCode11330_Nominal"
+)
+
+
+def _broken_down() -> dict[FileFormat, bytes]:
+    euros = {"currency": "EUR", "prices": "constant", "base_year": 2020}
+    frame = Frame.build(
+        role_keys=["financingProvider", "financingRecipient"],
+        rows=[_row(_CRS_VARIABLE, "country/FRA", unit=euros)],
+    )
+    return encode_version_files(
+        lambda: iter((frame,)),
+        enrichment=CsvEnrichment(fields={}, code_index=load_index(INDEX_FIXTURE)),
+        formats=("parquet", "data", "csv", "codes"),
+    )
+
+
+def test_a_bundle_gives_the_meaning_of_every_column_and_names_every_file(tmp_path):
+    stored = _broken_down()
+
+    package = _bundle(stored, tmp_path)
+
+    header = next(csv.reader(io.StringIO(stored["csv"].decode())))
+    [data] = [entry for entry in package["resources"] if entry["name"] != "codes"]
+    fields = {field["name"]: field for field in data["schema"]["fields"]}
+    assert list(fields) == header
+    readme = (tmp_path / "README.md").read_text()
+    for name, field in fields.items():
+        assert field["title"] and field["description"], name
+        assert f"| `{name}` |" in readme
+    [row] = csv.DictReader(io.StringIO(stored["csv"].decode()))
+    marked = {
+        name
+        for name in header
+        if any(
+            "Empty in this file" in line
+            for line in readme.splitlines()
+            if line.startswith(f"| `{name}` |")
+        )
+    }
+    assert marked == {name for name in header if not row[name]} >= {"measurementMethod_label"}
+    assert "sector" in fields["crsPurpose"]["description"]
+    for path in tmp_path.rglob("*"):
+        if path.is_file() and path.name != "README.md":
+            assert f"`{path.relative_to(tmp_path)}`" in readme
+    codes = {row["code"] for row in csv.DictReader((tmp_path / "data/codes.csv").open())}
+    assert {"CRSPurposeCode11330", "CRSTypeOfFlow10", "CurrencyEUR"} <= codes
+
+
+def test_a_workbook_has_the_columns_of_the_named_parquet():
+    stored = _broken_down()
+    sink = io.BytesIO()
+
+    write_xlsx(stored["data"], facts={}, sink=sink)
+
+    sheet = openpyxl.load_workbook(io.BytesIO(sink.getvalue()))["data"]
+    header, row = [[cell.value for cell in line] for line in sheet.iter_rows()]
+    cells = dict(zip(header, row, strict=True))
+    assert (cells["crsPurpose"], cells["unit"]) == ("CRSPurposeCode11330", "CurrencyEUR")
+    assert (cells["currency"], cells["price_basis"], cells["base_year"]) == (
+        "EUR",
+        "constant",
+        2020,
+    )
+
+
+def test_the_table_schema_of_a_csv_stored_with_the_canonical_name_of_a_column_of_codes():
+    frame = Frame.build(
+        role_keys=["stat_var_crsPurpose"],
+        rows=[
+            {
+                "stat_var": "dcid:Derived",
+                "stat_var_crsPurpose": "CRSPurposeCode11330",
+                "time_period": "2020",
+                "value": 1.0,
+            }
+        ],
+    )
+    stored = encode_version_files(
+        lambda: iter((frame,)), enrichment=NO_ENRICHMENT, formats=("parquet",)
+    )
+    header = [*frame.columns, "stat_var_label", "stat_var_crsPurpose_label"]
+
+    schema = csv_table_schema(io.BytesIO(stored["parquet"]), header)
+
+    assert [field["name"] for field in schema["fields"]] == header

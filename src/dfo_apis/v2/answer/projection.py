@@ -29,7 +29,12 @@ from urllib.parse import quote
 from dfo_spec_kit.identity import IdentityError
 
 from dfo_apis import contract
-from dfo_apis.datasets.serving.builds.years_not_final import run_entry, stated_run
+from dfo_apis.datasets.serving.builds.group_members import MEMBERS_LEFT_OUT, left_out_text
+from dfo_apis.datasets.serving.builds.years_not_final import (
+    run_entry,
+    stated_missing,
+    stated_run,
+)
 from dfo_apis.search.models.parts.warning_codes import (
     EXCHANGE_RATE_CURRENCY_UNSETTLED,
     EXCHANGE_RATE_DIRECTION,
@@ -48,7 +53,8 @@ from dfo_apis.search.models.terms.grammar import SentenceToken
 from dfo_apis.search.models.terms.vocab import SCOPE_AXES, WITHHELD_REASONS
 from dfo_apis.search.render.parts.departures import with_edit_way_back
 from dfo_apis.search.render.parts.envelope import part_sentence_plan
-from dfo_apis.search.render.phrases.labels import join_labels
+from dfo_apis.search.render.phrases.labels import humanize_ref, join_labels
+from dfo_apis.search.render.phrases.what import breakdown_phrase
 from dfo_apis.search.retrieval.units.conversion import nearest_base_years, settled_base_year
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.definition import ENGINE_ROLES, ROLES
@@ -66,6 +72,7 @@ from dfo_apis.v2.answer.candidates import (
 from dfo_apis.v2.answer.named import dataset_ref, named_dataset
 from dfo_apis.v2.codes import DEFINITION_POST
 from dfo_apis.v2.naming import Named
+from dfo_apis.v2.scope_names import public_axis, public_option, public_params
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
 from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
 from dfo_data_tools.platform.vocabulary.whole_sets import whole_set
@@ -99,7 +106,7 @@ _AXIS_KIND = {
     "method": "method",
 }
 _ROLE_KIND = {"origin": "provider", "destination": "recipient"}
-_GROUP_WARNINGS = ("members_left_out", "group_total_differs")
+_GROUP_WARNINGS = (MEMBERS_LEFT_OUT, "group_total_differs")
 _FACET_AXES = {"source": "provenance", "unit": "unit", "method": "measurementMethod"}
 """Each facet token's kind and the engine's facet axis that holds its node."""
 
@@ -1063,10 +1070,12 @@ def _distinct(names: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def _component_warnings(res: Mapping[str, Any]) -> list[dict]:
     """`sums_components` and `splices_components` for a reading whose values sum or splice
-    components. The engine does not say which components."""
-    stat_vars = res.get("stat_vars") or {}
+    components. The engine does not say which components, and a sum of one is no sum."""
+    stat_vars = dict(res.get("stat_vars") or {})
+    if stat_vars.get("sums_one_component"):
+        stat_vars.pop("sums_components", None)
     return [
-        {"code": code, "severity": contract.warning_severity(code)}
+        _stated_warning(code, detail=_DETAILS[code])
         for code in ("sums_components", "splices_components")
         if stat_vars.get(code)
     ]
@@ -1189,12 +1198,15 @@ def _dropped_departures(res: Mapping[str, Any]) -> list[dict]:
         labels = {o.get("option_id"): o.get("label") for o in choice.get("options") or []}
 
         def option(option_id: str, labels: Mapping[str, Any] = labels) -> dict[str, Any]:
-            return _compact({"id": option_id, "label": labels.get(option_id)})
+            return _compact({"id": public_option(option_id), "label": labels.get(option_id)})
 
         active = choice.get("active")
         out.append(
             _compact(
-                {"code": item.get("code") or "carried_choice_not_applied", "about": f"{axis}:"}
+                {
+                    "code": item.get("code") or "carried_choice_not_applied",
+                    "about": f"{public_axis(axis)}:",
+                }
                 | {"asked": option(option_id), "served": option(active) if active else None}
             )
         )
@@ -1316,8 +1328,7 @@ def _coverage(res: Mapping[str, Any]) -> dict | None:
     runs = cov.get("held_back") or []
     held = [stated_run(run) for run in runs]
     if missing := head.get("missing_year"):
-        span = _span(missing["start_year"], missing["end_year"])
-        held.append(f"{span} (latest year of {missing['series']} series)")
+        held.append(stated_missing(**missing))
     years = res.get("years_with_data") or {}
     return _compact(
         {
@@ -1512,7 +1523,7 @@ def _candidates(out: dict[str, Any], p: Mapping[str, Any], *, alone: bool) -> bo
             if w.get("spec_id") == dataset_id and served_warnings.served(w.get("code"))
         ]
         _put(candidate, "warnings", warnings + _loose_match(res))
-        readings.append(Reading(candidate=candidate, marks=_marks(res), unsettled=_unsettled(res)))
+        readings.append(_reading(candidate, res))
     return _put_candidates(out, readings, alone=alone, total=_currencies_fitting(p))
 
 
@@ -1550,9 +1561,7 @@ def _name_candidates(out: dict[str, Any], readings: PartReadings, *, alone: bool
             [_assumption(a, dataset_id, base) for a in d.get("assumptions") or []],
         )
         _put(candidate, "warnings", _warnings(d.get("warnings"), dataset_id) + _loose_match(res))
-        out_readings.append(
-            Reading(candidate=candidate, marks=_marks(res), unsettled=_unsettled(res))
-        )
+        out_readings.append(_reading(candidate, res))
     return _put_candidates(out, out_readings, alone=alone, total=readings.total)
 
 
@@ -1581,9 +1590,17 @@ def _put_candidates(
     return any(c["dataset"]["id"] in unsettled for c in out["candidates"])
 
 
+def _reading(candidate: dict[str, Any], res: Mapping[str, Any]) -> Reading:
+    heading = "".join(
+        token["text"] for token in res.get("sentence_plan") or [] if token["segment"] == "heading"
+    )
+    return Reading(candidate, marks=_marks(res), unsettled=_unsettled(res), heading=heading)
+
+
 def _marks(res: Mapping[str, Any]) -> tuple[Mark, ...]:
     """What tells one reading's sentence apart from another's: its entities, qualified by
-    their kind, then the values that define its measure, qualified by their label."""
+    their kind, the values that define its measure, what it is broken down by, and the graph
+    names of its measure, unit and method."""
     marks = [
         Mark(text=e.get("label") or "", node=e["ref"], qualifier=_kind(e.get("entity_type")))
         for e in res.get("entities") or []
@@ -1595,12 +1612,44 @@ def _marks(res: Mapping[str, Any]) -> tuple[Mark, ...]:
         if ref:
             label = (value.get("value") or {}).get("label")
             marks.append(Mark(text=measure, node=ref, qualifier=label))
+    axes = {}
     for slot in res.get("slots") or []:
-        ref = ((slot.get("binding") or {}).get("value") or {}).get("ref")
-        if isinstance(ref, str):
-            label = (slot.get("key") or {}).get("label")
-            marks.append(Mark(text=measure, node=ref, qualifier=label))
+        key = slot.get("key") or {}
+        if key.get("axis") != "how":
+            continue
+        axis = axes[_ref(key.get("property"))] = key.get("label") or ""
+        bound = ((slot.get("binding") or {}).get("value") or {}).get("ref") or {}
+        if ref := bound.get("ref"):
+            value = humanize_ref(ref, bound.get("label"))
+            marks.append(Mark(text=measure, node=ref, qualifier=f"{axis}: {value}"))
+    varying = [
+        fact["property"]
+        for fact in res.get("open_axis_facts") or []
+        if fact.get("varies") and axes.get(fact.get("property"))
+    ]
+    if varying:
+        by = breakdown_phrase([axes[prop] for prop in varying])
+        marks.append(Mark(text="", node=" ".join(varying), qualifier=f"by {by}"))
+    shape, facets = res.get("shape") or {}, res.get("facets") or {}
+    marks += [
+        Mark(text="", node=f"{member}:{node['ref']}", qualifier=node["label"])
+        for holder, members in ((shape, _MEASURE_NAMES), (facets, _FACET_NAMES))
+        for member in members
+        if (node := holder.get(member)) and node.get("label") not in (None, node.get("ref"))
+    ]
+    if label := shape.get("label"):
+        marks.append(Mark(text="", node=shape["shape_id"], qualifier=label))
     return tuple(marks)
+
+
+_MEASURE_NAMES = (
+    "population_type",
+    "measured_property",
+    "stat_type",
+    "measurement_qualifier",
+    "measurement_denominator",
+)
+_FACET_NAMES = ("unit", "measurement_method", "observation_period")
 
 
 def _kind(entity_type: str | None) -> str | None:
@@ -1649,13 +1698,10 @@ def _loose_match(res: Mapping[str, Any]) -> list[dict]:
     if res.get("confidence") not in ("medium", "low") or res.get("available_at_place") is False:
         return []
     label = res.get("measure_label") or (res.get("shape") or {}).get("label")
-    params = {"label": label} if label else None
-    return [
-        _compact(
-            {"code": "loose_match", "severity": contract.warning_severity("loose_match")}
-            | {"params": params}
-        )
-    ]
+    detail = (
+        f"The question matches {label or 'this measure'} only loosely. Check it is the one meant."
+    )
+    return [_stated_warning("loose_match", {"label": label} if label else None, detail=detail)]
 
 
 def _groups(res: Mapping[str, Any]) -> list[dict]:
@@ -1702,7 +1748,7 @@ def _member_warnings(res: Mapping[str, Any]) -> list[dict]:
             # `left_out` lists the residuals' labels. Their ids come from the code index.
             ids = _residual_ids(group_node(group))
             residuals = [{"id": ids.get(label, label), "label": label} for label in left]
-            out.append(_member_warning("members_left_out", residuals))
+            out.append(_member_warning(MEMBERS_LEFT_OUT, residuals))
         # A group read as its members binds them on its role, beside any residuals.
         members = [
             e["ref"]
@@ -1742,11 +1788,30 @@ def _per_series_variables(res: Mapping[str, Any]) -> tuple[dict[str, str], bool]
 
 
 def _member_warning(code: str, members: list[dict[str, str]]) -> dict[str, Any]:
-    return {
-        "code": code,
-        "severity": contract.warning_severity(code),
-        "params": {"members": members},
-    }
+    params = {"members": members}
+    left_out = code == MEMBERS_LEFT_OUT
+    detail = left_out_text(params, of="this answer") if left_out else _DETAILS[code]
+    return _stated_warning(code, params, detail=detail)
+
+
+_DETAILS: Mapping[str, str] = {
+    "group_total_differs": "The figures of this group's members do not add up to its published total.",
+    "sums_components": "Each figure adds up several published series.",
+    "splices_components": "The figures join several published series, each for years of its own.",
+    "unit_per_series": (
+        "Each series has its own unit, source or method, so their figures may not compare."
+    ),
+}
+OWN_WARNINGS = frozenset({*_DETAILS, MEMBERS_LEFT_OUT, "loose_match"})
+"""The codes of the warnings the projection raises itself."""
+
+
+def _stated_warning(
+    code: str, params: Mapping[str, Any] | None = None, *, detail: str
+) -> dict[str, Any]:
+    """A warning the projection raises itself, from what the engine resolved."""
+    warning = {"code": code, "severity": contract.warning_severity(code), "detail": detail}
+    return warning | {"params": dict(params)} if params else warning
 
 
 # ---------------------------------------------------------------- alternatives
@@ -1813,22 +1878,26 @@ def _alternatives(
         settled = _settled(choice, record.get("entries") or [])
         options = choice.get("options") or []
         bindings = [option["binding"] for option in options]
+        axis = public_axis(choice["axis"])
         for option in options:
             active = option.get("option_id") == choice.get("active")
             scope.setdefault(choice["axis"], []).append(
                 _compact(
-                    {"relation": "scope", "axis": choice["axis"], "label": option.get("label")}
-                    | {"id": option.get("option_id"), "active": active}
+                    {"relation": "scope", "axis": axis, "label": option.get("label")}
+                    | {"id": public_option(option["option_id"]), "active": active}
                     | (settled if active else {})
                     | _scope_option(option, bindings, active, base_id, base, base_document)
                 )
             )
     sources = p.get("sources") or []
     active_listed = any(source.get("current") for source in sources)
+    asked_span = _asked_span(res, base)
     for source in sources:
         alternative = _source_alternative(source, base_id, edit_base, active_listed=active_listed)
         if alternative is not None:
             active_listed |= alternative["active"]
+            if alternative["available"] and not alternative["active"]:
+                _put(alternative, "years", _partial_years(source, asked_span))
             scope.setdefault("source", []).append(alternative)
     out: list[dict] = []
     truncated = False
@@ -2096,7 +2165,7 @@ def _scope_option(
     out: dict[str, Any] = {
         "available": availability.get("status") != "unavailable",
         "reason": availability.get("code"),
-        "params": availability.get("detail"),
+        "params": public_params(availability.get("detail") or {}, "entry"),
         "years": [list(span) for span in availability.get("years") or ()],
     }
     if active or not base_id:
@@ -2139,6 +2208,29 @@ def _prime_switches(
     ]
     if nodes:
         edit_checks.prime(nodes, aliases=runtime.runtime_rules().aliases)
+
+
+def _asked_span(
+    res: Mapping[str, Any], base: Mapping[str, Any] | None
+) -> tuple[int | None, int | None]:
+    """The first and last year a part asks for: those its range states, else those it serves. A
+    latest window has no first year, since a source with a newer year serves it as well."""
+    window, served = (base or {}).get("window") or {}, _coverage(res) or {}
+    if window.get("kind") == "latest":
+        return None, served.get("to")
+    asked = window if window.get("kind") == "range" else {}
+    return asked.get("from") or served.get("from"), asked.get("to") or served.get("to")
+
+
+def _partial_years(
+    source: Mapping[str, Any], asked: tuple[int | None, int | None]
+) -> list[list[int]]:
+    """The years a source holds, where they leave out a year the part asks for."""
+    if (years := source.get("years")) is None:
+        return []
+    (start, end), first, last = asked, years["first"], years["last"]
+    short = (start is not None and first > start) or (end is not None and last < end)
+    return [[first, last]] if short else []
 
 
 def _source_alternative(
