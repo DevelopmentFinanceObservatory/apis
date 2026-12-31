@@ -32,7 +32,7 @@ from dfo_apis.v2 import definitions, scope_edit, whole_edit
 from dfo_apis.v2.known import KnownDataset, KnownDefinition
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.scope_edit import options_definition
-from dfo_apis.v2.scope_names import public_axis, public_option
+from dfo_apis.v2.scope_names import public_axis, public_cause, public_option
 from dfo_apis.v2.whole_edit import (
     StoredWhole,
     checked_whole,
@@ -335,6 +335,19 @@ def test_route_5_mints_the_whole_a_version_1_resubmit_resolves(
         public_option(derived.whole.option_id),
     )
     assert member.get("rebind", {}).get("id") == derived.rebind
+
+
+@pytest.mark.parametrize(
+    ("cause", "public"),
+    [
+        ("both_on_provider", "both_on_flow_scope"),
+        ("both_on_sector", "both_on_sector"),
+        ("blocks_every_provider_option:x", "blocks_every_flow_scope_option:x"),
+        ("provider_not_offered", "provider_not_offered"),
+    ],
+)
+def test_a_cause_names_the_axis_as_the_request_does(cause: str, public: str):
+    assert public_cause(cause) == public
 
 
 def test_a_whole_that_moves_the_streams_names_them_as_the_request_does():

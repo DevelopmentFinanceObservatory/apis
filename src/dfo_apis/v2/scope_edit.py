@@ -32,7 +32,12 @@ from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_apis.stores.specs.v2 import IdentityRules
 from dfo_apis.v2.edits import public_base
 from dfo_apis.v2.problems import ProblemError
-from dfo_apis.v2.scope_names import PUBLIC_OPTION_ID_PATTERN, engine_option, public_option
+from dfo_apis.v2.scope_names import (
+    PUBLIC_OPTION_ID_PATTERN,
+    engine_option,
+    public_cause,
+    public_option,
+)
 
 MAX_OPTIONS = 6
 """Options one edit names: at most one per scope axis."""
@@ -99,11 +104,12 @@ def options_definition(
     except ScopeTableError as exc:
         raise not_applicable(base_id, exc) from None
     if not isinstance(scope, PartScope):
+        cause = public_cause(scope.cause)
         raise ProblemError(
             scope.code,
-            detail=f"{public_option(options[scope.entry])} cannot apply to {base_id}: {scope.cause}.",
+            detail=f"{public_option(options[scope.entry])} cannot apply to {base_id}: {cause}.",
             pointer=f"/options/{scope.entry}",
-            cause=scope.cause,
+            cause=cause,
         )
     return public_v2(scope.compiled.identity, rules=rules)
 

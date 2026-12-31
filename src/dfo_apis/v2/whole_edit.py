@@ -42,7 +42,13 @@ from dfo_apis.v2.known import KnownDefinition
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.scope_edit import public_v2
-from dfo_apis.v2.scope_names import engine_axis, engine_option, public_axis, public_option
+from dfo_apis.v2.scope_names import (
+    engine_axis,
+    engine_option,
+    public_axis,
+    public_cause,
+    public_option,
+)
 from dfo_data_tools.indexes.series_coverage.shared import (
     CoverageSnapshot,
     get_coverage_service,
@@ -186,10 +192,6 @@ def stored_whole(
     return StoredWhole(scope=whole, member=_member(part, whole.derived, records, facts))
 
 
-_MOVES = "whole_moves_"
-"""What the cause of a whole that moves another axis starts with, before that axis."""
-
-
 def refused_whole(refusal: WholeRefusal, *, base_id: str, axis: str) -> ProblemError:
     """The 422 of `refusal`, the whole of `base_id` on `axis`: its code, its cause, and a
     ready edit asking for every option whose whole derives."""
@@ -201,10 +203,7 @@ def refused_whole(refusal: WholeRefusal, *, base_id: str, axis: str) -> ProblemE
         }
         for option_id, label in refusal.alternatives
     ]
-    cause = refusal.cause
-    if cause.startswith(_MOVES):
-        moved = cause.removeprefix(_MOVES)
-        cause = f"{_MOVES}{public_axis(moved)}"
+    cause = public_cause(refusal.cause)
     return ProblemError(
         refusal.code,
         detail=f"The whole of {base_id} on {axis} cannot be derived: {cause}.",
