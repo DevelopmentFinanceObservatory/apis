@@ -199,6 +199,56 @@ def test_a_deletion_that_fails_again_does_not_stop_the_others(
     assert _finish(presentation, store, monkeypatch) == accounts.FinishedDeletions(finished=1)
 
 
+def test_deleting_an_account_erases_what_the_person_wrote(presentation, store, copies):
+    """The text goes from every revision, a component withdrawn before and a moved guest's
+    included, and nothing of another account's does."""
+    words = {"title": "My title", "text": "My words"}
+
+    def wrote(edit: write.Edit) -> str:
+        state = edit.editing_state | words
+        edit = edit.model_copy(update={"editing_state": state})
+        return _write(presentation, store, copies, edit).component_id
+
+    def states(*ids: str) -> list[dict]:
+        with presentation.transaction() as tx:
+            rows = tx.fetch_all(
+                "SELECT editing_state FROM presentation.v2_component_revision "
+                "WHERE component_id = ANY(%s)",
+                (list(ids),),
+            )
+        return [row["editing_state"] for row in rows]
+
+    own, guests, others = wrote(_SOURCE), wrote(_GUEST), wrote(_account("another"))
+    earlier = wrote(_account("account"))
+    withdraw.withdraw_component(
+        presentation=presentation, datasets=store, component_id=earlier, cause="owner", by="account"
+    )
+    with presentation.transaction() as tx:
+        fence_subject(tx, _GUEST.owner, moved_to=_SOURCE.owner)
+        tx.execute(
+            "INSERT INTO presentation.share (id, kind, mode, title, payload, owner, deleted_at) "
+            "VALUES ('aaaaaaaa', 'canvas', 'live', 'Mine', '{}', 'account', now()), "
+            "('bbbbbbbb', 'canvas', 'live', 'Theirs', '{}', 'another', now())"
+        )
+        erase = "SELECT presentation.erase_account_text('account') AS erased"
+        # An account that is not deleted keeps its text, whoever calls the function.
+        assert tx.fetch_one(erase) == {"erased": False}
+
+    accounts.delete_account(presentation=presentation, datasets=store, user="account")
+
+    for state in states(own, guests, earlier):
+        assert state.keys() <= {"kind", "published"}
+    assert [words.items() <= state.items() for state in states(others)] == [True]
+    with presentation.transaction() as tx:
+        requests = tx.fetch_all(
+            "SELECT DISTINCT component_id FROM presentation.component_write "
+            "WHERE request::text LIKE '%My words%'"
+        )
+        assert requests == [{"component_id": others}]
+        shares = tx.fetch_all("SELECT title FROM presentation.share ORDER BY id")
+    assert shares == [{"title": None}, {"title": "Theirs"}]
+
+
 def _page(owner: Owner, dedup_key: str, items: list[str]) -> write.Edit:
     return write.Edit(
         actor_key=f"{owner.kind}:{owner.subject}",
