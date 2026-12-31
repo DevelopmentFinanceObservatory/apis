@@ -29,6 +29,7 @@ from dfo_data_tools.platform.vocabulary.roles import RoleNoun
 
 if TYPE_CHECKING:
     from dfo_analysis_engine.run.evaluate import Evaluation
+    from dfo_analysis_engine.run.one_year import OneYearMembers
     from dfo_apis.datasets.analysis.builds.tree import InputVersion
     from dfo_apis.datasets.analysis.builds.variable_names import CalculationWords
     from dfo_apis.stores.database.stored_facts import FindingFacts
@@ -75,15 +76,15 @@ def citation_under(bases: Sequence[Version]) -> list[Mapping[str, object]] | Non
     return cited if bases else None
 
 
-def one_year_facts(
+def one_year_entries(
     evaluation: Evaluation[Any],
     definition: Mapping[str, Any],
     *,
     versions: Mapping[str, InputVersion],
-) -> list[dict[str, object]] | None:
+) -> list[tuple[str, OneYearMembers]] | None:
     """The `one_year_members` of `evaluation`, `None` where it computes no change that has them.
-    Each entry names the `step` of `definition` whose totals the change reads, or the input, where
-    that is a sum itself, and the `inputs` that its rows come from, read at `versions`."""
+    Each has the step of `definition` whose totals the change reads, or the input, where that is a
+    sum itself."""
     if (stated := evaluation.one_year_members) is None:
         return None
     tree = evaluation.tree
@@ -91,9 +92,17 @@ def one_year_facts(
         node["frame"]["content_version"]: name
         for node, name in zip(derived_nodes(tree), step_names(definition, tree), strict=True)
     }
+    return [(named[entry.frame.content_version], entry) for entry in stated]
+
+
+def one_year_facts(
+    entries: Iterable[tuple[str, OneYearMembers]], *, versions: Mapping[str, InputVersion]
+) -> list[dict[str, object]]:
+    """The `one_year_members` that a version states of `entries` (`one_year_entries`). Each names
+    its `step`, and the `inputs` that its rows come from, read at `versions`."""
     return [
         {
-            "step": named[entry.frame.content_version],
+            "step": step,
             "inputs": [
                 name
                 for name, version in versions.items()
@@ -101,7 +110,7 @@ def one_year_facts(
             ],
             **entry.model_dump(mode="json", exclude={"frame", "roots", "end_is_latest"}),
         }
-        for entry in stated
+        for step, entry in entries
     ]
 
 

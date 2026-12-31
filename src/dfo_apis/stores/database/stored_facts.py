@@ -174,6 +174,7 @@ class FindingKind(StrEnum):
     FIGURES_DIFFER = "figures_differ_from_source"
     LEAVE_OUT_NOTES = "leave_out_notes"
     MEASURES_MIXED = "measures_mixed"
+    ONE_YEAR_MEMBERS = "one_year_members"
     PLACES_OVERLAP = "places_or_donors_overlap"
     REPORTERS_SUMMED = "reporters_summed"
     # One of several kinds with a code.

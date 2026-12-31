@@ -316,6 +316,21 @@
    "x-latest_period": "On a dataset or a derived dataset of the latest year, the latest period that the places or parties it names are read at, where some of them have a figure for a newer one, which can be a minority of them. members, or combinations, are then those that lack newer_period, and count is how many they are.",
    "x-newer_period": "The newer period, which only some of them have a figure for."
   },
+  "one_year_members": {
+   "severity": "warn",
+   "params": [
+    "step",
+    "from",
+    "to",
+    "changes",
+    "members"
+   ],
+   "x-step": "On a derived dataset, the as of the step whose totals a growth compares, or the name of the input where the growth reads one. A total adds a member for the years it has a figure for alone, so its change can come from who reported. The warning is there where such members add to the change, or take from it, at least 10% of it and 1% of the total it starts from. one_year_members of the version states every one of them, with the amounts.",
+   "x-from": "The first of the two years compared.",
+   "x-to": "The second of them.",
+   "x-changes": "How many of the growth's changes they alter so, of the first 100 the version lists.",
+   "x-members": "The largest of those members, at most 20, each with the one of the two years it has no figure for in lacks."
+  },
   "combinations_missing": {
    "severity": "warn",
    "params": [
@@ -12567,6 +12582,77 @@
        "properties": {
         "code": {
          "enum": [
+          "one_year_members"
+         ]
+        }
+       },
+       "required": [
+        "code"
+       ]
+      },
+      "then": {
+       "description": "A derived dataset states the changes that members with a figure in one of the two years alone alter.",
+       "required": [
+        "params"
+       ],
+       "properties": {
+        "params": {
+         "type": "object",
+         "required": [
+          "step",
+          "from",
+          "to",
+          "changes",
+          "members"
+         ],
+         "properties": {
+          "step": {
+           "type": "string"
+          },
+          "from": {
+           "type": "string"
+          },
+          "to": {
+           "type": "string"
+          },
+          "changes": {
+           "type": "integer",
+           "minimum": 1
+          },
+          "members": {
+           "type": "array",
+           "minItems": 1,
+           "maxItems": 20,
+           "items": {
+            "type": "object",
+            "required": [
+             "id",
+             "label",
+             "lacks"
+            ],
+            "properties": {
+             "id": {
+              "$ref": "#/components/schemas/NodeId"
+             },
+             "label": {
+              "type": "string"
+             },
+             "lacks": {
+              "type": "string"
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "code": {
+         "enum": [
           "coverage_below_scope"
          ]
         }
@@ -17422,7 +17508,7 @@
        "array",
        "null"
       ],
-      "description": "Of a derived version with a growth over a sum, the members that the sum adds in one of the two years compared and has no figure for in the other. One entry for each growth and each place or party the sum adds up. Two entries of one growth count the same rows, so their amounts do not add. Empty where every member has both years. Null where the members are not known, because the rows behind the sum do not tell them apart or cannot be read again. The sum can be a step, or a stored calculation that the growth reads. Absent where the version has no growth over a sum.",
+      "description": "Of a derived version with a growth over a sum, the members that the sum adds in one of the two years compared and has no figure for in the other. One entry for each growth and each place or party the sum adds up. Two entries of one growth count the same rows, so their amounts do not add. Empty where every member has both years. Null where the members are not known, because the rows behind the sum do not tell them apart or cannot be read again. The sum can be a step, or a stored calculation that the growth reads. Absent where the version has no growth over a sum. Where they alter a change enough to misread it, a one_year_members warning says so in words.",
       "items": {
        "$ref": "#/components/schemas/OneYearMembers"
       }
@@ -24030,7 +24116,7 @@
        "array",
        "null"
       ],
-      "description": "Of a derived version with a growth over a sum, the members that the sum adds in one of the two years compared and has no figure for in the other. One entry for each growth and each place or party the sum adds up. Two entries of one growth count the same rows, so their amounts do not add. Empty where every member has both years. Null where the members are not known, because the rows behind the sum do not tell them apart or cannot be read again. The sum can be a step, or a stored calculation that the growth reads. Absent where the version has no growth over a sum.",
+      "description": "Of a derived version with a growth over a sum, the members that the sum adds in one of the two years compared and has no figure for in the other. One entry for each growth and each place or party the sum adds up. Two entries of one growth count the same rows, so their amounts do not add. Empty where every member has both years. Null where the members are not known, because the rows behind the sum do not tell them apart or cannot be read again. The sum can be a step, or a stored calculation that the growth reads. Absent where the version has no growth over a sum. Where they alter a change enough to misread it, a one_year_members warning says so in words.",
       "items": {
        "$ref": "#/components/schemas/OneYearMembers"
       }

@@ -2402,6 +2402,12 @@ def _reported_to(year: int, *recipients: str) -> FakeCoverageService:
     )
 
 
+def _altered(version: dict[str, Any]) -> list[dict[str, Any]]:
+    return copy.deepcopy(
+        [each for each in version.get("warnings", ()) if each["code"] == "one_year_members"]
+    )
+
+
 def _leave_out_notes(version: dict[str, Any]) -> list[dict[str, Any]]:
     return [each for each in version.get("warnings", ()) if each["code"] == "leave_out_notes"]
 
@@ -2440,6 +2446,10 @@ def test_a_sum_that_leaves_a_member_out_is_rebuilt_by_what_its_version_recorded(
     assert (entry["inputs"], entry["end_is_latest"]) == (["aid"], True)
     assert (group["start_only"]["count"], group["start_only"]["amount"]) == (1, 3.0)
     assert (group["end_only"]["count"], group["end_only"]["amount"]) == (2, 9.0)
+    [altered] = _altered(read)
+    named = [(each["id"], each["lacks"]) for each in altered["params"].pop("members")]
+    assert named == [(nigeria, "2016"), (uganda, "2016"), (ghana, "2017")]
+    assert altered["params"] == {"step": "total", "from": "2016", "to": "2017", "changes": 1}
 
     # The same change over the sum as a stored calculation states the same members.
     total = _derived(rig, {"inputs": {"aid": base}, "steps": [without]})
@@ -2453,6 +2463,7 @@ def test_a_sum_that_leaves_a_member_out_is_rebuilt_by_what_its_version_recorded(
     assert _facts_of(first)["one_year_members"] == [
         {name: value for name, value in entry.items() if name != "end_is_latest"}
     ]
+    assert _altered(_facts_of(first)) == _altered(created.json())
     assert not _stale(rig, derived)
     # A stored sum that cannot be computed again leaves the members not known.
     [summed] = of_stored["inputs"].values()
