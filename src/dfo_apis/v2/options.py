@@ -105,6 +105,7 @@ from dfo_apis.search.models.spec.resolved_facts import ConversionCurrency, UnitC
 from dfo_apis.search.models.spec.spec import ResolvedSpec
 from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.retrieval.units.conversion import settled_base_year
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import (
@@ -455,8 +456,8 @@ async def _role_listing(
     if refused := _part_refusal(described.part):
         raise refused
     if role not in RESERVED_ROLES and role not in (slots := _slot_properties(described.part)):
-        found = await described_identity(dataset_id, store=store)
-        raise _axis_refused(await _entity_roles(found, deps=deps), slots=slots)
+        entity_roles = await _entity_roles(described.identity, deps=deps)
+        raise _axis_refused(entity_roles, slots=slots)
     listing = role_listing(
         described.part, role, base_id=dataset_id, base=described.definition, currency=currency
     )
@@ -678,15 +679,13 @@ async def entity_listing(
     )
 
 
-async def _entity_roles(described: DescribedIdentity, *, deps: SearchDeps) -> list[str]:
-    """The entity roles the dataset `described` takes. One is left out where the options door
+async def _entity_roles(identity: BaseIdentity, *, deps: SearchDeps) -> list[str]:
+    """The entity roles the dataset of `identity` takes. One is left out where the options door
     refuses it as undeclared (`option_target_invalid`). Each is asked on its own, since asking
     for a role can elect other variables than the dataset's."""
 
     async def taken(role: str) -> bool:
-        request = OptionsRequest(
-            identity=described.identity, **{"for": OptionsFor(role=ENGINE_ROLES[role])}
-        )
+        request = OptionsRequest(identity=identity, **{"for": OptionsFor(role=ENGINE_ROLES[role])})
         try:
             await role_target(request, deps)
         except EngineInputError as exc:
@@ -757,8 +756,8 @@ def role_listing(
     base: Mapping[str, Any] | None,
     currency: str | None = None,
 ) -> RoleListing:
-    """The options `role`, a facet or conversion role or one of the part's constraint slots, lists on `part`,
-    the part of dataset `base_id`, whose public definition is `base`
+    """The options `role`, a facet or conversion role or one of the part's constraint slots,
+    lists on `part`, the part of dataset `base_id`, whose public definition is `base`
     (`identity_entry.base_definition`). With no `base`, no item has an edit. The listing is
     whole. `DescribedPart.cuts` says whether a read behind the role's menu was cut.
 

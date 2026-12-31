@@ -996,6 +996,7 @@ def _derived_outcome(
     )
     # The caller that queues a repair or a refresh does not estimate it.
     progress.estimate(cost.estimate.rows)
+    progress.write()
     refused = ceiling_problem(cost.estimate)
     if refused is None and inline and not _within_sync_budget(cost, deps=deps):
         refused = OVER_SYNC_BUDGET
