@@ -108,7 +108,7 @@ in this order:
    its column's code system in the code index, and any of the form `edit_checks.NODE_ID` where the
    index has no system for the column. A provider, recipient or place is one that the index or the
    membership policy lists, or a node of the bound release's graph. An id that a definition under
-   the step's input binds the column's slot to is accepted as it is (`_Tree.bound_of`). One that is
+   the step's input binds the column to is accepted as it is (`_Tree.bound_of`). One that is
    not known answers `422 derive_step_invalid` with cause `left_out_member_absent` at a
    `leave_out`, the answer of a build where no name of the step has a row, and at a `filter` what
    route 5 answers a definition that binds one: `422 requested_option_unavailable` for a code and
@@ -147,7 +147,6 @@ from types import MappingProxyType
 from typing import Any
 
 from dfo_frame_grammar import FrameError, parse_time_period
-from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
 from dfo_spec_kit.identity import IdentityError
 from pydantic import ValidationError
 
@@ -170,7 +169,6 @@ from dfo_apis.datasets.execution.step_refusals import (
 from dfo_apis.datasets.wire.codes.derive_steps import derive_step_problem
 from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.stores.database.store import Transaction
-from dfo_apis.stores.specs.definition import public_definition
 from dfo_apis.stores.specs.derived import (
     DERIVED,
     PAIRED,
@@ -179,7 +177,7 @@ from dfo_apis.stores.specs.derived import (
     column_name,
 )
 from dfo_apis.stores.specs.inputs import recorded_inputs, resolved_inputs
-from dfo_apis.stores.specs.node_names import node_names
+from dfo_apis.stores.specs.node_names import canonical_id, node_names
 from dfo_apis.stores.specs.runtime import enabled_rules, unread_members
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2.builds import promote_definition, quarantined
@@ -187,7 +185,6 @@ from dfo_apis.v2.datasets import between_parties, stored_definition
 from dfo_apis.v2.edit_checks import (
     GRAPH_ERRORS,
     NODE_ID,
-    bound_slot_ids,
     graph_unavailable,
     is_listed_party,
     omitted_of,
@@ -223,7 +220,7 @@ _NAMED_CODES = 3
 
 type _Target = tuple[str, str | None]
 type _Bound = Mapping[str, frozenset[str]]
-"""The ids that definitions bind each column of a slot to."""
+"""The ids that definitions bind each column to."""
 
 
 @dataclass(slots=True)
@@ -290,7 +287,7 @@ class _Tree:
         return self.recorded[version_id]
 
     def bound_of(self, tx: Transaction, target: _Target) -> _Bound:
-        """The ids that the base definitions under this input bind each column of a slot to."""
+        """The ids that the base definitions under this input bind each column to."""
         if target not in self.bound:
             dataset_id, version_id = target
             known = self.at_id(tx, dataset_id)
@@ -301,13 +298,9 @@ class _Tree:
                 children = self.children(tx, definition, version_id).values()
                 self.bound[target] = _together(self.bound_of(tx, child) for child in children)
             else:
-                if definition.get("identity_version") == SPEC1:
-                    definition = public_definition(dict(definition))
-                aliases = enabled_rules().aliases
-                self.bound[target] = {
-                    column_name(slot, aliases): ids
-                    for slot, ids in bound_slot_ids(definition).items()
-                }
+                self.bound[target] = base_definitions.bound_members(
+                    definition, aliases=enabled_rules().aliases
+                )
         return self.bound[target]
 
     def lines_of(self, tx: Transaction, target: _Target) -> Lines:
@@ -1094,10 +1087,12 @@ def _check_members(
     to, by the `bound` of each input, is accepted as it is, since the data can hold it."""
     stated: list[_Stated] = []
     held = dict(bound)
+    aliases = enabled_rules().aliases
 
     def unbound(step: Mapping[str, Any], word: str, values: Iterable[str]) -> list[str]:
         known = held.get(step["input"], {}).get(word, frozenset())
-        return [ref for value in values if (ref := value.removeprefix(_DCID)) not in known]
+        ids = (canonical_id(value.removeprefix(_DCID), aliases) for value in values)
+        return [ref for ref in ids if ref not in known]
 
     for number, step in enumerate(steps):
         at = f"{pointer}/steps/{number}"
@@ -1480,9 +1475,9 @@ def _edit_for(words: Collection[str], lines: Lines, *, name: str) -> str:
     """The edit that gives `name` a line for each code of the first of `words` that is a code column
     the base dataset under it leaves out or binds, empty where none is."""
     for word in sorted(words):
-        held = " and ".join(sorted(lines.bound.get(word, ())))
+        held = lines.bound.get(word)
         states = f" The dataset under {name} " + (
-            f"binds {word} to {held}" if held else f"leaves {word} out"
+            f"binds {word} to one code" if held else f"leaves {word} out"
         )
         if word in lines.codes:
             return (

@@ -6,18 +6,13 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from dfo_data_tools.platform.vocabulary.roles import unnamed_text
+from dfo_data_tools.platform.vocabulary.roles import UNNAMED, unnamed_text
 
 NAMED = 5
 """The most members a sentence names. The `params` beside it name more."""
 
 MAX_NAMED_MEMBERS = 20
 """The most members, and the most combinations of members, a warning names. Its `count` counts every one."""
-
-
-UNNAMED = "a member with no name"
-"""The label of a member the graph has no name for. Its id is no name, since a definition can state
-any text as an id."""
 
 
 def listed(names: Sequence[str], *, total: int | None = None) -> str:

@@ -153,6 +153,11 @@ MEMBER_NOUN = RoleNoun("member", "members", preposition="")
 """The noun of the members of a column that no other noun is known for."""
 
 
+UNNAMED = "a member with no name"
+"""The label of a member the graph has no name for. Its id is no name, since a definition can state
+any text as an id."""
+
+
 def unnamed_text(count: int, noun: RoleNoun | None = MEMBER_NOUN) -> str:
     """What a sentence calls the `count` members it has no name for: "1 provider with no name", and
     "one with no name" where `noun` is `None`, after words that say what they are."""

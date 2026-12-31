@@ -2,7 +2,24 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
+from typing import Any
+from unicodedata import normalize
+
+
+def canonical_id(ref: str, aliases: Mapping[str, str]) -> str:
+    """The node `ref` as a stored definition names it: in NFC, by its first name."""
+    name = normalize("NFC", ref)
+    return aliases.get(name, name)
+
+
+def bound_ids(binding: Any, aliases: Mapping[str, str]) -> frozenset[str]:
+    """The ids, each in canonical form, that a public definition binds a slot or a role to by
+    `binding`: one id, a list, a `set`, an `exact` one, or none."""
+    if isinstance(binding, Mapping):
+        binding = binding.get("set", binding.get("exact"))
+    refs: Iterable[str] = [binding] if isinstance(binding, str) else binding or ()
+    return frozenset(canonical_id(ref, aliases) for ref in refs)
 
 
 def node_names(

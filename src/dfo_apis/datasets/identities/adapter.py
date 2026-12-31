@@ -863,8 +863,8 @@ def _resolve_index_members(
         raise SpecNotExportable(
             spec_id=spec_id,
             detail=(
-                f"spec {spec_id!r} enumerates no member series against the index for "
-                f"{five_tuple!r} consistent with slots {slots!r}"
+                f"The code index has no variable with the measure and the {len(slots)} slots that "
+                f"{spec_id} states."
             ),
         )
     roles_by_dcid = {
@@ -1117,8 +1117,8 @@ def resolve_definition_members(
         raise SpecNotExportable(
             spec_id=spec_id,
             detail=(
-                f"spec {spec_id!r} enumerates no member series against the graph for "
-                f"{five_tuple!r} consistent with slots {slots!r}"
+                f"The graph has no variable with the measure and the {len(slots)} slots that "
+                f"{spec_id} states."
             ),
         )
 

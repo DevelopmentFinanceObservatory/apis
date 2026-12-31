@@ -52,6 +52,7 @@ from dfo_data_tools.indexes.code_index.views.party_kinds import party_split
 from dfo_data_tools.indexes.unit_words.currency_nouns import CURRENCY_NOUNS
 from dfo_data_tools.platform.vocabulary.roles import (
     COUNTRY_NOUN,
+    UNNAMED,
     FlowFamily,
     RoleNoun,
     axis_for_role,
@@ -199,8 +200,11 @@ class Words:
 
     def defined_ref(self, dcid: str, path: str) -> Wire:
         """A served reference to `dcid` at `path`, with its label and, where the vocabulary
-        has one, its definition (`Vocabulary.definition`)."""
+        has one, its definition (`Vocabulary.definition`). One with no name reads as `UNNAMED`,
+        with a gap, since a definition can state any text as an id."""
         wire = self.ref(dcid, path)
+        if wire["label"] == dcid:
+            wire["label"] = UNNAMED
         if (text := self.vocabulary.definition(dcid)) is not None:
             wire["definition"] = text
         return wire

@@ -1133,7 +1133,7 @@ def test_a_bound_code_column_that_does_not_add_up_is_refused_in_words_of_its_own
     )
 
     assert problem is not None
-    assert f"binds {column} to {code}" in str(problem.detail)
+    assert f"binds {column} to one code" in str(problem.detail)
     assert "leaves" not in str(problem.detail)
 
 
@@ -1144,7 +1144,7 @@ def test_a_filter_on_a_bound_code_column_is_told_of_the_aggregate():
         [_of("x", "filter", "a", where=where)], {**_LINES, "a": _bound_to("CRSPurposeCode110")}
     )
 
-    assert "binds crsPurpose to CRSPurposeCode110. Add an aggregate step" in str(problem.detail)
+    assert "binds crsPurpose to one code. Add an aggregate step" in str(problem.detail)
 
 
 @pytest.mark.parametrize("steps", [shape.values[0] for shape in _SHAPES if shape.values[1] is None])

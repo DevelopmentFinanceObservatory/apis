@@ -1323,13 +1323,20 @@ def test_a_member_of_a_column_with_no_code_system_is_an_id_that_a_slot_can_have(
 
     # A literal, and a node that no graph read here knows.
     for code in ("2.5", "Untyped", "a" * 128):
-        check_slot_codes(checks, {"extra": code})
+        check_slot_codes(checks, {"extra": code}, base={}, aliases={})
         for step in (_keeps("extra", code), _leaves_out("extra", code)):
             check_members(runtime, [step], pointer="/derive")
 
     unavailable = "requested_option_unavailable"
     for text in (_FREE, "said_by_a_caller_\u00e9", "a" * 129, "a:b"):
-        assert refused(lambda text=text: check_slot_codes(checks, {"extra": text})) == unavailable
+        slots = {"extra": text}
+        # One that the edited definition binds, under the first name of its node.
+        base, aliases = {"shape": {"slots": {"extra": "first \u00e9"}}}, {text: "first \u00e9"}
+        check_slot_codes(checks, slots, base=base, aliases=aliases)
+        assert (
+            refused(lambda slots=slots: check_slot_codes(checks, slots, base={}, aliases={}))
+            == unavailable
+        )
         for step, code in (
             (_keeps("extra", text), unavailable),
             (_leaves_out("extra", text), "derive_step_invalid"),
@@ -1368,10 +1375,11 @@ def test_a_party_known_by_a_later_name_alone_is_accepted(
 def test_a_calculation_names_an_id_that_a_definition_under_its_input_binds(
     members: _Members, store: LiveDatasetStore
 ):
-    named = ["Health", "\u00c9ducation"]
+    named, party = ["Health", "\u00c9ducation"], "country/GONE"
     slots = {"sector": {"set": named}}
     held = {**_FLOW, "family": "test-flow", "shape": {**_FLOW["shape"], "slots": slots}}
-    # A new definition cannot bind such an id, so one is held as the import stored it.
+    # The graph has no such party, so the definition is held as an earlier release stored it.
+    held |= {"open_roles": ["recipient"], "roles": {"provider": ["country/USA", party]}}
     dataset_id, definition = _canonical(held)
     builds.store_definition(store, dataset_id=dataset_id, canonical=jcs(definition))
     members.inputs["held"] = dataset_id
@@ -1380,8 +1388,12 @@ def test_a_calculation_names_an_id_that_a_definition_under_its_input_binds(
     for step in (
         _keeps("sector", named[1], source="held"),
         _leaves_out("sector", named[1], source="held"),
+        _leaves_out("provider", party, source="held"),
     ):
         assert members.post(step).status_code == 201
+    # The filter keeps the id as the data has it, in NFC.
+    other = members.post(_keeps("sector", "E\u0301ducation", source="held")).json()
+    assert other["definition"]["steps"][0]["where"]["in"] == [named[1]]
     nested = members.post(by)
     assert nested.status_code == 201, nested.text
     members.inputs["nested"] = nested.json()["id"]
@@ -2002,31 +2014,23 @@ def test_a_slot_edit_binds_one_slot_and_keeps_the_shape(
     assert response.json()["definition"]["shape"] == {**shape, "slots": {**shape["slots"], **slots}}
 
 
-def test_a_new_definition_and_an_edit_bind_a_slot_to_an_id_and_a_restore_keeps_what_is_held(
-    client: TestClient, store: LiveDatasetStore
-):
-    def flow(**slots: Any) -> dict:
-        return {**_FLOW, "family": "test-flow", "shape": {**_FLOW["shape"], "slots": slots}}
+def test_only_the_slots_of_an_edit_set_hold_an_id_to_one_form(client: TestClient):
+    def flow(sector: Any) -> dict:
+        shape = {**_FLOW["shape"], "slots": {"sector": sector}}
+        return {**_FLOW, "family": "test-flow", "shape": shape}
 
-    def refused(body: dict) -> str:
-        response = client.post("/v2/datasets", json=body)
-        return _problem(response, 422, "requested_option_unavailable")["pointer"]
+    def edited(**changes: Any):
+        return client.post("/v2/datasets", json={"base": base_id, "set": changes})
 
-    base_id = _stored(client, flow(sector="Health"))
-    for binding in ("\u00c9ducation", {"exact": "a" * 129}, {"set": ["Health", "\u00c9ducation"]}):
-        shape = flow(sector=binding)["shape"]
-        assert refused({"definition": flow(sector=binding)}) == "/definition/shape/slots/sector"
-        assert refused({"base": base_id, "set": {"shape": shape}}) == "/set/shape/slots/sector"
-
-    # One that the registry holds is restored, and an edit keeps the id it binds.
-    dataset_id, definition = _canonical(flow(sector="\u00c9ducation"))
-    restore = {"id": dataset_id, "definition": definition}
-    assert refused(restore) == "/definition/shape/slots/sector"
-    builds.store_definition(store, dataset_id=dataset_id, canonical=jcs(definition))
-    assert client.post("/v2/datasets", json=restore).status_code == 200
-    kept = flow(sector={"set": ["\u00c9ducation", "Health"]})["shape"]
-    edited = client.post("/v2/datasets", json={"base": dataset_id, "set": {"shape": kept}})
-    assert edited.status_code == 201, edited.text
+    base_id = _stored(client, flow("\u00c9ducation"))
+    several = {"set": ["\u00c9ducation", "\u00c9nergie"]}
+    assert edited(shape=flow(several)["shape"]).status_code == 201
+    # The base binds the slot to it, here in another Unicode form.
+    assert edited(slots={"sector": "E\u0301ducation"}).json()["id"] == base_id
+    problem = _problem(
+        edited(slots={"sector": "\u00c9nergie"}), 422, "requested_option_unavailable"
+    )
+    assert problem["pointer"] == "/set/slots/sector"
 
 
 @pytest.mark.parametrize(

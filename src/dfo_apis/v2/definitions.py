@@ -43,9 +43,7 @@ A new definition, a restore the registry does not hold, and an edit's `set`, hav
 members and facet values checked against the bound release's graph before anything is stored.
 The check is `edit_checks.check_graph_refs`, with the role rule the Datasets mint and route 4 refuse by.
 The codes an edit's `set.slots` binds are checked against its code index
-(`edit_checks.checked_edit`). The ids that a new definition, a restore the registry does not hold,
-and an edit's `set.shape` bind slots to have one form (`edit_checks.check_slot_ids`), else `422
-requested_option_unavailable` at the slot. A member the graph has no node for,
+(`edit_checks.checked_edit`). A member the graph has no node for,
 such as a spoken name, under any role, or a node of a kind its flow role does not take answers
 `422 invalid_role_ref` at the member, such as `/set/roles/recipient/0`. A facet value the
 graph has no node for answers `422 requested_option_unavailable` at its axis, such as
@@ -152,7 +150,6 @@ from dfo_apis.v2.edit_checks import (
     EditChecks,
     check_buildable,
     check_graph_refs,
-    check_slot_ids,
     checked_edit,
     edit_checks,
 )
@@ -254,7 +251,6 @@ def _post(runtime: DatasetsRuntime, body: object, headers: Mapping[str, str]) ->
             dataset_id, canonical = _canonical(definition, supplied_id=supplied_id)
             check_buildable(canonical, pointer=lambda member: f"/definition/{member}")
         if stated is not None:
-            check_slot_ids(stated, pointer="/definition/shape/slots")
             with runtime.request_scope():
                 check_graph_refs(
                     stored_edit_checks(runtime),
