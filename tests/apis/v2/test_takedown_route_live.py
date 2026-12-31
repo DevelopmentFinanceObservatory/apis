@@ -192,7 +192,7 @@ def test_a_build_refused_for_a_named_row_over_a_latest_version_reads_its_source_
         def fails(*_: object) -> None:
             raise ConnectionError("the bucket is down")
 
-        monkeypatch.setattr(withheld_inputs, "_stored_rows", fails)
+        monkeypatch.setattr(withheld_inputs, "stored_rows", fails)
     _block_elsewhere()
     _name_rows(store, _STAT_VAR, "2016")
     rig = _rig(store, tmp_path, dataset=stored.dataset)

@@ -203,11 +203,11 @@ def rows_in_the_trace(monkeypatch) -> None:
     monkeypatch.setattr(
         matching_versions, "stored_row", lambda base, entries, **_: matched(base.trace, entries)
     )
-    monkeypatch.setattr(matching_versions, "_v1_table", lambda stored, artifacts: None)
+    monkeypatch.setattr(matching_versions, "_v1_tables", lambda *_: iter([None]))
     monkeypatch.setattr(
         matching_versions,
         "refused_rows",
-        lambda _, entries, *, trace, index: matched(trace, entries),
+        lambda _, entries, *, trace, **__: matched(trace, entries),
     )
     # The versions have no files, and one transaction has one time, so no purge can follow in it.
     monkeypatch.setattr(takedown, "reconcile_withdrawn", lambda *_, **__: Reconciled())

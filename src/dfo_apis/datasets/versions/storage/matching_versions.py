@@ -21,7 +21,9 @@ The search takes no lock. The two tables are read in pages of `PAGE` ids, each i
 of its own, and the files of one page are compared before the next page is read. A search that passes
 its time limit raises `SearchCutShort`. What is published while it runs was compared with the rows,
 except a v1 version that a command copies to v2. The v1 table is read first, so that such a version is
-read there or, once it is bound, in v2.
+read there or, once it is bound, in v2. The v2 versions with inputs are read last. An input that a
+version still has then was stored when its own page was read, and a version whose input was deleted
+before is compared itself.
 """
 
 from __future__ import annotations
@@ -33,6 +35,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from functools import partial
 from itertools import batched
 from threading import Lock
 from typing import NamedTuple, Protocol, cast
@@ -266,7 +269,7 @@ def find_matches(
     count = 0
     judged = {each if isinstance(each, str) else each[1] for each in skipped}
     with ThreadPoolExecutor(READERS) as readers:
-        for read_page in (_v1_page, _v2_page):
+        for read_page in (_v1_page, partial(_v2_page, made=False), partial(_v2_page, made=True)):
             after: tuple[str, ...] | None = ("", "")
             while after is not None:
                 with _page_transaction(store, ends) as tx:
@@ -552,10 +555,14 @@ def _v2_page(
     shown: Collection[str],
     until: datetime | None,
     began: datetime,
+    *,
+    made: bool,
 ) -> _Page:
+    """A page of the versions `made` from others, or of the rest."""
     page = tx.fetch_all(
         "WITH page AS MATERIALIZED (SELECT id, inputs, expires_at, read_at, manifest "
-        "FROM datasets.v2_version WHERE id > %s ORDER BY id LIMIT %s) "
+        "FROM datasets.v2_version WHERE id > %s AND (inputs <> '{}'::jsonb) = %s "
+        "ORDER BY id LIMIT %s) "
         "SELECT v.id, wanted.live FROM page v LEFT JOIN LATERAL ("
         # An expired version answers nobody, unless one is made from it, a share has its values
         # (`shown`), or a keep that has not ended can bring it back.
@@ -569,7 +576,7 @@ def _v2_page(
         f"AND NOT COALESCE(v.read_at >= %s::timestamptz OR {_issued_since('v.id')}, false) "
         f"AND {_may_have("v.manifest -> 'trace'", "v.manifest -> 'output_profile'")}"
         ") wanted ON true ORDER BY v.id",
-        (after[0], PAGE, began, until, until, _forms(rows)),
+        (after[0], made, PAGE, began, until, until, _forms(rows)),
     )
     # `live` is null for a version that is left out.
     ids = [

@@ -1329,7 +1329,7 @@ def test_a_v1_version_that_v2_takes_or_loses_during_the_search_is_found(
     read: list[str] = []
 
     def then(name: str, page: Callable) -> Callable:
-        def run(*args):
+        def run(*args, **options):
             if read and name not in read:
                 if during == "expires":
                     _sql("UPDATE datasets.v2_version SET expires_at = now() WHERE id = %s", first)
@@ -1341,7 +1341,7 @@ def test_a_v1_version_that_v2_takes_or_loses_during_the_search_is_found(
                         *(old, _V1, first, _dataset_of(root)),
                     )
             read.append(name)
-            return page(*args)
+            return page(*args, **options)
 
         return run
 
@@ -1351,21 +1351,34 @@ def test_a_v1_version_that_v2_takes_or_loses_during_the_search_is_found(
     assert _found(lines) == {first if during == "expires" else f"{old}@{_V1}"}
 
 
-def test_a_shown_version_whose_record_goes_during_the_search_is_named(
-    build, take_down, monkeypatch
+@pytest.mark.parametrize("goes", ["shown", "its input"])
+def test_a_shown_version_whose_record_or_input_goes_during_the_search_is_named(
+    store, jobs, buckets, build, take_down, monkeypatch, goes
 ):
-    root, shown = build().result_version, build(_window(2016, 2016)).result_version
-    _sql("UPDATE datasets.v2_version SET expires_at = now() WHERE id = %s", shown)
+    root, gone = build().result_version, build(_window(2016, 2016)).result_version
+    shown = gone
+    if goes == "its input":
+        # By id, the one computed is the first of all and its input is the last.
+        shown, gone = "cv_" + "0" * 32, "cv_" + "f" * 32
+        _copy_version(gone, of=root)
+        _computed_from(store, jobs, buckets, gone, shown, 2001)
+    _sql("UPDATE datasets.v2_version SET expires_at = now() WHERE id = ANY(%s)", [gone, shown])
     page = matching_versions._v2_page
+    read: list[object] = []
 
-    def after_the_record_went(*args):
+    def after_the_record_went(*args, **options):
+        # The input goes after the first page, and before its own.
+        if goes == "its input" and not read:
+            read.append(args)
+            return page(*args, **options)
         _sql("UPDATE datasets.v2_dataset SET latest_version = NULL")
         _sql("DELETE FROM datasets.operation")
-        _sql("DELETE FROM datasets.version_source WHERE version_id = %s", shown)
-        _sql("DELETE FROM datasets.v2_version WHERE id = %s", shown)
-        return page(*args)
+        _sql("DELETE FROM datasets.version_source WHERE version_id = %s", gone)
+        _sql("DELETE FROM datasets.v2_version WHERE id = %s", gone)
+        return page(*args, **options)
 
     monkeypatch.setattr(takedown_command, "versions_shown", lambda store: {shown: {"aB3dE6gH"}})
+    monkeypatch.setattr(matching_versions, "PAGE", 1)
     monkeypatch.setattr(matching_versions, "_v2_page", after_the_record_went)
     status, lines = take_down(root, dry_run=True)
     assert (status, set(_unread(lines))) == (4, {shown})
