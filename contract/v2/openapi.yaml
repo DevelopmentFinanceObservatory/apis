@@ -3822,7 +3822,7 @@ components:
                     "id": "spec_6dc70caee61e09a224088d2a4d680a84",
                     "href": "/v2/datasets/spec_6dc70caee61e09a224088d2a4d680a84"
                   },
-                  "sentence": "Ethiopia's GDP, 1960 to 2024 (spec_6dc70caee61e09a224088d2a4d680a84).",
+                  "sentence": "Ethiopia's GDP, 1960 to 2024 (Nominal gross domestic product per capita).",
                   "warnings": [
                     {
                       "code": "loose_match",
@@ -3838,7 +3838,7 @@ components:
                     "id": "spec_dabfc41406c55dd78b03d1e7666e0d97",
                     "href": "/v2/datasets/spec_dabfc41406c55dd78b03d1e7666e0d97"
                   },
-                  "sentence": "Ethiopia's GDP, 1960 to 2024 (spec_dabfc41406c55dd78b03d1e7666e0d97).",
+                  "sentence": "Ethiopia's GDP, 1960 to 2024 (Nominal gross domestic product).",
                   "reason": "structural"
                 }
               ],
@@ -5810,7 +5810,7 @@ components:
                 not: { required: [base_year] }
         years:
           type: array
-          description: The years a partial option covers, as closed spans of first and last year. Absent when the option serves every year the part asks for or none.
+          description: The years a partial option covers, as closed spans of first and last year. Absent when the option serves every year the part asks for or none. On a source it is one span, from the first to the last year it has data.
           minItems: 1
           items:
             type: array

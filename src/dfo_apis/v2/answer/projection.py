@@ -1853,10 +1853,13 @@ def _alternatives(
             )
     sources = p.get("sources") or []
     active_listed = any(source.get("current") for source in sources)
+    asked_span = _asked_span(res, base)
     for source in sources:
         alternative = _source_alternative(source, base_id, edit_base, active_listed=active_listed)
         if alternative is not None:
             active_listed |= alternative["active"]
+            if alternative["available"] and not alternative["active"]:
+                _put(alternative, "years", _partial_years(source, asked_span))
             scope.setdefault("source", []).append(alternative)
     out: list[dict] = []
     truncated = False
@@ -2167,6 +2170,26 @@ def _prime_switches(
     ]
     if nodes:
         edit_checks.prime(nodes, aliases=runtime.runtime_rules().aliases)
+
+
+def _asked_span(
+    res: Mapping[str, Any], base: Mapping[str, Any] | None
+) -> tuple[int | None, int | None]:
+    """The first and last year a part asks for: those its range states, else those it serves."""
+    window, served = (base or {}).get("window") or {}, _coverage(res) or {}
+    asked = window if window.get("kind") == "range" else {}
+    return asked.get("from") or served.get("from"), asked.get("to") or served.get("to")
+
+
+def _partial_years(
+    source: Mapping[str, Any], asked: tuple[int | None, int | None]
+) -> list[list[int]]:
+    """The years a source holds, where they leave out a year the part asks for."""
+    if (years := source.get("years")) is None:
+        return []
+    (start, end), first, last = asked, years["first"], years["last"]
+    short = (start is not None and first > start) or (end is not None and last < end)
+    return [[first, last]] if short else []
 
 
 def _source_alternative(

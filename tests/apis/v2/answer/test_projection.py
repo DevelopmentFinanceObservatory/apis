@@ -1724,6 +1724,34 @@ def test_a_source_row_reading_the_part_s_own_definition_is_the_one_active_row(
 
 
 @pytest.mark.usefixtures("fixture_rules")
+@pytest.mark.parametrize(
+    ("window", "held", "years"),
+    [
+        ({"kind": "all"}, (1990, 2024), [[1990, 2024]]),
+        ({"kind": "all"}, (1960, 2023), [[1960, 2023]]),
+        ({"kind": "all"}, (1960, 2024), None),
+        ({"kind": "range", "from": 2000}, (1990, 2024), None),
+        ({"kind": "range", "from": 1950, "to": 2010}, (1960, 2010), [[1960, 2010]]),
+    ],
+)
+def test_a_source_without_a_year_asked_states_its_years(
+    monkeypatch: pytest.MonkeyPatch, window: dict, held: tuple[int, int], years: object
+) -> None:
+    monkeypatch.setattr(edits, "public_of", dict)
+    base = _FLOW_BASE | {"window": window}
+    span = {"first": held[0], "last": held[1]}
+    sources = [
+        {"label": "CRS", "key": "OECD_CRS", "status": "offered", "current": True, "years": span},
+        {"label": "IATI", "key": "IATI", "status": "offered", "years": span},
+        {"label": "DAC1", "key": "OECD_DAC1", "status": "greyed", "reason": "no_data"},
+    ]
+    res = {"coverage": {"window": {"start_year": 1960, "end_year": 2024}}}
+    alternatives, _ = projection._alternatives(0, {"sources": sources}, res, "spec_x", base, base)
+    stated = {a["node"]: a.get("years") for a in alternatives if a["axis"] == "source"}
+    assert stated == {"OECD_CRS": None, "IATI": years, "OECD_DAC1": None}
+
+
+@pytest.mark.usefixtures("fixture_rules")
 def test_a_refused_switch_states_the_code_and_cause_route_5_refuses_it_with(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
