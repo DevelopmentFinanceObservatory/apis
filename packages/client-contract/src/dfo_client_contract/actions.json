@@ -19,6 +19,10 @@
       "action": "report"
     },
     {
+      "code": "catalogue_question",
+      "action": "ask_data_question"
+    },
+    {
       "code": "code_not_found",
       "action": "check_id"
     },
@@ -62,6 +66,10 @@
     {
       "code": "derived_membership_requires_version",
       "action": "fix_request"
+    },
+    {
+      "code": "description_unavailable",
+      "action": "ask_data_question"
     },
     {
       "code": "edit_changes_shape",
@@ -158,6 +166,14 @@
       "gap_kind": "no_data"
     },
     {
+      "code": "no_member_asserts_bound_properties",
+      "action": "ask_data_question"
+    },
+    {
+      "code": "no_member_has_data_at_place",
+      "action": "ask_data_question"
+    },
+    {
       "code": "no_observations",
       "action": "ask_data_question",
       "gap_kind": "no_data"
@@ -167,8 +183,16 @@
       "action": "check_id"
     },
     {
+      "code": "only_alternate_has_data",
+      "action": "ask_data_question"
+    },
+    {
       "code": "open_role_unavailable",
       "action": "fix_request"
+    },
+    {
+      "code": "out_of_scope",
+      "action": "ask_data_question"
     },
     {
       "code": "payload_too_large",
@@ -219,6 +243,10 @@
     {
       "code": "requested_option_unavailable",
       "action": "fix_request"
+    },
+    {
+      "code": "requires_analysis",
+      "action": "ask_data_question"
     },
     {
       "code": "resource_exhausted",

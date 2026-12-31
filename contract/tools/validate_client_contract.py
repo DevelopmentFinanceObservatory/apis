@@ -17,7 +17,8 @@ Checks that every packaged schema is valid draft 2020-12 and that every
 document validates against its schema, then what the schemas cannot express:
 
 - `actions.json` lists codes in order, each once. Every active refusal code in
-  `registries/codes.json` with a `problem_details` or `no_data_reason` mapping
+  `registries/codes.json` with a `problem_details`, `no_data_reason` or
+  `answer_refusal` mapping
   that a `/v2`, `/v` or platform reply can carry has a row, and no row names
   another code. A row carries `gap_kind` exactly when its code has a `no_data_reason` mapping. The `choose` action goes with
   the `choice` gap kind and only with it. A code with a `problem_details`
@@ -104,7 +105,7 @@ PACKAGE_DIR = (
 ) / "client-contract/src/dfo_client_contract"
 REGISTRY_PATH = REPO_ROOT / "registries" / "codes.json"
 V2_OPENAPI_PATH = REPO_ROOT.parent / "src" / "dfo_apis" / "v2" / "openapi.json"
-_ACTION_CHANNELS = {"problem_details", "no_data_reason"}
+_ACTION_CHANNELS = {"problem_details", "no_data_reason", "answer_refusal"}
 # The registry endpoints whose replies a client reads: `/v2` and `/v` (`v2`), and the
 # platform's own refusals and code lookup.
 _CLIENT_ENDPOINTS = {"v2", "platform.any", "platform.codes"}
@@ -268,7 +269,7 @@ def _check_actions(document: dict[str, Any], registry: dict[str, Any]) -> list[s
             problems.append(
                 f"actions.json: {code!r} is {entry['lifecycle']} "
                 f"{entry['classification']} on {sorted(channels[code])}, outside "
-                "the active refusals on problem_details and no_data_reason that a "
+                "the active refusals on problem_details, no_data_reason and answer_refusal that a "
                 "/v2, /v or platform reply carries"
             )
             continue

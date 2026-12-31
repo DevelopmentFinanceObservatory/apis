@@ -195,7 +195,7 @@
           }
         },
         "channel": {
-          "description": "problem_details is a non-2xx RFC 9457 body. no_data_reason is the 200 no_data status's `reason`. unsupported_code is the 200 unsupported status's `code`. diagnostics_warning is an entry in the response envelope's diagnostics.warnings, or, for a code whose definition names the part, in the warnings of the part it concerns (parts[].warnings). done_event_warning is an entry in the SSE stream's terminal done event, for trailing work that finishes after the response event has shipped. manifest_warning is an entry in the warnings array of a Datasets manifest, options envelope or analysis result. flagged_match_gate is the failed quality-gate code in a 200 no_data response's `flagged_match.gate`, naming why the nearest real match was flagged in place of a confident answer. skills_warning is an entry in a Skills API list body's or skill body's warnings array. observations_omission_reason is a returned Spec's `observations.omitted.reason`, the 200 response's own explanation for why that Spec's observations preview carries no series. The Datasets observations body carries the same `omitted` object. mcp_refusal is the refusal envelope in an MCP tool result's structured content, a `code` with a `retry_mode`, a `message` and a `fix`, plus `retry_after_s`, `upstream_code` and `capability_version` where a server sends them, which has no HTTP status. answer_refusal is the code of a refused part in a 200 /v2 answer, which has no HTTP status.",
+          "description": "problem_details is a non-2xx RFC 9457 body. no_data_reason is the 200 no_data status's `reason`. unsupported_code is the 200 unsupported status's `code`. diagnostics_warning is an entry in the response envelope's diagnostics.warnings, or, for a code whose definition names the part, in the warnings of the part it concerns (parts[].warnings). done_event_warning is an entry in the SSE stream's terminal done event, for trailing work that finishes after the response event has shipped. manifest_warning is an entry in the warnings array of a Datasets manifest, options envelope or analysis result. flagged_match_gate is the failed quality-gate code in a 200 no_data response's `flagged_match.gate`, naming why the nearest real match was flagged in place of a confident answer. skills_warning is an entry in a Skills API list body's or skill body's warnings array. observations_omission_reason is a returned Spec's `observations.omitted.reason`, the 200 response's own explanation for why that Spec's observations preview carries no series. The Datasets observations body carries the same `omitted` object. mcp_refusal is the refusal envelope in an MCP tool result's structured content, a `code` with a `retry_mode`, a `message` and a `fix`, plus `retry_after_s`, `upstream_code` and `capability_version` where a server sends them, which has no HTTP status. answer_refusal is the code of a refused part in a 200 /v2 answer, which has no HTTP status. warning is an entry in a warnings list of a /v2 answer, which has no HTTP status.",
           "enum": [
             "problem_details",
             "no_data_reason",
@@ -207,7 +207,8 @@
             "skills_warning",
             "observations_omission_reason",
             "mcp_refusal",
-            "answer_refusal"
+            "answer_refusal",
+            "warning"
           ]
         },
         "http_status": {

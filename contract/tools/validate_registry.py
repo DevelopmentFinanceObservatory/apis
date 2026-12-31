@@ -100,6 +100,8 @@ WARNING_CHANNELS = {
     "done_event_warning",
     "manifest_warning",
     "skills_warning",
+    # An entry in a `warnings` list of a `/v2` answer.
+    "warning",
     # See the matching entry (and comment) in REFUSAL_CHANNELS above:
     # observations_preview_too_large, observations_windowed_scope_unsupported
     # and observations_converted_scope_unsupported are warning-classified
@@ -881,13 +883,34 @@ def _answers(operation: Any) -> bool:
     return '"#/components/schemas/Answer"' in json.dumps(ok)
 
 
+def _refs(node: Any) -> set[str]:
+    return set(re.findall(r'"\$ref": "(#/[^"]+)"', json.dumps(node)))
+
+
+def _carries_warnings(operation: Any, document: Any) -> bool:
+    """Whether a response of `operation` holds a `Warning`, at any depth."""
+    seen: set[str] = set()
+    pending = _refs(operation.get("responses", {}))
+    while pending:
+        ref = pending.pop()
+        seen.add(ref)
+        node = document
+        for name in ref.removeprefix("#/").split("/"):
+            node = node[name.replace("~1", "/").replace("~0", "~")]
+        pending |= _refs(node) - seen
+    return "#/components/schemas/Warning" in seen
+
+
 def v2_mappings(document: Any) -> dict[str, list[dict[str, Any]]]:
-    """The registry mappings each code of the `/v2` document's `x-problem-registry` has.
+    """The registry mappings each code of the `/v2` document's `x-problem-registry` and
+    `x-warning-codes` has.
 
     A problem code maps onto `V2_ENDPOINT` as `problem_details` at its registered status, with
     every operation whose `x-problem-codes` lists it, or onto `V2_ROUTELESS_ENDPOINT` where
     none does. A code an answer part carries (`in_answer`) maps onto `V2_ENDPOINT` as
-    `answer_refusal` on every operation that answers with an `Answer`.
+    `answer_refusal` on every operation that answers with an `Answer`. A warning code maps onto
+    `V2_ENDPOINT` as `warning` on every operation whose response holds a `Warning`, since the
+    document does not say which operations send which warning.
     """
     operations = _v2_operations(document)
     answering = sorted(key for key, operation in operations.items() if _answers(operation))
@@ -910,6 +933,14 @@ def v2_mappings(document: Any) -> dict[str, list[dict[str, Any]]]:
             mapping = {"endpoint": V2_ROUTELESS_ENDPOINT}
         mapping |= {"channel": "problem_details", "http_status": rule["status"]}
         out[code] = [mapping]
+    warning = sorted(
+        key for key, operation in operations.items() if _carries_warnings(operation, document)
+    )
+    for code, rule in document["x-warning-codes"].items():
+        if isinstance(rule, dict):
+            out.setdefault(code, []).append(
+                {"endpoint": V2_ENDPOINT, "operations": warning, "channel": "warning"}
+            )
     return out
 
 
