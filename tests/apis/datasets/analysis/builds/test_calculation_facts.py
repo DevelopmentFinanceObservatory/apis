@@ -3,7 +3,8 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -69,6 +70,18 @@ def test_each_source_is_cited_once_and_nothing_unknown_is_stated():
         "citation": [_OECD, _BANK],
         "dimensions": [{"name": "recipient", "axis": "destination"}],
     }
+
+
+def test_a_source_two_inputs_cite_is_stated_as_the_newer_one_read_it():
+    def cited(version_id, *, days, date):
+        entry = _OECD | {"ref": "provenance/CRS", "attribution": f"OECD, read on {date}"}
+        base = _base(version_id, _AID, citation=[entry, _BANK])
+        return replace(base, built_at=_AT + timedelta(days=days))
+
+    bases = (cited(_CV_AID, days=9, date="10 January"), cited(_CV_GNI, days=0, date="1 January"))
+
+    crs, bank = citation_under(bases)
+    assert (crs["attribution"], bank) == ("OECD, read on 10 January", _BANK)
 
 
 @pytest.mark.parametrize(

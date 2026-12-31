@@ -44,7 +44,7 @@ def test_an_xlsx_strips_a_header_and_a_cell_a_workbook_cannot_hold():
     )
     sink = io.BytesIO()
 
-    write_xlsx(named.getvalue(), sink=sink)
+    write_xlsx(named.getvalue(), facts={}, sink=sink)
 
     sheet = openpyxl.load_workbook(io.BytesIO(sink.getvalue()))["data"]
     assert [[cell.value for cell in row] for row in sheet.iter_rows()] == [
@@ -246,6 +246,7 @@ def test_every_relation_a_bundle_declares_joins_the_csv_in_it(tmp_path, rows, co
             ),
             site_url="https://site.test",
             data_built_at=None,
+            recorded_sources=(),
         ),
         sink=sink,
     )

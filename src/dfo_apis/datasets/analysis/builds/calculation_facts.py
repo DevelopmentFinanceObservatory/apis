@@ -4,7 +4,8 @@ version stores in its facts: its `sentence`, its `citation`, its `dimensions` an
 
 - `sentence` is what the last step does and to what, in the words that the description of a card
   gives that step (`variable_names.CalculationWords.sentence`).
-- `citation` is what the base versions under it cite, each entry once, in the order they are read.
+- `citation` is what the base versions under it cite, each source once, in the order they are read,
+  as the base version built last states it.
 - `dimensions` are the columns of its rows, each with the axis and the noun that the base versions
   give it. No version of a calculation records how many members a column has, so none has a `count`.
 - `one_year_members` are, for each change over a sum, the members that the sum adds in one of the two
@@ -67,12 +68,24 @@ def calculation_sentence(
 
 def citation_under(bases: Sequence[Version]) -> list[Mapping[str, object]] | None:
     """What `bases` cite, `None` where there is none or one of them states no citation."""
-    cited: list[Mapping[str, object]] = []
-    for base in bases:
-        if (stated := base.facts.get("citation")) is None:
-            return None
-        cited += [entry for entry in cast("_Stated", stated) if entry not in cited]
-    return cited if bases else None
+    if not bases or any(base.facts.get("citation") is None for base in bases):
+        return None
+    in_order = dict.fromkeys(_cited(entry) for base in bases for entry in _citation(base))
+    newest = {
+        _cited(entry): entry
+        for base in sorted(bases, key=lambda base: (base.built_at, base.version_id))
+        for entry in _citation(base)
+    }
+    return [newest[source] for source in in_order]
+
+
+def _citation(base: Version) -> _Stated:
+    return cast("_Stated", base.facts["citation"])
+
+
+def _cited(entry: Mapping[str, Any]) -> tuple[object, object]:
+    """What makes an entry of a citation the same source as another's."""
+    return entry.get("ref", entry["source"]), entry.get("level")
 
 
 def one_year_facts(

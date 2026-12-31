@@ -21,7 +21,7 @@ read once:
   A group of one observation has neither, and `change` is left out for a first value of zero
   or below.
 - `citation` lists every cited source of v1's citation (`manifest.build_citation`) with its
-  processing level, licence and publisher's page.
+  processing level, publisher, the text the publisher asks to be cited by, licence and page.
 - `dimensions` lists v1's coverage dimensions (`coverage.coverage_model`).
 - `preview` has the first 50 rows, each role as its label (its node id where none was read).
 - `party_totals_left_out`, on a version of a definition that leaves party totals out, names each
@@ -363,7 +363,7 @@ def describe_build(
         citation_refs,
         catalogue=current_catalogue(),
         deadline=deps.deadline,
-        documented=False,
+        documented=True,
         coverage_facts_of=coverage_facts_of(coverage_index),
     )
     if materialised.component_runs is not None:
@@ -703,15 +703,23 @@ def coverage_facts(
 
 
 def citation_facts(manifest: Manifest) -> list[dict[str, object]]:
-    """Every source v1's citation names, with its processing level, licence and publisher's
-    page where known."""
+    """Every source v1's citation names, with its ref, and where known its processing level,
+    publisher, the text the publisher asks to be cited by, licence and pages."""
     cited: list[dict[str, object]] = []
     for source in manifest.citation.sources:
-        entry: dict[str, object] = {"source": source.label}
+        entry: dict[str, object] = {"source": source.label, "ref": source.ref}
         if source.processing_level:
             entry["level"] = source.processing_level
+        documented = source.documentation
+        publisher = documented.publisher if documented is not None else None
+        if publisher := publisher or (source.source.label if source.source is not None else None):
+            entry["publisher"] = publisher
+        if documented is not None and documented.attribution:
+            entry["attribution"] = documented.attribution
         if source.license:
             entry["licence"] = source.license
+        if source.license_url:
+            entry["licence_url"] = source.license_url
         if source.url:
             entry["url"] = source.url
         cited.append(entry)
