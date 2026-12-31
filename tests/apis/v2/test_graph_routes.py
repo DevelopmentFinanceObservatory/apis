@@ -108,8 +108,18 @@ class _Store:
         return StoredArtifact(digest, tier, "fixture", digest, len(data), previous)
 
     def signed_location_url(
-        self, digest, *, tier, bucket, object_name, ttl, response_type, response_disposition
+        self,
+        digest,
+        *,
+        tier,
+        bucket,
+        object_name,
+        ttl,
+        response_type,
+        response_disposition,
+        method,
     ) -> str:
+        self.signed_for = method
         assert (tier, bucket, object_name) == (Tier.working, "fixture", digest)
         assert ttl == timedelta(minutes=5)
         assert response_type == TABLE_MEDIA_TYPE

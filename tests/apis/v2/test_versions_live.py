@@ -170,7 +170,14 @@ class _Files:
         return (self.pinned if tier is StorageTier.pinned else self.objects).root
 
     def signed_url(
-        self, tier: StorageTier, object_name: str, *, sha256: str, content_type: str, filename: str
+        self,
+        tier: StorageTier,
+        object_name: str,
+        *,
+        sha256: str,
+        content_type: str,
+        filename: str,
+        method: str = "GET",
     ) -> str:
         if not (self._root(tier) / object_name).exists():
             raise ObjectMissing(bucket=tier.value, object_name=object_name)

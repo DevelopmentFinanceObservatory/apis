@@ -127,8 +127,10 @@ from dfo_apis.graph.schema.node_view_models import SchemaNodeView
 from dfo_apis.graph.schema.schema_models import SchemaCheckRequest, SchemaTerm, SchemaTerms
 from dfo_apis.graph.wire import cursor, routing
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError, ArtifactStoreError
+from dfo_apis.stores.artifacts.signing import SignedMethod
 from dfo_apis.stores.artifacts.store import ArtifactStore, RenewingArtifactStore, Tier
 from dfo_apis.v2.caching import CacheClass, cached_response
+from dfo_apis.v2.head import read_method
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import SIGNED_URL_TTL
 from dfo_apis.v2.service import first_party_route_class, refuse_view
@@ -714,7 +716,7 @@ async def _browse(
     return _summary_page(items, _binding(_PATH, kind, listing=listing), page_token, limit), cut
 
 
-def _indicator_file(data: bytes, digest: str, store: ArtifactStore) -> str:
+def _indicator_file(data: bytes, digest: str, store: ArtifactStore, method: SignedMethod) -> str:
     if isinstance(store, RenewingArtifactStore):
         try:
             held = store.renew(f"sha256:{digest}", size_bytes=len(data), within=SIGNED_URL_TTL)
@@ -730,6 +732,7 @@ def _indicator_file(data: bytes, digest: str, store: ArtifactStore) -> str:
         ttl=SIGNED_URL_TTL,
         response_type=TABLE_MEDIA_TYPE,
         response_disposition='attachment; filename="indicators.parquet"',
+        method=method,
     )
 
 
@@ -742,7 +745,7 @@ async def _download(
         store = artifacts()
         variables = await variables_of(bind_variables(runtime.deps.coverage))
         url = await asyncio.to_thread(
-            _indicator_file, variables.table.identity, variables.digest, store
+            _indicator_file, variables.table.identity, variables.digest, store, read_method()
         )
     except (DepsNotStarted, ArtifactStoreError) as exc:
         logger.warning("The indicator file could not be served.", exc_info=True)

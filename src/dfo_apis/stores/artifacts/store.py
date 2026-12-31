@@ -46,7 +46,12 @@ from dfo_apis.stores.artifacts.errors import (
 )
 from dfo_apis.stores.artifacts.inventory import ArtifactLocation, InventoryBatch, InventoryEntry
 from dfo_apis.stores.artifacts.named import GcsNamedCopies, GcsNamedObjects, NamedReads
-from dfo_apis.stores.artifacts.signing import SIGNED_URL_REUSE_WINDOW, emulator_host, sign_get_url
+from dfo_apis.stores.artifacts.signing import (
+    SIGNED_URL_REUSE_WINDOW,
+    SignedMethod,
+    emulator_host,
+    sign_get_url,
+)
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.clock import Clock, utc_now
 from dfo_apis.stores.dataset_records.snapshot import working_tier_expired
@@ -247,8 +252,9 @@ class ArtifactStore(Protocol):
         ttl: timedelta,
         response_type: str,
         response_disposition: str,
+        method: SignedMethod = "GET",
     ) -> str:
-        """Sign a GET URL for a location the caller already read, with the response headers.
+        """Sign a URL for a `method` request of a location the caller already read, with the response headers.
 
         Raises `ArtifactLocationDriftError` when `bucket` is not the tier's,
         `ArtifactSigningError` on signing failure, or `ValueError` outside
@@ -931,6 +937,7 @@ class LiveArtifactStore:
         ttl: timedelta,
         response_type: str,
         response_disposition: str,
+        method: SignedMethod = "GET",
     ) -> str:
         """Return a valid cache hit for this location and these headers, or sign them."""
         cache_key = (
@@ -941,6 +948,7 @@ class LiveArtifactStore:
             ttl.total_seconds(),
             response_type,
             response_disposition,
+            method,
         )
         cached = self._cached_url(cache_key)
         if cached is not None:
@@ -958,6 +966,7 @@ class LiveArtifactStore:
             ttl=ttl,
             response_type=response_type,
             response_disposition=response_disposition,
+            method=method,
         )
         with self._url_cache_lock:
             self._url_cache[cache_key] = _CachedUrl(signed_at=signed_at, url=url)
@@ -1111,7 +1120,7 @@ class _CachedUrl:
 
 
 # Tier, digest, bucket, object name, TTL seconds, response type, response disposition.
-type _UrlCacheKey = tuple[Tier, str, str, str, float, str, str]
+type _UrlCacheKey = tuple[Tier, str, str, str, float, str, str, SignedMethod]
 
 
 def _same_checksums(source: storage.Blob, copy: storage.Blob) -> bool:

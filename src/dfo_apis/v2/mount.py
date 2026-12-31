@@ -68,6 +68,7 @@ from dfo_apis.v2.checks import refuse_zero_character
 from dfo_apis.v2.datasets import datasets_router
 from dfo_apis.v2.definitions import definitions_router, imports_router, stored_edit_checks
 from dfo_apis.v2.edit_checks import EditChecks
+from dfo_apis.v2.head import HeadAsGet
 from dfo_apis.v2.jobs import jobs_router
 from dfo_apis.v2.known import install_moved_handler
 from dfo_apis.v2.limits.prices import check_priced
@@ -456,7 +457,7 @@ def build_v2_app(
     if verifier is not None:
         app.add_middleware(VerifyApiKey, verifier=verifier)
     app.add_middleware(RequestLine, runtime=cell, release_id=release_id)
-    app.add_middleware(_HeadAsGet)
+    app.add_middleware(HeadAsGet)
     if not shared_class_admission:
         install_class_admission(app)
     install_problem_handlers(app)
@@ -771,25 +772,6 @@ def serves_path(v2: FastAPI, path: str) -> bool:
         or path in getattr(v2.state, "private_paths", frozenset())
         or any(path.startswith(prefix) for prefix in getattr(v2.state, "private_prefixes", ()))
     )
-
-
-class _HeadAsGet:
-    """Answer `HEAD` with the status and headers of the `GET` of its path and no body."""
-
-    def __init__(self, app: ASGIApp) -> None:
-        self.app = app
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or scope["method"] != "HEAD":
-            await self.app(scope, receive, send)
-            return
-
-        async def without_body(message: Message) -> None:
-            if message["type"] == "http.response.body":
-                message = {**message, "body": b""}
-            await send(message)
-
-        await self.app({**scope, "method": "GET"}, receive, without_body)
 
 
 class _Dispatch:
