@@ -45,6 +45,7 @@ from dfo_apis.presentation.components.selection import (
     ROW_ENVELOPE_BYTES,
     FallbackReason,
     SelectionRejected,
+    draw_selection,
     envelope_bytes,
     read_rows,
 )
@@ -422,8 +423,9 @@ def _native_rows(
     if "parquet" not in target.files:
         raise SelectionRejected("version_incompatible", "The published version has no frame.")
     tier, name = keeping.file_location(target, "parquet")
-    selection = cast(dict[str, object], state.get("select") or {})
-    with deps.reads[tier].open_reader(name) as stream:
+
+    def draw(state: Mapping[str, object]) -> list[dict[str, object]]:
+        selection = cast(dict[str, object], state["select"])
         if "intent" in selection:
             from dfo_apis.presentation.components.chart import chart_intent, draw_chart
 
@@ -446,6 +448,9 @@ def _native_rows(
                 ).rows
             )
         return read_rows(stream, kind=kind, select=selection)
+
+    with deps.reads[tier].open_reader(name) as stream:
+        return draw_selection(state, draw)
 
 
 def switch_component(

@@ -144,11 +144,11 @@ _RECOVER_STEPS = (
     "finish_account_deletions",
     "_repair_component_writes",
     "_map_legacy_period",
-    "retry_live_builds",
     "reconcile_withdrawn",
     "_overdue",
     "unwithdrawn_revocations",
     "unfinished_takedowns",
+    "queue_live_builds",
 )
 """The names `upkeep.run_recover` calls its steps by, in order. `_overdue` is the
 `withdrawn_before` step."""
@@ -165,11 +165,11 @@ def _recover_steps(monkeypatch) -> list[str]:
         "finish_account_deletions": upkeep.FinishedDeletions(),
         "_repair_component_writes": upkeep.Recovery(),
         "_map_legacy_period": upkeep.Mapped(0, 0, None),
-        "retry_live_builds": (0, 0),
         "reconcile_withdrawn": upkeep.Reconciled(unpurged=["cv_" + "1" * 32]),
         "_overdue": [],
         "unwithdrawn_revocations": [],
         "unfinished_takedowns": [],
+        "queue_live_builds": (0, 0),
     }
 
     def recorded(name: str):

@@ -1205,7 +1205,7 @@ def test_reconcile_builds_the_oldest_stale_heads_first_and_dispatches_each_as_it
 
     oldest_first = ["spec_c", "spec_b", "spec_a"][:capacity]
     assert built_at_dispatch == [oldest_first[: index + 1] for index in range(capacity)]
-    assert (done.builds, done.failed) == (capacity, 0 if capacity == len(heads) else 1)
+    assert (done.builds, done.failed) == (capacity, 0)
 
 
 def test_a_share_write_settles_its_slots_holds_while_the_setting_is_on(reads, monkeypatch):

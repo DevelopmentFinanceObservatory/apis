@@ -162,32 +162,8 @@ def _check_selection(
     served_rows(runtime, rows, version=version)
 
 
-def _settle_selection(
-    runtime: DatasetsRuntime,
-    version: v2_versions.Version,
-    *,
-    kind: str,
-    state: dict[str, Any],
-    choose: bool,
-) -> None:
-    """Check the selection of `state` on `version` (`_check_selection`). `choose` gives a state
-    without one the empty intent, which draws a titled chart of the whole dataset. A dataset that
-    the intent cannot draw keeps its plain rows."""
-    if choose and "select" not in state:
-        chart = {**state, "select": {"intent": {}}}
-        try:
-            _check_selection(runtime, version, kind=kind, state=chart)
-        except ProblemError as exc:
-            if exc.code not in {"binding_invalid", "select_limit_exceeded"}:
-                raise
-        else:
-            state["select"] = chart["select"]
-            return
-    _check_selection(runtime, version, kind=kind, state=state)
-
-
 def _source(
-    runtime: DatasetsRuntime, body: dict[str, Any], *, choose: bool
+    runtime: DatasetsRuntime, body: dict[str, Any]
 ) -> tuple[str | None, str | None, str | None]:
     source = body.get("source")
     if source is None:
@@ -213,7 +189,7 @@ def _source(
         version = available_version(tx, dataset_id=dataset, version_id=drawn)
     body["source"] = {"dataset": dataset} | ({"version": fixed} if fixed is not None else {})
     if body["kind"] in ROWS_KINDS:
-        _settle_selection(runtime, version, kind=body["kind"], state=body, choose=choose)
+        _check_selection(runtime, version, kind=body["kind"], state=body)
     return dataset, fixed, version.version_id
 
 
@@ -243,8 +219,6 @@ def component_edit(
         raise ProblemError(
             "request_invalid", detail="A component without an owner must be published."
         )
-    # A chart stored without a selection keeps its plain rows when it is edited.
-    choose = current is None or "select" in current.editing_state
     fallback = None
     saved: tuple[str, ...] = ()
     source = body.get("source") or {}
@@ -276,9 +250,9 @@ def component_edit(
         if selection_changed and drawn is not None and dataset is not None:
             with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
                 version = available_version(tx, dataset_id=dataset, version_id=drawn)
-            _settle_selection(runtime, version, kind=kind, state=body, choose=choose)
+            _check_selection(runtime, version, kind=kind, state=body)
     else:
-        dataset, fixed, drawn = _source(runtime, body, choose=choose)
+        dataset, fixed, drawn = _source(runtime, body)
     cite_requested = kind == "citation" and current is None
     return Edit(
         actor_key=actor_key(caller),

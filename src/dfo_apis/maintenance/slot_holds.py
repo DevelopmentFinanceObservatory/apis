@@ -14,9 +14,8 @@ observation first (`head_read_at`, a dataset with none first, then by id), and f
 or joins the build that is due at `background` priority and dispatches it at once, so a worker can
 run it while the rest are inserted. A slot read runs no check while the pass keeps it, so this
 build is what moves a slot over data no other caller builds. The first build the backlog cap
-refuses ends the run's builds, since every later insert meets the same cap; a build moves its
-dataset's head observation to the back, so the next run starts with the datasets this one
-left. Then, in the places of the backlog left free, it queues the check for amounts counted twice of
+refuses ends the run's builds, since every later insert meets the same cap, and `recover` queues
+the rest as places come free (`upkeep.queue_live_builds`). Then, in the places of the backlog left free, it queues the check for amounts counted twice of
 the versions that a card, a share or a citation keeps (`upkeep.enqueue_pinned_checks`).
 
 With the setting off every settle ends the slot's `hold` rows, so a run after the setting goes
@@ -296,7 +295,6 @@ def run_reconcile_slot_holds(
             stale_live_datasets(store, live_datasets, serving=serving),
             jobs=jobs,
             task_client=task_client,
-            refusal_event="datasets_slot_build_refused",
         )
         checks, check_failures = enqueue_pinned_checks(store, jobs=jobs, task_client=task_client)
         builds += checks

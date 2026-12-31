@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from heapq import nlargest
 from itertools import islice
 from typing import BinaryIO, Literal
@@ -40,6 +40,17 @@ class SelectionRejected(Exception):
         self.detail = detail
         self.pointer = pointer
         super().__init__(detail)
+
+
+def draw_selection[T](state: Mapping[str, object], draw: Callable[[Mapping[str, object]], T]) -> T:
+    """`draw` of `state` with the selection it shows. A state that has none shows a titled chart of
+    its whole dataset, the empty intent, or its plain rows where that is refused."""
+    if "select" in state:
+        return draw(state)
+    try:
+        return draw({**state, "select": {"intent": {}}})
+    except SelectionRejected:
+        return draw({**state, "select": {}})
 
 
 def encoded(body: object) -> bytes:

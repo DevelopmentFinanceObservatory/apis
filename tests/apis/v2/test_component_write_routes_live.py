@@ -2464,55 +2464,68 @@ def _fix(client, url, headers, *, etag=None, **body):
     return client.post(f"{url}/fix", json=body, headers=wire)
 
 
-def test_a_component_created_without_a_selection_draws_a_titled_chart_where_one_fits(
+def test_a_chart_without_a_selection_is_titled_where_one_fits_and_follows_its_data(
     store, presentation, tmp_path, monkeypatch
 ):
-    """A dataset the chart cannot draw keeps its plain rows, and so do a component stored without
-    a selection when it is edited, and a copy of it."""
-    from dfo_apis.v2 import component_edits
+    """The bars of four countries over one year have a titled chart. Over two years they have none,
+    so the chart shows its plain rows there: on a refresh, a read, an edit of its source and a
+    copy."""
+    from tests.apis.presentation.components.test_component_pass_live import PASS_LABELS
 
     owner = install_signer(tmp_path, monkeypatch)()
     client, rig = _writer_client(store, presentation, tmp_path)
-    version_fixtures._built(rig)
+    website = _drawing_client(presentation, rig)
+    base = version_fixtures._built(rig)["id"]
+    one, two = "cv_" + "6" * 32, "cv_" + "7" * 32
+    countries = [f"country/{code}" for code in ("ETH", "KEN", "UGA", "TZA")]
     source = {"dataset": rig.dataset}
 
     def create(**body):
         made = client.post(_PATH, json={"source": source, "published": True, **body}, headers=owner)
         assert made.status_code == 201, made.text
-        return made
+        assert made.json().get("select") == body.get("select")
+        return made.json()["id"]
 
-    def payload(answer):
-        return client.get(answer.headers["location"]).json()["payload"]
+    def shown(component_id):
+        """The version, whether a chart is drawn, and the rows."""
+        body = client.get(f"{_PATH}/{component_id}").json()
+        drawn = website.get(DRAWING_PATH.format(component_id=component_id), headers=_FIRST_PARTY)
+        payload = drawn.json()["payload"]
+        assert payload["rows"] == body["payload"]["rows"]
+        return body["drawn_on"]["version"], "chart" in payload, payload["rows"]
 
-    for kind in ("line", "bar", "table", "key_number"):
-        chart = create(kind=kind)
-        assert chart.json()["select"] == {"intent": {}}, kind
-        assert payload(chart) == payload(create(kind=kind, select={"intent": {}})), kind
-    assert create(kind="line", select={}).json()["select"] == {}
+    _publish_countries(store, rig, base, one, countries)
+    bar, plain = create(kind="bar"), create(kind="bar", select={})
+    for kind in ("bar", "table"):
+        chart = shown(create(kind=kind))
+        assert chart == shown(create(kind=kind, select={"intent": {}})), kind
+        assert chart[:2] == (one, True)
+    assert shown(plain)[:2] == (one, False)
 
-    check = component_edits._check_selection
+    _publish_countries(store, rig, base, two, countries, periods=("2024", "2025"))
+    services = rig.runtime.build_services
+    deps = component_pass.PassDeps(
+        presentation, store, services.copies, services.reads, definition=PASS_LABELS
+    )
+    for component_id in (bar, plain):
+        switched = component_pass.switch_component(
+            deps=deps, component_id=component_id, dataset_id=rig.dataset, target=two
+        )
+        assert switched == "switched"
+    assert shown(bar) == shown(plain) == shown(create(kind="bar"))
+    assert shown(bar)[:2] == (two, False) and len(shown(bar)[2]) == 8
 
-    def refuses(*args, state, **kwargs):
-        if state.get("select") == {"intent": {}}:
-            raise ProblemError("binding_invalid", detail="The chart cannot draw it.")
-        check(*args, state=state, **kwargs)
-
-    with monkeypatch.context() as many:
-        many.setattr(component_edits, "_check_selection", refuses)
-        plain = create(kind="line")
-    assert "select" not in plain.json() and payload(plain)["rows"]
-
-    path, etag = plain.headers["location"], plain.headers["etag"]
-    for patch in ({"title": "Aid"}, {"source": source}):
-        edited = _patch(client, path, patch, owner, etag=etag)
-        assert edited.status_code == 200 and "select" not in edited.json(), edited.text
-        etag = edited.headers["etag"]
-    copied = {"from": edited.json()["id"], "revision": edited.json()["revision"], "title": "Copy"}
+    url = f"{_PATH}/{bar}"
+    for version, titled in ((one, True), (two, False)):
+        etag = client.get(url, headers=owner).headers["etag"]
+        fixed = _patch(client, url, {"source": {**source, "version": version}}, owner, etag=etag)
+        assert fixed.status_code == 200, fixed.text
+        assert shown(bar)[:2] == (version, titled)
+    copied = {"from": bar, "revision": fixed.json()["revision"], "title": "Copy"}
     page = client.post(_PATH, json={"kind": "page", "items": [copied]}, headers=owner)
     assert page.status_code == 201, page.text
     [copy] = client.get(page.headers["location"] + "?expand=items", headers=owner).json()["items"]
-    assert copy["title"] == "Copy" and not copy["select"]
-    assert copy["payload"]["rows"] == payload(plain)["rows"]
+    assert (copy["title"], copy["payload"]["rows"]) == ("Copy", shown(bar)[2])
 
 
 def test_a_revision_checks_the_validator_and_can_replay_the_same_edit(
@@ -3731,12 +3744,18 @@ _LATEST = {"anchor": "latest", "offset": 0}
 _MEMBERS = {"line": "line_chart", "bar": "bar_chart", "table": "table", "key_number": "stat_card"}
 
 
-def _publish_countries(store, rig, base, version, countries, *, warnings=None):
+def _publish_countries(store, rig, base, version, countries, *, warnings=None, periods=("2024",)):
     """Make `version` the dataset's latest: the facts of version `base`, with `warnings` when
-    given, over one value for each of `countries` in 2024."""
+    given, over one value for each of `countries` in each of `periods`."""
     from tests.apis.presentation.components.test_chart import source
 
-    stream, _ = source(*((country, "2024", place) for place, country in enumerate(countries, 1)))
+    stream, _ = source(
+        *(
+            (country, period, place)
+            for place, country in enumerate(countries, 1)
+            for period in periods
+        )
+    )
     data, objects = stream.getvalue(), rig.runtime.build_services.objects
     name = f"{version}/job_1.1/frame.parquet"
     with objects.create(name, grant=grant_for(objects, name), content_type="") as sink:

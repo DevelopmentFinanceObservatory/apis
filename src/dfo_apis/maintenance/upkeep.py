@@ -85,7 +85,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     JOB_KINDS,
     KEEP_RETRY_AFTER,
     LiveJobStore,
-    failed_for_retry,
+    built_lately,
     failed_lately,
     rebuild_mode,
 )
@@ -445,11 +445,6 @@ def run_recover(
         run=lambda: build_calculations(store, mapped.awaited, task_client=task_client),
         fallback=(0, 0),
     )
-    live_retries, live_retries_failed = step(
-        step="retry_live_builds",
-        run=lambda: retry_live_builds(store, task_client=task_client),
-        fallback=(0, 0),
-    )
     if jobs.failed_listings:
         emit(
             "datasets_job_listings_failed",
@@ -526,6 +521,12 @@ def run_recover(
     unfinished = step(
         step="unfinished_takedowns", run=lambda: unfinished_takedowns(store), fallback=None
     )
+    # Last, since it opens the graph release.
+    live_builds, live_builds_failed = step(
+        step="queue_live_builds",
+        run=lambda: queue_live_builds(store, task_client=task_client),
+        fallback=(0, 0),
+    )
     if unfinished:
         emit(
             "datasets_takedowns_unfinished",
@@ -588,8 +589,8 @@ def run_recover(
         failed_legacy_mapping=mapping_failed,
         calculation_builds=calculation_builds,
         failed_calculation_builds=calculation_builds_failed,
-        retried_live_builds=live_retries,
-        failed_live_build_retries=live_retries_failed,
+        live_builds=live_builds,
+        failed_live_builds=live_builds_failed,
         task_lookups=jobs.lookups,
         failed_task_lookups=jobs.failed_lookups,
         denied_task_lookups=jobs.denied_lookups,
@@ -610,7 +611,7 @@ def run_recover(
         + component_writes.failed
         + mapping_failed
         + calculation_builds_failed
-        + live_retries_failed
+        + live_builds_failed
         + len(checked.late)
         + len(checked.failed)
         + len(overdue)
@@ -941,7 +942,6 @@ def build_calculations(
         jobs=LiveJobStore(store=store),
         task_client=task_client,
         refusal_event="datasets_calculation_builds_left",
-        full_fails=False,
     )
 
 
@@ -963,26 +963,29 @@ def live_datasets(tx: Transaction) -> set[str]:
     return {*held, *subscribed}
 
 
-def retry_live_builds(store: DatasetStore, *, task_client: TaskClient) -> tuple[int, int]:
-    """Queue again the failed build of each of `live_datasets` whose wait is over
-    (`LIVE_BUILD_RETRY`), as `enqueue_live_refresh` does. The refresh that queued it found the
-    dataset stale, and no build has ended well since. A dataset that a block refuses gets none."""
+def queue_live_builds(store: DatasetStore, *, task_client: TaskClient) -> tuple[int, int]:
+    """Queue the builds of `live_datasets` that are due (`stale_live_datasets`) and that the daily
+    tasks left out for a full queue, or whose last one failed and has waited `LIVE_BUILD_RETRY`.
+    One that is queued, or ended well in the last day, is left to those tasks: a dataset can stay
+    due after a build, as one with a list of places that cannot be read does."""
     with store.transaction() as tx:
-        followed = live_datasets(tx)
-        failed = failed_for_retry(tx, followed, mode="latest", build_rule=V2_BUILD_RULE)
-        blocked = refused_among(tx, set(failed))
+        if not live_datasets(tx):
+            return 0, 0
+    stale = stale_live_datasets(store, live_datasets, serving=served_release(), report=False)
+    with store.transaction() as tx:
         due = [
-            (dataset_id, "latest")
-            for dataset_id in failed
-            if dataset_id not in blocked and not _live_build_waits(tx, dataset_id, "latest")
+            (dataset_id, mode)
+            for dataset_id, mode in stale
+            if not _live_build_waits(tx, dataset_id, mode)
+            and not built_lately(
+                tx,
+                dataset=dataset_id,
+                mode=mode,
+                build_rule=V2_BUILD_RULE,
+                within=LIVE_BUILD_RETRY_LONGEST,
+            )
         ]
-    return enqueue_live_refresh(
-        due,
-        jobs=LiveJobStore(store=store),
-        task_client=task_client,
-        refusal_event="datasets_live_build_retries_left",
-        full_fails=False,
-    )
+    return enqueue_live_refresh(due, jobs=LiveJobStore(store=store), task_client=task_client)
 
 
 def served_release() -> ServingRelease | None:
@@ -1000,13 +1003,14 @@ def stale_live_datasets(
     discover: Callable[[Transaction], Iterable[str]],
     *,
     serving: ServingRelease | None,
+    report: bool = True,
 ) -> list[tuple[str, str]]:
     """The stale live datasets that a build is due for (`staleness.judge`), oldest first, each
     with the mode of that build, regardless of holder kind. A dataset a block refuses, by id alone,
     has none due, and one whose next version would be refused again has the check of the version it
     keeps alone. A version that is withdrawn or expired makes no build due here by itself: the next
-    request asks for it. A `datasets_live_versions_refused` line counts and names every dataset
-    whose charts keep an earlier version while the refusal of the next one stands."""
+    request asks for it. With `report`, a `datasets_live_versions_refused` line counts and names
+    every dataset whose charts keep an earlier version while the refusal of the next one stands."""
     stale: list[tuple[v2_versions.Dataset, str]] = []
     refused: list[str] = []
     with store.transaction() as tx:
@@ -1022,7 +1026,7 @@ def stale_live_datasets(
                 refused.append(dataset_id)
             if judged.reason is not None and judged.due is not None:
                 stale.append((head.dataset, judged.due))
-    if refused:
+    if refused and report:
         emit(
             "datasets_live_versions_refused",
             severity="WARNING",
@@ -1078,7 +1082,6 @@ def enqueue_pinned_checks(
         jobs=jobs,
         task_client=task_client,
         refusal_event="datasets_pinned_checks_left",
-        full_fails=False,
     )
 
 
@@ -1087,14 +1090,13 @@ def enqueue_live_refresh(
     *,
     jobs: LiveJobStore,
     task_client: TaskClient,
-    refusal_event: str = "datasets_live_build_refused",
-    full_fails: bool = True,
+    refusal_event: str = "datasets_live_builds_left",
 ) -> tuple[int, int]:
     """Join or enqueue the background build of each dataset `due`, in its mode. Stop when the
-    background backlog is full, which counts as a failure unless `full_fails` is off. Return how many
-    builds were joined or enqueued, and how many failures there were. A build that ran out of memory
-    lately answers for the next one (`LiveJobStore.create_or_join`) and is in neither count, as
-    none is queued."""
+    background backlog is full, which leaves the rest to a later run and is no failure. Return how
+    many builds were joined or enqueued, and how many failures there were. A build that ran out of
+    memory lately answers for the next one (`LiveJobStore.create_or_join`) and is in neither count,
+    as none is queued."""
     builds = failed = 0
     for index, (dataset_id, mode) in enumerate(due):
         try:
@@ -1115,7 +1117,7 @@ def enqueue_live_refresh(
                 error=failure_text(exc),
                 left=len(due) - index,
             )
-            return builds, failed + full_fails
+            return builds, failed
         if job.state == "failed":
             continue
         builds += 1

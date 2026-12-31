@@ -463,7 +463,8 @@ def withdrawn_live_item(tx: Transaction, component_ids: Sequence[str]) -> str | 
 STILL_DRAWS = "(c.source_version IS NOT NULL OR c.drawn_on IS NULL OR c.drawn_on = v.version_id)"
 """Whether a takedown of the version of the `v2_component_version` row `v` withdraws its component
 `c`. A live chart counts by the version it shows: a read of an earlier drawing refuses a withdrawn
-version by itself. A fixed component and a page count by every version they ever drew."""
+version by itself. A fixed component and a page count by every version they ever drew, by which a
+v1 card with an earlier revision on `v` closes (`withdrawn_cards.old_cards`)."""
 
 SHOWS_LIVE = "(c.source_version IS NULL AND c.drawn_on = v.version_id)"
 """Whether the component `c` of the `v2_component_version` row `v` is a live chart that shows `v`.
