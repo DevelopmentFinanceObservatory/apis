@@ -352,6 +352,7 @@ def part_scope_intakes(
     message: str | None,
     part_texts: Sequence[str],
     carried: Sequence[Entry] = (),
+    unblanked: str | None = None,
 ) -> list[ScopeIntake]:
     """The scope each part is posted with, in part order.
 
@@ -362,7 +363,8 @@ def part_scope_intakes(
     normalised query, layer 2 by a single part's whitespace-collapsed query or by each
     part's text) point at the same words. A message in another language can state an axis these
     English patterns do not read ("APD nette"), so an axis the message does not
-    mention is read from the part's text, which its reader writes in English. Every part also
+    mention is read from the part's text, which its reader writes in English. `unblanked` is the
+    message with what it leaves out, whose words are mentions too. Every part also
     takes every `carried` entry, which attaches to it by axis and concept once its binders have run
     (`ScopeState.attached`)."""
     raw = [message] if len(part_texts) == 1 and message is not None else part_texts
@@ -370,7 +372,8 @@ def part_scope_intakes(
     for text, part_text in zip(map(normalise_query, raw), part_texts, strict=True):
         stated = read_stated_scope(text)
         if raw is not part_texts:
-            unread = {*SCOPE_AXES} - stated.mentioned - {entry.axis for entry in carried}
+            whole = read_stated_scope(normalise_query(unblanked or text))
+            unread = {*SCOPE_AXES} - whole.mentioned - {entry.axis for entry in carried}
             stated = _with_axes_of(stated, read_stated_scope(normalise_query(part_text)), unread)
         intakes.append(
             ScopeIntake(

@@ -422,6 +422,23 @@ def test_an_axis_the_message_does_not_mention_is_read_from_the_part(
     assert not intake.total
 
 
+@pytest.mark.parametrize(
+    ("message", "blanked", "part_text"),
+    [
+        (
+            "aid to Kenya excluding multilateral donors",
+            "aid to Kenya ;",
+            "excluding multilateral donors aid",
+        ),
+        ("not net ODA to Kenya", "; ODA to Kenya", "net ODA"),
+    ],
+)
+def test_words_the_message_leaves_out_are_mentions(message, blanked, part_text):
+    (intake,) = part_scope_intakes(message=blanked, unblanked=message, part_texts=[part_text])
+
+    assert not intake.entries
+
+
 def test_one_part_without_a_message_reads_its_own_text():
     (intake,) = part_scope_intakes(message=None, part_texts=["total gross health ODA"])
 

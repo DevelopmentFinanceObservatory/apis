@@ -13,7 +13,6 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import logging
-import re
 from collections.abc import AsyncGenerator, Collection, Mapping, Sequence
 from contextlib import aclosing
 
@@ -421,15 +420,14 @@ def interpret_parts(
     and its unclaimed stretches (`InterpretedRequest.query_text`). Every part of a request
     that posts a unit as `ParsedPart.unit` reads its unit best effort.
     """
-    as_posted = posted
+    if scope_intakes is None:
+        scope_intakes = part_scope_intakes(
+            message=None, part_texts=[scope_text(part) for part in posted]
+        )
     parser_query = reader.query if reader is not None else None
     posted, normal_warnings = normalise_read(posted, reader=reader)
     if exclusions is None:
         exclusions = parsed_exclusions(posted, query=query)
-    if scope_intakes is None:
-        scope_intakes = part_scope_intakes(
-            message=None, part_texts=_scope_texts(as_posted, exclusions)
-        )
     parts: list[ParsedPart] = []
     for i, part in enumerate(posted):
         resolvable, _ = without_excluded(part)
@@ -1162,29 +1160,19 @@ def _intake_message(inp: ParsedInput, exclusions: ParsedExclusions) -> str | Non
     return inp.user_message
 
 
-def _scope_texts(parts: Sequence[ParsedPart], exclusions: ParsedExclusions) -> list[str]:
-    """Each part's `scope_text` with each stretch it leaves out blanked, as the query's is."""
-    texts = []
-    for part, left_out in zip(parts, exclusions.per_part, strict=True):
-        text = scope_text(part)
-        for stretch in left_out.stretches:
-            text = re.sub(re.escape(stretch.shown), ";", text, flags=re.IGNORECASE)
-        texts.append(text)
-    return texts
-
-
 def query_reads(
     inp: ParsedInput, parts: Sequence[ParsedPart]
 ) -> tuple[ParsedExclusions, list[ScopeIntake]]:
     """What `inp`'s query and message say of `parts` before any part is read: what the
     query leaves out (`parsed_fields.parsed_exclusions`), then each part's stated scope,
     which reads the user's message with each admitted stretch blanked where the message is
-    the query, as the raw-text door reads the blanked text, and each part's text blanked
-    alike (`stated_scope.part_scope_intakes`)."""
+    the query, as the raw-text door reads the blanked text
+    (`stated_scope.part_scope_intakes`)."""
     exclusions = parsed_exclusions(list(parts), query=inp.raw_query or "")
     scope_intakes = part_scope_intakes(
         message=_intake_message(inp, exclusions),
-        part_texts=_scope_texts(parts, exclusions),
+        unblanked=inp.user_message,
+        part_texts=[scope_text(part) for part in parts],
         carried=inp.carried_entries or (),
     )
     return exclusions, scope_intakes
