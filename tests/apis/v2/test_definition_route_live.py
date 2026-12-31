@@ -270,6 +270,37 @@ def test_a_definition_without_party_totals_is_stored_left_out(client: TestClient
     assert response.json()["definition"]["party_totals"] == "left_out"
 
 
+def test_party_totals_of_a_variable_speak_of_the_parties_it_does_not_name(client: TestClient):
+    between = get_index().statvars[0].dcid
+    kenya = {"recipient": ["country/KEN"]}
+    left_out = {}
+    for name, variable, roles in (
+        ("flow", between, {}),
+        ("one-party", between, kenya),
+        ("two-parties", between, {**kenya, "provider": ["country/FRA"]}),
+        ("places", "Test_AtPlaces", {}),
+        ("a-place", "Test_AtPlaces", {"place": ["country/KEN"]}),
+    ):
+        base = _stored(client, {**_V2_DEFINITION, "roles": roles, "shape": {"variable": variable}})
+        edit = {"base": base, "set": {"party_totals": "left_out"}}
+        posted = {**_V2_DEFINITION, "roles": roles, "shape": {"variable": variable}}
+        ids = [
+            client.post("/v2/datasets", json=body).json()["id"]
+            for body in (edit, {"definition": {**posted, "party_totals": "left_out"}})
+        ]
+        assert ids[0] == ids[1]
+        stated = client.get(f"/v2/datasets/{ids[0]}").json()["definition"].get("party_totals")
+        left_out[name] = stated if ids[0] != base else None
+
+    assert left_out == {
+        "flow": "left_out",
+        "one-party": "left_out",
+        "two-parties": None,
+        "places": None,
+        "a-place": None,
+    }
+
+
 def test_a_restore_stores_as_written_without_the_family_requirement(client: TestClient):
     refused = client.post("/v2/datasets", json={"definition": _FLOW})
     assert "test-flow" in _problem(refused, 400, "request_invalid")["detail"]

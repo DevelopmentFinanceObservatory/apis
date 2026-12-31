@@ -1419,8 +1419,19 @@ def test_a_latest_composite_of_one_line_builds_the_year_its_data_reaches(
     assert (resolved["period"], resolved["rule"]) == ("2022", "latest")
 
 
+@pytest.mark.parametrize(
+    "asked",
+    [
+        {
+            "open_roles": ["provider"],
+            "shape": {"measure": "amount", "population_type": "DevelopmentFinance"},
+        },
+        {"shape": {"variable": party_fixture._MEMBER}},
+    ],
+    ids=["an-open-party", "a-variable-with-a-party-unstated"],
+)
 def test_a_definition_leaving_party_totals_out_publishes_the_cut_rows(
-    store, jobs, objects, v2_identity
+    store, jobs, objects, v2_identity, asked
 ):
     definition = {
         "facets": {
@@ -1429,10 +1440,9 @@ def test_a_definition_leaving_party_totals_out_publishes_the_cut_rows(
             "unit": "USD",
         },
         "identity_version": 2,
-        "open_roles": ["provider"],
         "roles": {"recipient": [party_fixture._KENYA]},
-        "shape": {"measure": "amount", "population_type": "DevelopmentFinance"},
         "window": {"kind": "all"},
+        **asked,
     }
     versions = {}
     for totals in ("kept", "left_out"):

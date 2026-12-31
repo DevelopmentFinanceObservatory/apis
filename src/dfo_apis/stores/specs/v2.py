@@ -20,7 +20,13 @@ from pydantic import (
     model_validator,
 )
 
-from dfo_apis.stores.specs.definition import PARTIES, ROLES, engine_definition, public_definition
+from dfo_apis.stores.database.version_id import leaves_party_unstated
+from dfo_apis.stores.specs.definition import (
+    PARTIES,
+    ROLES,
+    engine_definition,
+    public_definition,
+)
 from dfo_apis.stores.specs.derived import canonical_derived
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
@@ -642,6 +648,11 @@ def canonical_projection(
     if totals not in ("kept", "left_out"):
         raise _invalid("party_totals must be kept or left_out")
     if projection.get("open_roles"):
+        projection["party_totals"] = totals
+    elif definition.get("party_totals") == "left_out" and leaves_party_unstated(
+        public_definition(projection)
+    ):
+        # Stated only where it changes the rows, so a definition that omits it keeps its id.
         projection["party_totals"] = totals
     return projection
 
