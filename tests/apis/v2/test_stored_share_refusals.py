@@ -3,10 +3,16 @@
 
 import pytest
 
-from dfo_apis.presentation.doors.components import DRAW_EXEMPLARS
 from dfo_apis.presentation.shares import operations as shares
 from dfo_apis.presentation.wire.stored_intent import StoredIntentRefused
-from dfo_data_tools.assembler.core.errors import AssemblerRefusal, ReleaseMismatch
+from dfo_data_tools.assembler.core.errors import (
+    AssemblerRefusal,
+    BindingInvalid,
+    ConstraintViolation,
+    ReleaseMismatch,
+    ResourceExhausted,
+    SchemaInvalid,
+)
 from dfo_data_tools.assembler.core.ports import FRAME_UNAVAILABLE_OUTCOME, FrameUnavailable
 from tests.apis.v2.test_components_routes import _REFRESH, Store, _client
 
@@ -59,7 +65,18 @@ def test_a_card_of_another_release_answers_a_retry(monkeypatch: pytest.MonkeyPat
 
 @pytest.mark.parametrize(
     "refusal",
-    [each for each in DRAW_EXEMPLARS if isinstance(each, AssemblerRefusal)],
+    [
+        SchemaInvalid(pointer="/type", detail="unknown", legal_fields=("type",)),
+        BindingInvalid(
+            pointer="/select",
+            dimension="recipient",
+            legal_values=("country/USA",),
+            truncated=False,
+            detail="unknown",
+        ),
+        ConstraintViolation(constraint_id="log", pointer="/scale", detail="no", fix="linear"),
+        ResourceExhausted(pointer="/select", limit_name="MAX_SELECTORS", detail="too many"),
+    ],
     ids=lambda each: type(each).__name__,
 )
 def test_a_stored_chart_this_release_cannot_draw_names_the_refusal(
