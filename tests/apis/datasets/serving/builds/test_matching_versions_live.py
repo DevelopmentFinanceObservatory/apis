@@ -1411,6 +1411,29 @@ def test_a_takedown_is_unfinished_when_an_input_goes_before_the_matches_are_clos
     assert (status, set(_unread(lines))) == (4, {last})
 
 
+@pytest.mark.parametrize("goes", ["with the version made from it", "after both are withdrawn"])
+def test_a_takedown_is_finished_when_no_public_version_has_lost_an_input(
+    store, jobs, buckets, build, take_down, monkeypatch, goes
+):
+    root, match = build().result_version, build(_window(2016, 2016)).result_version
+    middle, last = "cv_" + "f" * 32, "cv_" + "0" * 32
+    _copy_version(middle, of=root, inputs=json.dumps({"x": match}))
+    _computed_from(store, jobs, buckets, middle, last, 2001)
+    withdraw = takedown_command.withdraw_matches
+
+    def with_a_deletion(*args, **options):
+        if goes == "with the version made from it":
+            _delete_version(last)
+            _delete_version(middle)
+        withdraw(*args, **options)
+        if goes == "after both are withdrawn":
+            _delete_version(middle)
+
+    monkeypatch.setattr(takedown_command, "withdraw_matches", with_a_deletion)
+    status, _ = take_down(root, matches=1)
+    assert (status, _unfinished(store)) == (0, [])
+
+
 @pytest.mark.parametrize("stored", ["frame1", "second copy", "large", "cut of no record"])
 def test_a_v1_version_named_is_read_as_the_search_reads_it(
     store, buckets, take_down, monkeypatch, stored

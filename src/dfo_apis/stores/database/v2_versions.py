@@ -1403,16 +1403,6 @@ def has_version(tx: Transaction, dataset_id: str) -> bool:
     return row is not None
 
 
-def any_deleted(tx: Transaction, version_ids: Sequence[str]) -> bool:
-    """Whether one of `version_ids` has no row."""
-    row = tx.fetch_one(
-        "SELECT 1 AS found FROM unnest(%s::text[]) AS given(id) WHERE NOT EXISTS ("
-        "SELECT 1 FROM datasets.v2_version v WHERE v.id = given.id) LIMIT 1",
-        (list(version_ids),),
-    )
-    return row is not None
-
-
 def get_lineages(tx: Transaction, version_ids: Sequence[str]) -> dict[str, Lineage]:
     """The lineage of each of `version_ids` that has a row, by id, in one read of the four
     columns a lineage holds, so no facts, files or whole manifest are read or decoded."""

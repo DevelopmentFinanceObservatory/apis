@@ -1225,7 +1225,7 @@ def _take_down(
             record_matches(store, outcome, causes, withdrawn_by=run.by, time_limit=run.limit)
             search = search._replace(causes=causes)
         if not search.not_done:
-            finish_search(store, outcome, inputs=search.found.inputs)
+            finish_search(store, outcome, left_out=search.found.left_out)
     except Exception as exc:
         what = "closing the versions that hold" if search else "searching the versions for"
         told = isinstance(exc, TakedownRefused | SearchCutShort)

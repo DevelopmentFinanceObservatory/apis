@@ -99,6 +99,7 @@ from dfo_apis.datasets.identities.dataset_ids import blocked_alike, dataset_ids,
 from dfo_apis.datasets.serving.builds.admission import job_withdrawal_problem
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.operations.jobs import fail_live_file_jobs
+from dfo_apis.datasets.versions.storage.matching_versions import without_an_input
 from dfo_apis.search.families.dataset_content import (
     known_names,
     made_from_others,
@@ -566,18 +567,21 @@ def unrecorded(store: DatasetStore, root: str, pairs: Collection[Pair]) -> set[P
     return {each for each in pairs if pair_name(each) in closed - known}
 
 
-def finish_search(store: DatasetStore, outcome: Takedown, *, inputs: Collection[str] = ()) -> None:
-    """Record that the search of `outcome` left nothing to decide. `inputs` are the versions by which
-    it reached what was made from them (`matching_versions.Matches`). A withdrawn version is not
-    deleted, so with all of them stored once the matches are closed, `withdraw_matches` reached
-    everything that is made from a match.
+def finish_search(
+    store: DatasetStore, outcome: Takedown, *, left_out: Collection[str] = ()
+) -> None:
+    """Record that the search of `outcome` left nothing to decide. `left_out` are the versions it did
+    not compare because all they were made from was stored (`matching_versions.Matches`). One that
+    still has its inputs once the matches are closed was reached by `withdraw_matches` if it is made
+    from a match, since a withdrawn version is not deleted.
 
     Raises:
-        TakedownRefused: One of `inputs` was deleted since. The search is not finished.
+        TakedownRefused: One of `left_out` lost an input since, and is stored and not withdrawn. The
+            search is not finished.
     """
     with store.transaction() as tx:
-        for ids in batched(sorted(inputs), _IDS_PER_READ):
-            if v2_versions.any_deleted(tx, ids):
+        for ids in batched(sorted(left_out), _IDS_PER_READ):
+            if without_an_input(tx, ids):
                 raise TakedownRefused(
                     "a version that another was made from was deleted while the run searched, so "
                     "the other was not compared"

@@ -25,9 +25,9 @@ read there or, once it is bound, in v2.
 
 A v2 version whose inputs are all stored is left out, since it is closed with the one it was made from.
 An input can be deleted while the search runs, so after the walk each version left out is looked up
-again, and one that has lost an input is compared itself. The inputs of the others are
-`Matches.inputs`. The takedown ends only when all of those are stored after it closed the matches
-(`takedown.finish_search`), so a deletion later in the run is found too.
+again, and one that has lost an input is compared itself. The others are `Matches.left_out`. The
+takedown looks them up once more after it closed the matches (`takedown.finish_search`), so a
+deletion later in the run is found too.
 """
 
 from __future__ import annotations
@@ -128,15 +128,15 @@ class Matches:
     """The versions with a withdrawn row, each with the first one it `found`, and those whose rows
     could not be read, each with why. `compared` is how many were read. `closed` are the v1 versions
     revoked before that have one of the rows, and `closed_unread` those revoked before whose rows
-    could not be read. Neither is public. `inputs` are the versions that those left out were made
-    from."""
+    could not be read. Neither is public. `left_out` are the versions not read because
+    all they were made from is stored."""
 
     found: Mapping[VersionReference, WithheldRows]
     unread: Mapping[VersionReference, str]
     compared: int
     closed: frozenset[tuple[str, str]] = frozenset()
     closed_unread: Mapping[tuple[str, str], str] = field(default_factory=dict)
-    inputs: frozenset[str] = frozenset()
+    left_out: frozenset[str] = frozenset()
 
 
 class _Unread(Exception):
@@ -273,7 +273,7 @@ def find_matches(
     closed_unread: dict[tuple[str, str], str] = {}
     count = 0
     judged = {each if isinstance(each, str) else each[1] for each in skipped}
-    left_out: dict[str, Collection[str]] = {}
+    left_out: set[str] = set()
     with ThreadPoolExecutor(READERS) as readers:
 
         def compare(stored: Sequence[_Stored]) -> None:
@@ -311,17 +311,15 @@ def find_matches(
                 after = page.after
         for ids in batched(sorted(left_out), PAGE):
             with _page_transaction(store, ends) as tx:
-                orphans = _stored_v2(tx, _without_an_input(tx, ids))
+                orphans = _stored_v2(tx, without_an_input(tx, ids))
             compare(orphans)
-            for each in orphans:
-                del left_out[cast(str, each.reference)]
+            left_out -= {cast(str, each.reference) for each in orphans}
     # A version whose record went while the search ran can have gone before its page was read.
     with _page_transaction(store, ends) as tx:
         lost |= _without_record(tx, shown)
     for each in sorted(lost - judged):
         unread[each] = f"no record of it is stored, and {', '.join(sorted(shown[each]))} shows it"
-    inputs = frozenset(each for its in left_out.values() for each in its)
-    return Matches(found, unread, count, frozenset(closed), closed_unread, inputs)
+    return Matches(found, unread, count, frozenset(closed), closed_unread, frozenset(left_out))
 
 
 def _time_left(ends: float) -> timedelta:
@@ -565,11 +563,11 @@ def _issued_since(name: str) -> str:
 class _Page(NamedTuple):
     """The versions to compare of one page of ids, and its last id, `None` when no page follows. An
     id whose version is not compared is still read, so that no statement looks for a match past the
-    page. `left_out` has the inputs of each v2 version that is not compared because all are stored."""
+    page. `left_out` are the v2 versions that are not compared because all their inputs are stored."""
 
     stored: list[_Stored]
     after: tuple[str, ...] | None
-    left_out: Mapping[str, Collection[str]] = {}
+    left_out: frozenset[str] = frozenset()
 
 
 # Whether an input of the v2 version `v` has no row.
@@ -579,7 +577,7 @@ _LOST_AN_INPUT = (
 )
 
 
-def _without_an_input(tx: Transaction, ids: Sequence[str]) -> list[str]:
+def without_an_input(tx: Transaction, ids: Sequence[str]) -> list[str]:
     """Those of the v2 versions `ids` that have lost an input and are not withdrawn."""
     rows = tx.fetch_all(
         f"SELECT v.id FROM datasets.v2_version v WHERE v.id = ANY(%s) AND {_LOST_AN_INPUT} "
@@ -607,7 +605,7 @@ def _v2_page(
     page = tx.fetch_all(
         "WITH page AS MATERIALIZED (SELECT id, inputs, expires_at, read_at, manifest "
         "FROM datasets.v2_version WHERE id > %s ORDER BY id LIMIT %s) "
-        "SELECT v.id, v.inputs, wanted.* FROM page v LEFT JOIN LATERAL ("
+        "SELECT v.id, wanted.* FROM page v LEFT JOIN LATERAL ("
         # An expired version answers nobody, unless one is made from it, a share has its values
         # (`shown`), or a keep that has not ended can bring it back.
         "SELECT v.expires_at IS NULL OR v.expires_at > %s::timestamptz OR EXISTS ("
@@ -626,11 +624,7 @@ def _v2_page(
     return _Page(
         _stored_v2(tx, [cast(str, row["id"]) for row in read if row["alone"]]),
         (cast(str, page[-1]["id"]),) if len(page) == PAGE else None,
-        {
-            cast(str, row["id"]): tuple(cast("Mapping[str, str]", row["inputs"]).values())
-            for row in read
-            if not row["alone"]
-        },
+        frozenset(cast(str, row["id"]) for row in read if not row["alone"]),
     )
 
 
@@ -739,4 +733,5 @@ __all__ = [
     "find_matches",
     "replacement_rows",
     "rows_checked",
+    "without_an_input",
 ]
