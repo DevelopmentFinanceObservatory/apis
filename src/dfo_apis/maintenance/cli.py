@@ -18,9 +18,10 @@ a roll forward (`dfo_apis.maintenance.slot_holds`). It
 settles every live share slot's `hold` rows and builds the stale datasets only live shares read.
 
 `admin takedown VERSION --reason TEXT --serving COMMIT --rows=ROWS... [--dry-run] [--matches CODE]
-[--unread withdraw:CODE|leave:CODE] [--accept-public CODE] [--source-corrected]
-[--replaced-by cv_...] [--by NAME] [--again] [--accept-unnamed N]
-[--accept-other-image] [--time-limit SECONDS]` runs by hand
+[--unread withdraw:CODE|leave:CODE] [--accept-public CODE] [--accept-unchecked CODE]
+[--accept-replacement CODE] [--rows-in-advance=ROWS...] [--source-corrected] [--replaced-by cv_...]
+[--by NAME] [--again] [--accept-unnamed N] [--accept-other-image] [--time-limit SECONDS]
+[--search-time-limit SECONDS]` runs by hand
 (`dfo_apis.maintenance.takedown_command`, `dfo_apis.datasets.serving.builds.takedown`). A
 withdrawal is of source rows. `VERSION`, a `cv_` or a `DATASET@VERSION` of version 1, is a version
 that shows them, and each `--rows` names some of them, as
@@ -38,9 +39,10 @@ version that can have one (`versions.storage.matching_versions`), names each tha
 gives the code of their list, a count and a digest, which the dry run prints in the command. A
 search that finds another list closes none of it. One whose rows cannot be read is on a
 `datasets_takedown_unread` line, and `--unread` says whether to close or leave those, with the code
-of their list. A `--replaced-by` that has one of the rows itself is refused. A match that the
-replacement is made from stays public, and so does a version that cannot be compared when it is the
-replacement or the replacement is made from it, each with `left_public` on its line.
+of their list. A `--replaced-by` that has one of the rows with the value of `VERSION` is refused. When
+the values cannot be compared, `--accept-replacement` has to give the code in the refusal. A match, or a
+version that cannot be compared, stays public when it is the replacement or the replacement is made
+from it, each with `left_public` on its line.
 `left_public_for_replacement` lists those with all that is made from them. The run exits 4 and
 its search stays open until `--accept-public` gives the code of that list. `matches_revoked_before`
 has the v1 versions with the rows that an earlier takedown revoked: this one becomes a cause of each
@@ -52,14 +54,17 @@ left to decide. While the row stays, `recover` names the takedown on a
 ends the search.
 
 The first run for a version is refused without `--rows`, and when a `--rows` matches no row of the
-version, as one with a mistyped id. A repeat can leave them out. Those it
+version, as one with a mistyped id. When the rows of the version cannot be read, its places and
+periods cannot be compared, and the run is refused until `--accept-unchecked` gives the code in the
+refusal. `--rows-in-advance` names rows that no version has yet, so that no build can publish them. They
+are in force beside `--rows`, never alone, and need the same approval when `VERSION` lacks them. A repeat can leave the rows out. Those it
 gives are added to the ones in force, and with `--again` they replace them (`replaces_rows`). A
 repeat finishes what an earlier run left, and closes what has a row and is public since. After a
-lift it only looks: it names the versions with the rows that were published before the lift, and
-those it closed that are public again or free (`not_closed`), and exits 4 while there are any.
+lift it only looks: it names the versions with the rows that were published before the lift, those
+that could not be compared, which `--unread=leave:CODE` settles, and those it closed that are public again or free (`not_closed`), and exits 4 while there are any.
 
 A version that expired is compared when a share or a chart still shows it, since they can have its
-values. When what they show cannot be read, the run compares the others and exits 1.
+values, and when a live hold can keep it. When what they show cannot be read, the run compares the others and exits 1.
 
 `--serving` is the full commit the apis service names in `x-dfo-commit`. The command exits 1 before
 it opens a store, in a dry run too, when that is not the commit of its image, unless
@@ -76,7 +81,9 @@ only a build that began before the takedown is refused for the rows. What the ru
 freed or a build issued again is refused unless `--again` is given, which closes it and blocks its
 dataset as a first run does. The transactions that withdraw take the retention lock, for which every
 publication waits, so each has `--time-limit` seconds, 25 when not given. Past it the run exits 1
-with the lock in `waited_on`.
+with the lock in `waited_on`. The search takes no lock and reads the versions in pages. It has
+`--search-time-limit` seconds, 2700 when not given, and a search cut short closes nothing it found and
+exits 1.
 
 A dry run writes nothing to a store and one `datasets_takedown_planned` line, with the command to run
 next. A run writes one `datasets_version_taken_down` line, whose `state` is `purged` when nothing is
@@ -129,12 +136,14 @@ writes a `datasets_blocked_import_accepted` `WARNING` line with the reason and t
 `blocked_by`, and refuses a block set after that line. An entry whose pair no block refused in the
 run gets a `datasets_blocked_import_accept_unmatched` `WARNING` line. Both lines have `dry_run`.
 
-`admin lift-block spec_... --reason TEXT [--by NAME] [--reissue VERSION] [--apply]` runs by hand, once the source is
-corrected. It lifts every block of the dataset and those its takedowns put on datasets derived from
+`admin lift-block spec_... --reason TEXT [--by NAME] [--reissue VERSION] [--frees CODE] [--apply]` runs
+by hand, once the source is corrected. It lifts every block of the dataset and those its takedowns put on datasets derived from
 it, with those of the v2 ids its v1 definition imports to, or of the v1 dataset that imports to it,
 and marks stale each of them whose latest version is withdrawn, so the next request builds.
 A dataset behind `/api` has nothing to mark stale, and no route builds its head again.
-Without `--apply` it writes nothing. Its `datasets_block_lifted` line, or
+Without `--apply` it writes nothing. `--apply` needs `--frees`, the code of every version in `freed` and
+`issued_again` and every row in `rows_allowed`, which the `command` of the dry run has. A lift that
+would free something else writes nothing and exits 1. Its `datasets_block_lifted` line, or
 `datasets_block_lift_planned`, gives for each block the version it was set for, by whom and when,
 and `next_build`: `same_withdrawn_version` when the release the job reads gives every source the
 revision the withdrawn version read, so a build makes that version again and is refused,
@@ -149,7 +158,8 @@ with the same rows, stays closed unless `--reissue` names it, as `cv_...` or
 `DATASET@VERSION`, repeated for each. That also works once the blocks are lifted. No build makes a
 version of version 1 any more, so one that `--reissue` names is served again at once, with its
 groupings (`issued_again`). `freed` lists the
-ids free now, which answer `410` until a build issues them again, `blocked_by` those of them that a
+ids free now, which answer `410` until a build issues them again, `closed_for` why each was closed,
+`rows_allowed` the source rows that builds may read again, `blocked_by` those of them that a
 block on the dataset it gives still refuses, and `stays_closed` the others with
 why. A build issues a freed id again when it began reading after the lift and no version that its
 rows were made from or cut from is withdrawn. One that cannot tell what they were made from is
@@ -1003,6 +1013,7 @@ from datetime import datetime
 from pathlib import Path
 
 from dfo_apis.datasets.serving.builds.takedown import API_VERSION, TAKEDOWN_TIME_LIMIT, VERSION_ID
+from dfo_apis.datasets.versions.storage.matching_versions import SEARCH_TIME_LIMIT
 from dfo_apis.maintenance.card_descriptions import remint_card_descriptions
 from dfo_apis.maintenance.cited_frames import backfill_cited_frames_command
 from dfo_apis.maintenance.cited_gate import AcceptEntry, cited_frames_gate_command
@@ -1248,6 +1259,15 @@ def build_parser() -> argparse.ArgumentParser:
         "them. A repeat adds those it gives, and with --again they replace the earlier ones. Repeat it for each, and write "
         "each as one word, --rows=..., since the job refuses a word that comes twice",
     )
+    takedown.add_argument(
+        "--rows-in-advance",
+        action="append",
+        default=[],
+        type=named_rows,
+        metavar="ROWS",
+        help="wrong source rows that no stored version has yet, in the form of --rows, so that no "
+        "build can publish them. They stay refused as long as --rows do",
+    )
     takedown.add_argument("--replaced-by", type=_version_id, metavar="cv_...")
     takedown.add_argument("--by", default="datasets-maintenance")
     takedown.add_argument("--dry-run", action="store_true")
@@ -1268,7 +1288,15 @@ def build_parser() -> argparse.ArgumentParser:
         type=_seconds,
         default=int(TAKEDOWN_TIME_LIMIT.total_seconds()),
         metavar="SECONDS",
-        help="how long the withdrawal may take, while new versions of every dataset wait",
+        help="how long each transaction that withdraws may take, while new versions of every dataset "
+        "wait",
+    )
+    takedown.add_argument(
+        "--search-time-limit",
+        type=_seconds,
+        default=int(SEARCH_TIME_LIMIT.total_seconds()),
+        metavar="SECONDS",
+        help="how long the search for other versions with the rows may take. It holds up nothing",
     )
     takedown.add_argument("--accept-unnamed", type=_count, default=0, metavar="N")
     takedown.add_argument(
@@ -1291,6 +1319,21 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="CODE",
         help="leave the versions of `left_public_for_replacement` public, once you have checked the "
         "figures of each; `next` has the CODE of their list",
+    )
+    takedown.add_argument(
+        "--accept-unchecked",
+        type=approval,
+        metavar="CODE",
+        help="go on although the rows of the version cannot be read, so the places and periods of "
+        "--rows were not compared with them, or although it lacks a row of --rows-in-advance; the "
+        "refusal has the CODE",
+    )
+    takedown.add_argument(
+        "--accept-replacement",
+        type=approval,
+        metavar="CODE",
+        help="go on although the version of --replaced-by has rows of --rows whose values could not be "
+        "compared, once you have read them; the refusal has the CODE",
     )
     takedown.set_defaults(run=takedown_command)
     mark = admin_tasks.add_parser(
@@ -1339,6 +1382,13 @@ def build_parser() -> argparse.ArgumentParser:
         "version of version 1 is served again at once. Repeat it for each",
     )
     lift.add_argument("--apply", action="store_true", help="lift it; without this, a dry run")
+    lift.add_argument(
+        "--frees",
+        type=approval,
+        metavar="CODE",
+        help="the versions and source rows that the lift lets be public again, once you have read them; the "
+        "`command` of the dry run has the CODE of their list, and --apply is refused for another",
+    )
     lift.set_defaults(run=lift_block_command)
     withdraw = admin_tasks.add_parser("withdraw", help="withdraw a v2 component")
     withdraw.add_argument("component_id", type=_component_id, metavar="comp_...")

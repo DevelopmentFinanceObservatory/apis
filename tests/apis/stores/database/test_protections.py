@@ -84,6 +84,7 @@ _BY_MIGRATION = {
         "takedown_ids",
         "unpurged",
         "withdrawals_of",
+        "without_an_input",
     },
     "datasets/serving/operations/amounts_check.py": {"lock_version"},
     "datasets/serving/operations/jobs.py": {"withdrawn_condition"},
