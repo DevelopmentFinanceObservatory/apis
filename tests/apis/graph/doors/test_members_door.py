@@ -679,7 +679,7 @@ class TestUnheldNode:
         with client:
             assert _page(client, "groups/T", relation="members")["total"] == 3
 
-    def test_a_served_list_reads_no_node(self, shared_resolver, serve_catalogue):
+    def test_a_served_list_reads_only_the_names_it_lacks(self, shared_resolver, serve_catalogue):
         serve_catalogue(_CATALOGUE)
         graph = FakeGraphNodeReader()
         with TestClient(
@@ -687,9 +687,10 @@ class TestUnheldNode:
             raise_server_exceptions=False,
         ) as client:
             _page(client, "DAC2bAidTypeEnum", relation="codes")
+            assert graph.calls["node_arcs_many"] == 0
             _page(client, "groups/T", relation="members")
 
-        assert graph.calls["node_arcs_many"] == 0
+        assert graph.calls["node_arcs_many"] == 1
 
 
 _BINDING = cursor.Binding(node="n", relation="codes", projection=None, as_of=None, order="code")

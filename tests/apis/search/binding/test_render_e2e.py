@@ -284,14 +284,17 @@ def test_no_data_sentence_names_ambiguous_entity_candidates():
     assert r.no_data.reason == "entity_ambiguous"
     assert r.no_data.entity_terms == ["Congo"]
     assert r.rendered_sentence == (
-        '"Congo" matches more than one entity: "Congo [DRC]" and "Congo [Republic]".'
+        '"Congo" matches more than one entity: "Democratic Republic of the Congo" and "Republic of the Congo".'
     )
 
     # Each candidate carries its dcid, label, and kind.
     assert [g.text for g in r.no_data.ambiguous_entities] == ["Congo"]
     group = r.no_data.ambiguous_entities[0]
     assert {c.ref for c in group.candidates} == {"country/COD", "country/COG"}
-    assert {c.label for c in group.candidates} == {"Congo [DRC]", "Congo [Republic]"}
+    assert {c.label for c in group.candidates} == {
+        "Democratic Republic of the Congo",
+        "Republic of the Congo",
+    }
     assert all(c.kind == "country" for c in group.candidates)
 
     # Ambiguous terms also appear in the restatement.

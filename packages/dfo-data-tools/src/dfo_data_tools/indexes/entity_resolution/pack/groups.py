@@ -27,7 +27,9 @@ from dfo_data_tools.indexes.entity_resolution.pack.membership import (
     policy_data,
     to_dcid,
 )
+from dfo_data_tools.indexes.entity_resolution.pack.place_members import place_members
 from dfo_data_tools.indexes.entity_resolution.pack.regions import identity_to_dcid
+from dfo_data_tools.platform.vocabulary.place_names import place_name
 
 if TYPE_CHECKING:
     from resolvekit import Resolver
@@ -165,10 +167,11 @@ def _declared_sovereign_from(countries: list[EntityRecord]) -> dict[str, date]:
 
 def _rows(store: EntityStore, group_id: str) -> tuple[tuple[Row, ...], dict[str, str]]:
     """Every `member_of` row that names `group_id`, whatever its dates, and each member's
-    canonical name by dcid."""
+    canonical name by dcid. An undated row has no end date for a member that has left, so one
+    `place_members.json` lists among the group's `past_members` is left out."""
+    left = place_members().past.get(to_dcid(group_id), frozenset())
     member_ids = sorted(set(store.get_reverse_relations(group_id, _MEMBER_OF)))
     members = store.bulk_get_entities(member_ids)
-    labels = {to_dcid(member_id): members[member_id].canonical_name for member_id in member_ids}
     rows: list[Row] = []
     for member_id in member_ids:
         member = members[member_id]
@@ -180,9 +183,16 @@ def _rows(store: EntityStore, group_id: str) -> tuple[tuple[Row, ...], dict[str,
                 valid_until=parse_date(relation.valid_until),
             )
             for relation in member.relations
-            if relation.relation_type == _MEMBER_OF and relation.target_id == group_id
+            if relation.relation_type == _MEMBER_OF
+            and relation.target_id == group_id
+            and (relation.valid_from or relation.valid_until or to_dcid(member_id) not in left)
         )
-    return tuple(rows), labels
+    held = {row.member for row in rows}
+    return tuple(rows), {
+        dcid: place_name(dcid, members[member_id].canonical_name)
+        for member_id in member_ids
+        if (dcid := to_dcid(member_id)) in held
+    }
 
 
 def _by_member(rows: tuple[Row, ...]) -> dict[str, tuple[Row, ...]]:

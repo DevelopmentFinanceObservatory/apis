@@ -5,7 +5,9 @@ two places share one.
 policy would misplace a territory: UN M49 regions and continents, World Bank groups, UN data
 regions, and former states. Each list names its `sources`, and each source the day it was read. A
 region several agencies publish under has the union of the lists read, so a country any of them
-counts is inside it. `past_members` are the countries that have left a group, which a frame can
+counts is inside it. A row with `members_of` is a group of the membership policy under another id:
+it has that group's members, days and past, and the countries in `also` that the policy lacks.
+`past_members` are the countries that have left a group, which a frame can
 still count in it, for years when they were members. `income_levels` are the levels a World Bank
 income group covers. A country has one level a year, so two such groups with no level in common
 share no country in any year, whatever their lists have in common. Nor do two groups in different
@@ -24,9 +26,9 @@ country that has left. A group can be in both. A row there can state the groups 
 `within`: a country in none of them has never been in it. DAC Eastern Africa is within South of
 Sahara, and a donor outside the DAC today can only have left for the DAC.
 
-The membership policy takes the members of its regions from these lists (`policy_build.py`).
-The other lists are for the comparison alone. The resolver, the graph's members route and
-Search read the policy and do not see them."""
+No group of the membership policy has a list here. The policy takes the members of its regions from
+these lists (`policy_build.py`), and leaves out of an undated group those `past_members` says have
+left it (`groups.py`). The other lists are for the comparison alone."""
 
 from __future__ import annotations
 
@@ -58,7 +60,8 @@ class PlaceMembers:
     `partitions` are sets of groups in cells, where a country is in one cell a year.
     `join_days_of` maps a region to the policy group whose days it has, `join_years` a group to
     the years its members joined it, and `part_since` a part that was once apart from its
-    country to the day it joined it."""
+    country to the day it joined it. `members_of` maps a place to the policy group it is under
+    another id, whose rows the other fields give it too, and `also` to the countries it adds."""
 
     regions: Mapping[str, frozenset[str]]
     parts: Mapping[str, str]
@@ -71,6 +74,8 @@ class PlaceMembers:
     join_days_of: Mapping[str, str]
     join_years: Mapping[str, Mapping[str, int]]
     part_since: Mapping[str, str]
+    members_of: Mapping[str, str]
+    also: Mapping[str, frozenset[str]]
 
     def apart(self, one: str, other: str) -> bool:
         """Whether no country is in both groups in any one year, by their income levels or by a
@@ -96,31 +101,43 @@ def place_members() -> PlaceMembers:
         / _MEMBERS_FILE
     )
     raw = json.loads(path.read_text(encoding="utf-8"))
-    regions = {ref: frozenset(row["members"]) for ref, row in raw["regions"].items()}
+    regions = {
+        ref: frozenset(row["members"]) for ref, row in raw["regions"].items() if "members" in row
+    }
+    members_of = {
+        ref: row["members_of"] for ref, row in raw["regions"].items() if "members_of" in row
+    }
+
+    def with_other_ids(rows: Mapping[str, dict]) -> dict[str, dict]:
+        return {**rows, **{ref: rows[group] for ref, group in members_of.items() if group in rows}}
+
+    past, may_lack = (
+        with_other_ids(raw["past_members"]),
+        with_other_ids(raw["past_members_not_known"]),
+    )
     return PlaceMembers(
         regions=regions,
         parts={ref: row["in"] for ref, row in raw["parts"].items()},
         countries=frozenset(raw["countries"]).union(*(regions[ref] for ref in _CONTINENTS)),
         income_levels={
             ref: frozenset(row["income_levels"])
-            for ref, row in (*raw["regions"].items(), *raw["past_members"].items())
+            for ref, row in (*past.items(), *raw["regions"].items())
             if "income_levels" in row
         },
-        past={ref: frozenset(row["members"]) for ref, row in raw["past_members"].items()},
-        may_lack=frozenset(raw["past_members_not_known"]),
-        within={
-            ref: tuple(row["within"])
-            for ref, row in raw["past_members_not_known"].items()
-            if "within" in row
-        },
+        past={ref: frozenset(row["members"]) for ref, row in past.items()},
+        may_lack=frozenset(may_lack),
+        within={ref: tuple(row["within"]) for ref, row in may_lack.items() if "within" in row},
         partitions=tuple(
             tuple(frozenset(cell) for cell in cells) for cells in raw["partitions"].values()
         ),
         join_days_of={
             ref: row["join_days_of"] for ref, row in raw["regions"].items() if "join_days_of" in row
-        },
+        }
+        | members_of,
         join_years={ref: row["members"] for ref, row in raw["join_years"].items()},
         part_since={ref: row["since"] for ref, row in raw["parts"].items() if "since" in row},
+        members_of=members_of,
+        also={ref: frozenset(row["also"]) for ref, row in raw["regions"].items() if "also" in row},
     )
 
 
@@ -138,20 +155,24 @@ def countries_of(policy: MembershipPolicy, ref: str) -> frozenset[str] | None:
 def declared_countries(policy: MembershipPolicy, ref: str) -> frozenset[str] | None:
     """The countries inside the region or group `ref`, without those that have left it
     (`past_countries`), `None` where no list declares them."""
-    declared = place_members().regions.get(ref)
-    return countries_of(policy, ref) if declared is None else declared
+    known = place_members()
+    if ref in known.regions:
+        return known.regions[ref]
+    held = countries_of(policy, known.members_of.get(ref, ref))
+    return None if held is None else held | known.also.get(ref, frozenset())
 
 
 def past_countries(policy: MembershipPolicy, ref: str) -> frozenset[str]:
     """The countries that have left the region or group `ref`, by the declared list and the
     policy's end dates."""
+    group = place_members().members_of.get(ref, ref)
     ended = (
         frozenset(
             row.member
-            for row in policy.get(ref).rows
+            for row in policy.get(group).rows
             if row.valid_until is not None and row.member.startswith(_COUNTRY_PREFIX)
         )
-        if ref in policy
+        if group in policy
         else frozenset[str]()
     )
     left = ended | place_members().past.get(ref, frozenset())
@@ -175,6 +196,7 @@ def members_between(policy: MembershipPolicy, ref: str, first: date, last: date)
 
 def all_stated(policy: MembershipPolicy, ref: str) -> bool:
     """Whether the policy states every country in the group or region `ref` today."""
+    ref = place_members().members_of.get(ref, ref)
     if ref not in policy:
         return False
     membership = policy.get(ref)
