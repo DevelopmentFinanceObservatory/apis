@@ -30,7 +30,7 @@ from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.maintenance import slot_holds, upkeep
 from dfo_apis.maintenance.slot_holds import run_reconcile_slot_holds
 from dfo_apis.presentation.frames.frame_store import LiveFrameStore
-from dfo_apis.presentation.shares import operations
+from dfo_apis.presentation.shares import operations, slots
 from dfo_apis.presentation.shares.slot_pass import (
     PassDeps,
     PassRun,
@@ -776,15 +776,21 @@ def test_a_v2_slot_with_the_setting_on_serves_its_stored_check_and_writes_nothin
     assert calls.names == []
 
 
-def test_a_live_slot_the_pass_does_not_keep_serves_its_last_frame_as_stale(reads):
+def test_a_live_slot_the_pass_does_not_keep_serves_its_last_frame_as_ended(reads, monkeypatch):
     """Nothing moves a slot over a v1 frame. It serves its card's frame, or the frame of the last check
-    stored for it, states it stale, and a read starts no check."""
+    stored for it, states it ended with the date of that check, and a read starts no check."""
     deps = reads.deps
     store = deps.slot_pass.keeping.store
     share = reads.share(reads.card(), latest=True)
     card = deps.share_store.read_share(share_id=share["id"]).slots[0].card
 
-    assert stated(reads.data(share["id"])) == ("stale", _O, "live")
+    def ended(**pair: str) -> tuple[str, str | None]:
+        reply = reads.data(share["id"], **pair)
+        freshness, version, _ = stated(reply)
+        assert freshness == "ended"
+        return version, reply.headers.get("x-dfo-checked-at")
+
+    assert ended() == (_O, None)
     checked = SlotCheck(
         frame=MOVED, freshness="current", checked_at=reads.clock(), next_check_at=reads.clock()
     )
@@ -793,9 +799,38 @@ def test_a_live_slot_the_pass_does_not_keep_serves_its_last_frame_as_stale(reads
     )
     reads.later(minutes=20)
 
-    assert stated(reads.data(share["id"])) == ("stale", MOVED.content_version, "live")
+    at = checked.checked_at.isoformat()
+    assert ended() == (MOVED.content_version, at)
+    monkeypatch.setattr(
+        slots.frame_retentions, "frame_retention", lambda *_, **__: {"pinned": True}
+    )
+
+    def pair(frame: FrameRef) -> dict[str, str]:
+        return {"spec_id": frame.spec_id, "content_version": frame.content_version}
+
+    assert ended(**pair(MOVED)) == (MOVED.content_version, at)
+    named = reads.slot_card(share["id"], **pair(MOVED))
+    assert (named.json()["freshness"], named.headers["x-dfo-checked-at"]) == ("ended", at)
+    # The slot has shown something since.
+    assert stated(reads.data(share["id"], **pair(card.frame))) == ("stale", _O, "live")
     assert reads.slot_card(share["id"]).status_code == 200
     assert deps.share_store.slot_check(share_id=share["id"], slot=1, card=card) == checked
+    # A check frame that cannot be drawn leaves the card's own, whose time no check gives.
+    reads.frame_store.refusals[MOVED] = FrameUnavailable(reason="revoked", detail="withdrawn")
+    assert ended() == (_O, None)
+    assert ended(**pair(card.frame)) == (_O, None)
+    # The last check's frame has ended also once the slot has served the card's.
+    del reads.frame_store.refusals[MOVED]
+    assert ended(**pair(MOVED)) == (MOVED.content_version, at)
+    # A check that knew of newer data does not date the figures.
+    deps.share_store.set_slot_check(
+        share_id=share["id"],
+        slot=1,
+        card=card,
+        check=replace(checked, freshness="stale"),
+        read=MOVED,
+    )
+    assert ended() == (MOVED.content_version, None)
     with store.transaction() as tx:
         assert tx.fetch_all("SELECT id FROM datasets.operation") == []
 

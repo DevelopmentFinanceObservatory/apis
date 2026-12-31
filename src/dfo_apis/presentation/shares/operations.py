@@ -1023,8 +1023,8 @@ def _slot_etag(
 ) -> str:
     """A slot reply's strong ETag. It hashes what the body is drawn from, so a revalidation
     answers 304 without drawing the body: the body's shape version (`SLOT_BODY_VERSION`), the
-    share, its mode and the slot, the card revision, the frame served and its freshness,
-    `variant` (the route and format), `drawn_with`, whatever else the body states (a card
+    share, its mode and the slot, the card revision, the frame served and its freshness, when
+    an `ended` slot was last checked, `variant` (the route and format), `drawn_with`, whatever else the body states (a card
     read's retention, a newer frame's release and vocabulary), whether the card is drawn
     `untitled`, and whether a bundle is `linked` to the card's `/v2` address. Equal inputs draw
     equal bodies, so they include one ETag."""
@@ -1038,6 +1038,7 @@ def _slot_etag(
             [state.frame.spec_id, state.frame.content_version] if state.frame is not None else None
         ),
         "freshness": state.freshness,
+        **({"ended": str(state.checked_at)} if state.freshness == "ended" else {}),
         "variant": variant,
         "drawn_with": drawn_with,
         **({"untitled": True} if untitled else {}),

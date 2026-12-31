@@ -218,11 +218,13 @@ class RetentionUnavailable(Exception):
 @dataclass(frozen=True)
 class NamedFrame:
     """A frame a read names that the slot served its card on (`named_frame`): the frame, its
-    freshness, `current` while it is the slot's newest entry and `stale` once the slot has
+    freshness, `current` while it is the slot's newest entry, `ended` on a slot nothing updates,
+    with the time of its last check if that was on this frame, and `stale` once the slot has
     shown something since, and its retention."""
 
     frame: FrameRef
     freshness: Freshness
+    checked_at: datetime | None
     retention: dict[str, object]
 
 
@@ -378,8 +380,9 @@ def live_slot_check(
 ) -> SlotCheck:
     """The check a read of a live slot serves. For a slot the slot pass keeps
     (`share_holds.slot_pass_keeps`), its stored check, or `pending` on the card's frame with no
-    check time before one is stored. For any other, whose data nothing moves, the frame and
-    check time of its last check, or the card's frame with no check time, `stale`.
+    check time before one is stored. For any other, whose data nothing moves, `ended`: the frame
+    and time of its last check, or the card's frame. A check that knew of newer data (`stale` or
+    `pending`) gives no time. `stale` without a slot pass to ask.
     `card.frame` must be set."""
     return _live_slot_check(share=share, slot=slot, card=card, deps=deps)[0]
 
@@ -400,7 +403,12 @@ def _live_slot_check(
         check = SlotCheck(
             frame=card.frame, freshness="pending", checked_at=None, next_check_at=deps.now()
         )
-    return check if kept else replace(check, freshness="stale"), kept
+    if kept:
+        return check, True
+    if slots is None:
+        return replace(check, freshness="stale"), False
+    ended_at = check.checked_at if check.freshness == "current" else None
+    return replace(check, freshness="ended", checked_at=ended_at), False
 
 
 def _serve_live[T](
@@ -411,7 +419,8 @@ def _serve_live[T](
     card: ShareCard,
     draw: Callable[[FrameRef], T],
 ) -> SlotServed[T]:
-    """Draw `card` on the frame of `check`, or on the card's frame `stale` when that fails."""
+    """Draw `card` on the frame of `check`, or on the card's frame when that fails: `stale`, or
+    `ended` with no time."""
     assert card.frame is not None
     try:
         return SlotServed(
@@ -434,8 +443,12 @@ def _serve_live[T](
             exc_info=True,
             extra={JSON_FIELDS_ATTR: refusal_fields(drawing_refusal(exc))},
         )
+    ended = check.freshness == "ended"
     return SlotServed(
-        drawn=draw(card.frame), frame=card.frame, freshness="stale", checked_at=check.checked_at
+        drawn=draw(card.frame),
+        frame=card.frame,
+        freshness="ended" if ended else "stale",
+        checked_at=None if ended else check.checked_at,
     )
 
 
@@ -494,7 +507,15 @@ def named_frame(
             reason=f"held until {retention.get('held_until')}",
         )
     freshness: Freshness = "current" if standing == "newest" else "stale"
-    return NamedFrame(frame=frame, freshness=freshness, retention=retention)
+    checked_at = None
+    if share.mode == "live":
+        check = live_slot_check(share=share, slot=slot, card=card, deps=deps)
+        if check.freshness == "ended":
+            if frame == check.frame:
+                freshness, checked_at = "ended", check.checked_at
+            elif standing == "newest":
+                freshness = "ended"
+    return NamedFrame(frame=frame, freshness=freshness, checked_at=checked_at, retention=retention)
 
 
 def _serve_on_named_frame[T](named: NamedFrame, *, draw: Callable[[FrameRef], T]) -> SlotServed[T]:
@@ -505,7 +526,9 @@ def _serve_on_named_frame[T](named: NamedFrame, *, draw: Callable[[FrameRef], T]
         Any refusal of `draw` on the frame.
     """
     drawn = draw(named.frame)
-    return SlotServed(drawn=drawn, frame=named.frame, freshness=named.freshness, checked_at=None)
+    return SlotServed(
+        drawn=drawn, frame=named.frame, freshness=named.freshness, checked_at=named.checked_at
+    )
 
 
 def serve_slot(
@@ -607,7 +630,8 @@ def serve_slot_card(
     checked_at: datetime | None = None
     if named is not None:
         served = _serve_on_named_frame(named, draw=draw)
-        document, served_on, freshness = served.drawn, served.frame, served.freshness
+        document, served_on = served.drawn, served.frame
+        freshness, checked_at = served.freshness, served.checked_at
     elif card.frame is None:
         document = {
             **_card_document(card, frame=None, shown=shown, deps=deps),
