@@ -16,6 +16,7 @@ from dfo_data_tools.datacommons.graph.errors import (
     GraphReadError,
 )
 from dfo_data_tools.datacommons.graph.wire.arcs import parse_arcs
+from dfo_data_tools.indexes.origin_catalogue.serving.card_facts import source_documentation_of
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
     DatasetRef,
     Licence,
@@ -478,6 +479,31 @@ class TestCatalogued:
 
         assert (citation.documentation, citation.documentation_read_failed) == (None, False)
         assert graph.node_arcs_many_calls == []
+
+
+def test_each_child_of_a_dataset_is_cited_with_the_text_it_states_itself():
+    """The children of one Dataset ask for different texts, as the IATI publishers do."""
+    texts = {"dc/base/A": "Agency A, IATI data", "dc/base/B": "Agency B, IATI data"}
+    dataset = DatasetRef(ref="dc/d/Shared", label="Shared Dataset")
+    entry = source_documentation_of(
+        {child: {"licenseAttribution": (text,)} for child, text in texts.items()}, None
+    )
+
+    citations = read_source_citations(
+        FakeGraphReader(arcs={}),
+        list(texts),
+        catalogue=restrictive_catalogue(
+            provenances=[provenance_row(child, BASE, dataset=dataset) for child in texts],
+            source_documentation={"dc/d/Shared": entry},
+        ),
+        documented=True,
+    )
+
+    assert entry.citation is None
+    assert {
+        child: cited.documentation and cited.documentation.citation
+        for child, cited in citations.items()
+    } == texts
 
 
 class _DocumentationFailingGraph(FakeGraphReader):

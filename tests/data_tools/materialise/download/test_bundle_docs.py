@@ -426,6 +426,18 @@ def test_a_source_without_documentation_gets_its_name_licence_and_page_only():
     )
 
 
+def test_sources_that_share_their_steps_list_them_once():
+    other = dataclasses.replace(_CRS, ref="provenance/Other")
+    steps = _CRS.documentation.transformation_log
+
+    text = _text(_crs_bundle(member=_crs_member(sources=(_CRS, other))), "SOURCES.md")
+
+    assert steps and all(text.count(f". {step.title}\n") == 1 for step in steps)
+    assert text.count("### What the DFO did") == 2
+    # The tables of one dataset have its name, and are told apart by their code.
+    assert f"The same steps as for {_CRS.name} (`{_CRS_REF}`), above." in text
+
+
 def test_bundle_carries_sources_md():
     assert "SOURCES.md" in _crs_bundle()
     assert "SOURCES.md" in _card_bundle()

@@ -27,7 +27,8 @@ column text. Every text the workbook receives, each header and each cell, loses 
 workbook cannot contain (openpyxl's `ILLEGAL_CHARACTERS_RE`: the control characters but tab, line
 feed and carriage return), as the file contract asks (`workbook_chunks`). The writer is v1's
 (`formats.write_excel`), which then sanitises formula triggers and fixes the workbook's
-timestamps, and so does not find a character to refuse. A version of
+timestamps, and so does not find a character to refuse. A second sheet, `sources`, has what the
+version cites and the text each publisher asks to be cited by (`_citation_table`). A version of
 more than `XLSX_MAX_ROWS` rows has no xlsx: the job fails with `422 too_many_rows`, whose `next`
 is the version's Parquet file, before anything is downloaded (`too_many_rows`).
 
@@ -43,12 +44,13 @@ wrote (`files.codebook`), which gives every code's label and kind and the scan t
 coverage text come from, the column names in the canonical Parquet's footer, read by range,
 typed as the CSV writer types them (`csv_table_schema`), the null counts in the named Parquet's
 footer (`empty_columns`), and the CSV, streamed into its member in
-chunks. It reads no graph and decodes no Parquet rows. Each
-source the facts cite is one entry, keyed by its stored ref, else its name. Every member is
+chunks. It reads no graph and decodes no Parquet rows. Each source the facts cite has what the
+manifests of the version and of those under it recorded when they were built: its publisher, licence,
+attribution, update schedule and processing steps (`v2_versions.recorded_sources`). Every member is
 deflated and has a fixed timestamp, and the bundle's `prepared_at` is the version's
 `built_at`. A calculation's bundle also states when its data were built
-(`v2_versions.data_built_at`), so the bytes are a function of the version's row, that date and its
-recorded files.
+(`v2_versions.data_built_at`), so the bytes are a function of the version's row, those under it and
+its recorded files.
 
 A version kept before its file is recorded gets the file in the pinned bucket too:
 `record_later_file` registers its name in the pinned tier and copies it there before the
@@ -66,7 +68,7 @@ import json
 import zipfile
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, BinaryIO, Protocol, cast
 
@@ -114,11 +116,13 @@ from dfo_data_tools.materialise.download.bundle import (
     Licence,
     MemberProvenance,
     ReproducingCall,
+    SourceDocumentation,
     SourceProvenance,
     assemble_bundle,
 )
 from dfo_data_tools.materialise.download.bundle_columns import column_docs, summary_line
 from dfo_data_tools.materialise.download.bundle_naming import sources_slug
+from dfo_data_tools.materialise.download.bundle_sources import source_provenance
 from dfo_data_tools.materialise.output.formats import (
     EXCEL_MAX_ROWS,
     ArrowRows,
@@ -229,13 +233,14 @@ def xlsx_refused(refused: ExcelLimitError) -> Mapping[str, object]:
 @dataclass(frozen=True)
 class BundleInputs:
     """What a bundle reads beside the version's files: its stored definition, the public
-    site origin its links start with, and when the version's data were built, `None` where that is
-    not known (`v2_versions.data_built_at`)."""
+    site origin its links start with, when the version's data were built, `None` where that is
+    not known (`v2_versions.data_built_at`), and what was recorded of its sources
+    (`v2_versions.recorded_sources`)."""
 
     definition: StoredDefinition
     site_url: str
     data_built_at: datetime | None
-    emit_v2_paths: bool = False
+    recorded_sources: Sequence[Mapping[str, object]]
 
 
 def parquet_rows(parquet: BinaryIO) -> int:
@@ -243,12 +248,26 @@ def parquet_rows(parquet: BinaryIO) -> int:
     return pq.ParquetFile(parquet).metadata.num_rows
 
 
-def write_xlsx(named: bytes, *, sink: BinaryIO) -> WrittenArtifact:
-    """Write the xlsx of the version whose named Parquet is `named`, every text stripped of the
-    characters a workbook cannot contain (`workbook_chunks`). The caller checks the rows first
-    (`XLSX_MAX_ROWS`)."""
+def write_xlsx(named: bytes, *, facts: Mapping[str, object], sink: BinaryIO) -> WrittenArtifact:
+    """Write the xlsx of the version with the stored `facts` whose named Parquet is `named`, every
+    text stripped of the characters a workbook cannot contain (`workbook_chunks`). The caller checks
+    the rows first (`XLSX_MAX_ROWS`)."""
     table = pq.read_table(io.BytesIO(named))
-    return write_excel(workbook_chunks(table), rendering=_PLAIN, sink=sink)
+    cited = _citation(facts)
+    return write_excel(
+        workbook_chunks(table),
+        rendering=_PLAIN,
+        sink=sink,
+        sources=workbook_chunks(_citation_table(cited)) if cited else (),
+    )
+
+
+def _citation_table(cited: Sequence[Mapping[str, str]]) -> pa.Table:
+    """The rows of an xlsx's `sources` sheet."""
+    columns = ("source", "publisher", "attribution", "licence", "licence_url", "url")
+    return pa.table(
+        {name: pa.array([entry.get(name) for entry in cited], pa.string()) for name in columns}
+    )
 
 
 @dataclass(frozen=True)
@@ -282,26 +301,59 @@ def _without_illegal(text: str) -> str:
     return ILLEGAL_CHARACTERS_RE.sub("", text)
 
 
-def _sources(facts: Mapping[str, object]) -> tuple[SourceProvenance, ...]:
-    """Each source the version's facts cite, with its licence and page, keyed by the ref the
-    citation stores, else by its name, so two publishers are two sources."""
-    cited = facts.get("citation")
-    sources: list[SourceProvenance] = []
-    for entry in cited if isinstance(cited, list) else ():
-        if not isinstance(entry, Mapping) or not isinstance(entry.get("source"), str):
-            continue
-        ref = entry.get("ref")
-        licence = entry.get("licence")
-        url = entry.get("url")
-        sources.append(
-            SourceProvenance(
-                ref=ref if isinstance(ref, str) and ref else entry["source"],
-                name=entry["source"],
-                url=url if isinstance(url, str) else None,
-                licence=Licence(label=licence if isinstance(licence, str) else None),
-            )
-        )
-    return tuple(sources)
+def _citation(facts: Mapping[str, object]) -> list[Mapping[str, str]]:
+    """The entries of the citation of `facts`, one for each source. Two sources can have one name."""
+    entries = cast("Sequence[Mapping[str, str]]", facts.get("citation") or ())
+    return list(
+        {entry.get("ref", (entry["source"], entry.get("url"))): entry for entry in entries}.values()
+    )
+
+
+def _sources(
+    facts: Mapping[str, object], recorded: Sequence[Mapping[str, object]]
+) -> tuple[SourceProvenance, ...]:
+    """Each source the version's facts cite, with what the manifests `recorded` of it. A source
+    that none of them names, such as one of an input whose row is gone, has what the facts state."""
+    known = [source_provenance(str(source["ref"]), source) for source in recorded]
+    sources: dict[str | None, SourceProvenance] = {}
+    for entry in _citation(facts):
+        # A version built before citations had a ref names its source alone.
+        matched = [
+            source
+            for source in known
+            if (source.ref == entry["ref"] if "ref" in entry else source.name == entry["source"])
+        ]
+        for source in matched or [_stated_source(entry)]:
+            sources.setdefault(source.ref, _as_stated(source, entry))
+    return tuple(sources.values())
+
+
+def _as_stated(source: SourceProvenance, entry: Mapping[str, str]) -> SourceProvenance:
+    """`source` with the name, publisher and attribution of the citation `entry`, where it states
+    them. An input that was built again since can record others."""
+    documentation = source.documentation
+    if attribution := entry.get("attribution"):
+        documentation = replace(documentation or SourceDocumentation(), attribution=attribution)
+    if documentation is not None and "publisher" in entry:
+        documentation = replace(documentation, publisher=entry["publisher"])
+    return replace(
+        source,
+        name=entry["source"],
+        publisher=entry.get("publisher", source.publisher),
+        documentation=documentation,
+    )
+
+
+def _stated_source(entry: Mapping[str, str]) -> SourceProvenance:
+    attribution = entry.get("attribution")
+    return SourceProvenance(
+        ref=entry.get("ref", entry["source"]),
+        name=entry["source"],
+        url=entry.get("url"),
+        licence=Licence(label=entry.get("licence"), url=entry.get("licence_url")),
+        documentation=SourceDocumentation(attribution=attribution) if attribution else None,
+        publisher=entry.get("publisher"),
+    )
 
 
 def reproducing_request(version: Version) -> dict[str, object]:
@@ -439,7 +491,7 @@ def write_bundle(
     describes."""
     codebook = read_codebook(files.read("codes"))
     scan, codes = codebook.scan, served_codes(codebook.codes)
-    sources = _sources(version.facts)
+    sources = _sources(version.facts, inputs.recorded_sources)
     slug = sources_slug([source.name for source in sources])
     title = version_title(version.facts) or version.dataset_id
     sentence = version.facts.get("sentence")
@@ -497,7 +549,7 @@ def write_bundle(
                 warnings=tuple(
                     str(warning["detail"]) for warning in reader_warnings(version.facts)
                 ),
-                emit_v2_paths=inputs.emit_v2_paths,
+                emit_v2_paths=True,
                 get_again=_get_again_lines(version, site=site),
                 more_files=(
                     (DEFINITION_MEMBER, "The definition of the dataset, as the DFO stores it"),
@@ -562,7 +614,11 @@ def write_later_file(
             named = files.read("data")
             try:
                 with objects.create(name, grant=grant, content_type=MEDIA_TYPES["xlsx"]) as sink:
-                    written = write_xlsx(named, sink=sink)  # ty: ignore[invalid-argument-type]
+                    written = write_xlsx(
+                        named,
+                        facts=version.facts,
+                        sink=sink,  # ty: ignore[invalid-argument-type]
+                    )
             except ExcelLimitError as refused:
                 raise FileRefused(xlsx_refused(refused)) from refused
         else:

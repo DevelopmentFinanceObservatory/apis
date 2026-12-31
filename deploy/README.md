@@ -1331,6 +1331,8 @@ Do these steps in this order in every environment that keeps its data:
      --wait --args=admin,map-components,--drain,--dry-run
    ```
 
+1. Name the owners of the shares, since a share stores none when it is made. The website's collector writes them to a private bucket (dfo-website `docs/share-export.md`, "Reconcile owners during the v2 transition"), and `--args=admin,map-components,--drain,--owner-export,gs://BUCKET/OBJECT` stores them and maps. Without an owner a signed-in reader cannot edit the page of an old share, and deleting the account does not erase the text of its version 1 share. The `legacy_share_owners` line counts the shares by result: a second run gives `named` 0 and `page_waits` 0. A dry run stores no owner. A share already edited on `/v2` is left as it is, so do this before component pages can be edited, and again for the shares made since. Delete the object after each run.
+
 1. Run the same command without `--dry-run`. A second run maps only what changed in v1 since, and tries the deferred ids again.
 
 1. Before old links move to their component pages, and before component pages can be edited, look in the output for `slot_not_shown` with `result` `unchanged`. Each is a page that an earlier image mapped, with rows its share never showed. Withdraw it with `admin withdraw`, or its link moves to those rows once its cards have their intents. The withdrawal also deletes the v1 share, so its old link stops opening. A page that its owner has edited on `/v2` leaves this list.

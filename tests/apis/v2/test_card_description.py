@@ -87,6 +87,7 @@ def _card(
         todays_words(),
         component_id="comp_1",
         revision=1,
+        retrieved=record.evidence.prepared,
         warnings=opening,
         marked=marked,
         card=replace(describer._facts(record, rows=[], names={}), units=set(units)),

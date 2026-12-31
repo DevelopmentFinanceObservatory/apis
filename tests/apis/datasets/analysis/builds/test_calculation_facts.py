@@ -3,7 +3,8 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -20,7 +21,7 @@ from tests.apis.v2.support import facts_of
 
 _AT = datetime(2026, 1, 1, tzinfo=UTC)
 _AID, _GNI, _RATE = ("spec_" + each * 32 for each in "abc")
-_CV_AID, _CV_GNI, _CV_RATE = ("cv_" + each * 32 for each in "abc")
+_CV_AID, _CV_GNI, _CV_RATE, _CV_BARE = ("cv_" + each * 32 for each in "abcd")
 _OECD = {"source": "crs", "level": "dataset", "url": "https://example.org/crs"}
 _BANK = {"source": "wdi"}
 _TO = {"name": "recipient", "count": 3, "axis": "destination"}
@@ -70,6 +71,37 @@ def test_each_source_is_cited_once_and_nothing_unknown_is_stated():
         "citation": [_OECD, _BANK],
         "dimensions": [{"name": "recipient", "axis": "destination"}],
     }
+
+
+def test_a_source_several_inputs_cite_is_stated_as_the_newest_documented_one_read_it():
+    ref = "provenance/CRS"
+
+    def read(version_id, entry, *, days, documentation=None):
+        # The second source has the first one's name, and its documentation.
+        sources = [
+            {"ref": ref, "documentation": documentation},
+            {"ref": "provenance/bank", "documentation": {}},
+        ]
+        return replace(
+            _base(version_id, _AID, citation=[entry, {"source": entry["source"]}]),
+            built_at=_AT + timedelta(days=days),
+            manifest={"citation": {"sources": sources}},
+        )
+
+    older, newer = (
+        _OECD | {"ref": ref, "attribution": f"OECD, read on {date}"}
+        for date in ("1 January", "10 January")
+    )
+    crs, bank = citation_under(
+        (
+            # Built before citations had a ref, under the source's older name.
+            read(_CV_RATE, _OECD | {"source": "crs (old name)"}, days=0),
+            read(_CV_AID, newer, days=9, documentation={}),
+            read(_CV_GNI, older, days=1, documentation={}),
+            read(_CV_BARE, _OECD | {"ref": ref}, days=20),
+        )
+    )
+    assert (crs, bank["ref"]) == (newer, "provenance/bank")
 
 
 @pytest.mark.parametrize(

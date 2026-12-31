@@ -763,8 +763,29 @@ def _map_legacy_period(store: DatasetStore, artifact_store: LiveArtifactStore) -
         close_presentation_pool()
 
 
+def share_owners(source: str) -> dict[str, str | None]:
+    """The website account of each share id, from the JSON object in the local file or
+    `gs://bucket/object` that `source` names. The export links people to shares, so a refusal
+    quotes none of it.
+
+    Raises:
+        JobRefusal: The text is no such object.
+        ExportRefused: The `gs://` object cannot be read.
+    """
+    if source.startswith("gs://"):
+        bucket, _, name = source.removeprefix("gs://").partition("/")
+        with conversation_export.bucket_reads(bucket) as reads:
+            text = conversation_export.read_object(reads, name)
+    else:
+        text = Path(source).read_bytes()
+    try:
+        return TypeAdapter(dict[str, str | None]).validate_json(text)
+    except ValidationError:
+        raise JobRefusal(f"{source} is no JSON object of share ids and their owners") from None
+
+
 def map_components_command(
-    *, after: str, limit: int, owner_export: Path | None, drain: bool, dry_run: bool = False
+    *, after: str, limit: int, owner_export: str | None, drain: bool, dry_run: bool = False
 ) -> int:
     """Map old components manually and optionally drain every remaining batch. Exits 1 when a
     component is deferred, or when one batch without `drain` leaves ids, which its
@@ -781,15 +802,17 @@ def map_components_command(
     owner export included. A real run queues the build due of each dataset that a
     live card on a calculation waits for (`build_calculations`) and counts the builds on a
     `legacy_calculation_builds` line."""
-    owners: dict[str, str | None] = {}
-    if owner_export is not None:
-        owners = TypeAdapter(dict[str, str | None]).validate_json(owner_export.read_bytes())
 
     def run(*, store: DatasetStore, artifact_store: ArtifactStore) -> int:
         assert isinstance(artifact_store, LiveArtifactStore)
+        owners = {} if owner_export is None else share_owners(owner_export)
         presentation = LiveDatasetStore(connections=presentation_shared_pool())
         try:
-            reconciled = 0 if dry_run else reconcile_owners(presentation, owners)
+            reconciled = 0
+            if owners and not dry_run:
+                named = reconcile_owners(presentation, owners)
+                reconciled = named["named"]
+                emit("legacy_share_owners", dry_run=False, shares=len(owners), **named)
             copies = artifact_store.named_copies(source=Tier.working, target=Tier.pinned)
             cursor = after
             outcomes: list[Outcome] = []

@@ -1109,6 +1109,11 @@ def _decode_source_documentation(items: Iterable[Any]) -> dict[str, SourceDocume
                 _string(provenance): _string(period)
                 for provenance, period in dict(item["partial_periods"]).items()
             },
+            # A build written before each child's citation was read has none.
+            citations={
+                _string(provenance): _string(citation)
+                for provenance, citation in dict(item.get("citations", {})).items()
+            },
         )
     return documentation
 

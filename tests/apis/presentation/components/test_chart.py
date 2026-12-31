@@ -14,6 +14,7 @@ import pytest
 from dfo_frame_grammar import Frame
 from PIL import Image, ImageChops, ImageDraw
 
+from dfo_apis.datasets.analysis.builds.held_versions import HeldVersions
 from dfo_apis.datasets.serving.builds.price_basis import (
     NativePrices,
     priced_unit,
@@ -25,7 +26,7 @@ from dfo_apis.presentation.components.row_projection import served_rows, stored_
 from dfo_apis.presentation.components.selection import SelectionRejected, read_rows
 from dfo_apis.presentation.store.v2_component_reads import SavedDrawing
 from dfo_apis.stores.database.stored_facts import BuildFacts
-from dfo_apis.stores.database.v2_versions import RecordedFile, Version, Withdrawal
+from dfo_apis.stores.database.v2_versions import Lineage, RecordedFile, Version, Withdrawal
 from dfo_apis.v2.component_export import component_png
 from dfo_apis.v2.component_render import (
     attach_saved_history,
@@ -620,6 +621,29 @@ def test_derived_chart_draws_continuations_and_cites_the_input_release() -> None
     assert "processed by the Development Finance Observatory" in reply["provenance"]["citation"]
 
 
+def test_a_chart_lists_the_sources_of_its_inputs_as_its_version_cites_them() -> None:
+    first, second = "cv_" + "4" * 32, "cv_" + "5" * 32
+    _, version = source((_ETH, "2020", 10))
+    cited = [{"source": "Aid, second table", "ref": "p/b"}, {"source": "Loans", "ref": "p/a"}]
+    version = replace(version, inputs={"x": first, "y": second}, facts=facts_of(citation=cited))
+    recorded = {
+        first: {"citation": {"sources": [{"ref": "p/a", "label": "Loans", "url": "https://a"}]}},
+        second: {
+            "citation": {"sources": [{"ref": "p/b", "label": "Aid"}, {"ref": "p/c", "label": "C"}]}
+        },
+    }
+    lineages = {each: Lineage(each, True, None, {}) for each in recorded}
+    held = HeldVersions({}, lineages, recorded)
+
+    manifest = chart.chart_manifest(version, datasets=None, held=held)
+
+    assert manifest["citation"]["sources"] == [
+        {"ref": "p/b", "label": "Aid, second table"},
+        {"ref": "p/a", "label": "Loans", "url": "https://a"},
+        {"ref": "p/c", "label": "C"},
+    ]
+
+
 @pytest.mark.parametrize("kind", ["line", "table"])
 def test_a_chart_over_a_composite_cites_the_table_its_version_cites(kind: str) -> None:
     """The manifest is a version of `provenance/ONEDAC2aBilateral` as the store records it: the
@@ -917,6 +941,22 @@ def test_a_card_and_its_rows_name_both_sides_of_a_quotients_unit() -> None:
         "denominator": {"stat_var": "dcid:Count_Person", "label": "Total population"},
     }
     assert {row["unit_label"] for row in rows} == {"Current PPP international dollars per person"}
+
+
+@pytest.mark.parametrize(
+    "whole", [21_000_000_000_000_000, 10**20], ids=["past-2**53", "past-int64"]
+)
+def test_a_card_serves_a_very_large_figure_beside_a_fraction(whole) -> None:
+    """GDP in rupiah is of this size, and its other years have a fraction."""
+
+    class Labels:
+        def lookup(self, refs, *, deadline):
+            return {}
+
+    stream, version = source((_ETH, "2020", 0.5), (_ETH, "2021", whole))
+    chart = draw_chart(stream, version=version, kind="line", intent={})
+    rows = served_rows(Labels(), None, stored_rows(chart.rows), version=version, deadline=None)
+    assert [row["value"] for row in rows] == [0.5, float(whole)]
 
 
 @pytest.mark.parametrize("kind", ["line", "bar", "table"])

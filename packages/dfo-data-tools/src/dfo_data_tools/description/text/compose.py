@@ -12,6 +12,7 @@ cap (`MAX_GAPS`) is returned whole and logged as a warning, once per version per
 
 from __future__ import annotations
 
+import datetime
 import logging
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
@@ -158,7 +159,14 @@ def describe_version(
         "freshness": {**freshness, **blocks.partial_periods(marked, record, words)},
         "steps": steps,
         "caveats": _caveats(record, words, numbered),
-        "cite": cite(record, words, title=title, composed=composed, sources=credited),
+        "cite": cite(
+            record,
+            words,
+            title=title,
+            composed=composed,
+            retrieved=record.evidence.prepared,
+            sources=credited,
+        ),
         "gaps": words.gaps,
         "built_from": _built_from(record, vocabulary),
     }
@@ -173,6 +181,7 @@ def describe_card(
     *,
     component_id: str,
     revision: int,
+    retrieved: datetime.date | None,
     frame: VersionRef | None = None,
     steps: Sequence[Step] | None = None,
     caveats: Sequence[CaveatFact] = (),
@@ -204,6 +213,8 @@ def describe_card(
         vocabulary: today's words.
         component_id: the card's id.
         revision: the card's revision.
+        retrieved: the date of the version's data, which the citation gives, `None` where it is
+            not known.
         frame: the frame a live render drew on. Given, the description includes
             `rendering: "live"` and the frame.
         steps: the card's steps, such as a stat card's change (`change_step`), served
@@ -292,6 +303,7 @@ def describe_card(
                 words,
                 title=version_title,
                 composed=composed,
+                retrieved=retrieved,
                 sources=drawn_sources.cited if record.computed is not None else None,
                 steps=numbered.card,
             ),
@@ -310,6 +322,7 @@ def describe_source_card(
     sources: Sequence[str],
     component_id: str,
     revision: int,
+    retrieved: datetime.date | None,
     frame: VersionRef | None = None,
     marked: Sequence[Mapping[str, object]] | None = None,
 ) -> dict[str, Any]:
@@ -326,6 +339,8 @@ def describe_source_card(
         sources: the dcids of the sources the card lists, in its order.
         component_id: the card's id.
         revision: the card's revision.
+        retrieved: the date of the version's data, which the citation gives, `None` where it is
+            not known.
         frame: the frame a live render drew on. Given, the description includes
             `rendering: "live"` and the frame.
         marked: as `describe_card`'s, over the whole frame, which a source card draws on.
@@ -350,7 +365,9 @@ def describe_source_card(
         "cite": {
             "component_id": component_id,
             "revision": revision,
-            **cite(record, words, title=named, composed=False, sources=evidence),
+            **cite(
+                record, words, title=named, composed=False, retrieved=retrieved, sources=evidence
+            ),
         },
         "gaps": words.gaps,
         "built_from": _built_from(record, vocabulary),
