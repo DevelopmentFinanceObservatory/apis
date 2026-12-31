@@ -3366,7 +3366,6 @@
             "POST /v2/components",
             "POST /v2/components/{id}/fix",
             "POST /v2/datasets/{id}/versions",
-            "POST /v2/mcp",
             "POST /v2/search/resolve"
           ],
           "channel": "problem_details",
@@ -4230,7 +4229,6 @@
             "POST /v2/components/{id}/fix",
             "POST /v2/datasets",
             "POST /v2/datasets/{id}/versions",
-            "POST /v2/mcp",
             "POST /v2/search/resolve"
           ],
           "channel": "problem_details",
@@ -6374,7 +6372,6 @@
             "POST /v2/components/{id}/fix",
             "POST /v2/datasets",
             "POST /v2/datasets/{id}/versions",
-            "POST /v2/mcp",
             "POST /v2/search/resolve"
           ],
           "channel": "problem_details",
@@ -7165,7 +7162,6 @@
             "POST /v2/components/{id}/fix",
             "POST /v2/datasets",
             "POST /v2/datasets/{id}/versions",
-            "POST /v2/mcp",
             "POST /v2/search/resolve"
           ],
           "channel": "problem_details",
@@ -8000,7 +7996,6 @@
             "POST /v2/components/{id}/fix",
             "POST /v2/datasets",
             "POST /v2/datasets/{id}/versions",
-            "POST /v2/mcp",
             "POST /v2/search/resolve"
           ],
           "channel": "problem_details",
@@ -9290,7 +9285,6 @@
             "POST /v2/components/{id}/fix",
             "POST /v2/datasets",
             "POST /v2/datasets/{id}/versions",
-            "POST /v2/mcp",
             "POST /v2/search/resolve"
           ],
           "channel": "problem_details",
@@ -11599,7 +11593,6 @@
             "POST /v2/components/{id}/fix",
             "POST /v2/datasets",
             "POST /v2/datasets/{id}/versions",
-            "POST /v2/mcp",
             "POST /v2/search/resolve"
           ],
           "channel": "problem_details",

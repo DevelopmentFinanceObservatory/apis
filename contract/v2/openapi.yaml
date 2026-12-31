@@ -5,13 +5,13 @@ info:
   description: |-
     The HTTP API for answers, datasets, versions, jobs, nodes, and components.
 
-    Problems. Every error is an RFC 9457 problem with a code and an action. A response with no problem body is read by its status: 408, 429 and 5xx retry, and any other 4xx stops. A method a path does not serve answers 405 method_not_allowed with an Allow header that lists the methods it serves, such as Allow GET on the rows URL and on /v2/mcp.
+    Problems. Every error is an RFC 9457 problem with a code and an action. A response with no problem body is read by its status: 408, 429 and 5xx retry, and any other 4xx stops. A method a path does not serve answers 405 method_not_allowed with an Allow header that lists the methods it serves, such as Allow GET on the rows URL.
 
     Responses are open. A response object can gain members and an open string can gain values, so a client ignores a member it does not know and reads a value it does not know by the fallback the schema states. Request bodies are closed: a member the schema does not list answers 400 request_invalid. openapi.strict.json, published beside this document, is the closed form the service's own tests validate against.
 
     Compatibility. A breaking change is one a client written against this document can fail on: removing or renaming an operation, a parameter, a response member or a value of a closed set; making an optional request member or parameter required; tightening a request bound; changing a member's type or meaning; changing a default; moving a code to another status or action; and removing a problem code. An additive change is one such a client reads unchanged: a new operation, an optional request member or parameter, a response member, a value of an open string, a problem code, a cause or a warning code, and a loosened request bound. Additive changes ship without notice. A breaking change or a sunset gives notice through the Deprecation and Sunset headers (RFC 9745 and RFC 8594) on every response of the operation it affects, and an entry in the service document's deprecations, at least 30 days before it takes effect on /api/v1 and at least 180 days before it takes effect on /v2. While the service document's stability reads preview, /v2 can change without the notice period; the 180 days apply from the release whose stability reads stable, and the 30 days on /api/v1 apply now.
 
-    GET /v2/openapi.json lists only the operations this deployment serves; an operation it leaves out answers 404 not_found, or 405 method_not_allowed where another method of its path is served.
+    GET /v2/openapi.json lists the public operations this deployment serves. A public operation it leaves out answers 404 not_found, or 405 method_not_allowed where another method of its path is served.
 servers:
   - url: https://developmentfinance.org
     description: The website, which forwards /v2 to the API.
@@ -20,11 +20,10 @@ servers:
 x-request-checks:
   description: Request checks. They run before the body is parsed. A route can admit the caller first, so a request that also lacks a valid credential answers 401.
   content-type: Every POST sends Content-Type application/json, and a plain version request sends the body {}. Another or a missing Content-Type answers 415 unsupported_media_type with Accept-Post application/json, checked before the body is read. A PATCH to /v2/components/{id} sends application/merge-patch+json, and another answers 415 unsupported_media_type with Accept-Patch application/merge-patch+json. A page on another site cannot send JSON without a preflight and an Origin.
-  origin: A request to POST /v2/search/resolve, a version request, a component write or /v2/mcp whose Origin header is present and outside the first-party allow-list answers 403 forbidden. The Origin check comes before the credential and Content-Type checks. A caller outside a browser sends no Origin and is unaffected.
+  origin: A request to POST /v2/search/resolve, a version request or a component write whose Origin header is present and outside the first-party allow-list answers 403 forbidden. The Origin check comes before the credential and Content-Type checks. A caller outside a browser sends no Origin and is unaffected.
   body: A request body over 64 KiB answers 413 payload_too_large. A Content-Encoding other than identity and JSON nested deeper than 32 levels answer 400 request_invalid.
   cors: Access-Control-Allow-Origin is * on every GET, the service and OpenAPI documents (GET /v2 and GET /v2/openapi.json) included, and a preflight for a GET answers any origin and allows If-None-Match. POST /v2/search/resolve and the writes answer only the first-party allow-list, and a preflight for a component write allows Authorization, If-Match and Idempotency-Key. Access-Control-Expose-Headers lists X-RateLimit-Limit, X-RateLimit-Remaining and X-RateLimit-Reset beside x-dfo-trace-id, x-dfo-commit and Server-Timing.
   credentials: On a route whose x-reads-headers lists Authorization, a caller sends one credential, a website-issued token in Authorization Bearer or an API key in Authorization Bearer or X-API-Key. A key that is malformed, unknown or revoked answers 401 invalid_api_key. The same key in both headers is one credential. Two different credentials, or either header repeated, answer 400 request_invalid with the parameter. A key that cannot be checked answers 503 upstream_unavailable and is never served as an anonymous request. A deployment that checks no keys answers 400 to X-API-Key and 401 to a key in Authorization. Every other route reads neither header and answers the same whatever they hold.
-  mcp: /v2/mcp takes one JSON-RPC message per POST with Content-Type application/json. A batch answers 400 request_invalid, another Content-Type 415 unsupported_media_type with Accept-Post application/json, and an Origin outside the first-party allow-list 403 forbidden.
 x-input-bounds:
   description: Request checks. Over a bound answers 400 request_invalid with the pointer, and so does an empty component title. derive_nodes is the most nodes that the steps of one calculation expand to, where each step and each input that a step reads is a node, and one that two steps read counts, with all it reads, once for each.
   question_characters: 2000
@@ -64,7 +63,7 @@ x-limits:
     read-heavy: { minute: 1200 }
     largest_build: { rows: 2000000, source_requests: 800 }
   spend_share: The anonymous tier spends about 40% of the daily model ceiling, at most a sixth of that in any clock hour, and the signed-in and first-party tiers share the rest.
-  spend: When a tier's share is spent, its new questions answer 503 model_unavailable until 00:00 UTC, or until the next hour for the anonymous hourly part. Memo hits serve every caller. Open reservations count toward the share. A question refused because reservations in flight fill the share, while the spent part leaves room, answers 503 model_unavailable with cause spend_in_flight and Retry-After 5.
+  spend: When a tier's share is spent, its new questions answer 503 model_unavailable until 00:00 UTC, or until the next hour for the anonymous hourly part. An answer held in a response cache serves every caller. Open reservations count toward the share. A question refused because reservations in flight fill the share, while the spent part leaves room, answers 503 model_unavailable with cause spend_in_flight and Retry-After 5.
 x-common-problem-codes:
   description: Codes any route can raise. rate_limited is the edge flood guard's 429, with a problem body. upstream_unavailable is a Postgres fault on any route that needs a stored row, or an API key that could not be checked on a route that reads a credential. not_found answers an operation this deployment leaves out, and method_not_allowed a method the path does not serve.
   codes: [internal_error, service_unavailable, rate_limited, upstream_unavailable, not_found, method_not_allowed]
@@ -258,35 +257,6 @@ x-problem-registry:
   no_observations: { status: 200, action: stop, in_answer: true }
   timed_out: { status: 200, action: retry, in_answer: true }
   description_unavailable: { status: 200, action: stop, in_answer: true }
-x-tool-descriptions:
-  search: 'For the figures behind a question in one call, use get_data with the question.
-    Ask DFO a data question in the user''s words, or pass parts you have split. Returns
-    what DFO understood: a sentence per part to check against the question, each dataset''s
-    id, assumptions you can change, candidates to choose from, and refusals. Use get_data
-    next.'
-  refine: 'Change one thing about a dataset without asking again: places, groups,
-    source, unit, price basis or years. Pass `set` with the new values or `clear` with
-    the paths to return to unstated. Pass `role` alone to list the choices that have data. A different
-    measure is a new question for search. Returns the new dataset id and its sentence.'
-  get_data: 'Get the facts of data: coverage, unit, source, assumptions, and for each
-    series its first, latest, lowest and highest value and change, with file links.
-    Pass a question, a dataset id (add `version` for one fixed version), or a job
-    id to rejoin a build. If the question is unclear, you get the answer to choose
-    from instead. State figures from these facts and never compute them by hand. For
-    a question across more series than a page shows (highest, largest rise, top N),
-    use run_steps.'
-  run_steps: Rank, total, share, growth, compare, join or filter datasets. Pass every
-    step of a plan at once and name each step to refer to it later. Returns a new
-    dataset with its facts, usable like any other.
-  chart: Draw a line, bar, key number, table, note or source component from a dataset
-    (live) or a version (fixed), or list components into a page. A source component
-    keeps its version while it exists. A citation component, on a fixed version, from
-    a signed-in caller makes its version permanent. Revise a component you own by
-    passing its id. Returns the component id, its link and the image.
-  describe: 'Explain any id a result printed: a place, indicator or source, a dataset,
-    a version, a job, a component, or a problem code.'
-  get_skill: Load a guide. Start with `dfo`. Answers list the source guides that apply.
-    Pass `page` for more and `path` for a reference file.
 
 tags:
   - name: service
@@ -296,7 +266,6 @@ tags:
   - name: jobs
   - name: nodes
   - name: components
-  - name: mcp
   - name: internal
 
 paths:
@@ -374,6 +343,7 @@ paths:
           description: A country id. A country absent from the catalogue answers request_invalid.
           schema: { type: string, pattern: '^country/\S+$' }
       x-internal: true
+      x-called-by: [website, ai]
       x-cache-class: no-store
       x-caller: first-party principal proof with the refresh grant
       x-problem-codes: [unauthenticated, forbidden, request_invalid, internal_error, service_unavailable]
@@ -1534,81 +1504,6 @@ paths:
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
 
-  /v2/mcp:
-    post:
-      operationId: mcp
-      tags: [mcp]
-      summary: MCP over Streamable HTTP
-      description: JSON-RPC 2.0 per the MCP Streamable HTTP transport. Not modelled in detail. GET answers 405 method_not_allowed with Allow POST, so the server opens no standing stream.
-      x-cache-class: no-store
-      x-caller: any
-      x-mcp-rules: One JSON-RPC message per POST, with Content-Type application/json and a body of at most 64 KiB. A batch answers 400 request_invalid, another Content-Type 415 unsupported_media_type with Accept-Post application/json, a larger body 413 payload_too_large, and an Origin outside the first-party allow-list 403 forbidden. Any Mcp-Session-Id is random. Callers without a token are counted per address, and known hosted-client ranges share a pooled limit.
-      x-reads-headers: [Accept, Authorization, Content-Type, Origin]
-      x-mcp-tools:
-        - name: search
-          routes: ["4"]
-          hints: { readOnlyHint: true }
-        - name: refine
-          routes: ["7 when asked for choices", "5 for set or clear"]
-          hints: { idempotentHint: true }
-        - name: get_data
-          routes:
-            [
-              "a question: 4, then 8 when one definite part",
-              "a dataset: 8",
-              "a dataset and a version: 10, and 8 with rebuild in the body when the version has expired",
-              "a job: 12, then once it has succeeded 10 for the job's result",
-              "after a 202 from 8: 12 for the rest of 45 s, then once the job has succeeded 10 for the job's result. Never 8 again",
-            ]
-          hints: { idempotentHint: true }
-        - name: run_steps
-          routes: ["5 (derive)", "8"]
-          hints: { idempotentHint: true }
-        - name: chart
-          routes: ["16, then 18 for a new component", "18, 19 or 21 for fix, then 18 for a revision"]
-          hints: { idempotentHint: false, destructiveHint: false }
-          x-idempotency-rule: A create needs an Idempotency-Key. The adapter makes one for each tool call and repeats it when it retries the request, so two calls make two components. The key is not in the tool's input schema or its result.
-        - name: describe
-          routes: ["14 or 13", "6", "10 or 12", "18 for a component", code registry in process]
-          hints: { readOnlyHint: true }
-        - name: get_skill
-          routes: [none, reads a guide file in the image]
-          hints: { readOnlyHint: true }
-          x-path-rule: path is looked up in the list of files built into the image. Any other path prints request_invalid.
-      x-mcp-text-rules: Inside a fence the adapter removes the fence characters, their lookalikes and newlines.
-      x-mcp-structured-content:
-        description: For get_data, the facts page the text shows, the answer or the job. The facts page leaves out preview and trace, which are at the facts link. For a dataset and a version the facts are those of GET /v2/datasets/{id}/versions/{cv}. For chart, the component, with its caller-written title and text each given as an object holding the text and origin caller.
-        answer: The MCP page of the answer. See McpAnswer.
-        get_data: { $ref: "#/components/schemas/McpGetDataResult" }
-        chart: { $ref: "#/components/schemas/Component" }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/McpRequest" }
-      x-problem-codes: [request_invalid, payload_too_large, forbidden, rate_limited, internal_error, service_unavailable, unsupported_media_type]
-      responses:
-        "200":
-          description: JSON-RPC response, or an SSE stream for that one request.
-          headers:
-            Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
-            x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
-            x-dfo-trace-id: { $ref: "#/components/headers/DfoTraceId" }
-            Server-Timing: { $ref: "#/components/headers/ServerTiming" }
-          content:
-            application/json:
-              schema: { type: object }
-            text/event-stream:
-              schema: { type: string }
-        "400": { $ref: "#/components/responses/Problem" }
-        "403": { $ref: "#/components/responses/Problem" }
-        "415": { $ref: "#/components/responses/ProblemUnsupportedMediaTypePost" }
-        "413": { $ref: "#/components/responses/Problem" }
-        "429": { $ref: "#/components/responses/ProblemRetry" }
-        "500": { $ref: "#/components/responses/ProblemRetry" }
-        "503": { $ref: "#/components/responses/ProblemRetry" }
-        default: { $ref: "#/components/responses/Problem" }
-
   /v/{cv}:
     get:
       operationId: getCitation
@@ -1688,6 +1583,7 @@ paths:
       summary: Reopen a search with its saved edits
       description: Requires the refresh grant and counts one answer against the end caller. Reads the question and applies the saved edits under the same deadline. Matching edits apply together. Each skipped edit carries a saved_edit_stale warning. A malformed link answers 400 request_invalid.
       x-internal: true
+      x-called-by: [website]
       x-cache-class: no-store
       x-caller: first-party principal proof with the refresh grant
       x-sse-events:
@@ -1766,6 +1662,7 @@ paths:
       summary: Read stated scope and years from the planner's texts
       description: Requires the publish grant. Missing proof answers 401 and insufficient grants answer 403 before body validation. Each text is bounded by the service's question character limit. Entries refer to the normalised text.
       x-internal: true
+      x-called-by: [ai]
       x-cache-class: no-store
       x-caller: first-party principal proof with the publish grant
       x-problem-codes: [request_invalid, unauthenticated, forbidden, internal_error, service_unavailable]
@@ -1805,6 +1702,7 @@ paths:
       summary: The pinned component catalogue
       description: The component catalogue, intent schemas, chart limits and retry modes. A first-party operation. It takes the Datasets principal proof DATASETS_PRINCIPAL_SOURCE selects, the x-dfo-principal secret or an x-dfo-service-token, holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them. The principals come from the Datasets surface, so on a service that mounts no Datasets runtime the operation answers 503 service_unavailable.
       x-internal: true
+      x-called-by: [ai]
       x-cache-class: no-store
       x-caller: first-party principal proof with the refresh grant
       x-problem-codes: [request_invalid, unauthenticated, forbidden, not_found, internal_error, service_unavailable]
@@ -1835,6 +1733,7 @@ paths:
       summary: A component's drawing for Studio
       description: The requested revision drawn on its recorded version. Once the proof admits the request, it honours the visitor token the caller forwards, so an owner reads an unpublished component. A withdrawn component answers 410 component_withdrawn, and one whose drawn version is gone 410 version_expired, version_withdrawn or version_replaced. A first-party operation. It takes the Datasets principal proof DATASETS_PRINCIPAL_SOURCE selects, the x-dfo-principal secret or an x-dfo-service-token, holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.
       x-internal: true
+      x-called-by: [website, ai]
       x-cache-class: no-store
       x-caller: first-party principal proof with the refresh grant
       parameters:
@@ -1886,6 +1785,7 @@ paths:
       summary: A mapped v1 card's original drawing
       description: The exact saved drawing and public facts of a public component mapped from a v1 card, in the original card format. The id is the component's comp_ id or the card's cmp_ id, whose saved revision it translates, answering the same body with no redirect. It reads public components only. A private component, a cmp_ id that names no card, an unknown revision, or a revision with no exact original drawing answers 404 not_found, and a drawing over 2 MiB 422 select_limit_exceeded. A first-party operation. It takes the Datasets principal proof DATASETS_PRINCIPAL_SOURCE selects, the x-dfo-principal secret or an x-dfo-service-token, holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.
       x-internal: true
+      x-called-by: [website]
       x-cache-class: no-store
       x-caller: first-party principal proof with the refresh grant
       parameters:
@@ -1934,6 +1834,7 @@ paths:
       summary: Download the rows of an exact original card revision
       description: Requires the original card ID and revision. A stale, private, or withdrawn mapping cannot authorise an export.
       x-internal: true
+      x-called-by: [website]
       x-cache-class: no-store
       x-caller: first-party principal proof with the refresh grant
       parameters:
@@ -1979,6 +1880,7 @@ paths:
       tags: [internal]
       summary: Create a share with a write token that also keys retries
       x-internal: true
+      x-called-by: [website]
       x-cache-class: no-store
       x-caller: first-party principal proof with the refresh grant
       requestBody:
@@ -2016,6 +1918,7 @@ paths:
       summary: Read a saved share by its original address
       description: Returns the current visible revision for the website. Checks withdrawals before each read. A missing or hidden share answers 404. No owner credentials or storage URLs are returned.
       x-internal: true
+      x-called-by: [website]
       x-cache-class: no-store
       x-caller: first-party principal proof with the refresh grant
       parameters:
@@ -2054,6 +1957,7 @@ paths:
       tags: [internal]
       summary: Take down a share with its write token
       x-internal: true
+      x-called-by: [website]
       x-cache-class: no-store
       x-caller: first-party principal proof with the refresh grant
       parameters:
@@ -2080,6 +1984,7 @@ paths:
       tags: [internal]
       summary: Keep the current frames with the owner’s write token
       x-internal: true
+      x-called-by: [website]
       x-cache-class: no-store
       x-caller: first-party principal proof with the refresh grant
       parameters:
@@ -2114,6 +2019,7 @@ paths:
       tags: [internal]
       summary: List the frames served by each slot
       x-internal: true
+      x-called-by: [website]
       x-cache-class: no-store
       x-caller: first-party principal proof with the refresh grant
       parameters:
@@ -2149,6 +2055,7 @@ paths:
       tags: [internal]
       summary: Read a slot on its current or named frame
       x-internal: true
+      x-called-by: [website]
       x-cache-class: no-store
       x-caller: first-party principal proof with the refresh grant
       parameters:
@@ -2203,6 +2110,7 @@ paths:
       tags: [internal]
       summary: Download the rows of the exact slot frame
       x-internal: true
+      x-called-by: [website]
       x-cache-class: no-store
       x-caller: first-party principal proof with the refresh grant
       parameters:
@@ -2270,6 +2178,7 @@ paths:
       summary: Resolve the exact stored frame of a saved calculation
       description: Requires the refresh grant. Returns a canonical pair only when stored evidence identifies one available version with the same rows. Missing or ambiguous evidence answers version_unknown. A quarantined identity answers identity_quarantined. A withdrawal anywhere in the input chain answers version_withdrawn, and an expired target answers version_expired. This read never builds a version or follows a dataset head.
       x-internal: true
+      x-called-by: [ai]
       x-cache-class: no-store
       x-caller: first-party principal proof with the refresh grant
       parameters:
@@ -2329,6 +2238,7 @@ paths:
       summary: Read the original recipe of a saved calculation
       description: Checks the exact recorded pair and input withdrawals in one snapshot. This operation never evaluates a calculation.
       x-internal: true
+      x-called-by: [ai]
       x-cache-class: no-store
       x-caller: first-party principal proof with the refresh grant
       parameters:
@@ -2364,6 +2274,7 @@ paths:
       summary: Read the download address of an exact stored file
       description: Requires the stored dataset, version, and digest together. Never renders a replacement.
       x-internal: true
+      x-called-by: [website]
       x-cache-class: no-store
       x-caller: first-party principal proof with the refresh grant
       parameters:
@@ -2400,6 +2311,7 @@ paths:
       summary: List the served statistical variables
       description: Resolves all members under the bound catalogue without building data. For a calculation, read the inputs of the exact version instead.
       x-internal: true
+      x-called-by: [evaluation, analytics jobs]
       x-cache-class: no-store
       x-caller: first-party principal proof with the records grant
       parameters:
@@ -2434,6 +2346,7 @@ paths:
       summary: Read the inputs of one recorded calculation
       description: Lists direct inputs at their recorded versions. An archived input may have no known owner.
       x-internal: true
+      x-called-by: [analytics jobs]
       x-cache-class: no-store
       x-caller: first-party principal proof with the records grant
       parameters:
@@ -2469,6 +2382,7 @@ paths:
       summary: Check a recorded calculation
       description: Recomputes the named version using its recorded inputs and compares the output without publishing a new version.
       x-internal: true
+      x-called-by: [analytics jobs]
       x-cache-class: no-store
       x-caller: first-party principal proof with the verify grant
       parameters:
@@ -2504,6 +2418,7 @@ paths:
       summary: Read the preferred download for a saved version
       description: Select the listed bundle or first downloadable data file of the exact stored version. Never renders a replacement.
       x-internal: true
+      x-called-by: [website]
       x-cache-class: no-store
       x-caller: first-party principal proof with the refresh grant
       parameters:
@@ -2539,6 +2454,7 @@ paths:
       summary: A version's frame for the chart selector
       description: The frame dimensions and their values. A first-party operation. It takes the Datasets principal proof DATASETS_PRINCIPAL_SOURCE selects, the x-dfo-principal secret or an x-dfo-service-token, holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them. A version is resolved as GET /v2/datasets/{id}/versions/{cv} resolves it, with its 410s. An old cv_ the pinned map has answers 308 to the drawing of its kept cv_, with the query kept. An ocv_ under an ops_ id with a publishable mapping has no version to draw, and answers 404 not_found with next naming its identity version 2 dataset. A dimension or q the frame cannot answer answers 400 request_invalid naming the parameter, and every frame reader busy 503 capacity_exhausted.
       x-internal: true
+      x-called-by: [ai]
       x-cache-class: no-store
       x-caller: first-party principal proof with the refresh grant
       parameters:
@@ -2586,6 +2502,7 @@ paths:
       summary: Get Schema
       description: The website Graph Explorer reads the served generation with a first-party principal holding the refresh grant.
       x-internal: true
+      x-called-by: [website]
       x-cache-class: no-store
       x-caller: first-party principal proof with the refresh grant
       x-reads-headers: [If-None-Match]
@@ -2621,6 +2538,7 @@ paths:
       summary: Get Schema Terms
       description: The website Graph Explorer reads the served generation with a first-party principal holding the refresh grant.
       x-internal: true
+      x-called-by: [website]
       x-cache-class: no-store
       x-caller: first-party principal proof with the refresh grant
       x-reads-headers: [If-None-Match]
@@ -2656,6 +2574,7 @@ paths:
       summary: Get Un Schema Terms
       description: The website Graph Explorer reads the served generation with a first-party principal holding the refresh grant.
       x-internal: true
+      x-called-by: [website]
       x-cache-class: no-store
       x-caller: first-party principal proof with the refresh grant
       x-reads-headers: [If-None-Match]
@@ -2691,6 +2610,7 @@ paths:
       summary: Get Schema Usage
       description: The website Graph Explorer reads the served generation with a first-party principal holding the refresh grant.
       x-internal: true
+      x-called-by: [website]
       x-cache-class: no-store
       x-caller: first-party principal proof with the refresh grant
       x-reads-headers: [If-None-Match]
@@ -2726,6 +2646,7 @@ paths:
       summary: Get Schema Usage Base
       description: The website Graph Explorer reads the served generation with a first-party principal holding the refresh grant.
       x-internal: true
+      x-called-by: [website]
       x-cache-class: no-store
       x-caller: first-party principal proof with the refresh grant
       x-reads-headers: [If-None-Match]
@@ -2761,6 +2682,7 @@ paths:
       summary: Get Schema Usage Un System
       description: The website Graph Explorer reads the served generation with a first-party principal holding the refresh grant.
       x-internal: true
+      x-called-by: [website]
       x-cache-class: no-store
       x-caller: first-party principal proof with the refresh grant
       x-reads-headers: [If-None-Match]
@@ -2796,6 +2718,7 @@ paths:
       summary: Get Schema Node
       description: The website Graph Explorer reads the served generation with a first-party principal holding the refresh grant.
       x-internal: true
+      x-called-by: [website]
       x-cache-class: no-store
       x-caller: first-party principal proof with the refresh grant
       x-reads-headers: [If-None-Match]
@@ -2832,6 +2755,7 @@ paths:
       summary: Post Schema Check
       description: The website Graph Explorer reads the served generation with a first-party principal holding the refresh grant.
       x-internal: true
+      x-called-by: [website]
       x-cache-class: no-store
       x-caller: first-party principal proof with the refresh grant
       requestBody:
@@ -2867,6 +2791,7 @@ paths:
       summary: Get Schema Search
       description: The website Graph Explorer reads the served generation with a first-party principal holding the refresh grant.
       x-internal: true
+      x-called-by: [website]
       x-cache-class: no-store
       x-caller: first-party principal proof with the refresh grant
       parameters:
@@ -2901,6 +2826,7 @@ paths:
       summary: Typed public facts of nodes
       description: The public node facts of each id. A first-party operation. It takes the Datasets principal proof DATASETS_PRINCIPAL_SOURCE selects, the x-dfo-principal secret or an x-dfo-service-token, holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.
       x-internal: true
+      x-called-by: [ai]
       x-cache-class: no-store
       x-caller: first-party principal proof with the refresh grant
       parameters:
@@ -2939,6 +2865,7 @@ paths:
       summary: Typed name resolution
       description: Each name's typed match, with entity kinds and hints for unresolved names. A first-party operation. It takes the Datasets principal proof DATASETS_PRINCIPAL_SOURCE selects, the x-dfo-principal secret or an x-dfo-service-token, holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.
       x-internal: true
+      x-called-by: [ai]
       x-cache-class: no-store
       x-caller: first-party principal proof with the refresh grant
       parameters:
@@ -2981,6 +2908,7 @@ paths:
       summary: Typed code resolution
       description: The matches for names in one graph code system, with entity kinds and hints for unresolved names. Members are never expanded. A first-party operation. It takes the Datasets principal proof DATASETS_PRINCIPAL_SOURCE selects, the x-dfo-principal secret or an x-dfo-service-token, holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.
       x-internal: true
+      x-called-by: [ai]
       x-cache-class: no-store
       x-caller: first-party principal proof with the refresh grant
       parameters:
@@ -6147,7 +6075,7 @@ components:
 
     SkipCacheRequest:
       type: boolean
-      description: true asks for an answer computed afresh, without the memo or any cache of model calls, as the nightly eval needs. Only a first-party caller may send it. Any other caller that sends it answers 403 forbidden.
+      description: true asks for an answer computed afresh, without the response cache or any cache of model calls, as the nightly eval needs. Only a first-party caller may send it. Any other caller that sends it answers 403 forbidden.
       x-caller: first-party
 
     SseAccepted:
@@ -8893,7 +8821,7 @@ components:
         limit: { type: integer, minimum: 1, maximum: 2000 }
         intent:
           type: object
-          description: Chart fields from the pinned intent schemas of GET /internal/presentation/catalogue. The component supplies type, title and frame_ref.
+          description: Chart fields from the pinned intent schema of the chart type. The component supplies type, title and frame_ref.
           not:
             anyOf:
               - required: [type]
@@ -10212,128 +10140,3 @@ components:
         period_end: { type: [string, "null"] }
         period_grain: { type: [string, "null"] }
         latest_periods: { type: [integer, "null"] }
-
-    # ---------- MCP ----------
-    McpRequest:
-      type: object
-      required: [jsonrpc, method]
-      description: JSON-RPC 2.0. Only the tool call is modelled, and only to name the tools.
-      properties:
-        jsonrpc: { const: "2.0" }
-        id: { type: [string, integer] }
-        method: { type: string }
-        params:
-          type: object
-          properties:
-            name:
-              type: string
-              enum:
-                [
-                  search,
-                  refine,
-                  get_data,
-                  run_steps,
-                  chart,
-                  describe,
-                  get_skill,
-                ]
-            arguments: { type: object }
-
-    McpGetDataResult:
-      description: structuredContent of get_data. The facts page from a version request, the answer from POST /v2/search/resolve or the job from GET /v2/jobs/{id}. For a dataset and a version, and after a job, the facts from GET /v2/datasets/{id}/versions/{cv}.
-      oneOf:
-        - $ref: "#/components/schemas/McpFacts"
-        - $ref: "#/components/schemas/McpAnswer"
-        - $ref: "#/components/schemas/Job"
-
-    McpAnswer:
-      description: The MCP page of an answer, the answer with three things left out. In a part it keeps the first alternative of every relation and, of the scope relation, the active option of every axis, and leaves out the other alternatives. It leaves out about and rows on the alternatives it keeps, and it leaves out open_axes. The text says how many alternatives a part has beyond those shown. The full answer is the HTTP body of POST /v2/search/resolve. A page over the cap of 6,000 characters is cut until it fits, in this order. Assumption and departure detail goes first. Then the alternatives of later parts go, last part first, and each such part has alternatives_truncated true. Then later parts are reduced to status, dataset id and sentence, last part first. The first part is never reduced.
-      type: object
-      required: [release, question, status, parts]
-      properties:
-        release: { $ref: "#/components/schemas/Answer/properties/release" }
-        question: { $ref: "#/components/schemas/Answer/properties/question" }
-        status: { $ref: "#/components/schemas/Answer/properties/status" }
-        sentence: { $ref: "#/components/schemas/Answer/properties/sentence" }
-        parts:
-          type: array
-          prefixItems: [{ $ref: "#/components/schemas/McpPart" }]
-          items:
-            anyOf:
-              - $ref: "#/components/schemas/McpPart"
-              - $ref: "#/components/schemas/McpReducedPart"
-        refusal: { $ref: "#/components/schemas/Answer/properties/refusal" }
-        warnings: { $ref: "#/components/schemas/Answer/properties/warnings" }
-        guides: { $ref: "#/components/schemas/Answer/properties/guides" }
-        next: { $ref: "#/components/schemas/Answer/properties/next" }
-        as_of: { $ref: "#/components/schemas/Answer/properties/as_of" }
-        route: { $ref: "#/components/schemas/Answer/properties/route" }
-      allOf:
-        - if:
-            properties: { status: { const: declined } }
-            required: [status]
-          then:
-            required: [refusal]
-
-    McpPart:
-      description: A part on the MCP page of an answer, with one alternative of every relation and the active scope option of every axis. A part whose alternatives the cut removed has alternatives_truncated true.
-      allOf:
-        - $ref: "#/components/schemas/Part"
-        - not: { required: [open_axes] }
-          properties:
-            alternatives:
-              allOf:
-                - items:
-                    not:
-                      anyOf:
-                        - required: [about]
-                        - required: [rows]
-                - items:
-                    if:
-                      properties: { relation: { const: scope } }
-                      required: [relation]
-                    then:
-                      required: [active]
-                      properties: { active: { const: true } }
-                - contains: { properties: { relation: { const: measure } }, required: [relation] }
-                  minContains: 0
-                  maxContains: 1
-                - contains: { properties: { relation: { const: related } }, required: [relation] }
-                  minContains: 0
-                  maxContains: 1
-                - contains: { properties: { relation: { const: nearest } }, required: [relation] }
-                  minContains: 0
-                  maxContains: 1
-                - contains: { properties: { relation: { const: alternate } }, required: [relation] }
-                  minContains: 0
-                  maxContains: 1
-                - contains: { properties: { relation: { const: edit } }, required: [relation] }
-                  minContains: 0
-                  maxContains: 1
-
-    McpReducedPart:
-      description: A later part the cut reduced to status, dataset id and sentence, keeping alternatives_truncated. Never the first part.
-      type: object
-      required: [index, status]
-      properties:
-        index: { type: integer, minimum: 1 }
-        status: { type: string, enum: [definite, candidates, no_data, unsupported] }
-        dataset:
-          type: object
-          required: [id]
-          properties:
-            id: { $ref: "#/components/schemas/SpecId" }
-        sentence: { type: string }
-        alternatives_truncated: { const: true }
-
-    McpFacts:
-      description: The same page the text shows, five series, series_total, the page token, coverage, unit, citation, warnings, ids, file links and a next bound to the version. It leaves out preview and trace, which are at the facts link. The page fits in 6,000 characters.
-      allOf:
-        - $ref: "#/components/schemas/VersionFactsBase"
-      properties:
-        files: { $ref: "#/components/schemas/Files" }
-        retention: { $ref: "#/components/schemas/Retention" }
-        expires_at: { $ref: "#/components/schemas/RetentionExpiresAt" }
-        series: { maxItems: 5 }
-        preview: false
-        trace: false
