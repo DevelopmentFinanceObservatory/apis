@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sys
@@ -62,7 +63,7 @@ from dfo_data_tools.assembler.core.write_token import (
     write_token_digest,
 )
 from dfo_data_tools.assembler.testing.fakes import FakeFrameStore
-from dfo_data_tools.platform.telemetry.job_output import key_digest
+from dfo_data_tools.platform.telemetry.job_output import JobRefusal, key_digest
 from tests.apis.datasets import test_component_retention_live as dataset_fixtures
 from tests.apis.datasets.analysis.builds.test_ops_proof import _LEGACY_CV, _sibling
 from tests.apis.datasets.test_component_retention_live import (
@@ -1423,6 +1424,53 @@ def test_a_page_takes_no_revision_that_shows_a_withdrawn_version(presentation, s
     replaced = mapping.mapped_component_id(presentation, "oldOneAb:1")
     assert replaced and replaced != slot
     assert writer_fixtures._component(presentation, replaced)["drawn_on"] == _OTHER
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+def test_the_old_shares_check_passes_only_a_listing_held_here_in_full(
+    presentation, monkeypatch, capsys, tmp_path
+):
+    from dfo_apis.maintenance import upkeep
+
+    monkeypatch.setattr(upkeep, "presentation_shared_pool", lambda: presentation.connections)
+    monkeypatch.setattr(upkeep, "close_presentation_pool", lambda: None)
+    with presentation.transaction() as tx:
+        tx.execute(
+            "INSERT INTO presentation.share (id, kind, mode, created_at, deleted_at) VALUES "
+            "('oldOneAb', 'search', 'live', '2026-09-01T10:00:00.000001Z', NULL), "
+            "('goneOneA', 'canvas', 'live', '2026-09-02T10:00:00Z', now())"
+        )
+    copied = {
+        "oldOneAb": "2026-09-01T10:00:00.000001Z",
+        "goneOneA": "2026-09-02T10:00:00.000000Z",
+    }
+
+    def check(rows):
+        text = json.dumps(rows).encode()
+        (tmp_path / "old.json").write_bytes(text)
+        code = upkeep.check_old_shares(str(tmp_path / "old.json"))
+        lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+        assert lines[-1]["checked"] == (None if code else hashlib.sha256(text).hexdigest())
+        named = {line["digest"]: line["result"] for line in lines[:-1]}
+        return code, {key: lines[-1][key] for key in ("shares", "copied", "taken_down")}, named
+
+    assert check(copied) == (0, {"shares": 2, "copied": 1, "taken_down": 1}, {})
+    assert check(copied | {"neverWas": copied["oldOneAb"]}) == (
+        1,
+        {"shares": 3, "copied": 1, "taken_down": 1},
+        {key_digest("share", "neverWas"): "missing"},
+    )
+    assert check(copied | {"oldOneAb": "2026-09-01T10:00:00.000002Z"}) == (
+        1,
+        {"shares": 2, "copied": 0, "taken_down": 1},
+        {key_digest("share", "oldOneAb"): "different"},
+    )
+    (tmp_path / "torn.json").write_text('{"oldOneAb": "yesterday"}')
+    with pytest.raises(JobRefusal) as refused:
+        upkeep.check_old_shares(str(tmp_path / "torn.json"))
+    assert "oldOneAb" not in str(refused.value)
 
 
 @pytest.mark.live

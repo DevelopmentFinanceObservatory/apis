@@ -1372,6 +1372,7 @@ from dfo_apis.maintenance.run_outcome import ACCEPTABLE_SHORTFALLS
 from dfo_apis.maintenance.slot_holds import reconcile_slot_holds_command
 from dfo_apis.maintenance.upkeep import (
     age_operations,
+    check_old_shares,
     delete_expired_pinned_command,
     lift_block_command,
     load_id_map_command,
@@ -1578,6 +1579,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="list and count what would map, get an intent or stay on v1, and write nothing",
     )
     mapper.set_defaults(run=map_components_command)
+    old_shares = admin_tasks.add_parser(
+        "check-old-shares",
+        help="check that every row of the website's old share table is held here; writes nothing",
+    )
+    old_shares.add_argument(
+        "listing",
+        metavar="PATH_OR_GS_URI",
+        help="the website's JSON object of each old share's id and creation date",
+    )
+    old_shares.set_defaults(run=check_old_shares)
     takedown = admin_tasks.add_parser(
         "takedown",
         help="withdraw a v2 version and every version derived from it, and tombstone their files; "
