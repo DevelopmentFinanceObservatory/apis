@@ -63,8 +63,8 @@ class PairRows:
 
     Sorted `(variable, facet_id)` codes keep groups contiguous. `groups`
     summarises them. Other lookups read one group, found by binary search the first time
-    it is read and kept for as long as these rows are. So are each group's year span, members
-    and row count, which the steps of one answer ask for again.
+    it is read and kept for as long as these rows are. So are each group's year span and row
+    count, and its members in the years last read, which the steps of one answer ask for again.
     """
 
     def __init__(
@@ -86,7 +86,8 @@ class PairRows:
         self._group_rows: dict[tuple[int, int], slice | None] = {}
         self._with_data: dict[_GroupRead, int] = {}
         self._spans: dict[_GroupRead, tuple[int, int] | None] = {}
-        self._members: dict[tuple[_GroupRead, bool], frozenset[str]] = {}
+        # Only the latest years per group and role: a read of every year in turn would pile up.
+        self._members: dict[tuple[str, str, bool], tuple[_GroupRead, frozenset[str]]] = {}
 
     @property
     def num_rows(self) -> int:
@@ -358,9 +359,10 @@ class PairRows:
         """The distinct dcids on one role (the provider with `member_is_donor`, else the
         recipient) among one (variable, facet_id)'s rows with an observation inside
         `[first_year, last_year]`, decoding only those distinct codes."""
-        read = ((variable, facet_id, first_year, last_year), member_is_donor)
-        if (found := self._members.get(read)) is not None:
-            return found
+        read = (variable, facet_id, first_year, last_year)
+        latest = self._members.get((variable, facet_id, member_is_donor))
+        if latest is not None and latest[0] == read:
+            return latest[1]
         rows = self._group(variable, facet_id)
         if rows is None:
             return frozenset()
@@ -372,7 +374,7 @@ class PairRows:
             else (views.recipients[rows], views.recipient_dictionary)
         )
         found = frozenset(decode_codes(names, np.unique(codes[counts > 0]))) - {ABSENT_ENTITY}
-        self._members[read] = found
+        self._members[variable, facet_id, member_is_donor] = (read, found)
         return found
 
     def head_pairs(
