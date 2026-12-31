@@ -264,11 +264,13 @@ def drop_posted_values(state: _PromoteState, prop: str, values: Sequence[str]) -
     )
 
 
-def disclose_posted_values(state: _PromoteState, prop: str, values: Sequence[str]) -> None:
+def disclose_posted_values(
+    state: _PromoteState, prop: str, values: Sequence[str]
+) -> tuple[str, ...]:
     """Record that no member the resubmit reads includes the `values` posted on `prop`, as
     a requirement no answer is judged on (`unjudged_requirement`) for each, so the answer
     reads what its members contain and departs `measure_not_applied` under each value's name. A value with no name departs under its slot's name
-    (`_unnamed_departure`)."""
+    (`_unnamed_departure`), and is returned."""
     labels = _value_labels(values, graph=state.graph)
     for value in values:
         label = labels.get(value)
@@ -282,6 +284,7 @@ def disclose_posted_values(state: _PromoteState, prop: str, values: Sequence[str
             )
         )
         state.requirements = with_requirement(state.requirements, requirement)
+    return tuple(value for value in values if value not in labels)
 
 
 def _model_value_requirements(

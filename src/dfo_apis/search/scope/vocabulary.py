@@ -35,6 +35,11 @@ def option_axis(option: str) -> ScopeAxis:
     return axis
 
 
+def ends_in_number(code: str) -> bool:
+    """Whether a sector option can name `code` (`sector_option_id`)."""
+    return _CODE_NUMBER.search(code) is not None
+
+
 def sector_option_id(codes: Iterable[str]) -> str:
     """The sector option binding `codes`, purpose-code dcids ending in their number, in
     ascending number order: `sector:120+130`. Raises `ValueError` for a dcid with no number

@@ -165,6 +165,9 @@ class _PromoteState:
     # Every posted-bound what/how property, keyed to its requested values,
     # regardless of whether it turned out to be an edit.
     posted_bound_values: dict[str, list[str]] = dataclasses.field(default_factory=dict)
+    # The values of a stored definition's slots that no member includes and the graph does not
+    # name, by property. The answer leaves them out (`promote_ground.minted_answer`).
+    unread_values: dict[str, tuple[str, ...]] = dataclasses.field(default_factory=dict)
     # A code requirement (`region.state.Requirement`) on each set of posted values the
     # answer cannot apply: those unbinding removed (`unrealisable.unbind_posted`), the
     # values of an edited posted do not set any elected member includes, and a single edited value no
