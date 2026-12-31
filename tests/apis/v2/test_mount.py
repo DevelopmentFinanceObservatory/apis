@@ -20,7 +20,7 @@ import dfo_apis.app as dfo_apis_app
 import dfo_apis.search.runtime.config as search_config
 import dfo_apis.v2.mount as v2_mount
 import search.engine.app as search_app
-from dfo_apis.datasets.admission.principals import Grant, Principals
+from dfo_apis.datasets.admission.principals import Grant
 from dfo_apis.v2.access import scope_challenge
 from dfo_apis.v2.limits.prices import PRICES, UnpricedModel
 from dfo_apis.v2.mount import (
@@ -38,6 +38,7 @@ from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.telemetry.timings import record_elapsed
 from search.engine.deps import SEARCH_DEPS_SLOT, SearchDeps, SearchDepsCell
 from tests.apis.v2.support import WITH_V1, fake_graph_checks
+from tests.service_accounts import granting, service_headers
 
 _SURFACES = ("DFO_DATASETS_SURFACE", "DFO_GRAPH_SURFACE", "DFO_PRESENTATION_SURFACE")
 
@@ -654,7 +655,7 @@ def test_a_first_party_operation_before_the_runtime_starts_answers_service_unava
     monkeypatch, path
 ) -> None:
     client = TestClient(_every_group(monkeypatch), raise_server_exceptions=False)
-    response = client.get(path, headers={"x-dfo-principal": "refresh"})
+    response = client.get(path, headers=service_headers("refresh"))
     assert (response.status_code, response.json()["code"]) == (503, "service_unavailable")
 
 
@@ -683,9 +684,7 @@ def test_search_catalogue_serves_the_published_build(composed, monkeypatch, tmp_
     from tests.search_catalogue.support import publish_catalogue
 
     _search_checked_by_fake_graph(monkeypatch)
-    principals = Principals(
-        header="x-dfo-principal", secrets=(("refresh", Grant.refresh), ("pin", Grant.pin))
-    )
+    principals = granting({"refresh": Grant.refresh, "pin": Grant.pin})
     monkeypatch.setattr(v2_mount.OperationDeps, "first_party_reads", lambda self: principals)
     monkeypatch.setenv("SEARCH_CATALOGUE_URI", tmp_path.as_uri())
     published = publish_catalogue(tmp_path.as_uri())
@@ -698,10 +697,10 @@ def test_search_catalogue_serves_the_published_build(composed, monkeypatch, tmp_
             401,
             "unauthenticated",
         )
-        forbidden = client.get(path, headers={"x-dfo-principal": "pin"}, params={"place": "bad"})
+        forbidden = client.get(path, headers=service_headers("pin"), params={"place": "bad"})
         assert (forbidden.status_code, forbidden.json()["code"]) == (403, "forbidden")
         assert client.get("/v2/search/catalogue").status_code == 404
-        response = client.get(path, headers={"x-dfo-principal": "refresh"})
+        response = client.get(path, headers=service_headers("refresh"))
         assert response.status_code == 200
         assert response.headers["cache-control"] == "no-store"
         if WITH_V1:
@@ -714,7 +713,7 @@ def test_search_catalogue_serves_the_published_build(composed, monkeypatch, tmp_
         ]
         for place in ("country/KEN", "country/TUV"):
             params = {"place": place}
-            scoped = client.get(path, params=params, headers={"x-dfo-principal": "refresh"})
+            scoped = client.get(path, params=params, headers=service_headers("refresh"))
             assert scoped.status_code == 200
             if WITH_V1:
                 assert scoped.content == client.get("/api/search/catalogue", params=params).content
@@ -736,22 +735,18 @@ def test_search_catalogue_serves_the_published_build(composed, monkeypatch, tmp_
             )
             assert body["examples"] == expected
         for place in ("country/ZZZ", "geoId/06"):
-            invalid = client.get(
-                path, params={"place": place}, headers={"x-dfo-principal": "refresh"}
-            )
+            invalid = client.get(path, params={"place": place}, headers=service_headers("refresh"))
             assert (invalid.status_code, invalid.json()["code"]) == (400, "request_invalid")
             assert invalid.json()["parameter"] == "place"
 
 
 def test_search_catalogue_without_a_build_refuses(composed, monkeypatch):
     _search_checked_by_fake_graph(monkeypatch)
-    principals = Principals(
-        header="x-dfo-principal", secrets=(("refresh", Grant.refresh), ("pin", Grant.pin))
-    )
+    principals = granting({"refresh": Grant.refresh, "pin": Grant.pin})
     monkeypatch.setattr(v2_mount.OperationDeps, "first_party_reads", lambda self: principals)
     monkeypatch.delenv("SEARCH_CATALOGUE_URI", raising=False)
     with TestClient(composed()) as client:
-        response = client.get("/internal/search/catalogue", headers={"x-dfo-principal": "refresh"})
+        response = client.get("/internal/search/catalogue", headers=service_headers("refresh"))
         assert (response.status_code, response.json()["code"]) == (503, "service_unavailable")
 
 
@@ -770,7 +765,7 @@ def test_search_catalogue_without_a_build_refuses(composed, monkeypatch):
     ],
 )
 def test_graph_explorer_requires_a_grant_before_validating_requests(monkeypatch, suffix):
-    principals = Principals(header="x-dfo-principal", secrets=(("reader", Grant.refresh),))
+    principals = granting({"reader": Grant.refresh})
     monkeypatch.setattr(v2_mount.OperationDeps, "principals", lambda self: principals)
     client = TestClient(_every_group(monkeypatch), raise_server_exceptions=False)
     response = client.request(

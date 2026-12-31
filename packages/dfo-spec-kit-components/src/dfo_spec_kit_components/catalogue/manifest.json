@@ -84,7 +84,6 @@
     "frame_unavailable": "refresh_then_retry",
     "internal_error": "do_not_retry",
     "not_found": "do_not_retry",
-    "refresh_not_permitted": "do_not_retry",
     "release_mismatch": "retry_after_delay",
     "render_target_mismatch": "do_not_retry",
     "request_invalid": "correct_and_retry",

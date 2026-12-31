@@ -190,10 +190,18 @@ summary and to Langfuse.
 `ci.yml` replays the recorded bank with `search.eval.bank_cli replay` when
 `SEARCH_BANK_V2_SHA256` is set (see Pull requests above).
 
+Every question proves a service account with the `publish` grant, so the service
+counts it as a first-party caller's and not a guest's, and complete dataset membership
+is read with the `records` grant. The gate's local apps admit the test accounts of
+`tests/service_accounts.py`, which the gate asks as because it passes `--test-accounts`.
+Without that option an eval sends no test token. A target that answers 401 or 403 stops
+the run with exit code 2, and no refusal is scored. On dev the caller is the nightly's
+own account, whose ID token `search.eval.apis_auth` sends in `x-dfo-service-token`, so
+`DATASETS_PRINCIPAL_ACCOUNTS` there lists that account under both grants.
+
 The paired replay requires a complete guide index on each app and checks that its
 digest stays unchanged. It also uses a local reader-bank observer to count parser
-reads and a dedicated `RECORDS_PRINCIPAL` to read complete dataset membership. A
-missing proof, incomplete membership, or missing parser observation remains
+reads. A missing proof, incomplete membership, or missing parser observation remains
 visible as an infrastructure failure or an unverifiable check. A check that
 neither side of a paired run can verify does not fail the run, and nor does one
 the nightly cannot verify, except `structural`. Both reports count and name these

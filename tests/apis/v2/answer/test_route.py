@@ -30,7 +30,7 @@ from pydantic import ValidationError
 
 from dfo_apis import contract
 from dfo_apis.datasets.admission.classes import WorkClass, current_classes
-from dfo_apis.datasets.admission.principals import Grant, Principals
+from dfo_apis.datasets.admission.principals import Grant
 from dfo_apis.search.models.request import ParsedInput, ResolveRequest
 from dfo_apis.search.models.response import (
     DefinitePart,
@@ -85,13 +85,13 @@ from tests.apis.v2.answer.test_projection import PANEL, _offline
 from tests.apis.v2.support import fake_graph_checks
 from tests.class_admission import every_seat_taken
 from tests.fixtures import PINNED_DATE, FakeGraph, PinnedDatetime
+from tests.service_accounts import granting, service_headers
 
 pytestmark = pytest.mark.usefixtures("_related_reads_inline")
 
-PUBLISH = "publish-secret"
-REFRESH = "refresh-secret"
-PIN = "pin-secret"
-PRINCIPAL_HEADER = "x-dfo-principal"
+PUBLISH = "publish"
+REFRESH = "refresh"
+PIN = "pin"
 SPEC_ID = re.compile(r"spec_[0-9a-f]{32}")
 _PANEL = dict(PANEL)
 _CARRIED = {
@@ -140,10 +140,7 @@ class SpendingLLM:
 
 def _services(definitions: Definitions, ledger: Ledger, **kwargs: Any) -> AnswerServices:
     """Route 4's services over the doubles."""
-    principals = Principals(
-        header=PRINCIPAL_HEADER,
-        secrets=((PUBLISH, Grant.publish), (REFRESH, Grant.refresh), (PIN, Grant.pin)),
-    )
+    principals = granting({PUBLISH: Grant.publish, REFRESH: Grant.refresh, PIN: Grant.pin})
     # A frozen clock: no bucket refills mid-test, so a refusal comes at the contract's limit.
     kwargs.setdefault("buckets", MinuteBuckets(clock=lambda: 1_000 * 10**9))
     return AnswerServices(
@@ -1106,7 +1103,7 @@ def test_skip_cache_from_a_caller_that_is_not_first_party_is_forbidden_before_an
         app = _app(_services(Definitions(), ledger))
         reply = asyncio.run(call(app, {"question": "q", "skip_cache": True}))
         allowed = asyncio.run(
-            call(app, {"question": "q", "skip_cache": True}, headers={PRINCIPAL_HEADER: "nope"})
+            call(app, {"question": "q", "skip_cache": True}, headers=service_headers("nope"))
         )
     assert reply.status == allowed.status == 403
     assert reply.json()["code"] == "forbidden"
@@ -1120,7 +1117,7 @@ def test_skip_cache_from_the_publish_principal_runs_uncached():
             call(
                 _app(_services(Definitions(), Ledger())),
                 {"question": "q", "skip_cache": True},
-                headers={PRINCIPAL_HEADER: PUBLISH},
+                headers=service_headers(PUBLISH),
             )
         )
     assert reply.status == 200
@@ -2082,7 +2079,7 @@ def _saved_edit(index, phrase="old phrase", entry=None):
 
 
 def _restore(app, body, *, headers=None, both=False):
-    headers = {PRINCIPAL_HEADER: REFRESH} if headers is None else headers
+    headers = service_headers(REFRESH) if headers is None else headers
     path = "/internal/search/restore"
     if both:
         return _both(app, body, path=path, headers=headers)
@@ -2115,9 +2112,9 @@ def test_restore_checks_the_grant_and_the_link_before_the_one_run():
         denied = _restore(app, body, headers={})
         assert (denied.status, denied.json()["code"]) == (401, "unauthenticated")
         for proof in (PUBLISH, PIN):
-            refused = _restore(app, body, headers={PRINCIPAL_HEADER: proof})
+            refused = _restore(app, body, headers=service_headers(proof))
             assert (refused.status, refused.json()["code"]) == (403, "forbidden")
-        public = asyncio.run(call(app, body, headers={PRINCIPAL_HEADER: REFRESH}))
+        public = asyncio.run(call(app, body, headers=service_headers(REFRESH)))
         assert (public.status, public.json()["code"]) == (400, "request_invalid")
         malformed = [
             {**body, "query": ""},

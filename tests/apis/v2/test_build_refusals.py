@@ -313,10 +313,6 @@ _NO_V2_CODE = {
     "RecipeFrozen",
     "RecipeNotMigrated",
     "ReplayKeyHeld",
-    # Of a caller without the grant.
-    "PublishNotPermitted",
-    "RefreshNotPermitted",
-    "VerifyNotPermitted",
 }
 
 

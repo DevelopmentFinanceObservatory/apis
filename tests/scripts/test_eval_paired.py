@@ -14,7 +14,6 @@ import subprocess
 from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext
-from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -31,6 +30,7 @@ from dfo_apis.search.runtime.errors import GraphReadFailure
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release_or_none
 from dfo_data_tools.release.serving.service import ReleaseService, get_release_service
+from search.eval.apis_auth import ApisAuth
 from search.eval.cases import Case, asserted_checks, load_case_files, load_cases
 from search.eval.checks import ANSWER, Result, Verdict, answer_result
 from search.eval.gate import BLOCKING, Judgement, Outcome
@@ -48,6 +48,7 @@ from tests.eval.native_stub import (
     problem,
     stub_reads,
 )
+from tests.service_accounts import service_headers
 
 REGRESSING = "health ODA grants to Ethiopia since 2015"
 STEADY = "health ODA to Ethiopia"
@@ -212,7 +213,6 @@ def make_reads(
         release=release,
         base_release=base_release or release,
         graph=graph or AllExist(),
-        records_principal="test-records",
     )
 
 
@@ -462,7 +462,6 @@ def test_a_check_that_raises_in_single_mode_exits_2_with_its_traceback(
     def score_clients() -> Iterator[SimpleNamespace]:
         yield SimpleNamespace(graph=Raising(ValueError("a bug")), sdmx=None, coverage=None)
 
-    monkeypatch.setenv("RECORDS_PRINCIPAL", "test-records")
     monkeypatch.setattr(m, "_load_catalogue", lambda: CATALOGUE)
     monkeypatch.setattr(m, "score_clients", score_clients)
     monkeypatch.setattr(
@@ -611,7 +610,6 @@ def test_a_check_that_raises_an_error_that_is_no_read_failure_exits_2(
     def score_clients() -> Iterator[SimpleNamespace]:
         yield SimpleNamespace(graph=Raising(ValueError("a bug")), sdmx=None, coverage=None)
 
-    monkeypatch.setenv("RECORDS_PRINCIPAL", "test-records")
     monkeypatch.setattr(m, "_load_catalogue", lambda: CATALOGUE)
     monkeypatch.setattr(m, "score_clients", score_clients)
     monkeypatch.setattr(
@@ -1489,7 +1487,60 @@ def test_the_rate_pair_is_head_s_first_sample_against_the_first_probe_sample(
     assert m.rate_pair(state) == pair
 
 
-def test_native_context_uses_public_schema_and_records_principal():
+def test_a_paired_run_proves_itself_to_a_base_that_reads_a_secret_and_to_one_that_does_not(
+    monkeypatch,
+):
+    monkeypatch.setenv("RECORDS_PRINCIPAL", "base-secret")
+    token = service_headers("records")
+
+    def proof() -> dict[str, str]:
+        return m.grant_proof("records", secret_env="RECORDS_PRINCIPAL", test_accounts=True)
+
+    assert proof() == {**token, "x-dfo-principal": "base-secret"}
+    monkeypatch.delenv("RECORDS_PRINCIPAL")
+    assert proof() == token
+
+
+@pytest.mark.parametrize(
+    ("status", "options", "proof"),
+    [
+        (401, [], None),
+        (403, [], None),
+        (401, ["--test-accounts"], service_headers("publish")["x-dfo-service-token"]),
+    ],
+)
+def test_a_refused_question_is_a_setup_error_and_a_test_token_is_sent_only_when_told(
+    corpus, tmp_path, monkeypatch, capsys, status, options, proof
+):
+    """`gcloud run services proxy` puts a deployed service at a localhost URL, so the URL cannot
+    say whether the target is a test app."""
+    proofs = []
+
+    async def refuse(request: Request) -> JSONResponse:
+        proofs.append(request.headers.get("x-dfo-service-token"))
+        return JSONResponse({"code": "refused"}, status_code=status)
+
+    @contextmanager
+    def clients():
+        yield SimpleNamespace(graph=AllExist(), sdmx=None, coverage=None)
+
+    release_id = get_release_service().snapshot().release_id
+    transport = httpx.ASGITransport(app=native_app(refuse, release_id=release_id))
+    monkeypatch.setattr(m, "score_clients", clients)
+    monkeypatch.setattr(m, "_load_catalogue", lambda: CATALOGUE)
+    monkeypatch.setattr(m, "_load_release", get_release_service)
+    monkeypatch.setattr(
+        m.httpx, "AsyncClient", functools.partial(httpx.AsyncClient, transport=transport)
+    )
+    monkeypatch.setattr(m, "apis_auth", ApisAuth)
+
+    argv = ["--single-url=http://localhost:8080", f"--corpus-dir={corpus}", "--samples=1"]
+    assert m.main([*argv, *options]) == 2
+    assert f"HTTP {status}" in capsys.readouterr().err
+    assert set(proofs) == {proof}
+
+
+def test_native_context_uses_public_schema_and_records_proof():
     reads = make_reads()
     document = {
         "components": {"schemas": {"Answer": {"properties": {"status": {"type": "string"}}}}}
@@ -1499,8 +1550,6 @@ def test_native_context_uses_public_schema_and_records_principal():
     assert not ctx.schema.has("kind")
     assert ctx.for_case().datasets is not None
     assert ctx.for_case().members is not None
-    with pytest.raises(m.SetupError, match="RECORDS_PRINCIPAL"):
-        replace(reads, records_principal="").context(document, "head", url="https://app.test")
 
 
 def test_native_guide_proof_rejects_an_incomplete_index():

@@ -376,7 +376,7 @@ def _app(issuer: Issuer) -> TestClient:
     install_problem_handlers(app)
     app.add_middleware(VerifyApiKey, verifier=_verifier(issuer))
     named = {
-        "principals": Principals(header="x-dfo-principal", secrets=()),
+        "principals": Principals(),
         "caller": CallerSettings.model_construct(),
     }
 

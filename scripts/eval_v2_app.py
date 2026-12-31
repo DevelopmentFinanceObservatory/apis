@@ -9,13 +9,37 @@ if __name__ == "__main__":
     sys.path.pop(0)
 
 import argparse
+import importlib.util
 import os
 from dataclasses import asdict
 from pathlib import Path
+from types import ModuleType
 
 import httpx
 from fastapi.responses import JSONResponse
 from starlette.requests import Request
+
+
+def service_accounts() -> ModuleType:
+    """Head's test accounts, by path, since a base checkout can lack them. The module's own
+    imports come from the selected checkout."""
+    path = Path(__file__).resolve().parents[1] / "tests" / "service_accounts.py"
+    spec = importlib.util.spec_from_file_location("eval_service_accounts", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"{path} does not load")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def records_proof() -> dict[str, str]:
+    """The headers that prove the `records` grant to either app: the test account's token, and
+    the shared secret of a base build that reads one."""
+    secret = os.environ.get("RECORDS_PRINCIPAL")
+    return {
+        **service_accounts().service_headers("records"),
+        **({"x-dfo-principal": secret} if secret else {}),
+    }
 
 
 def install_guide_proof(app):
@@ -88,7 +112,7 @@ def check_launch() -> None:
         raise RuntimeError(f"Native eval requires the v2 route groups {', '.join(sorted(missing))}")
 
 
-def check_reads(port: int, *, principal: str, client: httpx.Client) -> None:
+def check_reads(port: int, *, headers: dict[str, str], client: httpx.Client) -> None:
     from dfo_data_tools.indexes.binding.release import bound_served_release
     from dfo_data_tools.release.serving.service import get_release_service
     from search.eval.bank_cli import case_requests
@@ -107,7 +131,7 @@ def check_reads(port: int, *, principal: str, client: httpx.Client) -> None:
         dataset = unchanged_base(case_requests((control,))[control])
     if dataset is None:
         raise RuntimeError(f"Member control {control} no longer names a seeded dataset")
-    if not members_reader(url, principal=principal, client=client)(dataset, {}):
+    if not members_reader(url, headers=headers, client=client)(dataset, {}):
         raise RuntimeError(f"Member control {control} returned no members")
 
 
@@ -117,6 +141,7 @@ def replay_v2_app():
     from search.eval import reader_bank
 
     check_launch()
+    service_accounts().serve_local_accounts()
     store = Path(os.environ[reader_bank.STORE_ENV])
     misses = Path(os.environ[reader_bank.MISSES_ENV])
     reader_bank.fallback_reads(store, misses=misses).__enter__()
@@ -150,7 +175,7 @@ def main():
     check_source(Path(os.environ["EVAL_SELECTED_CHECKOUT"]))
     if args.check_reads:
         with httpx.Client(timeout=90, trust_env=False) as client:
-            check_reads(args.port, principal=os.environ["RECORDS_PRINCIPAL"], client=client)
+            check_reads(args.port, headers=records_proof(), client=client)
         return
     uvicorn.run(replay_v2_app(), host="127.0.0.1", port=args.port)
 

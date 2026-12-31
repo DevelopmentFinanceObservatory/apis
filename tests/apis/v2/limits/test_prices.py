@@ -126,7 +126,7 @@ def _caller(address: str):
     )
     return v2_caller(
         request,
-        principals=Principals(header="x-dfo-principal", secrets=()),
+        principals=Principals(),
         caller=CallerSettings(caller_hmac_key="k", caller_principal="", trusted_proxy_hops=0),
     )
 

@@ -28,7 +28,7 @@ from dfo_apis.v2.answer.request_map import metered_class
 from dfo_apis.v2.callers import Tier
 from dfo_apis.v2.limits.ledger import tier_limits
 from dfo_data_tools.platform.telemetry.trace import TRACE_ID_HEADER
-from search.eval.apis_auth import apis_auth
+from search.eval.apis_auth import FIRST_PARTY, apis_auth
 from search.eval.cases import Case
 from search.eval.dataset import resubmit_identity
 
@@ -36,7 +36,6 @@ logger = logging.getLogger(__name__)
 
 RESOLVE_PATH = "/v2/search/resolve"
 SCHEMA_PATH = "/v2/openapi.json"
-PRINCIPAL_HEADER = "x-dfo-principal"
 # Every request the eval sends names it, so request logs and analytics can leave it out.
 EVAL_HEADERS = {"User-Agent": "dfo-search-eval"}
 
@@ -207,7 +206,7 @@ async def run_cases(
     url: str,
     samples: int,
     concurrency: int,
-    principal: str = "",
+    headers: Mapping[str, str] | None = None,
     client: httpx.AsyncClient | None = None,
     backoff_s: float = 2.0,
     gate: asyncio.Semaphore | None = None,
@@ -233,8 +232,10 @@ async def run_cases(
     return. ``gate``, when given, bounds posts in flight in place of ``concurrency``, so
     calls running side by side share one bound.
 
-    ``principal`` is a first-party credential of the app under measure, which answers it at
-    the first-party rate. Without one the app counts the posts as a guest's.
+    Every post proves the run's service account to a deployed app (``apis_auth.FIRST_PARTY``),
+    and ``headers`` prove one to a test app. A 401 or 403 stops the run with ``ApisAuthError``,
+    raised by the client's auth in the task group's error. An account with the ``publish`` grant
+    is answered at the first-party rate, and any other caller is counted as a guest.
     ``observer_url`` is the loopback parser server that counts each request's parser calls
     (``_ParserObserver``).
     """
@@ -258,7 +259,7 @@ async def run_cases(
         backoff_s=backoff_s,
         gate=gate,
         honour_repeat=honour_repeat,
-        headers={PRINCIPAL_HEADER: principal} if principal else None,
+        headers=headers,
         observer_url=observer_url,
         observer_client=observer_client,
     )
@@ -516,7 +517,9 @@ async def _post(
         headers[_REQUEST_ID_HEADER] = request_id
     started = time.perf_counter()
     try:
-        response = await http.post(endpoint, json=request, headers=headers)
+        response = await http.post(
+            endpoint, json=request, headers=headers, extensions=dict(FIRST_PARTY)
+        )
     except httpx.TransportError as exc:
         raise _InfraFailure(f"{type(exc).__name__}: {exc}") from exc
     elapsed_s = time.perf_counter() - started

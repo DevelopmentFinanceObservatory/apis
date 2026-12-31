@@ -9,11 +9,6 @@ PUBLISH_DOOR_CODE_CATALOGUE: dict[str, tuple[str, str]] = {
         "from what the call carries, either in the frame's bytes or in its recorded "
         "derivation.",
     ),
-    "publish_not_permitted": (
-        "Publish Not Permitted",
-        "The authenticated caller lacks the publish permission, or programmatic "
-        "publishing is not live on this deployment.",
-    ),
     "recipe_not_found": (
         "Recipe Not Found",
         "The named frame holds no recipe, or no frame is stored under the named replay key.",

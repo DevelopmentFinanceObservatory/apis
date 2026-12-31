@@ -7,6 +7,7 @@ Skipped by default. Set DFO_DATASET_STORE_LIVE_DSN
 from __future__ import annotations
 
 import functools
+import hashlib
 import json
 import secrets
 import shutil
@@ -31,7 +32,6 @@ from dfo_apis.datasets.admission.allowance import (
     LiveAllowanceLedger,
     Spend,
 )
-from dfo_apis.datasets.admission.principals import Principal
 from dfo_apis.datasets.analysis.recipes.forms import (
     RecipeRecord,
     recipe_hashes,
@@ -3924,9 +3924,7 @@ _PRINCIPAL_LABEL_MIGRATION = MIGRATIONS_DIR / "0026_artifact_reference_principal
 
 
 def _principal_label(secret: str) -> str:
-    label = Principal(presented=secret, grants=frozenset()).label
-    assert label is not None
-    return label
+    return f"secret-sha256:{hashlib.sha256(secret.encode()).hexdigest()[:16]}"
 
 
 def test_raw_pin_principals_become_their_labels_and_fold_into_a_labelled_twin():

@@ -499,9 +499,18 @@ def build_v2_app(
         )
         include_routes(
             app,
-            account_router(presentation=presentation, datasets=cell.get),
+            account_router(
+                presentation=presentation,
+                datasets=cell.get,
+                principals=operation_deps.principals,
+            ),
         )
-        include_routes(app, component_sample_router(presentation=presentation, datasets=cell.get))
+        include_routes(
+            app,
+            component_sample_router(
+                presentation=presentation, principals=operation_deps.principals
+            ),
+        )
         include_routes(
             app,
             components_router(

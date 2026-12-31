@@ -26,7 +26,9 @@ from fastapi.testclient import TestClient
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from dfo_apis.app import all_surfaces
+from dfo_apis.datasets.admission.principals import Grant
 from dfo_data_tools.platform.web.app import Surface, create_app
+from tests.service_accounts import accepting_test_tokens, principal_environment, service_headers
 
 _HTTP_METHODS = frozenset({"get", "put", "post", "delete", "patch"})
 
@@ -38,15 +40,10 @@ _GRAPH_ENV_VARS = (
     "GRAPH_NODE_TIMEOUT_SECONDS",
 )
 
-# One principal holds every grant, so the publish, pin, refresh and verify routes
-# admit the example requests, which present it.
+# One account holds every grant, so the publish, pin, refresh and verify routes
+# admit the example requests, which prove it.
 _PRINCIPAL = "openapi-examples-principal"
-_PRINCIPAL_ENV_VARS = (
-    "DATASETS_FIRST_PARTY_PRINCIPAL",
-    "DATASETS_PIN_FIRST_PARTY_PRINCIPAL",
-    "LIVE_REFRESH_PRINCIPAL",
-    "VERIFY_PRINCIPAL",
-)
+_GRANTS = {_PRINCIPAL: [Grant.publish, Grant.pin, Grant.refresh, Grant.verify]}
 
 _PAGE_CURSOR = "a cursor is the previous page's, so a fixed one is refused"
 _FACET_FILTER = "filters the facets relation alone, and the example lists the members relation"
@@ -65,13 +62,14 @@ _NO_EXAMPLE_PARAMETERS: dict[tuple[str, str], str] = {
 
 
 @pytest.fixture(scope="module")
-def surfaces() -> list[Surface]:
+def surfaces() -> Iterator[list[Surface]]:
     with pytest.MonkeyPatch.context() as env:
         for var in _GRAPH_ENV_VARS:
             env.delenv(var, raising=False)
-        for var in _PRINCIPAL_ENV_VARS:
-            env.setenv(var, _PRINCIPAL)
-        return all_surfaces()
+        for name, value in principal_environment(_GRANTS).items():
+            env.setenv(name, value)
+        with accepting_test_tokens():
+            yield all_surfaces()
 
 
 def _routes(surfaces: list[Surface]) -> Iterator[APIRoute]:
@@ -158,7 +156,7 @@ def _example_request(path: str, operation: dict[str, Any]) -> dict[str, Any]:
     request: dict[str, Any] = {
         "url": url,
         "params": query,
-        "headers": {"x-dfo-principal": _PRINCIPAL},
+        "headers": service_headers(_PRINCIPAL),
     }
     examples = _body_examples(operation)
     if examples:

@@ -14,6 +14,7 @@ import pytest
 
 from dfo_apis.datasets.admission import classes
 from dfo_apis.datasets.admission.classes import WorkClass, current_classes
+from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.v2.answer import route
 from dfo_apis.v2.answer.route import AnswerCallers, AnswerServices
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
@@ -21,7 +22,6 @@ from dfo_data_tools.platform.runtime.config import CallerSettings
 from tests.apis.v2.answer.conftest import RELEASE
 from tests.apis.v2.answer.test_route import (
     _PANEL,
-    PRINCIPAL_HEADER,
     Definitions,
     Ledger,
     _app,
@@ -114,7 +114,7 @@ def test_a_request_cancelled_before_its_first_event_gives_its_stream_slot_back()
 
 def test_an_app_with_no_store_for_definition_rows_answers_503_before_any_work():
     ledger = Ledger()
-    principals = route.Principals(header=PRINCIPAL_HEADER, secrets=())
+    principals = Principals()
     services = AnswerServices(
         callers=AnswerCallers(principals=principals, caller=CallerSettings()),
         ledger=lambda: ledger,  # type: ignore[arg-type,return-value]

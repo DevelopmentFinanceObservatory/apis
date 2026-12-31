@@ -19,7 +19,7 @@ import dfo_apis.graph.app as graph
 import dfo_apis.presentation.app as presentation
 import dfo_apis.v2.mount as mount
 from dfo_apis.citations import CITE_PREFIX
-from dfo_apis.datasets.admission.principals import Grant, Principals
+from dfo_apis.datasets.admission.principals import Grant
 from dfo_apis.presentation.reads.withdrawn import refusing_withdrawn
 from dfo_apis.presentation.store.shares import ShareNotFound
 from dfo_apis.search.retrieval.units.conversion_catalogue import ConversionCatalogueService
@@ -60,6 +60,12 @@ from tests.apis.v2.test_versions_live import (
 from tests.apis.v2.token_support import install_signer
 from tests.fixtures import FakeGraph, make_resolver
 from tests.search_catalogue.support import origin_snapshot
+from tests.service_accounts import (
+    accepting_test_tokens,
+    granting,
+    principal_environment,
+    service_headers,
+)
 
 store = versions.store
 component_database = write_fixtures.presentation
@@ -99,14 +105,15 @@ def test_surface_factories_do_not_mount_legacy_paths(monkeypatch):
         True,
     ],
 )
+@pytest.mark.usefixtures("_test_tokens")
 def test_first_party_scope_follows_v2_search_when_legacy_doors_are_disabled(monkeypatch, datasets):
     monkeypatch.setenv("DFO_DATASETS_SURFACE", str(datasets).lower())
-    monkeypatch.setenv("DATASETS_PRINCIPAL_SOURCE", "secret")
-    monkeypatch.setenv("DATASETS_FIRST_PARTY_PRINCIPAL", "scope-test")
+    for name, value in principal_environment({"scope-test": Grant.publish}).items():
+        monkeypatch.setenv(name, value)
     path = "/internal/search/stated-scope"
     client = TestClient(entry.create_v2_app())
     body = {"texts": ["total US ODA"]}
-    accepted = {"x-dfo-principal": "scope-test"}
+    accepted = service_headers("scope-test")
     control = client.post(path, json=body, headers=accepted)
     for old_path in ("/api/search/stated-scope", "/api/search/stated-scope-read"):
         assert client.post(old_path, json=body, headers=accepted).status_code == 404
@@ -122,6 +129,12 @@ def test_first_party_scope_follows_v2_search_when_legacy_doors_are_disabled(monk
     expected = (401, "unauthenticated")
     assert (denied.status_code, denied.json()["code"]) == expected
     assert path not in client.get("/openapi.json").json()["paths"]
+
+
+@pytest.fixture
+def _test_tokens():
+    with accepting_test_tokens():
+        yield
 
 
 @contextmanager
@@ -157,10 +170,7 @@ def _install_surfaces(
 ):
     runtime = replace(
         rig.runtime,
-        principals=Principals(
-            header="x-dfo-principal",
-            secrets=(("first-party-secret", Grant.publish), (_REFRESH, Grant.refresh)),
-        ),
+        principals=granting({"first-party": Grant.publish, _REFRESH: Grant.refresh}),
     )
     serve_catalogue(origin_snapshot(tmp_path))
     for surface in ("GRAPH", "DATASETS", "PRESENTATION"):
@@ -331,7 +341,7 @@ def _every_get_changes_no_row(client, stores, ids) -> None:
                 digest="sha256:" + "0" * 64,
             ),
             params=params,
-            headers={"x-dfo-principal": _RECORDS if "/records/" in path else _REFRESH},
+            headers=service_headers(_RECORDS if "/records/" in path else _REFRESH),
         )
         if served.is_error:
             refused[path] = served.text
@@ -344,11 +354,12 @@ def _every_get_changes_no_row(client, stores, ids) -> None:
     not SERVER_DSN or not write_fixtures._PRESENTATION_DSN,
     reason="set both live store DSNs for the rehearsal",
 )
-@pytest.mark.usefixtures("live_database")
+@pytest.mark.usefixtures("live_database", "_test_tokens")
 def test_question_to_chart(tmp_path, serve_catalogue, monkeypatch, request):
     request.getfixturevalue("_shared_resolvekit_pack")
     _enable_v2_identity(monkeypatch, request)
-    monkeypatch.setenv("RECORDS_PRINCIPAL", _RECORDS)
+    for name, value in principal_environment({_RECORDS: Grant.records}).items():
+        monkeypatch.setenv(name, value)
     database = request.getfixturevalue("store")
     components = request.getfixturevalue("component_database")
     owner = install_signer(tmp_path, monkeypatch)()
@@ -395,7 +406,7 @@ def test_question_to_chart(tmp_path, serve_catalogue, monkeypatch, request):
         assert chart.status_code == 201, chart.text
         drawing = client.get(
             COMPONENT_DRAWING.format(component_id=chart.json()["id"]),
-            headers={"x-dfo-principal": _REFRESH},
+            headers=service_headers(_REFRESH),
         )
         assert drawing.status_code == 200, drawing.text
         card = drawing.json()
@@ -471,7 +482,7 @@ def test_v2_without_v1_doors(live_database, tmp_path, serve_catalogue, monkeypat
         assert denied.json()["code"] == "unauthenticated"
         missing = client.get(
             "/internal/presentation/shares/Ab3dEf7h/history",
-            headers={"x-dfo-principal": _REFRESH},
+            headers=service_headers(_REFRESH),
         )
         assert missing.status_code == 404, missing.text
         assert missing.json()["code"] == "not_found"
@@ -501,7 +512,7 @@ def test_v2_without_v1_doors(live_database, tmp_path, serve_catalogue, monkeypat
         component = client.get(f"/v2/components/{NOTE}")
         assert component.status_code == 200 and component.json()["id"] == NOTE, component.text
         cv = job.json()["result"]["version"]
-        first_party = {"x-dfo-principal": _REFRESH}
+        first_party = service_headers(_REFRESH)
         # The component store double knows only the `/v2/components` reads, so a drawing it
         # cannot serve answers 500: the route is mounted either way.
         probe = TestClient(app, raise_server_exceptions=False)
@@ -520,32 +531,31 @@ def test_v2_without_v1_doors(live_database, tmp_path, serve_catalogue, monkeypat
             assert (served.status_code == 404) is unmapped, (path, served.text)
             refused = probe.get(path, params=params)
             assert (refused.status_code, refused.json()["code"]) == (401, "unauthenticated"), path
-            # The publish secret is a valid proof without the refresh grant.
-            forbidden = probe.get(
-                path, params=params, headers={"x-dfo-principal": "first-party-secret"}
-            )
+            # The publish account is verified and lacks the refresh grant.
+            forbidden = probe.get(path, params=params, headers=service_headers("first-party"))
             assert (forbidden.status_code, forbidden.json()["code"]) == (403, "forbidden"), path
         cited = client.get(f"{CITE_PREFIX}/{cv}")
         assert cited.status_code != 404, cited.text
 
 
+@pytest.mark.usefixtures("_test_tokens")
 def test_graph_explorer_can_authenticate_without_a_dataset_runtime(monkeypatch):
     monkeypatch.delenv("DFO_PUBLIC_SITE_URL", raising=False)
     monkeypatch.setenv("DFO_PRESENTATION_SURFACE", "false")
     monkeypatch.setenv("DFO_GRAPH_SURFACE", "true")
     monkeypatch.setenv("DFO_DATASETS_SURFACE", "false")
-    monkeypatch.setenv("DATASETS_PRINCIPAL_SOURCE", "secret")
-    monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "reader")
+    for name, value in principal_environment({"reader": Grant.refresh}).items():
+        monkeypatch.setenv(name, value)
     client = TestClient(entry.create_v2_app())
     for route in ("/internal/graph/nodes", "/internal/graph/names", "/internal/graph/codes"):
         absent = client.get(route)
         assert (absent.status_code, absent.json()["code"]) == (401, "unauthenticated")
-        malformed = client.get(route, headers={"x-dfo-principal": "reader"})
+        malformed = client.get(route, headers=service_headers("reader"))
         assert (malformed.status_code, malformed.json()["code"]) == (400, "request_invalid")
     path = "/internal/graph/schema/check"
     refused = client.post(path, content=b"invalid")
     assert (refused.status_code, refused.json()["code"]) == (401, "unauthenticated")
-    accepted = client.post(path, json={"rows": []}, headers={"x-dfo-principal": "reader"})
+    accepted = client.post(path, json={"rows": []}, headers=service_headers("reader"))
     assert (accepted.status_code, accepted.json()["code"]) == (400, "request_invalid")
 
 

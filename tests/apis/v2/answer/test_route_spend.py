@@ -11,7 +11,7 @@ from datetime import date
 import pytest
 from pydantic import SecretStr
 
-from dfo_apis.datasets.admission.principals import Grant, Principals
+from dfo_apis.datasets.admission.principals import Grant
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.v2.answer.route import AnswerCallers, AnswerServices
 from dfo_apis.v2.callers import V2Caller
@@ -27,7 +27,6 @@ from dfo_data_tools.platform.runtime.config import CallerSettings
 from tests.apis.search.test_response_cache_e2e import QUERY_A, QUERY_B, PinnedReader
 from tests.apis.v2.answer.conftest import RELEASE
 from tests.apis.v2.answer.test_route import (
-    PRINCIPAL_HEADER,
     PUBLISH,
     Definitions,
     Reply,
@@ -38,6 +37,7 @@ from tests.apis.v2.answer.test_route import (
     _pinned_date,
     call,
 )
+from tests.service_accounts import granting
 
 pytestmark = pytest.mark.usefixtures("_related_reads_inline")
 
@@ -103,7 +103,7 @@ def test_spent_model_spend_refuses_anonymous_questions_that_need_the_model(
     cache = ResponseCache()
     services = AnswerServices(
         callers=AnswerCallers(
-            principals=Principals(header=PRINCIPAL_HEADER, secrets=((PUBLISH, Grant.publish),)),
+            principals=granting({PUBLISH: Grant.publish}),
             caller=CallerSettings(caller_principal=SecretStr("caller-secret")),
         ),
         ledger=lambda: ledger,  # type: ignore[arg-type,return-value]

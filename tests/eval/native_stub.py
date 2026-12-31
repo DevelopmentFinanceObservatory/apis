@@ -96,5 +96,5 @@ def stub_reads(monkeypatch: pytest.MonkeyPatch) -> None:
     """Serve the stub datasets' definitions and members to `ScoreContext.for_case`."""
     monkeypatch.setattr("search.eval.v2_datasets.dataset_reader", lambda _url: read_dataset)
     monkeypatch.setattr(
-        "search.eval.v2_members.members_reader", lambda _url, *, principal: read_members
+        "search.eval.v2_members.members_reader", lambda _url, *, headers: read_members
     )

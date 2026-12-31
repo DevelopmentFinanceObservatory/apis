@@ -295,6 +295,8 @@ def test_native_gate_observes_each_local_parser():
     assert "RECORDS_PRINCIPAL=eval-records-ci-only" in run
     assert "DATASETS_FIRST_PARTY_PRINCIPAL=eval-first-party-ci-only" in run
     assert '--api-version "$EVAL_API_VERSION"' in run
+    # Both targets are apps of `eval_v2_app.py`, which admit the test accounts.
+    assert "--test-accounts" in run[run.index("scripts/eval_paired.py") :]
     identity = run.index("export DFO_V2_IDENTITY=true")
     assert identity < run.index('"$driver_dir/eval_v2_app.py" --port "$HEAD_PORT"')
     assert identity < run.index('"$driver_dir/eval_v2_app.py" --port "$BASE_PORT"')
@@ -326,9 +328,12 @@ def test_a_pr_that_changes_the_eval_says_so_in_the_summary():
 
 def test_eval_workflows_authenticate_with_repository_secrets():
     """A pull request job cannot read the `dev` environment's WIF_PROVIDER and WIF_SA."""
-    for name in ("eval-gate.yml", "eval-nightly.yml"):
+    accounts = {"eval-gate.yml": "EVAL_WIF_SA", "eval-nightly.yml": "EVAL_NIGHTLY_WIF_SA"}
+    for name, account in accounts.items():
         text = (_WORKFLOW_PATH.parent / name).read_text()
-        assert "secrets.EVAL_WIF_PROVIDER" in text and "secrets.EVAL_WIF_SA" in text
+        assert "secrets.EVAL_WIF_PROVIDER" in text
+        signed_in = set(re.findall(r"service_account: \$\{\{ secrets\.(EVAL_\w*WIF_SA) \}\}", text))
+        assert signed_in == {account}
         assert not re.search(r"secrets\.WIF_(PROVIDER|SA)", text)
 
 

@@ -30,8 +30,7 @@ every surface except one marked shared-cacheable (`Cache-Control: public`):
 such a response is stored and replayed by a shared or private cache for its
 whole freshness lifetime, so it carries no per-request identifier rather
 than falsifying one on every later request served from that cache entry.
-Lowercase to match the surface's own `x-dfo-principal` convention
-(`datasets_api.config.DATASETS_PRINCIPAL_HEADER`)."""
+Lowercase, as every `x-dfo-*` header is written."""
 
 
 def new_trace_id() -> str:

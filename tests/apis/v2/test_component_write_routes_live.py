@@ -19,7 +19,7 @@ from dfo_spec_kit.identity import IdentityError
 from fastapi import FastAPI
 
 from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
-from dfo_apis.datasets.admission.principals import Grant, Principals
+from dfo_apis.datasets.admission.principals import Grant
 from dfo_apis.datasets.execution.deps import DepsCell
 from dfo_apis.datasets.serving.builds import build as base_build
 from dfo_apis.datasets.serving.builds import expiry
@@ -66,6 +66,7 @@ from tests.apis.v2.test_api_keys import SECRET, SITE_KEY, Issuer
 from tests.apis.v2.test_versions_live import _rig, _sql
 from tests.apis.v2.token_support import ADDRESS, GUEST, install_signer
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
+from tests.service_accounts import granting, service_headers
 
 presentation = write_fixtures.presentation
 store = version_fixtures.store
@@ -139,7 +140,7 @@ def _writer_client(store, presentation, tmp_path, *, open_pins=2_000, api_keys=N
 
 _REFRESH = "refresh-secret"
 _PIN = "pin-secret"
-_FIRST_PARTY = {"x-dfo-principal": _REFRESH}
+_FIRST_PARTY = service_headers(_REFRESH)
 
 
 def _drawing_client(presentation, rig, *, legacy_frames=None):
@@ -147,7 +148,7 @@ def _drawing_client(presentation, rig, *, legacy_frames=None):
     legacy drawing, whose principals hold `_REFRESH` with the `refresh` grant."""
     runtime = replace(
         rig.runtime,
-        principals=Principals(header="x-dfo-principal", secrets=((_REFRESH, Grant.refresh),)),
+        principals=granting({_REFRESH: Grant.refresh}),
     )
     app = build_v2_app(
         [RouteGroup.COMPONENTS],
@@ -164,9 +165,7 @@ def _dataset_drawing_client(rig):
     mounted."""
     runtime = replace(
         rig.runtime,
-        principals=Principals(
-            header="x-dfo-principal", secrets=((_REFRESH, Grant.refresh), (_PIN, Grant.pin))
-        ),
+        principals=granting({_REFRESH: Grant.refresh, _PIN: Grant.pin}),
     )
     app = build_v2_app([RouteGroup.COMPONENTS], datasets=runtime)
     include_routes(app, drawing_router(RuntimeCell(runtime), principals=lambda: runtime.principals))
@@ -3406,7 +3405,7 @@ def test_chart_intent_draws_the_recorded_frame_and_keeps_its_validator(
     # The dataset drawing operation serves the frame view route 10 no longer takes.
     drawing = _dataset_drawing_client(rig)
     drawing_url = f"/internal/presentation/datasets/{rig.dataset}/versions/{version}/drawing"
-    drawn = drawing.get(drawing_url, headers={"x-dfo-principal": _REFRESH})
+    drawn = drawing.get(drawing_url, headers=service_headers(_REFRESH))
     assert drawn.status_code == 200, drawn.text
     assert drawn.headers["cache-control"] == "no-store"
     view = drawn.json()["presentation"]
@@ -3416,13 +3415,13 @@ def test_chart_intent_draws_the_recorded_frame_and_keeps_its_validator(
         "VersionDrawing", drawn.json()
     )
     missing = drawing.get(
-        drawing_url, params={"dimension": "missing"}, headers={"x-dfo-principal": _REFRESH}
+        drawing_url, params={"dimension": "missing"}, headers=service_headers(_REFRESH)
     )
     assert (missing.status_code, missing.json()["code"]) == (400, "request_invalid")
     for principal, status, code in (
         ({}, 401, "unauthenticated"),
-        ({"x-dfo-principal": "not-a-secret"}, 401, "unauthenticated"),
-        ({"x-dfo-principal": _PIN}, 403, "forbidden"),
+        ({"x-dfo-service-token": "wrong"}, 401, "unauthenticated"),
+        (service_headers(_PIN), 403, "forbidden"),
     ):
         refused = drawing.get(drawing_url, headers=principal)
         assert (refused.status_code, refused.json()["code"]) == (status, code), principal
@@ -5016,9 +5015,7 @@ def share_service(store, presentation, tmp_path):
     _, rig = _writer_client(store, presentation, tmp_path)
     runtime = replace(
         rig.runtime,
-        principals=Principals(
-            header="x-dfo-principal", secrets=((_REFRESH, Grant.refresh), (_PIN, Grant.pin))
-        ),
+        principals=granting({_REFRESH: Grant.refresh, _PIN: Grant.pin}),
     )
     records = LiveShareStore(store=presentation)
     frames = FakeFrameStore()
@@ -5062,7 +5059,7 @@ def test_share_operations_require_service_and_owner_proof(share_service):
     path = "/internal/presentation/shares"
     for headers, status, code in [
         ({}, 401, "unauthenticated"),
-        ({"x-dfo-principal": _PIN}, 403, "forbidden"),
+        (service_headers(_PIN), 403, "forbidden"),
     ]:
         refused = client.post(path, headers=headers, content=b"{")
         assert (refused.status_code, refused.json()["code"]) == (status, code)

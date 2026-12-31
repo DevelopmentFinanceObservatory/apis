@@ -16,7 +16,7 @@ authoritative. `request_invalid` has a retryable headline mode but always return
 `retryable_for` answers false. The request must change before it can succeed, and a client
 retries a retryable refusal unchanged. Conflicts and some frame refusals need a refresh.
 Transient release, service, and timeout failures retry after a delay. `not_found`,
-`write_refused`, `refresh_not_permitted`, `render_target_mismatch`, and `internal_error` use
+`write_refused`, `render_target_mismatch`, and `internal_error` use
 `do_not_retry`. `resource_exhausted` uses `correct_and_retry`, since every limit a drawing crosses
 grows with the request's select, window or intent, so a changed request fits.
 `CODE_RETRY_MODE` mirrors the release manifest. Each problem body states the mode for its
@@ -158,7 +158,6 @@ CODE_RETRY_MODE: dict[str, RetryMode] = {
     "resource_exhausted": "correct_and_retry",
     "frame_unavailable": "refresh_then_retry",
     "release_mismatch": "retry_after_delay",
-    "refresh_not_permitted": "do_not_retry",
     "render_target_mismatch": "do_not_retry",
     "service_unavailable": "retry_after_delay",
     "timeout": "retry_after_delay",
@@ -174,7 +173,6 @@ PRESENTATION_SERVED_PLATFORM_CODES: frozenset[str] = frozenset(
         "timeout",
         "internal_error",
         "unsupported_schema_version",
-        "refresh_not_permitted",
     }
 )
 

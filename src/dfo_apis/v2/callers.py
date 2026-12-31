@@ -69,7 +69,6 @@ from fastapi import Request
 
 from dfo_apis.datasets.admission.ledger import Tier
 from dfo_apis.datasets.admission.principals import Grant, Principal, Principals
-from dfo_apis.datasets.runtime.config import PrincipalSource
 from dfo_apis.v2.access import (
     ADDRESS_KEY,
     USER_SCOPES,
@@ -133,8 +132,8 @@ TRUST_RULES: Mapping[Credential, Tier] = MappingProxyType(
         Credential.FIRST_PARTY_TOKEN: Tier.FIRST_PARTY,
         # A key whose tag this service verified and whose account the website named.
         Credential.API_KEY: Tier.SIGNED_IN,
-        # A Datasets principal with any grant: an `x-dfo-principal` secret, or in account mode
-        # a verified `x-dfo-service-token` of an allowlisted service account.
+        # A Datasets principal with any grant: a verified `x-dfo-service-token` of an allowlisted
+        # service account.
         Credential.DATASETS_GRANT: Tier.FIRST_PARTY,
         # A `user:` digest in `x-dfo-caller`, vouched by `x-dfo-caller-principal`.
         Credential.RELAYED_ACCOUNT: Tier.SIGNED_IN,
@@ -151,7 +150,7 @@ TRUST_RULES: Mapping[Credential, Tier] = MappingProxyType(
         Credential.ADDRESS: Tier.ANONYMOUS,
     }
 )
-"""The tier each credential yields, in both principal modes. Changing a trust rule is one row
+"""The tier each credential yields. Changing a trust rule is one row
 here and its rows in `tests/apis/v2/test_caller_resolution.py`."""
 
 _TOKEN_CREDENTIALS: Mapping[str, Credential] = MappingProxyType(
@@ -519,25 +518,19 @@ def admit_operation(
 ) -> Principal:
     """Return the service principal if it has the requested grant.
 
-    `DATASETS_PRINCIPAL_SOURCE` selects which credential to check, either the
-    `x-dfo-principal` secret or the `x-dfo-service-token`. A relay header or
-    visitor token cannot authorise the operation. The component drawing route
-    checks the visitor separately through `resolve` at `Site.ROUTE`.
+    The `x-dfo-service-token` alone proves it. A relay header or visitor token cannot
+    authorise the operation. The component drawing route checks the visitor separately
+    through `resolve` at `Site.ROUTE`.
 
     Raises:
-        ProblemError: `401 unauthenticated` for a request with no principal proof that passes
-            its check (no secret that matches a configured one, or no verified service account),
-            and `403 forbidden` for a proof without the requested grant.
+        ProblemError: `401 unauthenticated` for a request with no verified service account, and
+            `403 forbidden` for one without the requested grant.
     """
     principal = principals.parse(request)
-    proved = (
-        principal.service_account is not None
-        if principal.source is PrincipalSource.ACCOUNT
-        else bool(principal.grants)
-    )
-    if not proved:
+    if principal.service_account is None:
         raise ProblemError(
-            "unauthenticated", detail="This operation needs a first-party principal proof."
+            "unauthenticated",
+            detail="This operation needs a service account's ID token in x-dfo-service-token.",
         )
     if grant not in principal.grants:
         raise ProblemError("forbidden", detail=f"This operation needs the {grant} grant.")

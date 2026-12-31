@@ -51,7 +51,7 @@ socket slot, so a `503 capacity_exhausted` charges nothing. It then admits the r
 (`admission.Admission.admit`) as its metered class: `answer` for a question or parts, `read-heavy`
 for a base. Admission takes the per-minute token before the body is parsed. A base adds one to the
 caller's daily `read-heavy` count once its body passes the schema, so a malformed body is not
-counted. It then refuses `skip_cache` from a caller without the Datasets publish principal with `403
+counted. It then refuses `skip_cache` from a caller without the `publish` grant with `403
 forbidden`, and maps the body to the engine's request (`mapped_request`, `400 request_invalid` with
 a pointer for a body the engine's request models refuse). The parts an answer asks are counted in
 the caller's daily `answer` count by the answer's first reservation, in the same statement

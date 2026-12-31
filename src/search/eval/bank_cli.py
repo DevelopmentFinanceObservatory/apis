@@ -170,18 +170,19 @@ async def post_cases(
     *,
     concurrency: int,
 ) -> dict[str, dict[str, Any]]:
-    from search.eval.native_replay import HEADERS, replay_case
+    from search.eval.native_replay import replay_case, request_headers
     from search.eval.runner import RESOLVE_PATH
 
     if not 1 <= concurrency <= 8:
         raise BankError("concurrency must be between 1 and 8")
     bodies = native_requests(requests)
+    headers = request_headers()
     pending = iter(requests.items())
     answers = {}
 
     async def post(case_id: str) -> dict[str, Any]:
         async with asyncio.timeout(CASE_SECONDS):
-            response = await client.post(RESOLVE_PATH, json=bodies[case_id], headers=HEADERS)
+            response = await client.post(RESOLVE_PATH, json=bodies[case_id], headers=headers)
         bank.check()
         if response.status_code not in {200, 400, 409, 422, 501}:
             raise BankError(f"{case_id}: HTTP {response.status_code}")

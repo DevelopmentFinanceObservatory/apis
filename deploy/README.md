@@ -159,7 +159,7 @@ Neither value passes a code the table marks **Never override**, a dropped protec
 
 Once the clients use `/v2`, the way back is to move the clients and leave the API as it is. The previous assistant and the website's `/api` pages search and build at version 1 and need an apis image that serves `/api`. The image built from this repository has no such route, so restore one that has them first, with [the v2 settings it reads](#the-v2-settings-that-earlier-images-read) on.
 
-1. Turn off the six website switches that "Going back from v2" in dfo-website's `docs/development.md` names. The website's image and its other v2 switches stay.
+1. Restore the last website image that can read `/api`, with the settings that "Going back from v2" in that release's `docs/development.md` names. A later image reads `/v2` alone and has no setting to go back.
 1. To take the assistant back too, follow "A rollback after the `/v2` revision has served", under [Cited frames](#cited-frames). Keep its Graph, Presentation, and component reader settings together.
 
 Verify the previous read path after each change.
@@ -741,7 +741,7 @@ gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project
 Then run the second command again. It writes nothing for a pin it kept before, so `migrated` is 0 and `already_migrated` counts them all. A later run also keeps the pins that v1 made in between. Run it again at three points, each time followed by [`admin write-names`](#files-with-the-names):
 
 1. Just before the second pass of `admin backfill-cited-frames`.
-1. After the website's switches to `/v2` are on, since Presentation writes v1 pins until then.
+1. After the website image that reads `/v2` alone serves, since Presentation writes v1 pins until then.
 1. Last, before an image without the `/api` routes serves.
 
 A version that the command writes itself has no named files, and `/v2` answers its JSON, Parquet and Excel files with `503` until `admin write-names` has run.
@@ -826,8 +826,18 @@ Query Insights stores the text of statements, which holds no row's value: every 
 
 The apis service serves `/v2` on every start. The service routes are always there. The graph routes follow the Graph surface, the datasets, jobs and search routes follow the Datasets surface, and the component routes need both the Presentation and the Datasets surface. A surface is off unless its `DFO_*_SURFACE` setting is `1` or `true`. Each of these must be true in an environment before the first deploy of this build there:
 
-1. `DATASETS_SERVICE_TOKEN_AUDIENCE` holds the apis service's URL. The website, `ai` and the operators' tools send Google ID tokens for that audience.
-1. `DATASETS_PRINCIPAL_ACCOUNTS` names the service accounts that hold each grant: the website's and `ai`'s at least.
+1. `DATASETS_SERVICE_TOKEN_AUDIENCE` holds the apis service's URL, with no path. The website, `ai`, the analytics jobs and the operators' tools each send a Google ID token for that audience in `x-dfo-service-token`. That token is the only proof of a first-party caller, so each of them sends it before this build takes traffic.
+1. `DATASETS_PRINCIPAL_ACCOUNTS` lists the service accounts that hold each grant, and the website and `ai` each hold at least one:
+
+   | Grant | What it opens | Who needs it |
+   | :---- | :------------ | :----------- |
+   | `refresh` | The first-party reads, drawings, shares and restored searches | The website and `ai` |
+   | `publish` | The first-party search routes and answer options | `ai`, and on dev the account of the nightly evaluation, whose questions count as a guest's without it |
+   | `component_accounts` | Moving, deleting and counting the use of a visitor's account | The website |
+   | `verify` | The replay of a stored version and the component sample | The replay job |
+   | `records` | The member and input readers under `/internal/datasets/records/` | The topics job, and on dev the account of the nightly evaluation |
+
+   The apis service does not start on Cloud Run without the audience and at least one account with a grant other than `records`, or with an entry that is not a service account's address in lower case. A revision that fails to start takes no traffic, so the one before it keeps serving.
 1. `DFO_TOKEN_KEYS_FILE` names the mounted public keys of the website's visitor tokens, and `DFO_TOKEN_ISSUER` its issuer. Without them the component routes refuse every visitor token. In dfo-infra, `token_verify_keys_version` mounts the keys.
 1. `DFO_DATASETS_SURFACE`, `DFO_GRAPH_SURFACE` and `DFO_PRESENTATION_SURFACE` are each `1` or `true` on the apis service. An unset one leaves its routes out.
 1. The assistant runs a release whose harness has no `probe_readers` (`services/harness/src/harness/wiring.py`). An earlier one looks for internal routes in `GET /v2/openapi.json` at start-up, and refuses to start once that document lists public routes alone.
@@ -838,7 +848,18 @@ The apis service serves `/v2` on every start. The service routes are always ther
 1. `admin repair-definition-rows --dry-run` reads `rewritten` 0 and `deleted` 0 ([Definition rows stored in another form](#definition-rows-stored-in-another-form)). A dataset named only by a row in another form answers `404 dataset_unknown`.
 1. `admin backfill-cited-frames` and then `admin cited-frames-gate` have exited 0 ([Cited frames](#cited-frames)). The hold that the backfill places is all that keeps the frame of the last check of a chart on an `/api` version. Both run a second time and exit 0 after this build takes all the traffic, within 30 days of the first run, since the image before it can record a frame for as long as it serves.
 1. Migration `1009_component_intent_fill.sql` is applied, and dfo-infra's `render-ahead` schedule is removed, since the maintenance job has no such task.
-1. The settings in [The v2 settings that earlier images read](#the-v2-settings-that-earlier-images-read) stay on in dfo-infra for as long as a rollback to such an image is possible.
+1. The settings in [The v2 settings that earlier images read](#the-v2-settings-that-earlier-images-read) stay on in dfo-infra for as long as a rollback to such an image is possible, and so do `DATASETS_PRINCIPAL_SOURCE` at `account` and the shared secrets of the apis service.
+
+Follow this order. In dev and production start at step 1. An environment whose callers already send the token, with `DATASETS_PRINCIPAL_SOURCE` at `account`, starts at step 5:
+
+1. Apply the dfo-infra change that sets the audience and the accounts, with `DATASETS_PRINCIPAL_SOURCE` at `secret`.
+1. Finish the website's share migration. This build has no route for it.
+1. Deploy the image that serves `/api` and `/v2` together, then the website, assistant and analytics releases that send the token. The shared secrets alone admit a caller until the next step, so keep them.
+1. Read in the request logs that each account shows its grants in `principal_account_grants`. Then set `DATASETS_PRINCIPAL_SOURCE` to `account`, which refuses a caller that sends a secret alone, and turn on the `recover` and `reconcile-slot-holds` schedules.
+1. Turn on [the v2 settings](#the-v2-settings-that-earlier-images-read), `DFO_V2_LIVE_SLOT_PASS` last. Then run `reconcile-slot-holds` by hand until it exits 0. With that setting off the job ends the holds of live shares, so an earlier run does not count. If this build serves before that run, start the job at once: until it ends, a live share over a `/v2` dataset stays on its old version.
+1. Check every other item above, then deploy this build. Its migrations run before the new revision starts, and a revision that lacks the audience or the accounts does not start.
+1. In dev, set the repository secret `EVAL_NIGHTLY_WIF_SA` to the nightly evaluation's account, listed under `records` and `publish`. Until then the nightly fails to authenticate.
+1. Close the rollback window: decide that no rollback to an image that reads the v2 settings is wanted in this environment. Only then apply the dfo-infra clean-up that deletes those settings, `DATASETS_PRINCIPAL_SOURCE` and the shared secrets. An earlier image rolled back to after the clean-up serves no `/v2` route and refuses the website and the assistant.
 
 `/v2` answers questions from every caller, and each can call a model. The first definition registered ends the way back to an image from before `/v2` (`v2_definitions_present`, under [Roll back](#roll-back)).
 
@@ -857,6 +878,8 @@ This build ignores the settings below, whatever their value. An image whose `src
 | `DFO_V2_ANSWER_SHARES` | It makes and serves no share of an answer. |
 | `DFO_ADMISSION` | It seats requests by module and not by class, unless its value is `classes`. |
 | `DFO_EMIT_V2_PATHS` | It writes `/v2` links in descriptions and bundles, and `/api` links when the value is `false`. |
+
+An image whose `src/dfo_apis/datasets/runtime/config.py` contains `principal_source` also reads `DATASETS_PRINCIPAL_SOURCE`. Set to `account`, it admits the same service accounts by the same tokens as this build. Unset or `secret`, it admits only callers that send a shared secret in `x-dfo-principal`, from `DATASETS_FIRST_PARTY_PRINCIPAL`, `DATASETS_PIN_FIRST_PARTY_PRINCIPAL`, `LIVE_REFRESH_PRINCIPAL`, `VERIFY_PRINCIPAL` and `RECORDS_PRINCIPAL`. So dfo-infra keeps `DATASETS_PRINCIPAL_SOURCE` at `account` for as long as a rollback to such an image is possible, and `v2_settings` below does not list it.
 
 Such an image also reads `DFO_V2_ANSWER_MEMO`, which lets Search save answers in the store and serve them again. It serves `/v2` without that setting, so a rollback does not need it.
 
@@ -1154,7 +1177,7 @@ A rollback after the `/v2` revision has served uses the jobs of dfo-ai's "Rollin
 
 1. Record the `/v2` image's digest, as `NEW_REVISION` and `NEW_DIGEST` above, while its revision is still the latest created, since serving the previous image creates a newer one.
 
-1. Turn off the six website switches that "Going back from v2" in dfo-website's `docs/development.md` names. The website's image and its other v2 switches stay.
+1. Restore the last website image that can read `/api`, with the settings that "Going back from v2" in that release's `docs/development.md` names. A later image reads `/v2` alone and has no setting to go back.
 
 1. Leave the apis image and its settings as they are. The previous `ai` image and the website's `/api` pages search and build at version 1. The website still reads component pages, their files and the citation links on `/v2`, and `ai`'s conversations cite versions stored there.
 
@@ -1191,7 +1214,7 @@ A rollback after the `/v2` revision has served uses the jobs of dfo-ai's "Rollin
 
 1. Check with the `curl` command above that the app answers, then reopen `ai` with the reopen block above.
 
-Before rolling forward again, close `ai` as in the cutover above. Then put the triggers back with the same job on the `/v2` image, `--args=-m,harness.db.conversion_restore,--create-triggers` and then the same with `--apply`, since a start of the `/v2` image does not recreate them. Then deploy the `/v2` release as in the cutover, and turn the website's six switches on last, after [the files with the names](#files-with-the-names). A conversation's before-images are released with the plan-rewrite job's `--release-backup`, which refuses until seven days after its conversion. Never run `plan_rewrite --drop-backup` from the previous image, which drops every before-image with no check. The plan-rewrite job runs from the `/v2` image. dfo-ai's `deploy/README.md` gives the rest under "Rolling back from `/v2`" and "Conversion restore".
+Before rolling forward again, close `ai` as in the cutover above. Then put the triggers back with the same job on the `/v2` image, `--args=-m,harness.db.conversion_restore,--create-triggers` and then the same with `--apply`, since a start of the `/v2` image does not recreate them. Then deploy the `/v2` release as in the cutover, and release the website image that reads `/v2` last, after [the files with the names](#files-with-the-names). A conversation's before-images are released with the plan-rewrite job's `--release-backup`, which refuses until seven days after its conversion. Never run `plan_rewrite --drop-backup` from the previous image, which drops every before-image with no check. The plan-rewrite job runs from the `/v2` image. dfo-ai's `deploy/README.md` gives the rest under "Rolling back from `/v2`" and "Conversion restore".
 
 #### Find a holder from its digest
 
@@ -1375,6 +1398,18 @@ A published version's `expires_at` is 30 days after publication, capped at the e
 
 Before the first deploy without `admin sweep-export-claims`, apply the `infra` change that deletes its schedule, `<namespace>-datasets-sweep-export-claims`. A schedule left in place runs a command that this image refuses, and fails every time. An older image needs no replacement for it, since its daily `sweep` settles the claims too. Before the image moves, let `admin sweep-export-claims` run once more on the old one, so that it leaves no claim in `datasets.copy_claim`, which this image does not read. If an image that crashed left some, they stay as they are and count for nothing after their day.
 
+## Security checks and their tests
+
+Each check below is tested on the service `create_app` composes, or on the part that makes it. A test marked live needs Postgres and runs in the `migrations` workflow. The last column is what no test in this repository can show, because Cloudflare, the load balancer, Google's token service or another service does it. Check it on the deployed address before the public address opens.
+
+| What the service guarantees | Tests | Check on the deployed address |
+| :-------------------------- | :---- | :---------------------------- |
+| **Model spend is shared out.** Callers without an account have one share of the daily ceiling, with an hourly cap. Accounts and first-party services have the other. A spent share refuses new questions to its own callers alone. A daily count for each caller limits what one address or account may ask | `tests/apis/v2/test_threats_live.py` (each share, whole service, live), `tests/apis/v2/limits/test_ledger_live.py` (ceiling, hour, concurrent reservations, IPv6 by its /56, live), `tests/apis/v2/limits/test_guest_counts.py` (guests at one address), `tests/apis/v2/answer/test_route.py` (a refusal writes no count, a cached answer is still served) | The ceiling and shares the deployment sets, and what an answer costs at the provider's prices |
+| **A page of another site starts no work.** Every public write but `POST /v2/datasets`, which stores a definition and runs nothing, refuses an `Origin` outside `DFO_CORS_ORIGINS`. Questions, builds and definitions need `Content-Type: application/json`. A preflight from another origin is not granted. No `GET` asks a question or starts a build | `tests/apis/v2/test_threats.py` (every write route, whole service), `tests/apis/app/test_public_edge_keys_live.py` (no count or build follows a refusal, with a key too, live), `tests/apis/v2/test_mount.py` (order of the checks), `tests/apis/v2/answer/test_route.py` (`GET` on the question route answers 405), `tests/apis/v2/test_threats_live.py` (reads of a dataset and its versions leave no build, live) | `Origin` and preflight requests reach the service unchanged through Cloudflare, and `DFO_CORS_ORIGINS` lists the website's origins alone |
+| **A caller is named by proof.** The address is the one `CF-Connecting-IP` gives. Headers that name another caller count only beside a verified service account with a grant, and first-party routes answer nobody else. A visitor token, key or service token that fails its check is refused | `tests/apis/v2/test_threats.py` (every first-party route, whole service), `tests/apis/v2/test_threats_live.py` (one count whatever address a client writes, live), `tests/apis/app/test_public_edge.py`, `tests/apis/app/test_public_edge_keys_live.py` (live), `tests/apis/v2/test_caller_resolution.py`, `tests/apis/v2/test_tokens.py`, `tests/apis/v2/test_api_keys.py`, `tests/apis/datasets/admission/test_principals.py` | The load balancer refuses a request that did not come through Cloudflare, the Cloud Run URL refuses the public, Cloudflare replaces a `CF-Connecting-IP` that a client sends, and Google verifies the tokens of the website and `ai` |
+| **The words of a component are marked as its author's.** A title has at most 120 characters and a text at most 1,000, with no control characters. Reads state them in `title` and `text` and nowhere else, as written, so a reader can fence them | `tests/apis/v2/test_threats_live.py` (whole service, live), `tests/apis/v2/test_component_write_routes_live.py` (live) | The assistant and the agent connector fence `title` and `text` before a model reads them. Their tests are in the AI service's repository |
+| **A withdrawn figure is served nowhere.** After a [takedown](takedown.md), the version, its files, the calculations over it and the components drawn on it answer 410 with `no-store`, also to a request that holds the old `ETag`. A new build is refused under every id of the dataset. A cached answer is compared with the withdrawn datasets before it is sent | `tests/apis/v2/test_threats_live.py` (every address of a figure, and a cached answer, whole service, live), `tests/apis/v2/test_takedown_route_live.py` (live), `tests/apis/datasets/serving/builds/test_takedown_live.py` (stored files, live), `tests/apis/datasets/serving/builds/test_unmapped_takedown_live.py` (other ids, live), `tests/apis/maintenance/test_component_takedown_live.py` (components, shares and purge tags, live), `tests/apis/search/test_withheld_figures.py`, `tests/apis/search/test_withheld_option_lists.py` | Cloudflare drops the copies it holds when the takedown sends their tags ([purge](purge.md)), a signed file link from before the takedown stops working, and the website's own copies go |
+
 ## Workload Identity Federation & Authentication
 
 Deployments authenticate to Google Cloud using GitHub Actions OIDC tokens exchanged via a Workload Identity Pool.
@@ -1460,7 +1495,7 @@ A question is answered whatever it costs while the caller's spend, its other ans
 - A call that the provider fails counts at the most it can cost in the shares and nothing in the caller's cap: a 401, 402, 403, 429 or 5xx, or a broken connection. A 408, a 504, or a timeout of a call that had its whole time or waited for a slot of this process is such a failure only for Jev and the decision model, which write no output. Every other call that ends without a cost counts at the most it can cost in both. That includes an answer cut at its output limit and a Gemini read or bind that times out, since a question can cause either.
 - An account has one cap for its website token, its API keys and the questions the website or Studio relays for it. That needs `DFO_CALLER_HMAC_KEY` to equal the website's `CALLER_HMAC_KEY`. Without it, relayed questions have a cap of their own.
 - Our own services have no cap when they act for nobody they name. A request the website, the assistant or Studio relays counts under the visitor or account it names. All Studio conversations that name neither share one cap.
-- The nightly evaluation asks as a first-party caller, with the repository secret `DATASETS_FIRST_PARTY_PRINCIPAL`. It does not start without the secret, and stops at the first answer the service did not count at the first-party rate.
+- The nightly evaluation asks as a first-party caller: its own service account, which `DATASETS_PRINCIPAL_ACCOUNTS` lists under `publish`. It does not start without an ID token for the service, and stops at the first answer the service did not count at the first-party rate.
 - To change the cap, set the variable on `SERVICE_APIS`, which a new revision reads when it starts. `1` removes it. Keep it below a sixth, or one anonymous caller can spend the hour of all of them.
 
 ### What the load test has to settle
