@@ -361,10 +361,7 @@ def run_posts(states: Sequence[NightlyCase]) -> int:
     its own.
     """
     return sum(
-        sample.attempts
-        for state in states
-        if state.run is not None
-        for sample in state.run.samples
+        sample.attempts for state in states if state.run is not None for sample in state.run.samples
     )
 
 
