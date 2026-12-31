@@ -12,6 +12,7 @@ from dfo_apis.v2.component_export import (
     _roles,
     _segments,
     _series,
+    _short_labels,
     _table,
     component_csv,
     component_png,
@@ -360,6 +361,10 @@ def test_two_series_of_one_long_name_print_different_labels(monkeypatch, kind, s
     first, second = (one for one in text if one.startswith("Official"))
     assert first == name[: size - 1] + "…"
     assert second.endswith("… (2)") and len(second) == size
+
+
+def test_a_numbered_name_is_not_one_that_another_series_has():
+    assert len({*_short_labels(["Fund (3)", "Fund", "Fund"], size=22)}) == 3
 
 
 @pytest.mark.parametrize("kind", ["bar", "line"])

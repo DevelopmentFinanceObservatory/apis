@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import itertools
 import json
 import math
 import re
@@ -12,7 +13,6 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from itertools import pairwise
 from os.path import commonprefix
 from pathlib import Path
 from typing import Any
@@ -124,9 +124,10 @@ def _short_labels(labels: Sequence[str], *, size: int) -> list[str]:
         cut = _clip(label, size)
         if len(group := alike[cut]) > 1:
             cut = _from_difference(label, group, size=size)
-        if cut in short:
-            suffix = f" ({number})"
-            cut = _clip(cut, size - len(suffix)) + suffix
+        base, suffixes = cut, itertools.count(number)
+        while cut in short:
+            suffix = f" ({next(suffixes)})"
+            cut = _clip(base, size - len(suffix)) + suffix
         short.append(cut)
     return short
 
@@ -351,7 +352,7 @@ def _series(
 def _segments(points: Sequence[_Point]) -> list[list[_Point]]:
     """Break a line at an absent observation or a gap in its reporting periods."""
     ticks = sorted({point.tick for point in points})
-    step = min((end - start for start, end in pairwise(ticks)), default=1)
+    step = min((end - start for start, end in itertools.pairwise(ticks)), default=1)
     lines: list[list[_Point]] = []
     last: _Point | None = None
     for point in points:

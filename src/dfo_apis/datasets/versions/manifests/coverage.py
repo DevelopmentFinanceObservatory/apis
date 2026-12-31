@@ -760,21 +760,23 @@ type _Read = tuple[SeriesSelection, LatestRead, dict[Role, str | None]]
 def _reads_of(
     result: LatestServedFacts, *, requests: Sequence[MaterialisationRequest], index: CoverageIndex
 ) -> list[_Read]:
-    """The reads of `requests`, one for the statistical variables of each pair of role names. A
-    variable is in none where the index has it under other roles than its rows, or not at all, or
-    where the result does not say which observation groups its run read, as a composite's does not."""
+    """The reads of `requests`, one for the statistical variables of each pair of role names. There
+    are none where the index has a variable under other roles than its rows, or not at all, or where
+    the result does not say which observation groups its run read, as a composite's does not: the
+    others alone would pass for the whole."""
     read = result.read_series
     alike: dict[object, list[tuple[str, MaterialisationRequest]]] = {}
     for request in requests:
         variable = bare_stat_var_ref(request.stat_var)
         names = index.role_names.get(variable)
         if (
-            names is not None
-            and set(names.declared) == set(request.declared_roles)
-            and request.stat_var in read
+            names is None
+            or set(names.declared) != set(request.declared_roles)
+            or request.stat_var not in read
         ):
-            bound = frozenset(bound_roles(request, index=index).items())
-            alike.setdefault((names, bound), []).append((variable, request))
+            return []
+        bound = frozenset(bound_roles(request, index=index).items())
+        alike.setdefault((names, bound), []).append((variable, request))
     reads: list[_Read] = []
     for members in alike.values():
         first, request = members[0]
@@ -903,7 +905,7 @@ def year_members(
     ):
         return {}
     reads = _reads_of(result, requests=requests, index=index)
-    if len(reads) != 1 or len(reads[0][0].variables) != len(requests):
+    if len(reads) != 1:
         return {}
     selection, latest_read, labels = reads[0]
     variables, bound = selection.variables, selection.bound

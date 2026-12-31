@@ -100,7 +100,6 @@ def test_variables_of_other_role_names_are_counted_together():
             "Debt": (_DEBT, {"country/CHN": 2024, "country/IND": 2022}),
             "Raised": (_BY_PROVIDER, {"country/FRA": 2024, "country/ITA": 2021}),
         },
-        unindexed=["Unknown"],
         totals_left_out=True,
     )
 
@@ -110,6 +109,13 @@ def test_variables_of_other_role_names_are_counted_together():
         (("country/ITA", "Raised"), 2021),
         (("country/ITA", "country/KEN", "Aid"), 2021),
     ]
+
+
+def test_nothing_is_counted_beside_a_variable_that_cannot_be():
+    held = {"Aid": (_FLOW, {"country/FRA": 2024, "country/ITA": 2021})}
+
+    assert _left_out(held).counted is not None
+    assert _left_out(held, unindexed=["Unknown"]).counted is None
 
 
 def test_the_list_is_the_first_of_every_series_by_year_and_name():

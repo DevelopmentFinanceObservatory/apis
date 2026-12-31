@@ -108,6 +108,11 @@ _LABELS = {
             "Current PPP international dollars",
         ),
         ({"numerator": "USDollar", "denominator": "USDollar"}, NativeBasis("current"), "Ratio"),
+        (
+            {"numerator": "MetricTon", "denominator": {"stat_var": "dcid:Count_Person"}},
+            None,
+            "MetricTon per person",
+        ),
     ],
 )
 def test_the_facts_state_the_unit_that_the_data_is_in(unit, basis, label) -> None:

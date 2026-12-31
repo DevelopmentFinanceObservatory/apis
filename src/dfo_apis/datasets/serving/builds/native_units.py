@@ -256,6 +256,14 @@ def quotient_words(
         of_money = [_side_prices(side, basis) for side in sides]
         if not any(of_money) or all(of_money):
             return None
+    return quotient_sides(cell, basis, name_of)
+
+
+def quotient_sides(
+    cell: ComposedUnit, basis: NativeBasis | None, name_of: Callable[[str], str | None]
+) -> UnitWords:
+    """Both sides of the quotient `cell` by name, "Metric tons per person"."""
+    sides = _sides(cell)
 
     def words(side: UnitPart) -> str:
         if isinstance(side, StatVarPart):
@@ -385,6 +393,7 @@ __all__ = [
     "native_label",
     "native_parts",
     "quotient_label",
+    "quotient_sides",
     "quotient_words",
     "stated_unit",
     "unit_code",

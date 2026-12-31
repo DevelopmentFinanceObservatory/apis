@@ -69,7 +69,8 @@ from dfo_apis.datasets.serving.builds.left_out_series import NONE_LEFT_OUT, Left
 from dfo_apis.datasets.serving.builds.native_units import (
     NativeBasis,
     native_label,
-    quotient_label,
+    quotient_sides,
+    quotient_words,
     unit_words,
 )
 from dfo_apis.datasets.serving.builds.price_basis import NativePrices, stored_amounts
@@ -136,7 +137,6 @@ from dfo_data_tools.materialise.frames.statistics import (
 )
 from dfo_data_tools.materialise.output.profile import OutputProfile
 from dfo_data_tools.materialise.output.projection import PriceBasis
-from dfo_data_tools.materialise.output.unit_cells import unit_key_text
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.reads.provenance_doc import listed_names, read_source_citations
 from dfo_data_tools.materialise.run.dependencies import Dependencies
@@ -515,16 +515,21 @@ def unit_text(
     basis: NativeBasis | None,
 ) -> str | None:
     """A unit's label: a native unit node's as v1's long download names it (`native_label`), with
-    what the row's `basis` says of it, a converted unit's in the same words, a quotient in those of
-    `quotient_label`, and any other composed unit its key text (`unit_key_text`)."""
+    what the row's `basis` says of it, a converted unit's in the same words, and a quotient in those
+    of `quotient_words`, else both its sides by name."""
     if unit is None or isinstance(unit, str):
         name = None if unit is None else fields.get(unit, {}).get("label")
         return native_label(unit, basis, name) or name or unit
     if isinstance(unit, Mapping):
         cell = unit_cell_from_json(unit)
         if isinstance(cell, ComposedUnit):
-            named = quotient_label(cell, basis, lambda ref: fields.get(ref, {}).get("label"))
-            return named or unit_key_text(cast("Mapping[str, object]", unit))
+
+            def name_of(ref: str) -> str | None:
+                return fields.get(ref, {}).get("label")
+
+            return (
+                quotient_words(cell, basis, name_of) or quotient_sides(cell, basis, name_of)
+            ).label
         return native_label(cell, basis, None)
     return None
 
