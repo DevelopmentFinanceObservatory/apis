@@ -263,6 +263,38 @@ _EDUCATION = "education, level unspecified"
             [],
             [],
         ),
+        # A sector in a list of its own, an item without one, and a word that opens the question are
+        # qualifiers, which the search reads or says.
+        *(
+            (query, _part("aid", *codes), measure, codes, qualifiers)
+            for query, codes, measure, qualifiers in (
+                (
+                    "Aid to Kenya for energy and tourism (and education)",
+                    [],
+                    "aid for energy and tourism",
+                    ["education"],
+                ),
+                (
+                    "Aid to Kenya for energy, tourism and also education",
+                    [],
+                    "aid for energy and tourism and education",
+                    [],
+                ),
+                (
+                    "Aid to Kenya for malaria, tuberculosis and health",
+                    [],
+                    "aid for health",
+                    ["malaria", "tuberculosis"],
+                ),
+                (
+                    "Summarise energy and tourism aid to Kenya",
+                    [],
+                    "aid for energy and tourism",
+                    ["Summarise"],
+                ),
+                ("Aid to Kenya for energy and infrastructure", ["230"], "aid", ["infrastructure"]),
+            )
+        ),
         # Who gives, and a party with a sector's name, are no list of sectors.
         ("Aid from WTO and WFP to Kenya", _part("aid"), "aid", [], []),
         (
@@ -697,6 +729,23 @@ def test_a_lone_part_reads_the_sectors_the_query_writes(
                 ("energy consumption", "electricity consumption"),
                 ("remittances", "personal transfers received"),
             )
+        ),
+        # A sector that several parts could take is of none.
+        (
+            "Aid to Kenya for rural health, education and energy",
+            [_part("aid for health", qualifiers=["rural"]), _part("aid for education")],
+            [
+                ("aid for health", [], ["rural"], ("energy",)),
+                ("aid for education", [], [], ("energy",)),
+            ],
+        ),
+        (
+            "Aid to Kenya for primary and secondary education and energy",
+            [_part("aid for primary and secondary education"), _part("aid for energy")],
+            [
+                ("aid for primary and secondary education", [], [], ()),
+                ("aid for energy", [], [], ()),
+            ],
         ),
         # Each place keeps its own sector.
         (

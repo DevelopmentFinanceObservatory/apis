@@ -143,7 +143,7 @@ _LIST_WORDS = frozenset(
 # group is the word that says another item follows, which a comma alone does not.
 _SECTOR_JOINS = re.compile(
     r"(?=\s*[,;/&]|\s+(?:and|or|plus|as\s+well)\b)"
-    r"\s*[,;/]?\s*((?:and|or|plus|as\s+well\s+as)\s+|&\s*)?(?:(?:for|the)\s+)*",
+    r"\s*[,;/]?\s*((?:and|or|plus|as\s+well\s+as)\s+|&\s*)?(?:(?:for|the|both|also)\s+)*",
     re.IGNORECASE,
 )
 
@@ -232,8 +232,11 @@ def _with_listed(
         # One sector beside a code that the question writes is of a list with it: "health and 110".
         coded = any(map(held.writes, parts[0].purpose_codes))
         listed = [items for items in lists if coded or len(items) > 1]
-        part, left = _with_items(parts[0], listed, held)
-        return [part], [left]
+        part = _with_items(parts[0], listed, held)
+        if listed:
+            alone = held.lacking([*chain(*(run for run in lists if run not in listed))], [part])
+            part = _with_qualifiers(part, [*map(held.asked, alone)])
+        return [part], missing
     measures = [_measure_sectors(part.variable_text) for part in parts]
     names = widest(held.written, lambda name: True)
     fits = _lists_of_parts(held, lists, measures, names)
@@ -265,6 +268,14 @@ def _with_listed(
         sure = not compares and not any(
             i in other for i in aid for other in fits if other is not listed
         )
+        # And of parts that are not counted together, each has the same sectors, or one alone is
+        # asked for the item: "rural health, education and energy".
+        groups = _counted_together(read, spans)
+        asks = [
+            {name for i in group for name in _measure_sectors(read[i].variable_text).items}
+            for group in groups
+        ]
+        sure = sure and all(own == asks[0] for own in asks)
         left = [item for item in lacks if not held.narrowed(item, items, lacks)]
         named, unnamed = [], []
         for item in left:
@@ -272,10 +283,10 @@ def _with_listed(
             after = held.after_said(item)
             if _names_sector(asked) and not others:
                 named.append(asked)
-                unnamed += after
+                unnamed += [*held.before_said(item), *after]
             elif not others or _names_sector(text):
                 unnamed.append(text)
-        for group in _counted_together(read, spans) if named else ():
+        for group in groups if named else ():
             last = group[-1]
             measure = _with_sectors(read[last].variable_text, spans[last][1], named)
             if sure and len(measure) <= PARSED_MAX_VARIABLE_TEXT_CHARS:
@@ -349,11 +360,9 @@ def _elsewhere(
     return outside - {tuple(words.folded[slice(*item)]) for item in items}
 
 
-def _with_items(
-    part: ParsedPart, lists: Sequence[Sequence[Run]], words: _PartWords
-) -> tuple[ParsedPart, list[str]]:
+def _with_items(part: ParsedPart, lists: Sequence[Sequence[Run]], words: _PartWords) -> ParsedPart:
     """The only `part`, "aid" with no sector, asking for the items of `lists` in place of the codes
-    that a reader gave for their names, and the items that name no sector. A code that the question
+    that a reader gave for their names, with those that name no sector as its qualifiers. A code that the question
     writes as a number, or names outside `lists`, stays. So do all of them where they are those of
     every sector's name in `lists`: `with_sector_words` says what stands beside a name."""
     items = [*chain(*lists)]
@@ -371,14 +380,22 @@ def _with_items(
     left = words.lacking(items, [part])
     unnamed = [words.text(*item) for item in left if not _names_sector(words.asked(item))]
     if all(words.posted(item, part) for item in items):
-        return part, unnamed
+        return _with_qualifiers(part, unnamed)
     asked = [item for item in words.lacking(items, [own]) if _names_sector(words.asked(item))]
     measure = f"{part.variable_text} for {' and '.join(map(words.asked, asked))}"
     if not asked or len(measure) > PARSED_MAX_VARIABLE_TEXT_CHARS:
-        return part, []
+        return part
     own = own.model_copy(update={"variable_text": measure})
-    beside = chain(*((*words.before_said(item), *words.after_said(item)) for item in asked))
-    return _with_qualifiers(own, [*beside]), unnamed
+    beside = chain(
+        *((*words.before_said(item, whose=True), *words.after_said(item)) for item in asked)
+    )
+    return _with_qualifiers(own, [*beside, *unnamed])
+
+
+def _without_joins(text: str) -> list[str]:
+    """The folded words of `text` but those that join a list: a measure can write "primary and
+    secondary education" for "primary, secondary education"."""
+    return [word for word in folded_words(text) if word not in {"and", "or"}]
 
 
 def _names_sector(text: str) -> bool:
@@ -1194,9 +1211,14 @@ class _PartWords:
                 rest = [re.sub(re.escape(text), ";", field, flags=re.IGNORECASE) for field in rest]
         read = posted.union(*(question_words(field).codes for field in rest))
 
+        joined = [_without_joins(field) for field in fields]
+
         def lacks(start: int, end: int) -> bool:
             names = self._names_in((start, end))
             if not names:
+                shared = _without_joins(self.text(start, self._shared_end(end)))
+                if len(shared) > end - start and any(run_starts(f, shared) for f in joined):
+                    return False
                 own = question_words(self.asked((start, end))).codes
                 return read.isdisjoint(own) if own else any(self.unread[start:end])
             return any(read.isdisjoint(name.codes) for name in names)
@@ -1213,13 +1235,14 @@ class _PartWords:
 
     def _said(self, item: Run) -> Run:
         """The words of `item` that ask for its sector, "rural energy": none after its last name,
-        nor those before its first that a reader has as a qualifier or that may say whose aid is
-        asked (`_of_the_aid`)."""
+        nor those before its first that a reader has as a qualifier, that may say whose aid is
+        asked (`_of_the_aid`), or that open the question: "summarise energy and tourism aid"."""
         start, end = item
         if not (names := self._names_in(item)):
             return item
+        opens = self._leads_aid(item) and PLAIN_WORDS.issuperset(self.folded[:start])
         while start < names[0].start and (
-            self.folded[start] in self.qualified or self._of_the_aid(start, item)
+            opens or self.folded[start] in self.qualified or self._of_the_aid(start, item)
         ):
             start += 1
         return start, names[-1].end if name_words(self.text(*item)).isdisjoint(
@@ -1231,15 +1254,23 @@ class _PartWords:
         the next ones: "primary education" for "primary" of "primary, secondary and higher
         education"."""
         text, at = self.text(*self._said(item)), item[1]
-        after = next((name for name in sorted(self.written) if name.start >= at), None)
-        if _names_sector(text) or after is None or after.start > at + _SHARED_REACH:
+        if _names_sector(text):
             return text
-        if self.folded[at] not in {"and", "or"} and self.words.between(at).isdisjoint(",/&"):
-            return text
-        for start in range(at, after.end):
-            if _is_sector(whole := f"{text} {self.text(start, after.end)}"):
+        end = self._shared_end(at)
+        for start in range(at, end):
+            if _is_sector(whole := f"{text} {self.text(start, end)}"):
                 return whole
         return text
+
+    def _shared_end(self, at: int) -> int:
+        """The end of the first sector's name after `at`, where an item ends, that the item may
+        share its last words with: one in reach across "and", "or" or a sign of a list. `at`
+        itself where none is."""
+        after = next((name for name in sorted(self.written) if name.start >= at), None)
+        if after is None or after.start > at + _SHARED_REACH:
+            return at
+        joined = self.folded[at] in {"and", "or"} or not self.words.between(at).isdisjoint(",/&")
+        return after.end if joined else at
 
     def posted(self, item: Run, part: ParsedPart) -> bool:
         """Whether `part` has the code of each sector that `item` names whole. An item without one
@@ -1253,11 +1284,14 @@ class _PartWords:
             and all(not name.codes.isdisjoint(part.purpose_codes) for name in names)
         )
 
-    def before_said(self, item: Run) -> list[str]:
+    def before_said(self, item: Run, *, whose: bool = False) -> list[str]:
         """The words of `item` before those that ask for its sector (`_said`) that no field has,
-        unless one may be a place."""
+        unless one may be a place. Those that may say whose aid is asked
+        (`_of_the_aid`) count where `whose`."""
         start, end = item[0], self._said(item)[0]
-        while start < end and not self.unread[start]:
+        while start < end and not (
+            self.unread[start] and (whose or not self._of_the_aid(start, item))
+        ):
             start += 1
         return [self.text(start, end)] if start < end and self.places_written else []
 
