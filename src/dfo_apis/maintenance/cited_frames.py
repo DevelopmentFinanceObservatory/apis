@@ -112,6 +112,10 @@ placed again or kept from `ai`'s copy, and the action is refused as `dataset_blo
 source does not correct the frame. `--accept-blocked` takes one such pair by name, once its values
 are compared with the withdrawn ones.
 
+A pair a live share slot serves that no v2 version can stand for (`live_unpinned`) is pinned on
+`/api` for the component of the slot's card, with the roots its recipe names, as the share's write
+pins the card's own frame (`presentation.frames.pins`). The action is `pinned`.
+
 A pair the run cannot keep ends in a failing class, so the gate fails the cutover on it.
 
 An action that raises anything else is logged with its traceback and reported as `error`, and
@@ -125,8 +129,8 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from contextlib import ExitStack, suppress
+from collections.abc import Callable, Collection, Generator, Iterable, Mapping, Sequence
+from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -225,10 +229,12 @@ from dfo_apis.stores.dataset_records.snapshot import (
     StoredArtifactLocation,
     working_tier_expired,
 )
+from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.platform.publication.jobs import emit
-from dfo_data_tools.platform.telemetry.job_output import failure_text
+from dfo_data_tools.platform.telemetry.job_output import failure_text, key_digest
 
 if TYPE_CHECKING:
+    from dfo_apis.presentation.reads.live import LiveFrames
     from dfo_apis.presentation.shares.slot_pass import SlotDeps
 
 logger = logging.getLogger(__name__)
@@ -243,6 +249,7 @@ class Action(StrEnum):
     KEPT = "kept"
     IMPORTED = "imported"
     PLACED_AGAIN = "placed_again"
+    PINNED = "pinned"
     PINNED_IN_APIS = "pinned_in_apis"
     DERIVED_FRAME = "derived_frame"
     DERIVED_RENDERING = "derived_rendering"
@@ -262,9 +269,11 @@ class Action(StrEnum):
     ERROR = "error"
 
 
-WRITES = frozenset({Action.BACKFILLED, Action.KEPT, Action.IMPORTED, Action.PLACED_AGAIN})
-"""The actions that write: a keep from `ai`'s copy, a keep of a stored version, an import, and
-a placement again."""
+WRITES = frozenset(
+    {Action.BACKFILLED, Action.KEPT, Action.IMPORTED, Action.PLACED_AGAIN, Action.PINNED}
+)
+"""The actions that write: a keep from `ai`'s copy, a keep of a stored version, an import, a
+placement again, and a pin on `/api`."""
 
 REFUSALS = frozenset(Action) - WRITES - {Action.NONE}
 """The actions that stopped before their write, with nothing or part of it written."""
@@ -398,6 +407,7 @@ def backfill_cited_frames(
     dry_run: bool = False,
     dispatch: Callable[[Job], object] | None = None,
     settle: Callable[[Holder], Job | None] | None = None,
+    pin_shown: Callable[[FramePair, str], object] | None = None,
     accepts: Mapping[FramePair, str] | None = None,
     accept_shortfalls: Collection[str] = (),
     accept_blocked: Mapping[FramePair, str] | None = None,
@@ -412,7 +422,8 @@ def backfill_cited_frames(
     object had gone (`keeping.Kept.file_jobs`), after the keep commits; with `None` the
     `recover` task dispatches them. `settle` settles the share slot a `share` holder names
     (`slot_pass.settle_slot`), so a slot's `hold` row is written only under the slot's lock, on
-    the version the slot serves then; a pass job it inserts goes to `dispatch`. `accepts` maps
+    the version the slot serves then; a pass job it inserts goes to `dispatch`. `pin_shown` pins a
+    `live_unpinned` pair for a component, and `None` leaves it failing. `accepts` maps
     each pair the operator accepts to its reason, and `accept_shortfalls` names the classes
     the operator accepts (`run_outcome.shortfall_codes`). The run records the baselines it
     could not establish over the final classes (`cited_gate.baseline_refusals`). `accept_blocked`
@@ -458,6 +469,14 @@ def backfill_cited_frames(
                     "its version is kept and lost an object, which the backfill does not "
                     "restore; the gate fails it by name"
                 )
+            elif judged.gate_class is GateClass.LIVE_UNPINNED:
+                if pin_shown is not None:
+                    components = sorted(named.shown_by)
+                    if not dry_run:
+                        for component_id in components:
+                            pin_shown(pair, component_id)
+                    listed = ", ".join(key_digest("component", each) for each in components)
+                    action, detail = Action.PINNED, f"pinned for component digest {listed}"
             elif judged.gate_class in RECOVERABLE:
                 action, detail, placed = keep_stored(pair, named)
                 backfill.holds_placed += placed
@@ -643,6 +662,31 @@ def settle_share_holder(holder: Holder, *, slots: SlotDeps) -> Job | None:
     if named is None:
         raise ValueError(f"{holder_label(holder)} names no share slot")
     return settle_slot(*named, slots)
+
+
+@contextmanager
+def shown_pins() -> Generator[Callable[[FramePair, str], object]]:
+    """The backfill's `pin_shown`, over a frame store that is built at the first pin and spends no
+    limit, since an operator runs it."""
+    from dfo_apis.presentation.config import PresentationSettings
+    from dfo_apis.presentation.reads.live import build_live_frame_store
+
+    live: LiveFrames | None = None
+
+    def pin(pair: FramePair, component_id: str) -> object:
+        nonlocal live
+        if live is None:
+            live = build_live_frame_store(settings=PresentationSettings.from_env(), allowances=None)
+        return live.unmetered_frame_store.pin(
+            frame_ref=FrameRef(spec_id=pair[0], content_version=pair[1]), component_id=component_id
+        )
+
+    try:
+        yield pin
+    finally:
+        if live is not None:
+            live.graph.close()
+            close_shared_pool()
 
 
 def _held_by(store: DatasetStore, holder: Holder) -> set[str]:
@@ -1037,6 +1081,7 @@ def backfill_cited_frames_command(
             LiveShareStore(store=presentation_rows),
         )
         settle = partial(settle_share_holder, slots=slots)
+        pin_shown = stores.enter_context(shown_pins())
         try:
             backfill = backfill_cited_frames(
                 store,
@@ -1056,6 +1101,7 @@ def backfill_cited_frames_command(
                     job, job_store=jobs, task_client=task_client
                 ),
                 settle=settle,
+                pin_shown=pin_shown,
                 accepts=accepted,
                 accept_shortfalls=shortfalls,
                 accept_blocked=blocked_accepts(accept_blocked),
@@ -1130,4 +1176,5 @@ __all__ = [
     "backfill_cited_frames_command",
     "report_backfill",
     "settle_share_holder",
+    "shown_pins",
 ]

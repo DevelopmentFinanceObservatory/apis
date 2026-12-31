@@ -50,6 +50,11 @@ A pair the backfill can keep fails the gate as one of `RECOVERABLE`:
 - `kept_unheld`: its version is kept and servable as for `kept`, and a holder its citers need
   has no live `hold` row on it.
 
+It also repairs `live_unpinned`: a live share slot serves the pair, no v2 version can stand for it
+(a calculation, a rendering derived from a base version, an unmapped dataset), and its frame is in
+the working bucket alone. The slot falls back to the figures its card was made with once
+`WORKING_TIER_RETENTION` has passed and no `/api` check stores the frame again.
+
 A pair is excluded, by rule, as:
 
 - `derived_frame`: an `ops_` (or any non-`spec_`) subject, or a v1 rendering derived from a
@@ -68,7 +73,8 @@ A pair is excluded, by rule, as:
   figures it saved. No frame exists when no canonical or frame1 rendering of its v1 record has a
   servable location (pinned, or working inside `WORKING_TIER_RETENTION`), and `ai`'s frame
   bucket has no frame of it (`ai_frame_object_name`). A pinned CSV of an export is no frame. A
-  promised pair with no version and no frame fails as `unresolved`.
+  promised pair with no version and no frame fails as `unresolved`, except one that only v1
+  could keep (`live_unpinned`): its slot shows its card's own frame already.
 
 Every other pair fails: `objects_missing` (a kept version lacks an object its `files` record,
 or an unkept one an object a read needs, a tombstone reading as gone; the backfill does not
@@ -120,6 +126,7 @@ from pydantic import ValidationError
 from dfo_apis.datasets.render.renditions import (
     is_canonical_frame_rendering,
     is_frame1_rendering,
+    servable_frame_location,
 )
 from dfo_apis.datasets.serving.builds.keeping import Holder
 from dfo_apis.datasets.serving.builds.share_holds import slot_digest
@@ -159,8 +166,12 @@ from dfo_apis.stores.database.v2_versions import FileFormat
 from dfo_apis.stores.dataset_records.snapshot import (
     NO_FACTS,
     LiveSnapshotReader,
+    SnapshotInputsUnknown,
+    SnapshotNotFound,
     SnapshotReader,
+    SnapshotRevoked,
     StoredArtifactLocation,
+    read_servable_version,
     working_tier_expired,
 )
 from dfo_data_tools.platform.publication.jobs import emit
@@ -197,6 +208,7 @@ class GateClass(StrEnum):
     IMPORTED = "imported"
     V2_VERSION = "v2_version"
     KEPT_UNHELD = "kept_unheld"
+    LIVE_UNPINNED = "live_unpinned"
     DERIVED_FRAME = "derived_frame"
     REVOKED = "revoked"
     DATASET_UNMAPPED = "dataset_unmapped"
@@ -248,16 +260,19 @@ type AcceptEntry = tuple[str, str, str]
 class CitingReference(NamedTuple):
     """A live reference: the pair it draws and the holder of its own `hold` row, the card's
     `component` holder for a card head and the slot's holder (`share_holds.slot_holder`) for a
-    live share slot. `None` names no holder."""
+    live share slot. `None` names no holder. `shown_by` is the component of the card in a live
+    share slot that serves the pair and has no holder of its own."""
 
     pair: FramePair
     holder: Holder | None = None
+    shown_by: str | None = None
 
 
 @dataclass
 class Sources:
     """Which sources name a pair: a pin with a live holder, a pin with none, the live
-    references, the roles the export gives it, and the live holders of its pins."""
+    references, the roles the export gives it, the live holders of its pins, and the components
+    of the live share slots that serve it (`CitingReference.shown_by`)."""
 
     held_pin: bool = False
     orphan_pin: bool = False
@@ -265,6 +280,7 @@ class Sources:
     roles: frozenset[Role] = frozenset()
     pin_holders: frozenset[Holder] = frozenset()
     reference_holders: tuple[Holder | None, ...] = ()
+    shown_by: frozenset[str] = frozenset()
 
     @property
     def live(self) -> bool:
@@ -554,6 +570,8 @@ def cited_sources(
         named = sources.setdefault(cited.pair, Sources())
         named.referenced = True
         named.reference_holders = (*named.reference_holders, cited.holder)
+        if cited.shown_by is not None:
+            named.shown_by = named.shown_by | {cited.shown_by}
     for pair in exported:
         named = sources.setdefault(pair.pair, Sources())
         named.roles = named.roles | pair.roles
@@ -666,6 +684,8 @@ def _judge(
         _Classed: The class, found before the last step.
     """
     if not spec_id.startswith("spec_"):
+        if named.shown_by and (shown := _shown(spec_id, old_id, snapshots=snapshots)):
+            return *shown, False
         return GateClass.DERIVED_FRAME, f"{spec_id} is not a dataset spec_ id", False
     if snapshots.read_revocation(spec_id, old_id) is not None:
         return GateClass.REVOKED, "the v1 version is revoked", False
@@ -779,6 +799,8 @@ def _judge_read(
     try:
         basis = record_basis(store, subject_id=spec_id, content_version=old_id, snapshots=snapshots)
     except PinSkipped as skip:
+        if named.shown_by and (shown := _shown(spec_id, old_id, snapshots=snapshots)):
+            return shown
         if skip.outcome is pin_migration.Outcome.DATASET_UNMAPPED and not named.promised:
             locations = snapshots.read_artifact_locations(spec_id, old_id)
             if _aged_out(spec_id, old_id, locations, ai_frames=ai_frames, now=now):
@@ -801,6 +823,26 @@ def _judge_read(
         GateClass.PINNED_IN_APIS,
         f"gs://{pinned.bucket}/{location.object_name} has its frame and it has no map row",
     )
+
+
+def _shown(spec_id: str, old_id: str, *, snapshots: SnapshotReader) -> tuple[GateClass, str] | None:
+    """The class of a pair that a live share slot serves and no v2 version can stand for, or
+    `None` when its frame is pinned, or v1 cannot name the version or its inputs."""
+    now = datetime.now(UTC)
+    try:
+        found = read_servable_version(
+            snapshots, subject_id=spec_id, content_version=old_id, now=now
+        )
+    except (SnapshotNotFound, SnapshotInputsUnknown):
+        return None
+    except SnapshotRevoked as exc:
+        return GateClass.REVOKED, str(exc)
+    frame = servable_frame_location(found.servable, now=now)
+    if frame is None:
+        return GateClass.AGED_OUT, "its frame has expired, and the live share shows its card's own"
+    if frame.tier == Tier.pinned.value:
+        return None
+    return GateClass.LIVE_UNPINNED, "a live share shows it, and only the working bucket has it"
 
 
 def _aged_out(

@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 import os
 from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pyarrow.parquet as pq
 import pytest
@@ -27,6 +29,8 @@ from dfo_apis.maintenance import cited_frames, cited_gate
 from dfo_apis.maintenance.cited_frames import Action, CitedFrameBackfill, backfill_cited_frames
 from dfo_apis.maintenance.cited_gate import CitingReference
 from dfo_apis.maintenance.conversation_export import ConversationExport, ExportedPair, Role
+from dfo_apis.presentation.config import PresentationSettings
+from dfo_apis.presentation.reads import live as presentation_live
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import pinned_map
 from dfo_apis.stores.database import v2_versions as v2
@@ -50,6 +54,7 @@ from tests.apis.maintenance.test_pin_migration_live import (
     _migrate,
     _other_dataset,
     _pin,
+    _record_v1,
     _state,
     kept_name,
 )
@@ -113,6 +118,7 @@ def _backfill(
     dry_run: bool = False,
     dispatch: Callable[[Job], object] | None = None,
     settle: Callable[[Holder], Job | None] | None = None,
+    pin_shown: Callable[[tuple[str, str], str], object] | None = None,
     accepts: Mapping[tuple[str, str], str] | None = None,
     accept_blocked: Mapping[tuple[str, str], str] | None = None,
 ) -> CitedFrameBackfill:
@@ -130,6 +136,7 @@ def _backfill(
         dry_run=dry_run,
         dispatch=dispatch,
         settle=settle,
+        pin_shown=pin_shown,
         accepts=accepts,
         accept_blocked=accept_blocked,
     )
@@ -237,6 +244,94 @@ def test_a_rerun_and_a_dry_run_write_nothing(store, tmp_path: Path):
     assert rerun.holds_placed == 0
     assert _done(_backfill(store, rig, ai, dry_run=True)) == [("none", "kept")]
     assert (_state(), _files(rig.files.pinned.root)) == kept
+
+
+_IN_WORKING = (
+    "UPDATE datasets.artifact_location SET tier = 'working', bucket = 'working', stored_at = "
+)
+
+
+def _shown_calculation(store, rig: _Rig) -> tuple[str, str]:
+    """A v1 calculation on the rig's first build, with its frame in the working bucket alone."""
+    analysis, root = (
+        ("ops_" + "5" * 32, "ocv_" + "5" * 32),
+        _pin(store, rig, target=_other_dataset(rig), principals=()),
+    )
+    with store.transaction() as tx:
+        built = v2.get_version(tx, rig.post().json()["id"])
+    assert built is not None
+    _record_v1(store, rig, built, subject_id=analysis[0], content_version=analysis[1])
+    _sql(
+        "INSERT INTO datasets.frame_recipe (subject_id, content_version, normal_form_hash, "
+        "replay_key, recipe, recorded_at) VALUES (%s, %s, 'form', 'replay', %s, now())",
+        *analysis,
+        json.dumps({"roots": [{"dataset": {"spec_id": _OLD, "content_version": root[0]}}]}),
+    )
+    _sql(f"{_IN_WORKING} now()")
+    return analysis
+
+
+def _shown_unmapped(store, rig: _Rig) -> tuple[str, str]:
+    old, _ = _pin(store, rig, target=_other_dataset(rig), principals=())
+    _sql("DELETE FROM datasets.id_map WHERE old_id = %s", _OLD)
+    _sql(f"{_IN_WORKING} now()")
+    return _OLD, old
+
+
+@pytest.mark.parametrize(
+    ("record", "after"),
+    [(_shown_calculation, "derived_frame"), (_shown_unmapped, "dataset_unmapped")],
+    ids=["calculation", "unmapped"],
+)
+def test_a_frame_only_a_live_share_shows_is_pinned_for_its_card(
+    store, tmp_path: Path, record, after
+):
+    rig = _rig(store, tmp_path)
+    shown = record(store, rig)
+    pins: list[tuple[tuple[str, str], str]] = []
+
+    def pin(pair, component_id):
+        pins.append((pair, component_id))
+        _sql("UPDATE datasets.artifact_location SET tier = 'pinned', bucket = 'pinned'")
+
+    def run(**options):
+        references = [CitingReference(shown, shown_by=c) for c in ("cmp_b", "cmp_a")]
+        return _done(_backfill(store, rig, _empty_ai(tmp_path), inventory=references, **options))
+
+    assert run() == [("none", "live_unpinned")]
+    assert run(pin_shown=pin, dry_run=True) == [("pinned", "live_unpinned")]
+    assert pins == []
+    assert run(pin_shown=pin) == [("pinned", after)]
+    assert pins == [(shown, "cmp_a"), (shown, "cmp_b")]
+    assert run(pin_shown=pin) == [("none", after)]
+    assert len(pins) == 2
+
+    _sql(f"{_IN_WORKING} now() - interval '31 days'")
+    assert run(pin_shown=pin) == [("none", "aged_out")]
+    assert len(pins) == 2
+
+
+def test_the_command_opens_presentations_frame_store_at_its_first_pin_and_closes_it(monkeypatch):
+    calls: list[object] = []
+    live = SimpleNamespace(
+        unmetered_frame_store=SimpleNamespace(
+            pin=lambda **named: calls.append((named["frame_ref"].spec_id, named["component_id"]))
+        ),
+        graph=SimpleNamespace(close=lambda: calls.append("closed")),
+    )
+    monkeypatch.setattr(PresentationSettings, "from_env", lambda: None)
+    monkeypatch.setattr(
+        presentation_live, "build_live_frame_store", lambda **_: calls.append("built") or live
+    )
+    monkeypatch.setattr(cited_frames, "close_shared_pool", lambda: calls.append("returned"))
+
+    with cited_frames.shown_pins():
+        pass
+    assert calls == []
+    with cited_frames.shown_pins() as pin:
+        pin(("ops_a", "ocv_a"), "cmp_a")
+        pin(("ops_b", "ocv_b"), "cmp_b")
+    assert calls == ["built", ("ops_a", "cmp_a"), ("ops_b", "cmp_b"), "closed", "returned"]
 
 
 def test_a_pin_migrate_pins_kept_is_already_kept_with_no_ai_object_read(store, tmp_path: Path):
