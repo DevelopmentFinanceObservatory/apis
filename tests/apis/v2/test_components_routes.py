@@ -20,10 +20,19 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from dfo_apis.datasets.admission.principals import Grant, Principals
+from dfo_apis.presentation.store.v2_component_reads import (
+    ComponentRevision,
+    RevisionEntry,
+    StoredComponent,
+)
 from dfo_apis.stores.database.store import REQUEST_DEADLINE, RequestDeadline
+from dfo_apis.stores.database.v2_versions import AnsweredVersion
+from dfo_apis.v2 import component_page
 from dfo_apis.v2.callers import address_caller, v2_caller
 from dfo_apis.v2.component_access import STATE_HEX
 from dfo_apis.v2.component_edits import request_key
+from dfo_apis.v2.component_page import ComponentRead
+from dfo_apis.v2.component_render import Drawn
 from dfo_apis.v2.components import (
     DRAWING_PATH,
     LEGACY_PATH,
@@ -1462,3 +1471,46 @@ def test_a_refused_page_leads_with_a_fault_that_a_repeat_does_not_clear(codes, l
 
     assert (refusal.code, refusal.pointer) == (codes[lead], f"/items/{lead}")
     assert [item["code"] for item in refusal.params["items"]] == [*codes]
+
+
+@pytest.mark.parametrize("own", [True, False], ids=["own-dataset", "another-dataset"])
+def test_a_set_aside_source_is_linked_at_a_version_of_its_own_dataset(monkeypatch, own):
+    """A card mapped from v1 can draw a version of another dataset, which its source's dataset does
+    not serve, so its link names the version that the revision records."""
+    source, recorded, drawn = "spec_" + "d" * 32, "cv_" + "a" * 32, "cv_" + "b" * 32
+    selected = ComponentRevision(
+        **(Store().heads[NOTE] | {"kind": "source", "drawn_on": drawn, "drawn_since": NOW}),
+        revision=2,
+        editing_state={"source": {"dataset": source}},
+        drawn_version=recorded,
+    )
+    entry = RevisionEntry(revision=2, created_at=NOW, drawn_version=recorded, published=True)
+    version = AnsweredVersion(
+        version_id=drawn,
+        dataset_id=source if own else "spec_" + "e" * 32,
+        built_at=NOW,
+        read_at=NOW,
+        release=None,
+        release_read_at=NOW,
+        facts=facts_of(series=[], series_total=0),
+        files={},
+        set_aside=own,
+    )
+    monkeypatch.setattr(
+        component_page, "read_drawings", lambda *_, **__: ([Drawn(version)], None, {})
+    )
+    monkeypatch.setattr(component_page, "set_aside_datasets", lambda _store, ids: {source} & ids)
+
+    drawing = component_page.draw_component(
+        ComponentRead(StoredComponent(selected, [entry], [], live=False)),
+        runtime=SimpleNamespace(store=None),  # ty: ignore[invalid-argument-type]
+        legacy_frames=lambda: None,
+    )
+    body = component_page.response_body(
+        drawing.body, set_aside=drawing.set_aside, elsewhere=drawing.elsewhere
+    )
+
+    assert body["source"]["dataset"] == {
+        "id": source,
+        "href": f"/v2/datasets/{source}/versions/{drawn if own else recorded}",
+    }

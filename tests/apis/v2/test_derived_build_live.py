@@ -1649,7 +1649,14 @@ def test_a_worker_builds_and_bundles_version_2_datasets(rig):
         if "-d" in options:
             name, _, value = options[options.index("-H") + 1].partition(": ")
             body = options[options.index("-d") + 1]
-            answers.append(rig.client.post(path, content=body, headers={name: value}))
+            answers.append(
+                rig.client.post(
+                    path,
+                    content=body,
+                    headers={name: value},
+                    follow_redirects="-L" in options,
+                )
+            )
         else:
             answers.append(rig.client.get(path, follow_redirects="-L" in options))
     assert [answer.status_code // 100 for answer in answers] == [2, 2, 2]

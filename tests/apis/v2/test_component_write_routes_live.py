@@ -5409,3 +5409,49 @@ def test_a_chart_draws_a_dataset_that_was_not_carried_over_only_at_a_stored_vers
         removed = client.delete(f"{_PATH}/{live}", headers=removal)
         assert removed.status_code == 200, removed.text
         assert removed.json()["source"]["dataset"] == stored
+
+
+@pytest.mark.parametrize("operation", ["create", "edit"])
+def test_a_retried_write_links_a_dataset_that_was_not_carried_over_at_its_version(
+    store, presentation, tmp_path, monkeypatch, operation
+):
+    """A retry can commit what the first request left pending. One of a stored write answers as
+    stored where the datasets store does not say that the dataset was set aside."""
+    from dfo_apis.datasets.serving.builds import component_retention
+    from dfo_apis.stores.database.errors import PoolTimeoutError
+    from dfo_apis.v2 import component_writes
+
+    owner = install_signer(tmp_path, monkeypatch)()
+    keyed = owner | {"Idempotency-Key": "a" * 16}
+    client, rig = _writer_client(store, presentation, tmp_path)
+    version = rig.post().json()["id"]
+    table = {"kind": "table", "source": {"dataset": rig.dataset, "version": version}}
+    created = client.post(_PATH, json=table, headers=owner)
+    with store.transaction() as tx:
+        assert v2_versions.put_held_id(tx, rig.dataset, v2_versions.HeldId("no_family", "0" * 64))
+
+    def send():
+        if operation == "create":
+            return client.post(_PATH, json=table | {"title": "Aid"}, headers=keyed)
+        path, etag = created.headers["location"], created.headers["etag"]
+        return _patch(client, path, {"title": "Aid"}, owner, etag=etag)
+
+    def fails(*_args, **_kwargs):
+        raise PoolTimeoutError("no connection")
+
+    with monkeypatch.context() as pending:
+        pending.setattr(component_retention, "reserve", fails)
+        assert send().status_code == 503
+    committed = send()
+    with monkeypatch.context() as unread:
+        unread.setattr(component_writes, "set_aside_datasets", fails)
+        replayed = send()
+
+    assert (committed.status_code, replayed.status_code) == (
+        201 if operation == "create" else 200,
+        200,
+    )
+    dataset = f"/v2/datasets/{rig.dataset}"
+    assert committed.json()["source"]["dataset"]["href"] == f"{dataset}/versions/{version}"
+    assert replayed.json()["source"]["dataset"]["href"] == dataset
+    assert replayed.headers["etag"] == committed.headers["etag"]

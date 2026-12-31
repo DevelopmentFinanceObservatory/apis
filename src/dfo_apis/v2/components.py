@@ -466,7 +466,9 @@ def _get(
             image += f"&revision={selected.revision}"
         body.setdefault("links", {})["image"] = image
     if presentation_view:
-        shown = response_body(body, chart=True, set_aside=drawing.set_aside)
+        shown = response_body(
+            body, chart=True, set_aside=drawing.set_aside, elsewhere=drawing.elsewhere
+        )
         raw = _component_json(shown)
         if raw is None:
             raise limited("The component projection must fit in 2 MiB.")
@@ -516,7 +518,7 @@ def _get(
             media_type = "image/png"
             fits = len(raw_body) <= ROW_ENVELOPE_BYTES
         case _:
-            shown = response_body(body, set_aside=drawing.set_aside)
+            shown = response_body(body, set_aside=drawing.set_aside, elsewhere=drawing.elsewhere)
             raw_body, media_type = _component_json(shown), "application/json"
             fits = raw_body is not None
     if raw_body is None or not fits:

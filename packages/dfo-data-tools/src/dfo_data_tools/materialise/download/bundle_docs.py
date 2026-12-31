@@ -134,8 +134,9 @@ def _query_url(base: str, options: Mapping[str, object]) -> str:
 
 
 def _post(url: str, body: Mapping[str, object]) -> str:
-    """The curl command that sends `body` to `url` as JSON."""
-    return f"curl -H 'Content-Type: application/json' -d '{json.dumps(dict(body))}' \"{url}\""
+    """The curl command that sends `body` to `url` as JSON, and again where a dataset that moved
+    answers `308`."""
+    return f"curl -L -H 'Content-Type: application/json' -d '{json.dumps(dict(body))}' \"{url}\""
 
 
 def composite_line(composite: CompositeNote) -> str:
