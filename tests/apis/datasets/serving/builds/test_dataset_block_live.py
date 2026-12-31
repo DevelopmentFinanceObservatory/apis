@@ -13,6 +13,7 @@ import time
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 from dfo_frame_grammar import mint_content_version
@@ -465,7 +466,9 @@ def test_no_build_is_queued_for_a_blocked_dataset(store, jobs, buckets, monkeypa
     dataset = register_definition(build_deps(store))
     _publish(store, jobs, buckets, dataset, _BASE)
     _sql("UPDATE datasets.v2_dataset SET stale_at = now()")
-    assert upkeep.stale_live_datasets(store, lambda tx: [dataset]) == [(dataset, "latest")]
+    assert upkeep.stale_live_datasets(store, lambda tx: [dataset], serving=None) == [
+        (dataset, "latest")
+    ]
     # So is one that a live card's calculation waits for, but not soon after the build failed.
     queued = FakeTaskClient()
     assert upkeep.build_calculations(store, {dataset}, task_client=queued) == (1, 0)
@@ -521,8 +524,69 @@ def test_no_build_is_queued_for_a_blocked_dataset(store, jobs, buckets, monkeypa
         assert upkeep.build_calculations(store, {dataset}, task_client=queued) == (0, 0)
     _take_down(store, buckets)
 
-    assert upkeep.stale_live_datasets(store, lambda tx: [dataset]) == []
+    assert upkeep.stale_live_datasets(store, lambda tx: [dataset], serving=None) == []
     assert upkeep.build_calculations(store, {dataset}, task_client=queued) == (0, 0)
+
+
+def test_a_live_dataset_is_built_the_day_a_release_moves_its_source_and_a_failure_is_retried(
+    store, jobs, buckets, monkeypatch
+):
+    """`refresh-live-components` judges by the served release, and `recover` queues the build
+    again an hour after it failed."""
+    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
+    dataset = register_definition(build_deps(store))
+    source = VersionSource(source="OECD_DAC2A", revision="r1", known_by="release")
+    _publish(store, jobs, buckets, dataset, _BASE, sources=(source,), activation=1)
+    _sql("INSERT INTO datasets.component_hold (component_id) VALUES ('comp_live')")
+    _sql(
+        "INSERT INTO datasets.component_live_subscription (component_id, dataset_id) "
+        "VALUES ('comp_live', %s)",
+        dataset,
+    )
+    queued = FakeTaskClient()
+    monkeypatch.setattr(queued, "close", lambda: None, raising=False)
+    monkeypatch.setattr(upkeep, "TaskClientSettings", MagicMock())
+    monkeypatch.setattr(upkeep, "build_live_task_client", lambda **_: queued)
+    monkeypatch.setattr(upkeep, "shared_pool", lambda: store.connections)
+    monkeypatch.setattr(upkeep, "close_shared_pool", lambda: None)
+    served = "r1"
+    monkeypatch.setattr(upkeep, "get_release_service", MagicMock())
+    monkeypatch.setattr(
+        ServingRelease,
+        "of",
+        classmethod(lambda cls, release: cls(activation=2, revision=lambda source: served)),
+    )
+
+    assert upkeep.refresh_live_components_command() == 0
+    assert queued.enqueued == []
+    served = "r2"
+    assert upkeep.refresh_live_components_command() == 0
+    assert len(queued.enqueued) == 1
+
+    def retried(problem, minutes: int) -> int:
+        _sql(
+            "UPDATE datasets.operation SET state = 'failed', problem = %s, "
+            f"updated_at = now() - interval '{minutes} minutes' WHERE state = 'pending'",
+            json.dumps(problem),
+        )
+        builds, failed = upkeep.retry_live_builds(store, task_client=queued)
+        assert failed == 0
+        return builds
+
+    upstream = {"code": "upstream_unavailable", "action": "retry"}
+    assert upkeep.retry_live_builds(store, task_client=queued) == (0, 0)
+    assert retried(upstream, minutes=30) == 0
+    _sql("UPDATE datasets.operation SET updated_at = now() - interval '61 minutes'")
+    assert upkeep.retry_live_builds(store, task_client=queued) == (1, 0)
+    assert retried({"code": "binding_invalid", "action": "fix"}, minutes=600) == 0
+    _sql(
+        "UPDATE datasets.operation SET problem = %s, updated_at = now() - interval '10 hours'",
+        json.dumps(upstream),
+    )
+    assert upkeep.retry_live_builds(store, task_client=queued) == (1, 0)
+    assert retried(upstream, minutes=600) == 1
+    _sql("DELETE FROM datasets.component_live_subscription")
+    assert retried(upstream, minutes=6000) == 0
 
 
 # v1 versions, whose ids are digests of their rows alone.

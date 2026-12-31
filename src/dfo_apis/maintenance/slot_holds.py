@@ -53,7 +53,6 @@ from dfo_apis.datasets.serving.builds.keeping import Holder, KeepingDeps
 from dfo_apis.datasets.serving.builds.share_holds import (
     answer_holder,
     answer_holds,
-    held_datasets,
     holder_holds,
     holder_slot,
     live_slot_pass_enabled,
@@ -61,6 +60,7 @@ from dfo_apis.datasets.serving.builds.share_holds import (
     share_holders,
     slot_holder,
 )
+from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.operations.dispatch import dispatch_job_if_due
 from dfo_apis.datasets.serving.operations.jobs import Job, LiveJobStore
 from dfo_apis.datasets.serving.operations.task_client import (
@@ -71,7 +71,9 @@ from dfo_apis.datasets.serving.operations.task_client import (
 from dfo_apis.maintenance.upkeep import (
     enqueue_live_refresh,
     enqueue_pinned_checks,
+    live_datasets,
     run_over_artifacts,
+    served_release,
     stale_live_datasets,
 )
 from dfo_apis.presentation.config import PresentationSettings
@@ -84,7 +86,7 @@ from dfo_apis.stores.artifacts.named import NamedCopies
 from dfo_apis.stores.artifacts.store import ArtifactStore, LiveArtifactStore, Tier
 from dfo_apis.stores.database import component_live
 from dfo_apis.stores.database.provider import close_shared_pool as close_dataset_pool
-from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
+from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.platform.publication.jobs import emit
 from dfo_data_tools.platform.telemetry.job_output import failure_text, key_digest
@@ -237,13 +239,14 @@ def run_reconcile_slot_holds(
     task_client: TaskClient,
     presentation: DatasetStore,
     pins: Callable[[], ComponentPins] | None,
+    serving: ServingRelease | None = None,
     job_store: LiveJobStore | None = None,
 ) -> Reconciled:
     """Settle every slot, then build the stale datasets live shares keep, by the steps of the
     module docstring. `copies` copies a kept version to the pinned bucket, `presentation`
     is Presentation's database, and `pins` returns the frame store that pins a slot's frame for
     its card's component while the setting is off, called only for a slot that has a version
-    to pin. `None` is for a run with the setting on.
+    to pin. `None` is for a run with the setting on. `serving` is the release the services serve.
 
     Raises:
         ValueError: the setting is off and `pins` is `None`.
@@ -287,17 +290,10 @@ def run_reconcile_slot_holds(
             passes.add(inserted.id)
             dispatch(inserted)
 
-    subscribe = component_live.scheduling_enabled()
-
-    def discover(tx: Transaction) -> set[str]:
-        legacy = held_datasets(tx) if slot_pass else []
-        subscriptions = component_live.datasets(tx) if subscribe else []
-        return {*legacy, *subscriptions}
-
     builds = 0
-    if slot_pass or subscribe:
+    if slot_pass or component_live.scheduling_enabled():
         builds, build_failures = enqueue_live_refresh(
-            stale_live_datasets(store, discover),
+            stale_live_datasets(store, live_datasets, serving=serving),
             jobs=jobs,
             task_client=task_client,
             refusal_event="datasets_slot_build_refused",
@@ -354,6 +350,7 @@ def reconcile_slot_holds_command() -> int:
             task_client=task_client,
             presentation=presentation,
             pins=None if live_slot_pass_enabled() else frame_store,
+            serving=served_release(),
         )
         emit("datasets_slot_holds_reconciled", **done._asdict())
         return done.failed

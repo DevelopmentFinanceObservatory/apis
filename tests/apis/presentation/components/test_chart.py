@@ -413,8 +413,8 @@ def test_png_bars_follow_the_resolved_value_order() -> None:
     png = component_png({"kind": "bar", "payload": {"rows": drawing.rows, "chart": public}})
 
     with Image.open(BytesIO(png)) as image:
-        assert image.getpixel((103, 140)) == (21, 104, 102)
-        assert image.getpixel((744, 140)) != (21, 104, 102)
+        assert image.getpixel((700, 110)) == (21, 104, 102)
+        assert image.getpixel((700, 342)) != (21, 104, 102)
 
 
 @pytest.mark.parametrize(

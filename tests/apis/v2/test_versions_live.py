@@ -2270,7 +2270,9 @@ def test_an_open_range_keeps_its_identity_and_version_across_a_clock_rollover(
 
 
 @pytest.mark.parametrize(
-    ("rules", "changed"), [(BUILD_RULES, []), (BUILD_RULES - 1, ["build_rule"])]
+    ("rules", "changed"),
+    [(BUILD_RULES, {}), (BUILD_RULES - 1, {"changed": ["build_rule"]})],
+    ids=["no-recorded-cause", "other-build-rules"],
 )
 def test_a_rebuild_that_returns_another_version_says_what_changed(store, tmp_path, rules, changed):
     rig = _rig(store, tmp_path)
@@ -2301,7 +2303,13 @@ def test_a_rebuild_that_returns_another_version_says_what_changed(store, tmp_pat
     assert rebuilt.status_code == 201
     body = rebuilt.json()
     assert body["id"] == cv
-    assert (body["requested"], body["rows_changed"], body["changed"]) == (old, True, changed)
+    assert {
+        name: body[name] for name in ("requested", "rows_changed", "changed") if name in body
+    } == {
+        "requested": old,
+        "rows_changed": True,
+        **changed,
+    }
     assert not schema_errors("VersionFacts", body), schema_errors("VersionFacts", body)
 
 

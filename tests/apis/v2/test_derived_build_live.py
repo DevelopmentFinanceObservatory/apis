@@ -2705,7 +2705,7 @@ def test_a_refused_next_version_is_answered_without_a_build_until_what_it_reads_
 
     builds = _builds_of(faulty)
     again = _build(rig, faulty)
-    due = upkeep.stale_live_datasets(rig.store, lambda _tx: [faulty])
+    due = upkeep.stale_live_datasets(rig.store, lambda _tx: [faulty], serving=None)
 
     first, second = ({**each.json(), "trace_id": None} for each in (refused, again))
     assert (again.status_code, second) == (422, first)
@@ -2726,7 +2726,7 @@ def test_a_refused_next_version_is_answered_without_a_build_until_what_it_reads_
                 json.dumps(document),
                 faulty,
             )
-            due = upkeep.stale_live_datasets(rig.store, lambda _tx: [faulty])
+            due = upkeep.stale_live_datasets(rig.store, lambda _tx: [faulty], serving=None)
             assert [mode for _dataset, mode in due] == builds_due, member
     assert len(emitted) == 6
     assert _build(rig, faulty).status_code == 422

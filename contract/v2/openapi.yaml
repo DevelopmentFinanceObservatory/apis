@@ -8190,7 +8190,7 @@ components:
           description: On a rebuild that returns another cv_. true when the canonical rows differ, false when they match, and absent when the old digest is unknown. It does not say which figure moved, and an upstream identifier rename alone can make it true.
         changed:
           type: array
-          description: On a rebuild that returns another cv_. Names what moved, such as source_revision or build_rule. A name the client does not know still means that thing moved, and the client shows it as written.
+          description: On a rebuild that returns another cv_. Names what moved, such as source_revision or build_rule. Absent when the rows differ and the stored versions record no cause. A name the client does not know still means that thing moved, and the client shows it as written.
           items: { type: string }
 
     VersionFactsBase:
@@ -9899,7 +9899,9 @@ components:
         title: { $ref: "#/components/schemas/ComponentTitle" }
         text: { $ref: "#/components/schemas/ComponentText" }
         source: { $ref: "#/components/schemas/ComponentSourceRequest" }
-        select: { $ref: "#/components/schemas/ComponentSelect" }
+        select:
+          $ref: "#/components/schemas/ComponentSelect"
+          description: What the component shows of its source. Leave it out for a titled chart of the whole dataset, which the response shows as an empty intent. A dataset that such a chart cannot draw gives its plain rows, and the response has no select. An empty object asks for the plain rows.
         published:
           type: boolean
           default: true

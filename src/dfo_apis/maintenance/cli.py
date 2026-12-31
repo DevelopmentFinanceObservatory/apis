@@ -92,13 +92,13 @@ The last line of a run that leaves anything undone, as every run does while
 
 Every run and dry run counts the v1 cards (`cmp_`) that draw on the versions and are not withdrawn as
 `old_cards`, names them on `datasets_takedown_old_cards` lines, and exits 1 with `old_cards_unread`
-when they cannot be read. A live share slot that showed a version before and shows a clean one now is
+when they cannot be read. A live chart that showed a version before and shows a clean one now is
 not withdrawn. One that a component pass can still move to newer, clean data stays up as well
 (`components_moving`). While `DFO_V2_COMPONENT_WRITES` is off no pass is scheduled, and a run
-would withdraw it for good. The dry run counts such slots as `live_slots_unscheduled`, and the run
+would withdraw it for good. The dry run counts such charts as `live_slots_unscheduled`, and the run
 refuses before it writes anything, with one `datasets_maintenance_failed` line and exit 1, unless
 `--withdraw-live-slots` accepts it. Either exits 1 with `live_slots_unread` when it cannot count
-them, and the flag skips that check. `live_slots_lost` on the dry run counts the slots that no pass
+them, and the flag skips that check. `live_slots_lost` on the dry run counts the charts that no pass
 can move, since their dataset has no clean newer version. A takedown always withdraws those.
 
 A share keeps some cards in its stored payload. From the moment a withdrawal commits, each read
@@ -1647,7 +1647,7 @@ def build_parser() -> argparse.ArgumentParser:
     takedown.add_argument(
         "--withdraw-live-slots",
         action="store_true",
-        help="withdraw for good the live share slots no component pass is scheduled to move",
+        help="withdraw for good the live charts no component pass is scheduled to move",
     )
     takedown.set_defaults(run=takedown_command)
     mark = admin_tasks.add_parser(

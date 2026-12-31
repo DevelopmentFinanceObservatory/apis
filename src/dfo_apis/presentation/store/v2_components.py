@@ -460,25 +460,15 @@ def withdrawn_live_item(tx: Transaction, component_ids: Sequence[str]) -> str | 
     return next(closed, None)
 
 
-STILL_DRAWS = """(
-    c.source_version IS NOT NULL OR c.drawn_on IS NULL OR c.drawn_on = v.version_id
-    OR NOT EXISTS (
-        SELECT 1 FROM presentation.v2_component_map m WHERE m.comp_id = c.id AND m.kind = 'slot'
-    )
-)"""
+STILL_DRAWS = "(c.source_version IS NOT NULL OR c.drawn_on IS NULL OR c.drawn_on = v.version_id)"
 """Whether a takedown of the version of the `v2_component_version` row `v` withdraws its component
-`c`. A live share slot counts by the version it shows now: one that showed `v` before and shows
-another version stays up. Every other component counts by every version it ever drew."""
+`c`. A live chart counts by the version it shows: a read of an earlier drawing refuses a withdrawn
+version by itself. A fixed component and a page count by every version they ever drew."""
 
-LEGACY_LIVE_SLOT = """(
-    c.source_version IS NULL AND c.drawn_on = v.version_id AND EXISTS (
-        SELECT 1 FROM presentation.v2_component_map m
-        WHERE m.comp_id = c.id AND m.kind = 'slot' AND m.authority = 'v1'
-    )
-)"""
-"""Whether the component `c` of the `v2_component_version` row `v` is a live slot of a v1 share
-that shows `v` now. The component pass moves it when its dataset has a newer version, so a
-takedown can leave it to that pass (`component_retention.moving_components`)."""
+SHOWS_LIVE = "(c.source_version IS NULL AND c.drawn_on = v.version_id)"
+"""Whether the component `c` of the `v2_component_version` row `v` is a live chart that shows `v`.
+The component pass moves it when its dataset has a newer version, so a takedown can leave it to
+that pass (`component_retention.moving_components`)."""
 
 
 OPERATOR_CAUSE = "admin:"

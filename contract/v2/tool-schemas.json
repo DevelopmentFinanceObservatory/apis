@@ -2016,7 +2016,7 @@
           "select": {
             "type": "object",
             "additionalProperties": false,
-            "description": "Choose a simple series and row limit or a complete catalogue intent. Sending intent on a patch replaces the prior selection.",
+            "description": "What the component shows of its source. Leave it out for a titled chart of the whole dataset, which the response shows as an empty intent. A dataset that such a chart cannot draw gives its plain rows, and the response has no select. An empty object asks for the plain rows.",
             "properties": {
               "series": {
                 "type": "string"

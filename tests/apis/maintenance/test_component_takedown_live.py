@@ -1153,6 +1153,69 @@ def _slot_pass_deps(monkeypatch, presentation, store, copies, frames):
     return replace(slot_pass.LiveSlotPass()._open(), vocabulary_source=None, draws=None)
 
 
+@pytest.mark.parametrize("scheduled", [True, False])
+def test_a_takedown_judges_a_live_component_by_the_version_it_shows(
+    presentation, store, copies, tmp_path, monkeypatch, scheduled
+):
+    """One live component has moved off `_DERIVED`. One still shows it and has a newer version to
+    move to. A fixed one draws on it for good."""
+    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true" if scheduled else "false")
+    _publish_head(store, copies)
+
+    def made(key, version=None):
+        return _write(
+            presentation,
+            store,
+            copies,
+            _SOURCE.model_copy(
+                update={
+                    "dedup_key": key,
+                    "editing_state": {
+                        "kind": "table",
+                        "published": True,
+                        "source": {"dataset": _DATASET} | ({"version": version} if version else {}),
+                    },
+                    "source_version": version,
+                    "drawn_on": _DERIVED,
+                    "cite": None,
+                    "counts": (),
+                }
+            ),
+        )
+
+    moved, waiting, fixed = made("moved"), made("waiting"), made("fixed", _DERIVED)
+    _write(
+        presentation,
+        store,
+        copies,
+        writer_fixtures._patch(
+            moved,
+            operation="switch",
+            editing_state={"kind": "table", "published": True, "source": {"dataset": _DATASET}},
+            source_dataset=_DATASET,
+            drawn_on=_OTHER,
+        ),
+    )
+
+    impact = _takedown(store, copies, presentation)
+
+    lost = {fixed.component_id} | (set() if scheduled else {waiting.component_id})
+    assert (set(impact.components), impact.failed) == (lost, ())
+    assert impact.moving == ((waiting.component_id,) if scheduled else ())
+    for component in (moved, waiting, fixed):
+        row = writer_fixtures._component(presentation, component.component_id)
+        assert (row["withdrawn_at"] is not None) is (component.component_id in lost)
+    client = _component_client(store, presentation, tmp_path)
+    # The fixture stores no frame of `_OTHER`, so the read gets past the withdrawal and stops there.
+    shown = client.get(f"/v2/components/{moved.component_id}")
+    assert (shown.status_code, shown.json()["detail"]) == (503, "The version's frame is not ready.")
+    earlier = client.get(f"/v2/components/{waiting.component_id}")
+    assert (earlier.status_code, earlier.json()["code"]) == (
+        410,
+        "version_withdrawn" if scheduled else "component_withdrawn",
+    )
+
+
 _FIGURE = "Aid rose to 812"
 
 

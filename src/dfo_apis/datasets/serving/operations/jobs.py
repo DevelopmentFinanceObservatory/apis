@@ -1835,6 +1835,37 @@ def last_refused_job(
     )
 
 
+_COUNTED_BUILD = (
+    "(state <> 'failed' OR (caller IS NULL AND (problem IS NULL "
+    "OR NOT problem::jsonb = ANY(%s::text[]::jsonb[]))))"
+)
+"""Whether a build counts in `failed_lately`, given `_queue_caps`."""
+
+
+def _queue_caps() -> list[str]:
+    return [json.dumps(dict(cap)) for cap in _QUEUE_CAPS]
+
+
+def failed_for_retry(
+    tx: Transaction, datasets: Collection[str], *, mode: str, build_rule: str
+) -> list[str]:
+    """Those of `datasets`, in id order, whose newest build in `mode` that `failed_lately` counts
+    failed for a cause that a later try may not meet."""
+    keys = [
+        job_fingerprint(kind="build", dataset=dataset, mode=mode, build_rule=build_rule)
+        for dataset in datasets
+    ]
+    rows = tx.fetch_all(
+        "SELECT dataset FROM (SELECT DISTINCT ON (dataset) dataset, state, problem "
+        "FROM datasets.operation WHERE dataset = ANY(%s) AND fingerprint = ANY(%s) "
+        f"AND {_COUNTED_BUILD} ORDER BY dataset, created_at DESC, id DESC) AS newest "
+        "WHERE state = 'failed' AND coalesce(problem->>'action', 'retry') = 'retry' "
+        "ORDER BY dataset",
+        (list(datasets), keys, _queue_caps()),
+    )
+    return [cast(str, row["dataset"]) for row in rows]
+
+
 def failed_lately(
     tx: Transaction,
     *,
@@ -1850,12 +1881,10 @@ def failed_lately(
     callers can ask many times in one outage, nor is a job that a queue cap stopped, which says
     nothing about the build."""
     row = tx.fetch_one(
-        """
+        f"""
         WITH build AS (
             SELECT state, created_at, updated_at FROM datasets.operation
-            WHERE dataset = %s AND fingerprint = %s
-                AND (state <> 'failed' OR (caller IS NULL AND (problem IS NULL
-                    OR NOT problem::jsonb = ANY(%s::text[]::jsonb[]))))
+            WHERE dataset = %s AND fingerprint = %s AND {_COUNTED_BUILD}
         )
         SELECT count(*) AS failures, extract(epoch FROM now() - max(updated_at)) AS age FROM build
         WHERE created_at > coalesce(
@@ -1864,7 +1893,7 @@ def failed_lately(
         (
             dataset,
             job_fingerprint(kind="build", dataset=dataset, mode=mode, build_rule=build_rule),
-            [json.dumps(dict(cap)) for cap in _QUEUE_CAPS],
+            _queue_caps(),
         ),
     )
     failures = cast(int, row["failures"]) if row else 0

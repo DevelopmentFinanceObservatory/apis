@@ -17,6 +17,7 @@ from dfo_apis.presentation.components.write import Edit, PageItem
 from dfo_apis.presentation.shares.mapped_titles import closed_with_card, without_withdrawn_titles
 from dfo_apis.presentation.store.ids import mint_v2_component_id
 from dfo_apis.presentation.store.v2_component_reads import (
+    ROWS_KINDS,
     ComponentRevision,
     component_revisions,
     external_legacy_slots,
@@ -231,6 +232,9 @@ def _shown_as(
         for name in EDITING_MEMBERS
         if name in component.editing_state
     }
+    if component.kind in ROWS_KINDS:
+        # A copy draws what the component draws, plain rows included.
+        state.setdefault("select", {})
     body = {**state, **changes, "kind": component.kind, "published": component.public}
     if saved and component.drawn_on is not None:
         body["source"] = {**body["source"], "version": component.drawn_on}

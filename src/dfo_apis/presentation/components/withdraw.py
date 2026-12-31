@@ -197,9 +197,9 @@ class TakedownImpact:
     components: tuple[str, ...] = ()
     pages: tuple[str, ...] = ()
     failed: tuple[str, ...] = ()
-    # Live share slots left to the component pass, which moves them to clean data.
+    # Live charts left to the component pass, which moves them to clean data.
     moving: tuple[str, ...] = ()
-    # Live share slots that no component pass is scheduled to move: withdrawn, or left up and in
+    # Live charts that no component pass is scheduled to move: withdrawn, or left up and in
     # `failed` when the caller did not accept their withdrawal.
     unscheduled: tuple[str, ...] = ()
 
@@ -246,7 +246,7 @@ def withdraw_drawn_on(
 
     Pages stay readable. Their withdrawn items stay as ids in every saved revision.
     The immutable index covers prior drawings and components that never wrote a `hold` row. A
-    live share slot that shows another version by the time it is locked stays up
+    live chart that shows another version by the time it is locked stays up
     (`v2_components.STILL_DRAWS`). One that shows a withdrawn version and that the component pass
     can still move stays up too, and its pass job is queued
     (`component_retention.moving_components`). Its reads refuse the withdrawn version until then.
@@ -261,7 +261,7 @@ def withdraw_drawn_on(
         rows = tx.fetch_all(
             f"""
             SELECT c.id, c.kind, v.version_id,
-                c.withdrawn_at IS NULL AND {v2_components.LEGACY_LIVE_SLOT} AS live_slot
+                c.withdrawn_at IS NULL AND {v2_components.SHOWS_LIVE} AS live
             FROM presentation.v2_component_version v
             JOIN presentation.v2_component c ON c.id = v.comp_id
             WHERE v.version_id = ANY(%s) AND {v2_components.STILL_DRAWS}
@@ -292,7 +292,7 @@ def withdraw_drawn_on(
 
     failed, moved = [], set()
     moves = component_retention.SlotMoves()
-    slots = {cast(str, row["id"]) for row in rows if row["live_slot"]}
+    slots = {cast(str, row["id"]) for row in rows if row["live"]}
     if slots:
         try:
             with datasets.transaction(deadline=deadline) as tx:
@@ -302,7 +302,7 @@ def withdraw_drawn_on(
         except Exception:
             # Withdrawing them would close for good what the pass could still move.
             failed.extend(slots)
-            logger.exception("the live slots of a takedown could not be checked")
+            logger.exception("the live charts of a takedown could not be checked")
         if not withdraw_live_slots:
             failed.extend(moves.unscheduled)
     for component_id, displayed_versions in sorted(components.items()):

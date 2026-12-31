@@ -90,13 +90,15 @@ _ACCENT = "#156866"
 _GRID = "#acb8c5"
 _COLOURS = (_ACCENT, "#2858ab", "#a8402d", "#68509c", "#875c16", "#576e26")
 _PLOT = (82, 102, 766, 314)
+_NAMED_PLOT = (290, 102, 766, 350)
 _TABLE_ROWS = 8
 _TABLE_COLUMNS = 6
 _BAR_MAX = 16
 _CELL_TEXT = 14
 _TICK_TEXT = 22
+_BAR_TEXT = 32
 _LEGEND_TEXT = 28
-"""The most characters a table cell, an axis tick and a legend entry print."""
+"""The most characters a table cell, an axis tick, a bar's name and a legend entry print."""
 _FONT_FILE = Path(__file__).with_name("fonts") / "DejaVuSans.ttf"
 
 type _Font = ImageFont.FreeTypeFont | ImageFont.ImageFont
@@ -402,27 +404,33 @@ def _table(
     )
 
 
-def _axes(draw: ImageDraw.ImageDraw, values: list[float], font: _Font) -> Callable[[float], float]:
-    left, top, right, bottom = _PLOT
+def _value_scale(
+    values: Sequence[float],
+) -> tuple[Callable[[float], float], list[tuple[float, float]]]:
+    """Where a value lies along an axis that has every one of `values` and zero, from 0 to 1, and
+    the place and value of each of its five grid lines."""
     scale = max(map(abs, values)) or 1.0
     low, high = min(0.0, min(values) / scale), max(0.0, max(values) / scale)
     span = high - low or 1.0
-    for number in range(5):
-        fraction = number / 4
-        y = bottom - (bottom - top) * fraction
-        draw.line((left, y, right, y), fill=_GRID)
-        draw.text(
-            (left - 7, y),
-            _axis_number((low + span * fraction) * scale),
-            fill=_DARK,
-            font=font,
-            anchor="rm",
-        )
-    zero = bottom + (bottom - top) * low / span
-    if low < 0:
-        draw.line((left, zero, right, zero), fill=_DARK)
+    grid = [(number / 4, (low + span * number / 4) * scale) for number in range(5)]
+    return lambda value: (value / scale - low) / span, grid
+
+
+def _axes(draw: ImageDraw.ImageDraw, values: list[float], font: _Font) -> Callable[[float], float]:
+    left, top, right, bottom = _PLOT
+    place, grid = _value_scale(values)
+
+    def y(value: float) -> float:
+        return bottom - (bottom - top) * place(value)
+
+    for fraction, value in grid:
+        line = bottom - (bottom - top) * fraction
+        draw.line((left, line, right, line), fill=_GRID)
+        draw.text((left - 7, line), _axis_number(value), fill=_DARK, font=font, anchor="rm")
+    if min(values) < 0:
+        draw.line((left, y(0.0), right, y(0.0)), fill=_DARK)
     draw.line((left, top, left, bottom, right, bottom), fill=_DARK)
-    return lambda value: bottom - (bottom - top) * (value / scale - low) / span
+    return y
 
 
 def _rank_axis(
@@ -534,34 +542,61 @@ def _bars(
     shown = values[:_BAR_MAX]
     if not shown:
         return "No values to plot."
-    y = _axes(draw, [value for _, value in shown], font)
-    left, _, right, _ = _PLOT
-    step = (right - left) / len(shown)
-    ticks: list[tuple[float, str]] = []
-    labels: set[str] = set()
+    names: list[str] = []
     roles = _roles(columns=tuple(rows[0]))
     dimensions = (selected,) if selected is not None else (_SERIES_COLUMN, *roles, STAT_VAR_COLUMN)
     varying = _varying_columns(rows, (*dimensions, TIME_PERIOD_COLUMN))
-    for index, (row, value) in enumerate(shown):
-        center = left + step * (index + 0.5)
-        baseline, tip = y(0.0), y(value)
-        draw.rectangle(
-            (center - step * 0.3, min(tip, baseline), center + step * 0.3, max(tip, baseline)),
-            fill=_ACCENT,
-        )
-        label = (
+    dated = varying == [TIME_PERIOD_COLUMN]
+    for index, (row, _) in enumerate(shown):
+        name = (
             " · ".join(text for key in varying if (text := _cell_text(row, key)))
             or _cell_text(row, selected or _SERIES_COLUMN)
             or _cell_text(row, TIME_PERIOD_COLUMN)
             or str(index + 1)
         )
-        label = _told_apart(label, labels, number=index + 1, size=_TICK_TEXT)
-        labels.add(label)
-        ticks.append((center, label))
-    _ticks(draw, ticks, font)
+        size = _TICK_TEXT if dated else _BAR_TEXT
+        names.append(_told_apart(name, names, number=index + 1, size=size))
+    bars = [(name, value) for name, (_, value) in zip(names, shown, strict=True)]
+    (_dated_bars if dated else _named_bars)(draw, bars, font)
     return (
         f"Showing {len(shown)} of {len(values)} observations." if len(shown) < len(values) else ""
     )
+
+
+def _dated_bars(draw: ImageDraw.ImageDraw, bars: Sequence[tuple[str, float]], font: _Font) -> None:
+    """Draw one bar per period, over a time axis."""
+    y = _axes(draw, [value for _, value in bars], font)
+    left, _, right, _ = _PLOT
+    step = (right - left) / len(bars)
+    ticks: list[tuple[float, str]] = []
+    for index, (period, value) in enumerate(bars):
+        center = left + step * (index + 0.5)
+        near, far = sorted((y(0.0), y(value)))
+        draw.rectangle((center - step * 0.3, near, center + step * 0.3, far), fill=_ACCENT)
+        ticks.append((center, period))
+    _ticks(draw, ticks, font)
+
+
+def _named_bars(draw: ImageDraw.ImageDraw, bars: Sequence[tuple[str, float]], font: _Font) -> None:
+    """Draw one bar per line, with its name beside it."""
+    left, top, right, bottom = _NAMED_PLOT
+    place, grid = _value_scale([value for _, value in bars])
+
+    def x(value: float) -> float:
+        return left + (right - left) * place(value)
+
+    for fraction, value in grid:
+        line = left + (right - left) * fraction
+        draw.line((line, top, line, bottom), fill=_GRID)
+        draw.text((line, bottom + 7), _axis_number(value), fill=_DARK, font=font, anchor="mt")
+    step = (bottom - top) / len(bars)
+    half = min(step * 0.3, 18)
+    for index, (name, value) in enumerate(bars):
+        center = top + step * (index + 0.5)
+        near, far = sorted((x(0.0), x(value)))
+        draw.rectangle((near, center - half, far, center + half), fill=_ACCENT)
+        draw.text((left - 7, center), name, fill=_DARK, font=font, anchor="rm")
+    draw.line((x(0.0), top, x(0.0), bottom), fill=_DARK)
 
 
 def _resolved_chart_rows(chart: Mapping[str, Any]) -> list[dict[str, Any]]:

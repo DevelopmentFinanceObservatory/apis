@@ -39,6 +39,7 @@ from dfo_apis.datasets.serving.builds.expiry import (
 )
 from dfo_apis.datasets.serving.builds.keeping import KeepingDeps, RecoveredKeeps, recover_keeps
 from dfo_apis.datasets.serving.builds.share_holds import (
+    held_datasets,
     holders_to_repair,
     live_slot_pass_enabled,
     slot_digest,
@@ -84,6 +85,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     JOB_KINDS,
     KEEP_RETRY_AFTER,
     LiveJobStore,
+    failed_for_retry,
     failed_lately,
     rebuild_mode,
 )
@@ -157,8 +159,8 @@ from dfo_apis.presentation.store.provider import close_shared_pool as close_pres
 from dfo_apis.presentation.store.provider import shared_pool as presentation_shared_pool
 from dfo_apis.presentation.store.shares import LiveShareStore
 from dfo_apis.presentation.store.v2_components import (
-    LEGACY_LIVE_SLOT,
     OPERATOR_CAUSE,
+    SHOWS_LIVE,
     STILL_DRAWS,
     slots_given_card,
 )
@@ -443,6 +445,11 @@ def run_recover(
         run=lambda: build_calculations(store, mapped.awaited, task_client=task_client),
         fallback=(0, 0),
     )
+    live_retries, live_retries_failed = step(
+        step="retry_live_builds",
+        run=lambda: retry_live_builds(store, task_client=task_client),
+        fallback=(0, 0),
+    )
     if jobs.failed_listings:
         emit(
             "datasets_job_listings_failed",
@@ -535,8 +542,8 @@ def run_recover(
             action=(
                 "with DFO_TAKEDOWN_COMPONENTS on, run each `command`, which withdraws the "
                 "components, queues a failed component pass again and purges the cached copies. "
-                "Let a dataset whose head was withdrawn since build again first: a live share "
-                "slot that waits for its next version is withdrawn for good by a run before "
+                "Let a dataset whose head was withdrawn since build again first: a live "
+                "chart that waits for its next version is withdrawn for good by a run before "
                 "that. `--serving` in it is the commit of the image this job ran on: give the one "
                 "the apis service names in `x-dfo-commit` now. No store keeps the count given to "
                 "--accept-unnamed, so the run asks for it again"
@@ -581,6 +588,8 @@ def run_recover(
         failed_legacy_mapping=mapping_failed,
         calculation_builds=calculation_builds,
         failed_calculation_builds=calculation_builds_failed,
+        retried_live_builds=live_retries,
+        failed_live_build_retries=live_retries_failed,
         task_lookups=jobs.lookups,
         failed_task_lookups=jobs.failed_lookups,
         denied_task_lookups=jobs.denied_lookups,
@@ -601,6 +610,7 @@ def run_recover(
         + component_writes.failed
         + mapping_failed
         + calculation_builds_failed
+        + live_retries_failed
         + len(checked.late)
         + len(checked.failed)
         + len(overdue)
@@ -896,12 +906,12 @@ def map_components_command(
     return run_over_artifacts("admin map-components", run)
 
 
-CALCULATION_RETRY = timedelta(hours=1)
-"""How long after a failed build of a dataset that live cards wait for the next one is queued. Each
-further failure in a row doubles it, up to `CALCULATION_RETRY_LONGEST`."""
+LIVE_BUILD_RETRY = timedelta(hours=1)
+"""How long after a failed build of a dataset that live cards show or wait for `recover` queues the
+next one. Each further failure in a row doubles it, up to `LIVE_BUILD_RETRY_LONGEST`."""
 
-CALCULATION_RETRY_LONGEST = timedelta(days=1)
-"""The daily refresh tries the dataset of a card that moved as often."""
+LIVE_BUILD_RETRY_LONGEST = timedelta(days=1)
+"""The daily refresh tries a stale dataset as often."""
 
 
 def build_calculations(
@@ -912,7 +922,7 @@ def build_calculations(
     the first version, or the next one where the latest is stale, withdrawn or expired
     (`staleness.judge`): the daily refresh reaches a dataset only once a live card follows it. A
     dataset that a block refuses gets none, nor does one whose last build failed lately
-    (`CALCULATION_RETRY`). A full background queue leaves the rest to a later run, which is no
+    (`LIVE_BUILD_RETRY`). A full background queue leaves the rest to a later run, which is no
     failure."""
     if not awaited:
         return 0, 0
@@ -924,14 +934,7 @@ def build_calculations(
             mode: str | None = "latest"
             if head is not None and head.dataset.latest_version is not None:
                 mode = judge(tx, head, serving=None, now=now, newest=newest, by_content=False).due
-            if mode is not None and not failed_lately(
-                tx,
-                dataset=dataset_id,
-                mode=mode,
-                build_rule=V2_BUILD_RULE,
-                within=CALCULATION_RETRY,
-                longest=CALCULATION_RETRY_LONGEST,
-            ):
+            if mode is not None and not _live_build_waits(tx, dataset_id, mode):
                 due.append((dataset_id, mode))
     return enqueue_live_refresh(
         due,
@@ -942,27 +945,79 @@ def build_calculations(
     )
 
 
+def _live_build_waits(tx: Transaction, dataset_id: str, mode: str) -> bool:
+    return failed_lately(
+        tx,
+        dataset=dataset_id,
+        mode=mode,
+        build_rule=V2_BUILD_RULE,
+        within=LIVE_BUILD_RETRY,
+        longest=LIVE_BUILD_RETRY_LONGEST,
+    )
+
+
+def live_datasets(tx: Transaction) -> set[str]:
+    """The datasets that live shares and live components follow, while their passes run."""
+    held = held_datasets(tx) if live_slot_pass_enabled() else []
+    subscribed = component_live.datasets(tx) if component_live.scheduling_enabled() else []
+    return {*held, *subscribed}
+
+
+def retry_live_builds(store: DatasetStore, *, task_client: TaskClient) -> tuple[int, int]:
+    """Queue again the failed build of each of `live_datasets` whose wait is over
+    (`LIVE_BUILD_RETRY`), as `enqueue_live_refresh` does. The refresh that queued it found the
+    dataset stale, and no build has ended well since. A dataset that a block refuses gets none."""
+    with store.transaction() as tx:
+        followed = live_datasets(tx)
+        failed = failed_for_retry(tx, followed, mode="latest", build_rule=V2_BUILD_RULE)
+        blocked = refused_among(tx, set(failed))
+        due = [
+            (dataset_id, "latest")
+            for dataset_id in failed
+            if dataset_id not in blocked and not _live_build_waits(tx, dataset_id, "latest")
+        ]
+    return enqueue_live_refresh(
+        due,
+        jobs=LiveJobStore(store=store),
+        task_client=task_client,
+        refusal_event="datasets_live_build_retries_left",
+        full_fails=False,
+    )
+
+
+def served_release() -> ServingRelease | None:
+    """The release the services serve, by which the daily refresh judges. `None`, with one `ERROR`
+    line, where it cannot be read: the refresh then goes by the marks and the age of the data."""
+    try:
+        return ServingRelease.of(get_release_service().snapshot())
+    except Exception as exc:
+        emit("datasets_live_release_unread", severity="ERROR", error=failure_text(exc))
+        return None
+
+
 def stale_live_datasets(
-    store: DatasetStore, discover: Callable[[Transaction], Iterable[str]]
+    store: DatasetStore,
+    discover: Callable[[Transaction], Iterable[str]],
+    *,
+    serving: ServingRelease | None,
 ) -> list[tuple[str, str]]:
     """The stale live datasets that a build is due for (`staleness.judge`), oldest first, each
     with the mode of that build, regardless of holder kind. A dataset a block refuses, by id alone,
-    since this process can have no release, has none due, and one whose next version would be
-    refused again has the check of the version it keeps alone. A version that is withdrawn or
-    expired makes no build due here by itself: the next request asks for it. A
-    `datasets_live_versions_refused` line counts and names every dataset whose charts keep an
-    earlier version while the refusal of the next one stands."""
+    has none due, and one whose next version would be refused again has the check of the version it
+    keeps alone. A version that is withdrawn or expired makes no build due here by itself: the next
+    request asks for it. A `datasets_live_versions_refused` line counts and names every dataset
+    whose charts keep an earlier version while the refusal of the next one stands."""
     stale: list[tuple[v2_versions.Dataset, str]] = []
     refused: list[str] = []
     with store.transaction() as tx:
         now = v2_versions.database_now(tx)
-        # This process has no release, and a refusal stands until a build has recorded a later one.
-        newest = v2_versions.newest_activation(tx)
+        # Without a release, a refusal stands until a build has recorded a later one.
+        newest = v2_versions.newest_activation(tx) if serving is None else None
         for dataset_id in discover(tx):
             head = v2_versions.get_head(tx, dataset_id)
             if head is None or head.dataset.latest_version is None:
                 continue
-            judged = judge(tx, head, serving=None, now=now, newest=newest, by_content=False)
+            judged = judge(tx, head, serving=serving, now=now, newest=newest, by_content=False)
             if judged.refusal is not None:
                 refused.append(dataset_id)
             if judged.reason is not None and judged.due is not None:
@@ -1071,7 +1126,11 @@ def enqueue_live_refresh(
 
 
 def run_refresh_live_components(
-    *, store: DatasetStore, task_client: TaskClient, job_store: LiveJobStore | None = None
+    *,
+    store: DatasetStore,
+    task_client: TaskClient,
+    serving: ServingRelease | None = None,
+    job_store: LiveJobStore | None = None,
 ) -> tuple[int, int]:
     """Refresh subscribed components without opening Presentation or visiting v1 slots, then queue
     the checks that kept versions are due (`enqueue_pinned_checks`)."""
@@ -1079,7 +1138,9 @@ def run_refresh_live_components(
         return 0, 0
     jobs = job_store if job_store is not None else LiveJobStore(store=store)
     builds, failed = enqueue_live_refresh(
-        stale_live_datasets(store, component_live.datasets), jobs=jobs, task_client=task_client
+        stale_live_datasets(store, component_live.datasets, serving=serving),
+        jobs=jobs,
+        task_client=task_client,
     )
     checks, checks_failed = enqueue_pinned_checks(store, jobs=jobs, task_client=task_client)
     return builds + checks, failed + checks_failed
@@ -1118,7 +1179,9 @@ def refresh_live_components_command() -> int:
     )
     store = LiveDatasetStore(connections=shared_pool())
     try:
-        builds, failed = run_refresh_live_components(store=store, task_client=task_client)
+        builds, failed = run_refresh_live_components(
+            store=store, task_client=task_client, serving=served_release()
+        )
         emit("datasets_live_components_refreshed", builds=builds, failed=failed)
         return failed
     finally:
@@ -1530,7 +1593,7 @@ def _require_presentation_user() -> None:
 
 def drawn_components(store: DatasetStore, versions: Sequence[str]) -> int:
     """How many components and pages not yet withdrawn draw on `versions`, read from
-    Presentation's database, without the live slots a queued pass will move (`_drawn_on`). With no
+    Presentation's database, without the live charts a queued pass will move (`_drawn_on`). With no
     v2 component table in it, none can exist and the count is 0.
 
     Raises:
@@ -1546,7 +1609,7 @@ def drawn_components(store: DatasetStore, versions: Sequence[str]) -> int:
 
 def _drawn_on(store: DatasetStore, versions: Sequence[str]) -> list[Mapping[str, object]]:
     """The `id`, `kind` and `version_id` of each component and page not yet withdrawn that draws
-    on one of `versions`, as `withdraw_drawn_on` finds them, without the live slots a queued
+    on one of `versions`, as `withdraw_drawn_on` finds them, without the live charts a queued
     component pass will move (`component_retention.moving_components`)."""
     rows = _drawn_rows(versions)
     moving = _slot_moves(store, rows, versions, job="live").moving
@@ -1560,37 +1623,37 @@ def _slot_moves(
     *,
     job: Literal["plan", "live"],
 ) -> component_retention.SlotMoves:
-    slots = {cast(str, row["id"]) for row in rows if row["live_slot"]}
+    slots = {cast(str, row["id"]) for row in rows if row["live"]}
     if not slots:
         return component_retention.SlotMoves()
     with store.transaction() as tx:
         return component_retention.moving_components(tx, slots, versions=versions, job=job)
 
 
-# What an operator does about live slots a takedown withdraws because no component pass runs.
+# What an operator does about live charts a takedown withdraws because no component pass runs.
 _UNSCHEDULED_NEXT = (
-    "a takedown would withdraw these live share slots for good while DFO_V2_COMPONENT_WRITES is "
+    "a takedown would withdraw these live charts for good while DFO_V2_COMPONENT_WRITES is "
     "off: turn component writes on first, so that a pass moves them to newer data, or accept it "
     "with --withdraw-live-slots"
 )
 
 
 _SLOTS_UNREAD = (
-    "the live share slots this takedown would withdraw for good could not be counted: correct the "
+    "the live charts this takedown would withdraw for good could not be counted: correct the "
     "cause, or accept them uncounted with --withdraw-live-slots"
 )
 
 
 def _unscheduled_fields(count: int) -> dict[str, object]:
-    """The count of live slots a takedown withdraws because no component pass is scheduled, with
+    """The count of live charts a takedown withdraws because no component pass is scheduled, with
     what to do about them when there are any."""
     fields: dict[str, object] = {"live_slots_unscheduled": count}
     return fields | ({"live_slots_unscheduled_next": _UNSCHEDULED_NEXT} if count else {})
 
 
-# What an operator can do about live slots a takedown withdraws whatever the settings.
+# What an operator can do about live charts a takedown withdraws whatever the settings.
 _LOST_NEXT = (
-    "a takedown withdraws these live share slots for good, since their dataset has no clean newer "
+    "a takedown withdraws these live charts for good, since their dataset has no clean newer "
     "version they can move to: publish the correction first, if the incident allows the wait, and "
     "repeat the dry run"
 )
@@ -1598,18 +1661,18 @@ _LOST_NEXT = (
 
 def _planned_slots(store: DatasetStore, versions: Sequence[str]) -> dict[str, object]:
     """`_unscheduled_fields` for a takedown of `versions` that has not withdrawn components, and
-    the count of the live slots it withdraws although passes are scheduled (`live_slots_lost`)."""
+    the count of the live charts it withdraws although passes are scheduled (`live_slots_lost`)."""
     _require_presentation_user()
     rows = _drawn_rows(versions)
     moves = _slot_moves(store, rows, versions, job="plan")
-    lost = {row["id"] for row in rows if row["live_slot"]} - moves.moving - moves.unscheduled
+    lost = {row["id"] for row in rows if row["live"]} - moves.moving - moves.unscheduled
     fields = _unscheduled_fields(len(moves.unscheduled)) | {"live_slots_lost": len(lost)}
     return fields | ({"live_slots_lost_next": _LOST_NEXT} if lost else {})
 
 
 # What an operator does about slots that waited for a version this takedown withdraws.
 _WAITING_NEXT = (
-    "an earlier takedown left these live share slots to move to a version this one withdraws: "
+    "an earlier takedown left these live charts to move to a version this one withdraws: "
     "correct the source, lift the dataset's block with `admin lift-block`, and let the dataset "
     "build again, which moves them, before you repeat the earlier takedown that `recover` names, "
     "since that repeat can withdraw them for good"
@@ -1617,7 +1680,7 @@ _WAITING_NEXT = (
 
 
 def _waiting_fields(store: DatasetStore, versions: Sequence[str]) -> dict[str, object]:
-    """The ids of the live slots an earlier takedown left to move to one of `versions`
+    """The ids of the live charts an earlier takedown left to move to one of `versions`
     (`component_retention.waiting_components`), with what to do about them when there are any."""
     try:
         with store.transaction() as tx:
@@ -1640,7 +1703,7 @@ def _unread_slots(exc: Exception) -> dict[str, object]:
 def _refuses_live_slots(
     store: DatasetStore, *, version: str, reason: str, by: str, **options: _Option
 ) -> bool:
-    """Whether a takedown of `version` must stop because it would withdraw live slots for good
+    """Whether a takedown of `version` must stop because it would withdraw live charts for good
     while no component pass is scheduled, or cannot count them. It writes nothing, and says so on
     one `datasets_maintenance_failed` line with the count and the command that accepts it.
 
@@ -1682,7 +1745,7 @@ def _refuses_live_slots(
 
 
 def _drawn_rows(versions: Sequence[str]) -> list[Mapping[str, object]]:
-    """The rows `_drawn_on` filters, with whether each is a `live_slot`."""
+    """The rows `_drawn_on` filters, with whether each is a `live` chart."""
     presentation = LiveDatasetStore(connections=presentation_shared_pool())
     try:
         with presentation.transaction() as tx:
@@ -1692,7 +1755,7 @@ def _drawn_rows(versions: Sequence[str]) -> list[Mapping[str, object]]:
             if present is None:
                 return []
             return tx.fetch_all(
-                f"SELECT DISTINCT c.id, c.kind, v.version_id, {LEGACY_LIVE_SLOT} AS live_slot "
+                f"SELECT DISTINCT c.id, c.kind, v.version_id, {SHOWS_LIVE} AS live "
                 "FROM presentation.v2_component_version v "
                 "JOIN presentation.v2_component c ON c.id = v.comp_id "
                 f"WHERE v.version_id = ANY(%s) AND c.withdrawn_at IS NULL AND {STILL_DRAWS}",
@@ -3144,7 +3207,7 @@ def _plan_takedown(
     """Write what a takedown of `version` would withdraw, the shares it would reach and the
     other versions that may hold the same data, on one `datasets_takedown_planned` line, and
     write nothing to a store. It exits as the takedown would for what these reports leave undone
-    (`_left_undone`), for component takedown that is off, and for live slots that make it refuse
+    (`_left_undone`), for component takedown that is off, and for live charts that make it refuse
     (`_refuses_live_slots`), and names each in `not_done`."""
     store = LiveDatasetStore(connections=shared_pool())
     try:
@@ -3853,7 +3916,7 @@ def takedown_command(
     (`_report_other_versions`), withdraws none of them, and exits 1 when they could not be read.
     One that has a withdrawn row, or that the comparison did not clear, is among `standing_versions`
     (`_sharing_rows`), and a search that was cut short counts as one that stands. What else it finds
-    there does not change the exit code. Nor do the live slots that waited
+    there does not change the exit code. Nor do the live charts that waited
     to move to a version it withdraws, which it names (`_waiting_fields`). The takedown blocks the
     dataset of each version it withdraws, unless `source_corrected` says that the source no
     longer has the figures, and the line names the datasets blocked and left open
@@ -3871,7 +3934,7 @@ def takedown_command(
     that leaves anything undone writes `datasets_takedown_unfinished` last: what it did, what it did
     not, and the command to repeat. That line and the exit status come from one list
     (`_finish_takedown`), so a run that writes it never exits 0. While component takedown is on and no component pass is scheduled, a run that would
-    withdraw live slots a pass could move stops before it writes anything and exits 1, unless
+    withdraw live charts a pass could move stops before it writes anything and exits 1, unless
     `withdraw_live_slots` accepts it (`_refuses_live_slots`).
 
     A `version` that is an analysis is refused with the versions it was computed from
@@ -4168,7 +4231,7 @@ def _take_down(
         done.append(f"{components} components that draw on these versions are withdrawn")
         if impact.moving:
             done.append(
-                f"{len(impact.moving)} live share slots have a job that moves them to newer data, "
+                f"{len(impact.moving)} live charts have a job that moves them to newer data, "
                 "and answer 410 until it runs"
             )
         if impact.failed:
