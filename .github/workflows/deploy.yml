@@ -279,6 +279,25 @@ jobs:
           PROJECT_ID: ${{ vars.PROJECT_ID }}
         run: '"$DEPLOY_SCRIPTS/deploy_reconcile.sh"'
 
+      # The module a job runs can have another name in another image, so the step that returns a
+      # job's image returns its args too.
+      - name: Record the args of the jobs
+        if: steps.decide.outputs.deploy == 'true'
+        env:
+          JOBS: >-
+            ${{ vars.JOB_GRAPH_RELEASE }} ${{ vars.JOB_SEARCH_CATALOGUE }}
+            ${{ vars.JOB_ORIGIN_CATALOGUE_CANDIDATE }} ${{ vars.JOB_DATASETS_MAINTENANCE }}
+          REGION: ${{ vars.REGION }}
+          PROJECT_ID: ${{ vars.PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/job-args"
+          for job in $JOBS; do
+            # An empty file means a job without args, so a failed read leaves none.
+            "$DEPLOY_SCRIPTS/job_args.sh" "$job" > "$RUNNER_TEMP/job-args.part"
+            mv "$RUNNER_TEMP/job-args.part" "$RUNNER_TEMP/job-args/$job"
+          done
+
       # The registry login also serves the rollback check, which reads the serving image's build
       # commit from its config.
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -999,6 +1018,7 @@ jobs:
           JOBS: >-
             ${{ vars.JOB_GRAPH_RELEASE }} ${{ vars.JOB_SEARCH_CATALOGUE }}
             ${{ vars.JOB_ORIGIN_CATALOGUE_CANDIDATE }} ${{ vars.JOB_DATASETS_MAINTENANCE }}
+          ARGS_DIR: ${{ runner.temp }}/job-args
           WORKER: ${{ vars.SERVICE_WORKER }}
           WORKER_STEP: ${{ steps.worker.outcome }}
           STAGE_STEP: ${{ steps.stage.outcome }}

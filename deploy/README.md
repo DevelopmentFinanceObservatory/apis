@@ -43,7 +43,7 @@ The order matters when you deploy by hand:
 
 ### When a deploy stops
 
-Before traffic moves, the previous revision keeps serving, and the run points the jobs and the worker back at its image. The migration jobs keep the new image once the check has passed. The next run, or a rerun, starts again from the build. On v2, rerun all jobs, because the run has to check the branch tip again.
+Before traffic moves, the previous revision keeps serving, and the run returns the jobs, with their args, and the worker to its image. The migration jobs keep the new image once the check has passed. The next run, or a rerun, starts again from the build. On v2, rerun all jobs, because the run has to check the branch tip again.
 
 After a failure before the move, traffic stays pinned to the serving revision. An `infra` change to the apis service then takes effect only after the next successful deploy.
 
@@ -68,7 +68,7 @@ After a failure before the move, traffic stays pinned to the serving revision. A
 | "Check every source has a family" failed                                                                | The release serves, but an answer pinned to the named source is refused. [Extend the taxonomy](#extend-the-identity-taxonomy).                                                                                                                                                                                                                                                                       |
 | The run could not return a job, the worker or the `candidate` tag                                       | Run again. If no run can follow, point the job at the serving image with `deploy_reconcile.sh`, as [below](#roll-back-a-target-without-dfo_data_tools).                                                                                                                                                                                                                                              |
 
-If a deploy over an image without the `dfo_data_tools` package fails before traffic moves, the graph release job has the old image with the new module. Run the command for it at the end of [Roll back a target without dfo_data_tools](#roll-back-a-target-without-dfo_data_tools).
+If a deploy over an image without the `dfo_data_tools` package loses its runner before traffic moves, the next run returns the graph release job's image without its args. Run the command for it at the end of [Roll back a target without dfo_data_tools](#roll-back-a-target-without-dfo_data_tools).
 
 ## Compatibility check
 

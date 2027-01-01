@@ -986,7 +986,7 @@ def test_decide_step_runs_gcloud_describe_and_git_diff_and_gates_every_later_ste
 
     steps = _steps()
     later = steps[steps.index(decide) + 1 :]
-    assert len(later) == 35
+    assert len(later) == 36
     rollback = " && github.event_name == 'workflow_dispatch' && inputs.rollback"
     forward = " && !(github.event_name == 'workflow_dispatch' && inputs.rollback)"
     for step in later:
@@ -1246,49 +1246,98 @@ def test_the_return_step_removes_the_candidate_tag_a_stopped_run_left(
     assert (removal in calls) is removed
 
 
-def test_a_deploy_that_stops_before_traffic_moves_returns_both_jobs_to_the_serving_image(
-    tmp_path: Path,
-):
+def test_a_deploy_that_stops_before_traffic_moves_returns_each_job_as_it_was(tmp_path: Path):
     restore = _named(_RETURN_JOBS)
-    serving, new = "host/repo/dfo-apis@sha256:old", _PUSHED
+    serving = "host/repo/dfo-apis@sha256:old"
     names = re.findall(r"vars\.JOB_(\w+)", restore["env"]["JOBS"])
-    jobs = {name.lower().replace("_", "-"): new for name in names}
-    jobs["origin-catalogue"] = serving
+    jobs = {name.lower().replace("_", "-"): serving for name in [*names, "ORIGIN_CATALOGUE"]}
+    args = {
+        "graph-release": ["-m", "graph_release.job"],
+        "origin-catalogue-candidate": ["-m", "origin_catalogue.job"],
+    }
     state = cloud_run_fake.install(
         tmp_path / "bin",
         service={
             "spec": {"traffic": [{"percent": 100, "revisionName": "svc-00001-aaa"}]},
             "status": {"traffic": [{"percent": 100, "revisionName": "svc-00001-aaa"}]},
         },
-        revisions={"svc-00001-aaa": serving, "svc-00002-bbb": new},
+        revisions={"svc-00001-aaa": serving, "svc-00002-bbb": _PUSHED},
         jobs=jobs,
+        args=args,
     )
-    env = {
-        name: re.sub(
+
+    def filled(text: str) -> str:
+        text = re.sub(
             r"\$\{\{ vars\.JOB_(\w+) \}\}",
             lambda m: m.group(1).lower().replace("_", "-"),
-            value,
+            text,
+        ).replace("${{ runner.temp }}", str(tmp_path))
+        return re.sub(r"\$\{\{ steps\.\w+\.outputs\.image \}\}", _PUSHED, text)
+
+    def run(script: str, step: dict) -> None:
+        ran = subprocess.run(
+            ["bash", "-c", re.sub(r"\$\{\{ vars\.\w+ \}\}", "x", filled(script))],
+            env={
+                **os.environ,
+                **{name: filled(value) for name, value in step.get("env", {}).items()},
+                "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}",
+                "RUNNER_TEMP": str(tmp_path),
+                "DEPLOY_SCRIPTS": str(_SCRIPT.parent),
+            },
+            capture_output=True,
+            text=True,
+            check=False,
         )
-        for name, value in restore["env"].items()
-        if name in ("JOBS",)
-    }
+        assert ran.returncode == 0, ran.stdout + ran.stderr
+
+    order = [step.get("name") for step in _steps()]
+    record = order.index("Record the args of the jobs")
+    assert order.index("Point the scheduled jobs at the serving image") < record
+    first = min(
+        i for i, step in enumerate(_steps()) if "gcloud run jobs update" in step.get("run", "")
+    )
+    assert record < first
+    run(_named("Record the args of the jobs")["run"], _named("Record the args of the jobs"))
+    for name in (
+        "Point the origin catalogue candidate job at the new image",
+        "Point the graph release job at the new image",
+        "Point the search catalogue job at the new image",
+    ):
+        run(_named(name)["run"], {})
+    moved = cloud_run_fake.read(state)
+    assert moved["jobs"]["graph-release"] == _PUSHED
+    assert moved["args"]["graph-release"] != args["graph-release"]
+
+    run('"$DEPLOY_SCRIPTS/deploy_reconcile.sh"', restore)
+
+    after = cloud_run_fake.read(state)
+    assert after["jobs"] == jobs
+    assert {job: given for job, given in after["args"].items() if given} == args
+
+
+def test_a_job_whose_args_cannot_be_read_leaves_no_record(tmp_path: Path):
+    """An empty record would reset the job's args when the run returns it."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "gcloud").write_text("#!/bin/bash\nexit 1\n")
+    (bin_dir / "gcloud").chmod(0o755)
     ran = subprocess.run(
-        ["bash", str(_SCRIPT.parent / "deploy_reconcile.sh")],
+        ["bash", "-c", _named("Record the args of the jobs")["run"]],
         env={
             **os.environ,
-            "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}",
-            "SERVICE": "svc",
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "RUNNER_TEMP": str(tmp_path),
+            "DEPLOY_SCRIPTS": str(_SCRIPT.parent),
+            "JOBS": "graph-release",
             "REGION": "r",
             "PROJECT_ID": "p",
-            **env,
         },
         capture_output=True,
-        text=True,
         check=False,
     )
 
-    assert ran.returncode == 0, ran.stdout + ran.stderr
-    assert cloud_run_fake.read(state)["jobs"] == dict.fromkeys(jobs, serving)
+    assert ran.returncode != 0
+    assert list((tmp_path / "job-args").iterdir()) == []
 
 
 def test_the_datasets_worker_moves_after_the_probe_and_before_traffic():

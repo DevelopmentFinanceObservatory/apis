@@ -7,6 +7,8 @@
 # warns, leaves every job alone and exits 0.
 #
 # Env: SERVICE, JOBS (names separated by spaces), REGION and PROJECT_ID, all required.
+# ARGS_DIR is optional: one file per job, named after it, with the args it had on the serving image
+# (job_args.sh). A job moved back takes them too.
 #
 # Exits non-zero when the service or a serving revision can't be read and, after trying every job,
 # when any could not be read or updated.
@@ -50,8 +52,13 @@ for job in "${jobs[@]}"; do
   fi
 
   echo "::notice::Job '$job' runs ${job_image:-no image}, not the serving image $serving. Pointing it at the serving image."
+  args=()
+  if [ -n "${ARGS_DIR:-}" ] && [ -f "$ARGS_DIR/$job" ]; then
+    args=(--args="$(<"$ARGS_DIR/$job")")
+  fi
   if ! gcloud run jobs update "$job" \
     --image="$serving" \
+    ${args[@]+"${args[@]}"} \
     --region="$REGION" \
     --project="$PROJECT_ID" \
     --quiet; then

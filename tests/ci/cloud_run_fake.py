@@ -24,12 +24,21 @@ elif (kind, verb) == ("revisions", "describe"):
 elif (kind, verb) == ("jobs", "describe"):
     if name not in state["jobs"]:
         sys.exit(1)
-    print(state["jobs"][name])
+    if "--format=json" in args:
+        container = {{"image": state["jobs"][name], "args": state["args"].get(name)}}
+        spec = {{"spec": {{"containers": [container]}}}}
+        print(json.dumps({{"spec": {{"template": {{"spec": {{"template": spec}}}}}}}}))
+    else:
+        print(state["jobs"][name])
 elif (kind, verb) == ("jobs", "update"):
     if name in state.get("fail_updates", []):
         sys.exit(1)
     image = next(a.split("=", 1)[1] for a in args if a.startswith("--image="))
     state["jobs"][name] = image
+    given = next((a.split("=", 1)[1] for a in args if a.startswith("--args=")), None)
+    if given is not None:
+        split = given[3:].split(given[1]) if given.startswith("^") else given.split(",")
+        state["args"][name] = split if given else None
     state_path.write_text(json.dumps(state))
 else:
     sys.exit(2)
@@ -42,6 +51,7 @@ def install(
     service: dict,
     revisions: dict[str, str],
     jobs: dict[str, str],
+    args: dict[str, list[str]] | None = None,
     fail: bool = False,
     fail_updates: tuple[str, ...] = (),
 ) -> Path:
@@ -53,6 +63,7 @@ def install(
                 "service": service,
                 "revisions": revisions,
                 "jobs": jobs,
+                "args": args or {},
                 "fail": fail,
                 "fail_updates": list(fail_updates),
                 "calls": [],
