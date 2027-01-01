@@ -1015,7 +1015,7 @@ def test_a_buffered_answer_that_starts_past_the_delivery_wait_answers_503_unchar
 
 
 @pytest.mark.parametrize(
-    ("refusal", "retry_after"),
+    ("refusal", "status", "code", "retry_after"),
     [
         (
             SpendExhausted(
@@ -1023,13 +1023,17 @@ def test_a_buffered_answer_that_starts_past_the_delivery_wait_answers_503_unchar
                 hourly=False,
                 window=Window(limit=1, used=1, reset_seconds=60),
             ),
+            429,
+            "allowance_exhausted",
             "60",
         ),
-        (LedgerUnavailable(), "1"),
+        (LedgerUnavailable(), 503, "model_unavailable", "1"),
     ],
     ids=["share-spent", "ledger-fault"],
 )
-def test_a_refused_reservation_answers_model_unavailable(refusal, retry_after):
+def test_a_refused_reservation_counts_nothing_and_answers_its_problem(
+    refusal, status, code, retry_after
+):
     """A reservation the ledger refuses, or a store fault, writes no count: the answer's count
     goes with its first reservation, so neither is written without the other."""
     definitions = Definitions()
@@ -1040,12 +1044,11 @@ def test_a_refused_reservation_answers_model_unavailable(refusal, retry_after):
             {"question": RECORDED_QUESTIONS["agricultural-land-kenya"]},
         )
     assert (ledger.reserved_parts, ledger.counted) == ([], [])
-    assert buffered.status == 503
-    assert buffered.json()["code"] == "model_unavailable"
+    assert (buffered.status, buffered.json()["code"]) == (status, code)
     assert buffered.headers["retry-after"] == retry_after
     events = streamed.events()
     assert [kind for kind, _ in events] == ["accepted", "error"]
-    assert events[-1][1]["code"] == "model_unavailable"
+    assert events[-1][1]["code"] == code
     assert definitions.calls == []
 
 
@@ -1082,11 +1085,10 @@ def test_a_cache_hit_is_answered_while_the_anonymous_share_is_spent():
     assert held.stats().entries
     assert hit.status == 200
     assert hit.json()["parts"] == stored.json()["parts"]
-    assert miss.status == 503
-    assert miss.json()["code"] == "model_unavailable"
+    assert (miss.status, miss.json()["code"]) == (429, "allowance_exhausted")
 
 
-def test_a_refusal_that_a_reading_of_an_ambiguous_name_swallows_still_answers_503():
+def test_a_refusal_that_a_reading_of_an_ambiguous_name_swallows_is_still_answered():
     """The readings of an ambiguous name catch every failure of a run and mark the part
     partial (`expand._read_one`), as the fan-out turns a part's failure into a no_data part.
     The route answers the ledger's refusal all the same."""
@@ -1110,8 +1112,7 @@ def test_a_refusal_that_a_reading_of_an_ambiguous_name_swallows_still_answers_50
                 _app(_services(definitions, Ledger(refusal=refusal))), {"question": "aid to Congo"}
             )
         )
-    assert reply.status == 503
-    assert reply.json()["code"] == "model_unavailable"
+    assert (reply.status, reply.json()["code"]) == (429, "allowance_exhausted")
     assert reply.headers["retry-after"] == "30"
     assert definitions.calls == []
 

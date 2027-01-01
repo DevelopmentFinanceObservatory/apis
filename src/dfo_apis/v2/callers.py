@@ -38,10 +38,10 @@ service cannot name by address, as v1's analysis share does. A key an upstream n
 
 A key's caller is its account, exactly as the account's user token names it, so the two share
 their components, scopes and, unless the account has raised limits, their counts
-(`limits.ledger.class_count_keys`).
+(`limits.ledger.caller_limits`).
 
-A caller's model spend counts under `V2Caller.spend_keys`, which can differ from the keys of its
-other counts. An account's is the `user:` digest a relay names it by, computed here from its id
+A caller's model spend counts under `V2Caller.spend_keys` by day and, for an anonymous caller, under
+`V2Caller.hourly_spend_keys` by clock hour, which can differ from the keys of its other counts. An account's is the `user:` digest a relay names it by, computed here from its id
 with `DFO_CALLER_HMAC_KEY`, so its keys, its website token and the questions Studio relays for it
 share one row. Without that setting the account's id is the key, and relayed questions have a
 row of their own. Conversations that name no end caller share one row (`UNNAMED_CONVERSATIONS`),
@@ -89,7 +89,9 @@ from dfo_data_tools.platform.wire.caller import (
     VERIFIED_VISITOR_LOG_FIELDS,
     CallerHeaderInvalid,
     CallerUnresolved,
+    DeliverySurface,
     account_key,
+    named_surface,
     resolve_address_key,
     resolve_caller,
 )
@@ -117,6 +119,7 @@ class Credential(StrEnum):
     DATASETS_GRANT = "datasets_grant"
     RELAYED_ACCOUNT = "relayed_account"
     RELAYED_ADDRESS = "relayed_address"
+    MCP_ADDRESS = "mcp_address"
     STUDIO_ACCOUNT = "studio_account"
     STUDIO_ADDRESS = "studio_address"
     CONVERSATION = "conversation"
@@ -141,6 +144,9 @@ TRUST_RULES: Mapping[Credential, Tier] = MappingProxyType(
         # An `ip:` digest a relay names, vouched by `x-dfo-caller-principal` or, at a component
         # write and the rate window, a Datasets grant.
         Credential.RELAYED_ADDRESS: Tier.ANONYMOUS,
+        # An `ip:` digest in `x-dfo-caller` beside `x-dfo-surface: mcp`, both vouched by
+        # `x-dfo-caller-principal`. Claude and ChatGPT call from addresses their users share.
+        Credential.MCP_ADDRESS: Tier.ANONYMOUS,
         # A `user:` digest in `x-dfo-end-caller` beside a vouched `conversation:` caller.
         Credential.STUDIO_ACCOUNT: Tier.SIGNED_IN,
         # An `ip:` digest in `x-dfo-end-caller` beside a vouched `conversation:` caller.
@@ -153,6 +159,16 @@ TRUST_RULES: Mapping[Credential, Tier] = MappingProxyType(
 )
 """The tier each credential yields. Changing a trust rule is one row
 here and its rows in `tests/apis/v2/test_caller_resolution.py`."""
+
+_ADDRESS_CREDENTIALS = frozenset(
+    {
+        Credential.ADDRESS,
+        Credential.RELAYED_ADDRESS,
+        Credential.MCP_ADDRESS,
+        Credential.STUDIO_ADDRESS,
+    }
+)
+"""The credentials whose caller key is an address."""
 
 _TOKEN_CREDENTIALS: Mapping[str, Credential] = MappingProxyType(
     {
@@ -224,16 +240,25 @@ class V2Caller:
     """The key its model spend counts under in place of `key`, when the two differ."""
 
     @property
-    def count_keys(self) -> tuple[str, ...]:
-        """The distinct subject and address buckets that must both admit the request."""
-        if self.address_key is None or self.address_key == self.key:
-            return (self.key,)
-        return self.key, self.address_key
+    def address(self) -> str | None:
+        """The key of the address the caller is at: a guest's, or the caller key of one known by
+        address alone. `None` for any other caller."""
+        return self.address_key or (self.key if self.credential in _ADDRESS_CREDENTIALS else None)
 
     @property
     def spend_keys(self) -> tuple[str, ...]:
-        """The distinct keys whose model spend must each admit the request (module docstring)."""
-        return tuple(dict.fromkeys((self.spend_key or self.key, *self.count_keys[1:])))
+        """The distinct keys whose model spend in the day must each admit the request (module
+        docstring)."""
+        if self.credential is Credential.MCP_ADDRESS:
+            return (mcp_address_key(self.key),)
+        return self.hourly_spend_keys
+
+    @property
+    def hourly_spend_keys(self) -> tuple[str, ...]:
+        """The same for the clock hour. An address has one key here whether it asks itself or
+        through the public MCP server, so the two together hold it to one part of the hour."""
+        keys = (self.spend_key or self.key, self.address if self.anonymous else None)
+        return tuple(dict.fromkeys(key for key in keys if key is not None))
 
     def may(self, scope: str) -> bool:
         """Whether the visitor or legacy tier grants this scope."""
@@ -244,6 +269,12 @@ class V2Caller:
     @property
     def anonymous(self) -> bool:
         return self.tier is Tier.ANONYMOUS
+
+
+def mcp_address_key(address: str) -> str:
+    """The key that counts an address's calls through the public MCP server in a day, apart from
+    the visitors who ask there themselves."""
+    return f"mcp {address}"
 
 
 def _proved(credential: Credential, key: str) -> V2Caller:
@@ -354,7 +385,10 @@ def _vouched_caller(request: Request, caller: CallerSettings) -> V2Caller:
         case "account":
             return _proved(Credential.RELAYED_ACCOUNT, resolved.key)
         case _:
-            return _proved(Credential.RELAYED_ADDRESS, resolved.key)
+            mcp = named_surface(request) is DeliverySurface.mcp
+            return _proved(
+                Credential.MCP_ADDRESS if mcp else Credential.RELAYED_ADDRESS, resolved.key
+            )
 
 
 def _relayed_address(request: Request, site: Site, inputs: _Inputs) -> V2Caller | None:

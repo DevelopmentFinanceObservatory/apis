@@ -143,10 +143,11 @@ class SpendSettings(BaseSettings):
     of that share in one clock hour. Signed-in and first-party callers share the rest.
 
     One anonymous or signed-in caller is refused once it has spent `DFO_SPEND_CALLER_FRACTION`
-    of its share in a day, so it passes that by at most its last answer. 1 sets no such cap
-    (`ledger.SpendLedger.reserve`). While the fraction is below
-    `DFO_SPEND_ANONYMOUS_HOURLY_FRACTION`, a caller's day of settled answers is less than the
-    anonymous hour, so the cap also keeps one caller from spending the hour.
+    of its share in a day, so it passes that by at most its last answer. An address that calls
+    through the public MCP server has `DFO_SPEND_MCP_ADDRESS_FRACTION` in its place, since the
+    users of an assistant share it. An address, by both ways of asking together, also spends at most
+    `DFO_SPEND_CALLER_HOURLY_FRACTION` of the anonymous hour, so no address takes the hour from
+    the others. A fraction of 1 sets no such cap (`ledger.SpendLedger.reserve`).
     """
 
     model_config = SettingsConfigDict(env_prefix="DFO_SPEND_", extra="ignore")
@@ -155,6 +156,8 @@ class SpendSettings(BaseSettings):
     anonymous_share: Decimal = Field(default=Decimal("0.4"), ge=0, le=1)
     anonymous_hourly_fraction: Decimal = Field(default=Decimal(1) / Decimal(6), gt=0, le=1)
     caller_fraction: Decimal = Field(default=Decimal("0.1"), gt=0, le=1)
+    mcp_address_fraction: Decimal = Field(default=Decimal("0.5"), gt=0, le=1)
+    caller_hourly_fraction: Decimal = Field(default=Decimal("0.5"), gt=0, le=1)
 
     @property
     def ceiling_micros(self) -> int:

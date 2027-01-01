@@ -660,6 +660,7 @@ class _Run:
                     problem = problem_of(exc)
                     _log_failure(exc, problem, self.record)
                     self.record.error_code = problem.code
+                    self.record.spend_refused_by = getattr(problem, "refused_by", None)
                     self._note_metrics()
                     self._queue.put_nowait(_Failed(problem))
                     raise

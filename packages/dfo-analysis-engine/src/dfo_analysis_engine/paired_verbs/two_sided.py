@@ -69,6 +69,7 @@ from dfo_analysis_engine.verbs.aggregate import (
     refuse_untyped_code_matches,
 )
 from dfo_analysis_engine.verbs.side_read import SideRead, described
+from dfo_analysis_engine.vocabulary.place_type import told_apart_by
 from dfo_analysis_engine.vocabulary.sums import summed_total
 
 type Side = Literal["numerator", "denominator"]
@@ -339,6 +340,7 @@ def sum_side(
         # The rule `memberships` selects gives a role the same rows whether a side keys by it
         # or sums it, so a denominator's sum over a numerator's key is checked as a sum.
         keyed=by if memberships is not None else (*by, *numerator_by),
+        told_apart=told_apart_by((*by, *numerator_by), roles=role_columns(frame)),
         side=side,
         members=parties_of(memberships),
     )

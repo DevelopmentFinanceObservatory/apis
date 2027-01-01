@@ -18,7 +18,7 @@ from dfo_analysis_engine.spec.op_spec import (
     MAX_ORDERED_THRESHOLD_STRING_CHARS,
     MIN_ROLLING_OFFSET,
 )
-from dfo_analysis_engine.vocabulary.place_type import PlaceLevel
+from dfo_analysis_engine.vocabulary.place_type import ATTRIBUTE_HEADERS, ATTRIBUTE_WORDS, PlaceLevel
 from dfo_apis.stores.specs.definition import invalid
 from dfo_data_tools.platform.vocabulary.columns import RESERVED_COLUMN_NOUNS
 
@@ -149,7 +149,14 @@ class LeftOut(Closed):
 class Aggregate(Step):
     op: Literal["aggregate"]
     # Empty only beside `period: "all"`, for one figure over every line and year.
-    by: ColumnName | Level | Annotated[list[ColumnName | Level], Field(max_length=MAX_COLUMNS)]
+    by: Annotated[
+        ColumnName | Level | Annotated[list[ColumnName | Level], Field(max_length=MAX_COLUMNS)],
+        Field(
+            description="The columns to keep apart. One can be the class or type of a party or "
+            "place of the input: provider_party_class, recipient_party_class, provider_type, "
+            "recipient_type or place_type."
+        ),
+    ]
     operation: NotRequired[Reduction]
     period: NotRequired[Literal["all"]]
     allow_sparse: NotRequired[bool]
@@ -195,6 +202,10 @@ class Comparison(Closed):
 
 
 class CodeSelection(Closed):
+    """The rows whose cell in `column` is one of `in`. A column is a provider, recipient or place, a
+    column of codes, or the class or type of a party or place: `provider_party_class`,
+    `recipient_party_class`, `provider_type`, `recipient_type` or `place_type`."""
+
     column: ColumnName
     codes: Annotated[list[CategoryCode], Field(alias="in", min_length=1)]
 
@@ -258,14 +269,17 @@ def _nfc(value: Any) -> Any:
 
 
 def column_name(name: str, aliases: Mapping[str, str]) -> str:
-    """Frame column tokens are stable even if a graph node has the same spelling."""
+    """Frame column tokens are stable even if a graph node has the same spelling. The class or type
+    column of a party or place, as a dataset's file heads it, is the word for its side."""
     name = normalize("NFC", name)
+    name = ATTRIBUTE_HEADERS.get(name, name)
     if name in RESERVED_COLUMN_NOUNS or name in {
         "provider",
         "recipient",
         "place",
         "period",
         "series",
+        *ATTRIBUTE_WORDS,
     }:
         return name
     return aliases.get(name, name)

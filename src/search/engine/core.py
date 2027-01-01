@@ -154,7 +154,8 @@ class ResolveRecord:
     (`CacheScope.not_stored`), None when it did or had none to store.
     `response` and `done` are what
     the pipeline produced, None when it ended before them. `error_code` is how a request that
-    did not run to its end ended (`resolve_line`), None for one that did.
+    did not run to its end ended (`resolve_line`), None for one that did. `spend_refused_by` is
+    the limit on model spend that refused it: `caller`, its own, or `share`, everyone's.
     `pre_ms` is the time from the platform middleware receiving the
     request to the route body having passed its input checks, and `refresh_ms` is the part of
     it spent in the generation refresh. Both stay None when the route does not set them.
@@ -178,6 +179,7 @@ class ResolveRecord:
     response: ResolveResponse | None = None
     done: DoneEvent | None = None
     error_code: str | None = None
+    spend_refused_by: str | None = None
     pre_ms: int | None = None
     refresh_ms: int | None = None
     studio_route: RouteRecord | None = None
@@ -514,6 +516,7 @@ def _log_resolve(
                 ),
                 **record.reading_fields(),
                 "error_code": record.error_code,
+                "spend_refused_by": record.spend_refused_by,
                 "timed_out": timed_out,
                 "degraded_leg": done.degraded_leg if done is not None else None,
                 "query_hmac": _query_hmac(inp),

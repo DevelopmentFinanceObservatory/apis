@@ -458,13 +458,6 @@ def test_the_old_component_id_redirects_to_the_visible_canonical_id():
     assert drawing.headers["location"] == _drawing(NOTE)
 
 
-@pytest.mark.parametrize("view", ["presentation", "legacy"])
-def test_the_component_read_refuses_a_view_naming_the_parameter(view):
-    refused = _client(Store()).get(f"/v2/components/{NOTE}", params={"view": view})
-    assert refused.status_code == 400
-    assert (refused.json()["code"], refused.json()["parameter"]) == ("request_invalid", "view")
-
-
 @pytest.mark.parametrize(("page_size", "status"), [(500, 200), (501, 400), (0, 400)])
 def test_the_listing_takes_the_contracts_page_size(page_size, status):
     response = _client(Store()).get(

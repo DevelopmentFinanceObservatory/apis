@@ -70,6 +70,10 @@ from dfo_data_tools.platform.vocabulary.roles import (
     MEMBER_NOUN,
     FlowFamily,
     RoleNoun,
+    attribute_members,
+    attribute_noun,
+    described_party,
+    party_noun,
     residual_members_text,
     role_key_axis,
     unnamed_text,
@@ -932,7 +936,12 @@ class _Words:
                 for key in keys
                 if (noun := code_noun(self.vocabulary.index, key)) is not None
             }
-            return kept | codes
+            attributes = {
+                key: attribute_noun(key, roles.get(word) or party_noun(word, self.family))
+                for key in keys
+                if (word := described_party(key)) is not None
+            }
+            return kept | codes | attributes
         one = {
             role for each in _predicates(step) or () for role in roles if _kept_entity(each, role)
         }
@@ -1681,6 +1690,9 @@ def _condition(predicate: object, words: _Words) -> str | None:
     column, values = predicate.get("column"), predicate.get("values")
     if column == _VALUE:
         return _predicate(predicate, in_words=True)
+    if isinstance(column, str) and (word := described_party(column)) is not None:
+        held = (words._roles_of(words.step.input) or {}).get(word)
+        return f"for {_attribute_words(predicate, held or party_noun(word, words.family))}"
     named = _kept_words(predicate, words.vocabulary)
     if not isinstance(values, list):
         return f"for {named}" if named and predicate.get("op") == "eq" else named
@@ -1701,6 +1713,13 @@ def _condition(predicate: object, words: _Words) -> str | None:
     if noun is None:
         return f"for {counted(count, 'value', 'values')}"
     return f"for {counted(count, noun.singular, noun.plural)}"
+
+
+def _attribute_words(predicate: Mapping[str, object], party: RoleNoun) -> str:
+    """The members of `party` that `predicate` on their class or type keeps: "official donors"."""
+    column, values = predicate["column"], predicate.get("values")
+    assert isinstance(column, str) and isinstance(values, list)
+    return series_text([attribute_members(column, str(value), party) for value in values])
 
 
 def _filter(words: _Words) -> str:
@@ -2312,7 +2331,13 @@ def _kept_words(predicate: object, vocabulary: Vocabulary) -> str | None:
     """What `predicate` keeps, as a name states it: "Health", "France and Germany", "from 2015"."""
     if not isinstance(predicate, dict):
         return None
-    values = predicate.get("values")
+    values, column = predicate.get("values"), predicate.get("column")
+    if (
+        isinstance(values, list)
+        and isinstance(column, str)
+        and (word := described_party(column)) is not None
+    ):
+        return _attribute_words(predicate, party_noun(word, None))
     if isinstance(values, list):
         labels = [
             vocabulary.label(value.removeprefix(_DCID_PREFIX)) if isinstance(value, str) else None

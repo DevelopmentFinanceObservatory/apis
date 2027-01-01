@@ -22,8 +22,8 @@ under `{cv}/` and over the name the job registered (`takedown.reconcile_withdraw
 record commits first, takedown finds the recorded file there and writes a tombstone over it.
 
 The xlsx has the rows of the version's named Parquet (`files.NAMED_FILE`, stored under `data`):
-the CSV's columns and cells, with the names it was written with, `value` a number and every other
-column text. Every text the workbook receives, each header and each cell, loses the characters a
+the CSV's columns and cells, with the names it was written with, `value` a number, `time_period`
+one where every period is a year, and the other columns as that Parquet types them. Every text the workbook receives, each header and each cell, loses the characters a
 workbook cannot contain (openpyxl's `ILLEGAL_CHARACTERS_RE`: the control characters but tab, line
 feed and carriage return), as the file contract asks (`workbook_chunks`). The writer is v1's
 (`formats.write_excel`), which then sanitises formula triggers and fixes the workbook's
@@ -65,6 +65,7 @@ import csv
 import hashlib
 import io
 import json
+import re
 import zipfile
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager
@@ -75,6 +76,7 @@ from typing import Any, BinaryIO, Protocol, cast
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
+from dfo_frame_grammar import TIME_PERIOD_COLUMN
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 
 from dfo_analysis_engine.definition.lines import STAT_VAR_PREFIX
@@ -252,7 +254,7 @@ def write_xlsx(named: bytes, *, facts: Mapping[str, object], sink: BinaryIO) -> 
     """Write the xlsx of the version with the stored `facts` whose named Parquet is `named`, every
     text stripped of the characters a workbook cannot contain (`workbook_chunks`). The caller checks
     the rows first (`XLSX_MAX_ROWS`)."""
-    table = pq.read_table(io.BytesIO(named))
+    table = _numbered_years(pq.read_table(io.BytesIO(named)))
     cited = _citation(facts)
     return write_excel(
         workbook_chunks(table),
@@ -260,6 +262,21 @@ def write_xlsx(named: bytes, *, facts: Mapping[str, object], sink: BinaryIO) -> 
         sink=sink,
         sources=workbook_chunks(_citation_table(cited)) if cited else (),
     )
+
+
+_YEAR = re.compile(r"\d{4}", re.ASCII)
+
+
+def _numbered_years(table: pa.Table) -> pa.Table:
+    """`table` with its periods as numbers where each is a year. Excel marks a year stored as text
+    as an error, and no lookup or axis reads it."""
+    if TIME_PERIOD_COLUMN not in table.column_names:
+        return table
+    index = table.column_names.index(TIME_PERIOD_COLUMN)
+    periods = table.column(index)
+    if not all(period and _YEAR.fullmatch(period) for period in pc.unique(periods).to_pylist()):
+        return table
+    return table.set_column(index, TIME_PERIOD_COLUMN, periods.cast(pa.int32()))
 
 
 def _citation_table(cited: Sequence[Mapping[str, str]]) -> pa.Table:

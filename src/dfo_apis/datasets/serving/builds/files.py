@@ -67,7 +67,11 @@ from dfo_frame_grammar import UNIT_COLUMN, VALUE_COLUMN, Frame
 from dfo_frame_grammar.columnar import unit_cells, unit_codes
 from dfo_frame_grammar.grammar import STAT_VAR_REF_PREFIX, ComposedUnit, UnitCell
 
-from dfo_analysis_engine.vocabulary.place_type import FLOW_ROLE_COLUMNS, TYPED_ROLES
+from dfo_analysis_engine.vocabulary.place_type import (
+    ATTRIBUTE_WORDS,
+    FLOW_ROLE_COLUMNS,
+    TYPED_ROLES,
+)
 from dfo_apis.datasets.frames.default_enrichment import enrichment_columns
 from dfo_apis.datasets.render.unit_labels import unit_currency
 from dfo_apis.datasets.serving.builds.breakdowns import (
@@ -225,9 +229,13 @@ def role_requests(roles: Sequence[str]) -> list[tuple[str, str]]:
     the columns v1's default enrichment gives the role's graph property (`graph_role`), as a v1
     mint's `options.enrichment: "default"` parses them (`enrichment_columns`,
     `parse_column_tokens`). Those are the place type of a typed role and the party kind, class and whole
-    of a flow party role. A `recipient` column gets the columns of `financingRecipient`."""
+    of a flow party role. A `recipient` column gets the columns of `financingRecipient`.
+    A class or type that a calculation is by has its label alone."""
     requests: list[tuple[str, str]] = [(STAT_VAR_COLUMN, LABEL_FIELD)]
     for role in roles:
+        if role in ATTRIBUTE_WORDS:
+            requests.append((role, LABEL_FIELD))
+            continue
         requests += [(role, LABEL_FIELD), (role, CODE_FIELD), (role, CODE_SYSTEM_FIELD)]
         if is_party_role(role):
             requests.append((role, PARTY_KIND_FIELD))

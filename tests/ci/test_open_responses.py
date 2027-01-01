@@ -1,6 +1,7 @@
 """The v2 contract leaves response schemas open, keeps request schemas closed, and publishes
 the closed form of its responses as `contract/v2/openapi.strict.json`."""
 
+import copy
 import importlib.util
 import json
 from collections.abc import Iterator
@@ -606,14 +607,14 @@ def test_a_vary_header_names_accept_among_others(vary: str, valid: bool) -> None
     assert Draft202012Validator(schema).is_valid(vary) is valid
 
 
-_ANSWERS = sorted((_V2.parent / "client" / "scenarios-v2").glob("answer-*_response_json.json"))
-
-
-@pytest.mark.parametrize("path", _ANSWERS, ids=lambda path: path.name.split(".")[0])
-def test_a_recorded_answer_takes_how_the_question_was_read(path: Path) -> None:
+@pytest.mark.parametrize(
+    "example",
+    ["AnswerDefiniteWithAlternatives", "AnswerMixed", "AnswerDeclined", "AnswerCandidates"],
+)
+def test_an_answer_takes_how_the_question_was_read(example: str) -> None:
     """An answer can say which words of the question each part read, the measure it chose and
     the ones it passed over, by added members and codes alone."""
-    answer = json.loads(path.read_text(encoding="utf-8"))
+    answer = copy.deepcopy(DOCUMENT["components"]["examples"][example]["value"])
     measure = {"id": "measure/population", "name": "Population"}
     read = [{"text": "people", "as": "measure"}]
     answer["reading"] = {"catalogue": "2027-01", "unread": ["roughly"]}
