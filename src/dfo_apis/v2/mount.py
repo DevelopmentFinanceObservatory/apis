@@ -65,7 +65,11 @@ from dfo_apis.stores.specs.issued import IdentityAdmission
 from dfo_apis.v2.access import INVALID_TOKEN_CHALLENGE, token_verifier
 from dfo_apis.v2.api_keys import ApiKeyVerifier, VerifyApiKey, api_key_verifier
 from dfo_apis.v2.callers import resolved_caller
-from dfo_apis.v2.checks import refuse_zero_character
+from dfo_apis.v2.checks import (
+    CITATION_PREFIX,
+    refuse_undeclared_query,
+    refuse_zero_character,
+)
 from dfo_apis.v2.datasets import datasets_router
 from dfo_apis.v2.definitions import definitions_router, imports_router, stored_edit_checks
 from dfo_apis.v2.edit_checks import EditChecks
@@ -105,7 +109,6 @@ GRAPH_PREFIX = "/internal/graph/"
 RECORDS_PREFIX = "/internal/datasets/records/"
 IMPORTS_PREFIX = "/internal/datasets/imports"
 SEARCH_PREFIX = "/internal/search/"
-CITATION_PREFIX = "/v/"
 
 logger = logging.getLogger(__name__)
 
@@ -451,7 +454,7 @@ def build_v2_app(
         # A path with a slash too many answers the contract's 404 problem.
         redirect_slashes=False,
         lifespan=lifespan,
-        dependencies=[Depends(refuse_zero_character)],
+        dependencies=[Depends(refuse_zero_character), Depends(refuse_undeclared_query)],
     )
     app.state.offered_routes = ()
     app.add_middleware(IdentityAdmission, version=2)

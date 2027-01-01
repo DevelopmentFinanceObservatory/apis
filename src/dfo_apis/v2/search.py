@@ -137,11 +137,6 @@ def search_router(
     @internal.get("/internal/search/catalogue")
     async def catalogue(request: Request, place: str | None = None) -> Response:
         """Counts and examples from one published build, optionally scoped to a country."""
-        for key in request.query_params:
-            if key != "place" or len(request.query_params.getlist(key)) != 1:
-                raise ProblemError(
-                    "request_invalid", parameter=key, detail="Only one place is allowed."
-                )
         if place is not None and (
             not place.startswith("country/")
             or len(place) == len("country/")

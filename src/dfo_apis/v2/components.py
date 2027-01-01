@@ -115,7 +115,7 @@ from dfo_apis.v2.jobs import json_response
 from dfo_apis.v2.limits.ledger import READ_HEAVY_CLASS, Window
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
-from dfo_apis.v2.service import first_party_route_class, refuse_view
+from dfo_apis.v2.service import first_party_route_class
 from dfo_apis.v2.versions import decode_page_token, encode_page_token, wire_time
 from dfo_apis.v2.work import blocking
 from dfo_data_tools.assembler.core.ports import RevisionRecord
@@ -809,7 +809,6 @@ def components_router(
     ) -> Response:
         runtime = datasets()
         admitted = await runtime.admission.admit(request, READ_HEAVY_CLASS)
-        refuse_view(request)
         if expand and format != "json":
             raise ProblemError("request_invalid", detail="expand=items requires format=json.")
         return await serve_component(

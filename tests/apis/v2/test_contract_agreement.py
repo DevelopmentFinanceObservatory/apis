@@ -1,5 +1,5 @@
 """Answers the `/v2` document states that no other offline test reaches: route 6 reads no
-credential and no query parameter, a whole create's answer always has `whole`, an option
+credential, a whole create's answer always has `whole`, an option
 states a coverage only with both its years, and an open window's end can be null."""
 
 from __future__ import annotations
@@ -50,25 +50,24 @@ def test_a_spent_allowance_is_named_as_the_published_limits_name_it() -> None:
 
 
 @pytest.mark.parametrize(
-    ("headers", "query"),
+    "headers",
     [
-        ([("Authorization", "Bearer not-a-token")], ""),
-        ([("Authorization", "Bearer a"), ("Authorization", "Bearer b")], ""),
-        ([("X-API-Key", "k")], ""),
-        ([], "?view=full&nonesuch=1"),
+        [("Authorization", "Bearer not-a-token")],
+        [("Authorization", "Bearer a"), ("Authorization", "Bearer b")],
+        [("X-API-Key", "k")],
     ],
-    ids=["bad-token", "repeated-authorization", "x-api-key", "unknown-parameters"],
+    ids=["bad-token", "repeated-authorization", "x-api-key"],
 )
-def test_route_6_reads_no_credential_and_no_query_parameter(headers, query) -> None:
+def test_route_6_reads_no_credential(headers) -> None:
     """Each request reaches the id check, which refuses the malformed id, so the document
-    lists neither 401 unauthenticated nor 400 request_invalid on the route."""
+    lists no 401 unauthenticated on the route."""
     app = build_v2_app([RouteGroup.DATASETS], datasets=SimpleNamespace())  # type: ignore[arg-type]
-    response = TestClient(app).get(f"/v2/datasets/not-an-id{query}", headers=headers)
+    response = TestClient(app).get("/v2/datasets/not-an-id", headers=headers)
 
     assert (response.status_code, response.json()["code"]) == (404, "not_found")
     operation = contract()["paths"]["/v2/datasets/{id}"]["get"]
     assert "Authorization" not in operation["x-reads-headers"]
-    assert not {"unauthenticated", "request_invalid"} & set(operation["x-problem-codes"])
+    assert "unauthenticated" not in operation["x-problem-codes"]
 
 
 def test_each_operation_declares_the_status_of_every_problem_code_it_lists() -> None:

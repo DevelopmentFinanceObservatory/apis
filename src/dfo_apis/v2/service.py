@@ -43,7 +43,6 @@ from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.callers import admit_operation
 from dfo_apis.v2.deprecations import NoticeSettings, deprecations
 from dfo_apis.v2.limits.ledger import tier_limits
-from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.scope_names import PUBLIC_OPTION_ID_PATTERN
 from dfo_apis.v2.versions import SERIES_PAGE_SIZE
 
@@ -116,18 +115,6 @@ def service_document(
     return body
 
 
-def refuse_view(request: Request) -> None:
-    """Refuse a `view=` query parameter, which no `/v2` route takes.
-
-    Raises:
-        ProblemError: `400 request_invalid` naming `view`.
-    """
-    if "view" in request.query_params:
-        raise ProblemError(
-            "request_invalid", parameter="view", detail="No /v2 route takes a view parameter."
-        )
-
-
 def first_party_route_class(
     principals: Callable[[], Principals], *, grant: Grant = Grant.refresh
 ) -> type[APIRoute]:
@@ -183,7 +170,6 @@ def service_router(
 
     @router.get("/v2")
     def get_service(request: Request) -> Response:
-        refuse_view(request)
         # Search's settings validate the environment as their module loads, so a `/v2` app
         # built without Search's environment, as in a test, imports them only when it serves.
         from dfo_apis.search.runtime.config import settings as search_settings

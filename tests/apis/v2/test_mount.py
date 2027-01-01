@@ -821,6 +821,7 @@ def test_graph_explorer_requires_a_grant_before_validating_requests(monkeypatch,
     monkeypatch.setattr(v2_mount.OperationDeps, "principals", lambda self: principals)
     client = TestClient(_every_group(monkeypatch), raise_server_exceptions=False)
     response = client.request(
-        "POST" if suffix == "/check" else "GET", "/internal/graph/schema" + suffix
+        "POST" if suffix == "/check" else "GET",
+        f"/internal/graph/schema{suffix}?nonesuch=1",
     )
     assert (response.status_code, response.json()["code"]) == (401, "unauthenticated")

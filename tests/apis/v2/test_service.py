@@ -171,13 +171,6 @@ def test_a_deployment_scales_its_daily_limits_alone_and_publishes_them(
     assert daily_limit(Tier.ANONYMOUS, BUILD_CLASS) == served["build"]["day"]
 
 
-@pytest.mark.parametrize("view", ["presentation", "unknown"])
-def test_route_one_refuses_a_view_naming_the_parameter(view: str) -> None:
-    refused = _client().get("/v2", params={"view": view})
-    assert refused.status_code == 400
-    assert (refused.json()["code"], refused.json()["parameter"]) == ("request_invalid", "view")
-
-
 def test_the_first_party_catalogue_serves_the_renderers_catalogue_to_the_refresh_grant() -> None:
     from dfo_apis.presentation.components.selection import (
         CHART_PAYLOAD_BYTES,

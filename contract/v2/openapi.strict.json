@@ -3,7 +3,7 @@
  "info": {
   "title": "DFO API v2",
   "version": "2.0.0-preview",
-  "description": "The HTTP API for answers, datasets, versions, jobs, nodes, and components.\n\nProblems. Every error is an RFC 9457 problem with a code and an action. A response with no problem body is read by its status: 408, 429 and 5xx retry, and any other 4xx stops. A method a path does not serve answers 405 method_not_allowed with an Allow header that lists the methods it serves, such as Allow GET, HEAD on the rows URL. HEAD on the path of a GET answers its status and headers with no body.\n\nResponses are open. A response object can gain members and an open string can gain values, so a client ignores a member it does not know and reads a value it does not know by the fallback the schema states. Request bodies are closed: a member the schema does not list answers 400 request_invalid. openapi.strict.json, published beside this document, is the closed form the service's own tests validate against.\n\nCompatibility. A breaking change is one a client written against this document can fail on: removing or renaming an operation, a parameter, a response member or a value of a closed set; making an optional request member or parameter required; tightening a request bound; changing a member's type or meaning; changing a default; moving a code to another status or action; and removing a problem code. An additive change is one such a client reads unchanged: a new operation, an optional request member or parameter, a response member, a value of an open string, a problem code, a cause or a warning code, and a loosened request bound. Additive changes ship without notice. This promise leaves out what serves the observatory's own site and assistant: an operation under /internal, and a member or a warning whose description says that it is first-party. Those can change with no notice. A breaking change or a sunset gives notice through the Deprecation and Sunset headers (RFC 9745 and RFC 8594) on every response of the operation it affects, and an entry in the service document's deprecations, at least 30 days before it takes effect on /api/v1 and at least 180 days before it takes effect on /v2. While the service document's stability reads preview, /v2 can change without the notice period; the 180 days apply from the release whose stability reads stable, and the 30 days on /api/v1 apply now.\n\nGET /v2/openapi.json lists only the operations this deployment serves; an operation it leaves out answers 404 not_found, or 405 method_not_allowed where another method of its path is served."
+  "description": "The HTTP API for answers, datasets, versions, jobs, nodes, and components.\n\nProblems. Every error is an RFC 9457 problem with a code and an action. A response with no problem body is read by its status: 408, 429 and 5xx retry, and any other 4xx stops. A method a path does not serve answers 405 method_not_allowed with an Allow header that lists the methods it serves, such as Allow GET, HEAD on the rows URL. HEAD on the path of a GET answers its status and headers with no body.\n\nResponses are open. A response object can gain members and an open string can gain values, so a client ignores a member it does not know and reads a value it does not know by the fallback the schema states. Requests are closed: a query parameter the operation does not list, a second value of one that is not an array, and a body member the schema does not list answer 400 request_invalid. openapi.strict.json, published beside this document, is the closed form the service's own tests validate against.\n\nCompatibility. A breaking change is one a client written against this document can fail on: removing or renaming an operation, a parameter, a response member or a value of a closed set; making an optional request member or parameter required; tightening a request bound; changing a member's type or meaning; changing a default; moving a code to another status or action; and removing a problem code. An additive change is one such a client reads unchanged: a new operation, an optional request member or parameter, a response member, a value of an open string, a problem code, a cause or a warning code, and a loosened request bound. Additive changes ship without notice. This promise leaves out what serves the observatory's own site and assistant: an operation under /internal, and a member or a warning whose description says that it is first-party. Those can change with no notice. A breaking change or a sunset gives notice through the Deprecation and Sunset headers (RFC 9745 and RFC 8594) on every response of the operation it affects, and an entry in the service document's deprecations, at least 30 days before it takes effect on /api/v1 and at least 180 days before it takes effect on /v2. While the service document's stability reads preview, /v2 can change without the notice period; the 180 days apply from the release whose stability reads stable, and the 30 days on /api/v1 apply now.\n\nGET /v2/openapi.json lists only the operations this deployment serves; an operation it leaves out answers 404 not_found, or 405 method_not_allowed where another method of its path is served."
  },
  "servers": [
   {
@@ -19,6 +19,7 @@
   "description": "Request checks. They run before the body is parsed. A route can admit the caller first, so a request that also lacks a valid credential answers 401.",
   "content-type": "Every POST sends Content-Type application/json, and a plain version request sends the body {}. Another or a missing Content-Type answers 415 unsupported_media_type with Accept-Post application/json, checked before the body is read. A PATCH to /v2/components/{id} sends application/merge-patch+json, and another answers 415 unsupported_media_type with Accept-Patch application/merge-patch+json. A page on another site cannot send JSON without a preflight and an Origin.",
   "origin": "A request to POST /v2/search/resolve, a version request, a component write or /v2/mcp whose Origin header is present and outside the first-party allow-list answers 403 forbidden. The Origin check comes before the credential and Content-Type checks. A caller outside a browser sends no Origin and is unaffected.",
+  "query": "A query parameter the operation does not list answers 400 request_invalid, where parameter names it and detail lists the ones the operation takes. So does a parameter that is not an array and is stated twice. Like a value of the wrong form, it is refused before the caller is counted, and after the credential of an operation under /internal. The citation links under /v/ ignore a parameter they do not list.",
   "body": "A request body over 64 KiB answers 413 payload_too_large. A Content-Encoding other than identity and JSON nested deeper than 32 levels answer 400 request_invalid.",
   "cors": "Access-Control-Allow-Origin is * on every GET, the service and OpenAPI documents (GET /v2 and GET /v2/openapi.json) included, and a preflight for a GET answers any origin and allows Prefer, If-None-Match and traceparent. POST /v2/search/resolve and the writes answer only the first-party allow-list. A preflight for a version request allows Prefer, and one for a component write Authorization, If-Match and Idempotency-Key. Access-Control-Expose-Headers lists Retry-After, X-RateLimit-Limit, X-RateLimit-Remaining and X-RateLimit-Reset beside x-dfo-trace-id, x-dfo-commit and Server-Timing.",
   "credentials": "On a route whose x-reads-headers lists Authorization, a caller sends one credential, a website-issued token in Authorization Bearer or an API key in Authorization Bearer or X-API-Key. A key that is malformed, unknown or revoked answers 401 invalid_api_key. The same key in both headers is one credential. Two different credentials, or either header repeated, answer 400 request_invalid with the parameter. A key that cannot be checked answers 503 upstream_unavailable and is never served as an anonymous request. A deployment that checks no keys answers 400 to X-API-Key and 401 to a key in Authorization. Every other route reads neither header and answers the same whatever they hold.",
@@ -1108,7 +1109,6 @@
     "x-reads-headers": [
      "If-None-Match"
     ],
-    "description": "Any view= answers 400 request_invalid naming the parameter.",
     "parameters": [
      {
       "$ref": "#/components/parameters/IfNoneMatch"
@@ -1188,6 +1188,7 @@
      }
     ],
     "x-problem-codes": [
+     "request_invalid",
      "internal_error",
      "service_unavailable",
      "rate_limited"
@@ -1222,6 +1223,9 @@
      },
      "304": {
       "$ref": "#/components/responses/NotModified"
+     },
+     "400": {
+      "$ref": "#/components/responses/Problem"
      },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -1745,6 +1749,7 @@
     ],
     "x-problem-codes": [
      "capacity_exhausted",
+     "request_invalid",
      "not_found",
      "dataset_unknown",
      "dataset_not_carried_over",
@@ -1794,6 +1799,9 @@
         "$ref": "#/components/headers/Location"
        }
       }
+     },
+     "400": {
+      "$ref": "#/components/responses/Problem"
      },
      "404": {
       "$ref": "#/components/responses/Problem"
@@ -2052,7 +2060,7 @@
     ],
     "requestBody": {
      "required": true,
-     "description": "A plain version request sends the body {} with Content-Type application/json, so curl -H 'Content-Type application/json' -d '{}' works, and a form on another site is refused with 415 unsupported_media_type and Accept-Post application/json. rebuild and priority go in the body, and either in the query answers 400 request_invalid with parameter naming it.",
+     "description": "A plain version request sends the body {} with Content-Type application/json, so curl -H 'Content-Type application/json' -d '{}' works, and a form on another site is refused with 415 unsupported_media_type and Accept-Post application/json. rebuild and priority go in the body.",
      "content": {
       "application/json": {
        "schema": {
@@ -2308,7 +2316,7 @@
      "versions"
     ],
     "summary": "Versions newest first",
-    "description": "Every item has retention, and a temporary item has expires_at, as fresh as the short class makes them. since= lists later versions. One version's facts are at GET /v2/datasets/{id}/versions/{cv}, and version= answers 400 request_invalid with parameter version.",
+    "description": "Every item has retention, and a temporary item has expires_at, as fresh as the short class makes them. since= lists later versions. One version's facts are at GET /v2/datasets/{id}/versions/{cv}.",
     "x-route": 9,
     "x-cache-class": "short",
     "x-caller": "any",
@@ -2423,7 +2431,7 @@
      "versions"
     ],
     "summary": "Version facts",
-    "description": "The version's facts, the same schema a version request answers with. files links each format the version can make. A version with no codebook lists no bundle, and no route lists the codebook. trace and inputs are rendered at read from the version's recorded manifest and inputs. Any view= answers 400 request_invalid naming the parameter. A withdrawn version answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, and an expired one 410 version_expired with next its rebuild.",
+    "description": "The version's facts, the same schema a version request answers with. files links each format the version can make. A version with no codebook lists no bundle, and no route lists the codebook. trace and inputs are rendered at read from the version's recorded manifest and inputs. A withdrawn version answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, and an expired one 410 version_expired with next its rebuild.",
     "x-route": 10,
     "x-cache-class": "short",
     "x-caller": "any",
@@ -2798,7 +2806,7 @@
      "nodes"
     ],
     "summary": "Batch get, name lookup, or list by kind",
-    "description": "Choose exactly one of id, name or kind. The body's mode says which was chosen. Pagination applies to JSON kind listings. Page tokens refer to the current release and listing. Any view= answers 400 request_invalid naming the parameter.",
+    "description": "Choose exactly one of id, name or kind. The body's mode says which was chosen. Pagination applies to JSON kind listings. Page tokens refer to the current release and listing.",
     "x-route": 13,
     "x-cache-class": "short",
     "x-cache-class-exception": "no-store when built from a cut read",
@@ -3070,7 +3078,7 @@
     ],
     "responses": {
      "200": {
-      "description": "The node. Any view= answers 400 request_invalid naming the parameter.",
+      "description": "The node.",
       "headers": {
        "Cache-Control": {
         "required": true,
@@ -3715,7 +3723,7 @@
     ],
     "responses": {
      "200": {
-      "description": "The component, with format=png its image, with format=csv its shown rows. An older revision has its editing state and no payload. Every JSON read has an ETag, an owner's read of an unpublished component included. Any view= answers 400 request_invalid naming the parameter.",
+      "description": "The component, with format=png its image, with format=csv its shown rows. An older revision has its editing state and no payload. Every JSON read has an ETag, an owner's read of an unpublished component included.",
       "headers": {
        "Content-Disposition": {
         "schema": {
@@ -10959,7 +10967,7 @@
      },
      "parameter": {
       "type": "string",
-      "description": "The query parameter or header the problem is about, such as view or rebuild."
+      "description": "The query parameter or header the problem is about, such as revision."
      },
      "alternatives": {
       "$ref": "#/components/schemas/AlternativeList",
