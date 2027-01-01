@@ -151,7 +151,8 @@ def resolve_saved_frame(
 
     For a v1 rendering the recorded name identifies the underlying version. The name
     alone does not prove a different aggregation or selection of rows. An ops definition
-    proof also needs the recorded frame digest, matching input versions, and release.
+    proof also needs the recorded frame digest and matching input versions. The release of
+    either says nothing more, since a version keeps the one it was first built under.
     """
     pair = (dataset_id, version_id)
     if _SPEC.fullmatch(dataset_id) and _CV.fullmatch(version_id):
@@ -245,7 +246,9 @@ def columns_only(rendering: object) -> bool:
 
 
 def _ops_target(tx: Transaction, pair: tuple[str, str]) -> tuple[str, str] | None:
-    rows = tx.fetch_all(
+    """The version with the rows and the inputs that were proven. Versions that differ only in what
+    a sum left out can share both, and the one kept longest is taken, then the first built."""
+    row = tx.fetch_one(
         """
         SELECT v.dataset_id, v.id AS version_id
         FROM datasets.frame_recipe r
@@ -256,16 +259,15 @@ def _ops_target(tx: Transaction, pair: tuple[str, str]) -> tuple[str, str] | Non
             AND m.kind = 'ops' AND m.support = 'rows_equal'
         JOIN datasets.v2_version v ON v.dataset_id = p.dataset_id
             AND v.facts ->> 'rows_sha256' = old.frame_sha256
-            AND v.inputs = p.input_versions AND v.release = p.release
+            AND v.inputs = p.input_versions
         WHERE r.subject_id = %s AND r.content_version = %s
             AND old.frame_sha256 IS NOT NULL
-        LIMIT 2
+        ORDER BY v.expires_at DESC NULLS FIRST, v.built_at, v.id
+        LIMIT 1
         """,
         pair,
     )
-    if len(rows) != 1:
-        return None
-    return cast(str, rows[0]["dataset_id"]), cast(str, rows[0]["version_id"])
+    return (cast(str, row["dataset_id"]), cast(str, row["version_id"])) if row else None
 
 
 def proven_dataset(tx: Transaction, frame: tuple[str, str]) -> str | None:
