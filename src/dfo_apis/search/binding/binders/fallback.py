@@ -109,6 +109,11 @@ class FallbackBinder:
     def reads_query_text(self) -> bool:
         return self.primary.reads_query_text
 
+    @property
+    def fell_back(self) -> bool:
+        """Whether the primary failed a call of this request."""
+        return bool(self._failures)
+
     async def bind(
         self, request: BindRequest, *, llm: SupportsLLM
     ) -> tuple[BindResult, dict | None]:
