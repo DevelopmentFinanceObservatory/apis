@@ -742,8 +742,12 @@ def test_a_key_stops_at_its_cap_while_the_accounts_other_keys_work(ledger):
 
 
 @pytest.mark.parametrize("scale", [1, 2])
-def test_an_accounts_own_limit_refuses_every_key_and_spends_no_cap(ledger, monkeypatch, scale):
+def test_an_accounts_own_limit_refuses_every_key_and_spends_no_cap(
+    ledger, monkeypatch, request, scale
+):
     monkeypatch.setattr(ledger_module, "_daily_scale", lambda: scale)
+    ledger_module.tier_limits.cache_clear()
+    request.addfinalizer(ledger_module.tier_limits.cache_clear)
     keys = [_keyed(daily_limit=1, key_daily_limit=5), _keyed("k2", daily_limit=1)]
     for _ in range(scale):
         ledger.count_call(keys[1], now=_NOON)
