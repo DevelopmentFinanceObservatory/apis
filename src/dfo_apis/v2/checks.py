@@ -44,7 +44,9 @@ from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.platform.wire import json_text
 
 CITATION_PREFIX = "/v/"
-_TRACKING = re.compile(r"utm_\w+|fbclid|gclid|msclkid|mc_[ce]id")
+_TRACKING = re.compile(
+    r"utm_\w+|fbclid|igshid|gclid|dclid|gbraid|wbraid|gad_\w+|srsltid|_ga|_gl|msclkid|mc_[ce]id"
+)
 """The parameters that social networks and mailing tools add to a link they carry."""
 _NAMED_AT_MOST = 5
 """The unknown names one refusal states, so a long query costs no more than a short one."""
