@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import functools
 import json
+import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass, field, replace
@@ -615,23 +616,30 @@ class _WithoutCodes:
     names: frozenset[str]
 
     def named_in(self, drawing: Mapping[str, object]) -> bool:
-        """Whether a title, an axis, a label or a column of the `/v2` `drawing` shows each name."""
+        """Whether the `/v2` `drawing` shows each name, in whole words: in its title, its axis or
+        its own label, or in each of its series labels or rows."""
         component = cast("dict[str, Any]", drawing["component"])
         columns = {column["key"] for column in component.get("columns") or ()}
-        shown = [
+        whole = [
             (component.get("title") or {}).get("text"),
             component.get("label"),
             *((component.get(axis) or {}).get("label") for axis in ("y_axis", "value_axis")),
-            *(one.get("label") for one in component.get("series") or ()),
+        ]
+        each = [
+            *(one.get("label") or "" for one in component.get("series") or ()),
             *(
-                label
+                "\n".join(label for key, label in row["dimensions"].items() if key in columns)
                 for row in component.get("rows") or ()
-                for column, label in row["dimensions"].items()
-                if column in columns
             ),
         ]
-        said = [text.casefold() for text in shown if text]
-        return all(any(name.casefold() in text for text in said) for name in self.names)
+
+        def said(name: str) -> bool:
+            words = re.compile(rf"(?<!\w){re.escape(name)}(?!\w)", re.IGNORECASE)
+            return any(words.search(text) for text in whole if text) or (
+                bool(each) and all(words.search(text) for text in each)
+            )
+
+        return all(map(said, self.names))
 
 
 @dataclass(frozen=True, slots=True)

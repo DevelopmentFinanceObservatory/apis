@@ -303,6 +303,8 @@ _CODE = "stat_var_crsPurpose"
         ("table", "Malaria aid", {}, None),
         ("key_number", "Malaria aid", {}, None),
         ("line", "Aid", {}, "labels_differ"),
+        ("line", "Antimalarial aid", {}, "labels_differ"),
+        ("line", "Aid", {"codes": ("country/ETH", "country/ETH")}, "labels_differ"),
         ("table", "Aid", {}, "labels_differ"),
         ("line", "Malaria aid", {"live": False}, "labels_differ"),
         ("line", "Malaria aid", {"codes": ("malaria", "health")}, "labels_differ"),
