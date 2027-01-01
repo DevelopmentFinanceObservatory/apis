@@ -1575,6 +1575,17 @@ def get_namings(tx: Transaction, version_ids: Sequence[str]) -> dict[str, Naming
     }
 
 
+def version_with_variable(tx: Transaction, *, dataset_id: str, ref: str) -> str | None:
+    """The newest version of `dataset_id` whose facts record the variable `ref`, a bare id, among
+    those of a calculation's rows."""
+    row = tx.fetch_one(
+        "SELECT id FROM datasets.v2_version WHERE dataset_id = %s "
+        f"AND facts #> '{{{BUILD},variables}}' ? %s ORDER BY built_at DESC, id DESC LIMIT 1",
+        (dataset_id, ref),
+    )
+    return None if row is None else cast(str, row["id"])
+
+
 def readable_replacement(tx: Transaction, version_id: str) -> Version | None:
     """The row of `version_id`, a replacing version, while a reader can follow a replaced
     version's `next` to it: stored, with no withdrawal record and not expired on the database

@@ -3265,6 +3265,69 @@ def test_a_page_shows_a_card_itself_or_a_copy_with_the_change_an_item_states(
     assert not {copy["id"] for copy in copies} & {worded, bare}
 
 
+def test_a_live_item_of_a_page_follows_the_dataset_of_a_fixed_card(
+    store, presentation, tmp_path, monkeypatch
+):
+    from tests.apis.datasets import test_component_retention_live as dataset
+    from tests.apis.presentation.components import test_component_pass_live as publications
+
+    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
+    monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "false")
+    owner = install_signer(tmp_path, monkeypatch)()
+    dataset.copies.__wrapped__(store, tmp_path)
+    client, rig = _writer_client(store, presentation, tmp_path)
+    jobs, copies = rig.runtime.job_store, rig.runtime.build_services.copies
+    before, after = publications._A, publications._B
+    publications._publish(store, copies, jobs, before)
+
+    def create(body, key):
+        return client.post(_PATH, json=body, headers=owner | {"Idempotency-Key": key * 16})
+
+    def shown(location):
+        page = client.get(location + "?expand=items").json()
+        assert not schema_errors("Component", page)
+        return page["live"], [
+            (item["drawn_on"]["version"], len(item["payload"]["rows"])) for item in page["items"]
+        ]
+
+    source = {"dataset": dataset._DATASET}
+    drawn = {"kind": "line", "select": {"series": "region"}, "title": "Aid", "text": "Words"}
+    fixed, follows = (
+        create({**drawn, "source": each}, key).json()["id"]
+        for each, key in (({**source, "version": before}, "a"), (source, "b"))
+    )
+    counted = _component_count()
+    page = {
+        "kind": "page",
+        "items": [
+            {"from": fixed, "revision": 1, "note": "Mine", "live": True},
+            {"from": fixed, "revision": 1},
+            {"from": follows, "revision": 1, "live": True},
+        ],
+    }
+    made, again = create(page, "c"), create(page, "c")
+    assert (made.status_code, again.status_code) == (201, 200), made.text
+    assert again.json() == made.json() and _component_count() == counted + 2
+    copy, *themselves = made.json()["items"]
+    assert copy != fixed and themselves == [fixed, follows]
+    location = made.headers["location"]
+    assert shown(location) == (True, [(before, 1)] * 3)
+
+    newest = publications._publish(store, copies, jobs, after, groups=2, step=1)
+    publications._run(presentation, store, copies, jobs, newest)
+    assert shown(location) == (True, [(after, 2), (before, 1), (after, 2)])
+    read = client.get(f"{_PATH}/{copy}").json()
+    assert (read["title"], read["text"]) == ("Aid", "Words\n\nMine")
+    assert "version" not in read["source"] and read["select"] == drawn["select"]
+    assert read["drawn_on"]["stale"] is False
+    assert [each["version"] for each in read["history"]] == [after, before]
+
+    etag = client.get(location, headers=owner).headers["etag"]
+    assert client.delete(location, headers=owner | {"If-Match": etag}).status_code == 200
+    left = [client.get(f"{_PATH}/{each}").status_code for each in (copy, fixed, follows)]
+    assert left == [410, 200, 200]
+
+
 def test_a_refused_item_of_a_page_is_named_and_leaves_nothing(
     store, presentation, tmp_path, monkeypatch
 ):
@@ -3324,10 +3387,13 @@ def test_a_refused_item_of_a_page_is_named_and_leaves_nothing(
         ({"from": inner, "revision": 1, "note": "Mine"}, "", None),
         ({"from": note, "revision": 1, "note": "A" * 992}, "/note", None),
         ({"from": card, "revision": 1, "note": "Invalid\x1b"}, "/note", None),
+        ({"from": note, "revision": 1, "live": True}, "/live", None),
+        ({"from": inner, "revision": 1, "live": True}, "/live", None),
     ):
         assert refuse(owner, item) == [(f"/items/1{at}", "request_invalid", cause)], item
     for item in (
         {"from": card, "revision": 1, "text": "Other", "note": "Mine"},
+        {"from": card, "revision": 1, "saved": True, "live": True},
         {"kind": "note", "text": "Read me", "note": "Mine"},
     ):
         both = client.post(_PATH, json={"kind": "page", "items": [first, item]}, headers=owner)

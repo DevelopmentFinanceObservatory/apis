@@ -112,6 +112,7 @@ from dfo_apis.v2.component_render import (
     version_payload,
 )
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.versions import wire_time
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
@@ -6636,6 +6637,45 @@ def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypat
         drawn = version_payload(runtime, version, kind="bar", state=state, revision=revision)
     assert {row["stat_var_label"] for row in drawn["rows"]} == {first}
     assert "names" not in drawn
+
+
+def test_a_selection_of_a_calculated_variable_draws_it_on_a_later_version(rig):
+    """Each version writes a step's rows under another id. A `join` has the rows of two steps, and a
+    calculation over a stored one has the ids that the stored one wrote."""
+    given = {"country/GHA": 1000, "country/KEN": 3000, "country/NGA": 2000}
+    base, _ = _recipients(rig, given)
+    ratio = {"as": "ratio", "op": "share", "input": "aid", "of": "total", "by": "recipient"}
+    both = {"as": "both", "op": "join", "input": "part", "of": "ratio", "by": "recipient"}
+    steps = [_SUM, _EACH_SHARE, {**ratio, "operation": "quotient"}, both]
+    joined = _derived(rig, {"inputs": {"aid": base}, "steps": steps})
+    kept = {"as": "kept", "op": "filter", "input": "stored"}
+    kept |= {"where": {"column": "recipient", "in": ["country/GHA", "country/KEN"]}}
+    over = _derived(rig, {"inputs": {"stored": joined}, "steps": [kept]})
+
+    def drawn(version_id, variable):
+        state = {"select": {"intent": {"select": {"stat_var": f"dcid:{variable}"}}}}
+        with rig.store.transaction() as tx:
+            version = v2_versions.get_version(tx, version_id)
+        revision = SimpleNamespace(id="comp_" + "0" * 26, revision=1, editing_state=state)
+        with rig.runtime.request_scope():
+            payload = version_payload(
+                rig.runtime, version, kind="bar", state=state, revision=revision
+            )
+        return {(row["stat_var"], row["value"]) for row in payload["rows"]}
+
+    first = {dataset: _build(rig, dataset).json() for dataset in (joined, over)}
+    _recipients(rig, {**given, "country/GHA": 5000})
+    _sql("UPDATE datasets.v2_dataset SET stale_at = now(), head_kept_at = NULL")
+    for dataset, before in first.items():
+        after = _build(rig, dataset).json()
+        ids = {name: ref for ref, name in _csv_names(rig, after).items()}
+        old = _csv_names(rig, before)
+        assert len(old) == 2 and not old.keys() & set(ids.values())
+        for ref, name in old.items():
+            own = drawn(after["id"], ids[name])
+            assert drawn(after["id"], ref) == own and max(value for _, value in own) in (50, 0.5)
+    with pytest.raises(ProblemError, match="binding_invalid"):
+        drawn(after["id"], "ops_" + "0" * 32)
 
 
 def test_a_card_of_ranks_says_so(rig):
