@@ -4151,10 +4151,12 @@ def test_a_donor_of_unknown_type_has_a_line_of_its_own_and_is_named_by_a_filter(
     assert warning["params"]["kind"] == "class_unknown"
     assert [member["id"] for member in warning["params"]["members"]] == ["Arcadia"]
 
-    _, refused = built(kept, {"column": "provider_type", "in": ["Ministry"]})
+    _, refused = built(kept, {"column": "provider_type", "in": ["Country", "Ministry"]})
     assert refused.status_code == 422, refused.text
     assert refused.json()["cause"] == "filter_predicate_type_mismatch"
-    assert "The rows have 'Country', 'untyped'." in refused.json()["detail"]
+    detail = refused.json()["detail"]
+    assert "value 2 of the stored in" in detail and "Ministry" not in detail
+    assert "The rows have 'Country', 'untyped'." in detail
 
 
 def _left_out(facts: dict, kind: str) -> set[str]:
