@@ -18,7 +18,6 @@ from dfo_analysis_engine.run.evaluate import (
     Evaluation,
     Policy,
     RootFrame,
-    StepCall,
     evaluate,
     latest_period_of,
     may_add,
@@ -215,12 +214,6 @@ def root_reads(located: Sequence[LocatedRoot]) -> list[pricing.RootRead]:
     return reads
 
 
-def step_call(node: Mapping[str, Any]) -> StepCall | None:
-    """The call of a node of the working tree, `None` for a root."""
-    op_spec = node.get("op_spec")
-    return None if op_spec is None else (op_spec["verb"], op_spec["parameters"])
-
-
 UNPRICED_AMOUNT_ROWS = pricing.ANALYSIS_BASE_BYTES // pricing.AMOUNT_BYTES_PER_ROW
 """The amounts a run may hold for the check of what its values count twice, beside those its price
 counts (`amount_rows`) and its root rows once, which the engine term covers: 78,033 rows at 1,290
@@ -258,7 +251,7 @@ def amount_rows(
             root = located[node["root"]]
             return max(root.rows or 0, root.amount_rows or 0), root.amount_rows is None
         verb = verb_of(node)
-        adds = may_add({**node, "inputs": {}}, call_of=step_call, taken=taken)
+        adds = may_add({**node, "inputs": {}}, taken=taken)
         below = taken or verb in (Verb.COMPARE, Verb.GROWTH)
         inputs = [under(child, taken=below) for child in node["inputs"].values()]
         named = all(names for _, names in inputs)

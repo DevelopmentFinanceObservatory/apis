@@ -83,7 +83,7 @@ def test_two_roots_needing_one_rendering_are_bounded_and_made_once() -> None:
             ),
             needed(),
         )
-        for columns in (None, ())
+        for columns in (("origin_type", "recipient_type"), ("recipient_type", "origin_type"))
     ]
 
     verification.bounded(staged, cap=100)

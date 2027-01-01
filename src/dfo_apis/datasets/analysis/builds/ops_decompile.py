@@ -946,12 +946,9 @@ def compiled_recipe(
         rendering = RootRendering.model_validate(
             {} if read.groupby is None else {"groupby": read.groupby}
         )
-        # A read resolves `enrichment` to the version's columns (`frame_refs.record_options`),
-        # which the comparison leaves out.
-        options = {k: v for k, v in mint_options(rendering).items() if k != "enrichment"}
         record = {
             "dataset": {"spec_id": read.dataset_id, "content_version": read.version_id},
-            "options": options,
+            "options": mint_options(rendering),
         }
         key = rfc8785.dumps(record)
         if key not in numbered:

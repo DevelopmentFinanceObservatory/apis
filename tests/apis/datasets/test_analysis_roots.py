@@ -30,7 +30,6 @@ from dfo_apis.datasets.analysis.roots import source as analysis_roots
 from dfo_apis.datasets.analysis.roots.frame_refs import (
     frame_ref_for,
     frame_ref_under,
-    record_options,
 )
 from dfo_apis.datasets.analysis.roots.planning import RootPlanner
 from dfo_apis.datasets.analysis.roots.rendering import (
@@ -130,7 +129,6 @@ def test_mint_options_name_the_root_s_columns_cut_and_sorted_groupby() -> None:
         "format": "parquet",
         "bundle": False,
         "layout": "frame",
-        "enrichment": "default",
         "without_party_totals": True,
     }
     assert mint_options(
@@ -143,35 +141,7 @@ def test_mint_options_name_the_root_s_columns_cut_and_sorted_groupby() -> None:
     }
 
 
-@pytest.mark.parametrize(
-    ("roles", "expected"),
-    [
-        pytest.param(
-            ("financingProvider", "financingRecipient"),
-            {"columns": list(_FLOW_COLUMNS), "without_party_totals": True},
-            id="flow",
-        ),
-        pytest.param(
-            ("observationAbout",),
-            {"columns": ["observationAbout_type"], "without_party_totals": True},
-            id="place",
-        ),
-        pytest.param(("recipient",), {"without_party_totals": True}, id="untyped-role"),
-    ],
-)
-def test_a_record_keeps_the_columns_a_default_enrichment_resolved_to(
-    roles: tuple, expected: dict
-) -> None:
-    """In the key order a root naming those columns records."""
-    options = mint_options(RootRendering(without_party_totals=True))
-
-    recorded = record_options(options, coverage=_coverage(*roles))
-
-    assert recorded == {"format": "parquet", "bundle": False, "layout": "frame", **expected}
-    assert list(recorded) == ["format", "bundle", "layout", *expected]
-
-
-def _root(columns: tuple[str, ...] | None = None) -> DatasetRoot:
+def _root(columns: tuple[str, ...] = ()) -> DatasetRoot:
     """A root at the stored version `_CV`."""
     return DatasetRoot(spec_id=_SPEC, content_version=_CV, rendering=RootRendering(columns=columns))
 
@@ -203,54 +173,6 @@ def test_a_verification_refuses_to_read_the_newest_version() -> None:
 
     with pytest.raises(TypeError):
         roots.resolve(_root(), latest=True)
-
-
-@pytest.mark.parametrize(
-    ("identity", "roles", "columns"),
-    [
-        pytest.param(
-            {"entities": {}},
-            ("financingProvider", "financingRecipient"),
-            list(_FLOW_COLUMNS),
-            id="flow-binding-and-opening-no-role",
-        ),
-        pytest.param(
-            {"entities": {"observationAbout": ["country/KEN"]}},
-            ("observationAbout",),
-            ["observationAbout_type"],
-            id="place",
-        ),
-    ],
-)
-def test_a_root_records_the_default_enrichment_of_the_version_it_reads(
-    monkeypatch: pytest.MonkeyPatch, identity: dict, roles: tuple, columns: list
-) -> None:
-    """A root that names no columns is read in the default enrichment, its columns resolved
-    against the roles of the version it names, as the record keeps them."""
-    stored = SimpleNamespace(
-        content_version=_CV, coverage=_coverage(*roles), artifacts=[], trace={}
-    )
-    monkeypatch.setattr(roots_planning, "load_stored", lambda **_: stored)
-    rendered: list[dict] = []
-
-    def stored_rendering(self: object, resolution: Any, **__: Any):
-        root, options = resolution.named, resolution.options
-        rendered.append(dict(options))
-        pair = FrameRef(spec_id=root.spec_id, content_version=root.content_version)
-        return ResolvedRoot(
-            frame=pair, dataset=pair, record={"options": dict(options)}, rendering={}
-        )
-
-    monkeypatch.setattr(RootPlanner, "read_of", stored_rendering)
-    _reads_as_resolved(monkeypatch)
-    roots = LiveRootSource(deps=_recorded_deps(), recipes=Unwired("recipes"))  # ty: ignore[invalid-argument-type]
-
-    resolved = roots.resolve(_root(), latest=False)
-
-    assert rendered == [
-        {"format": "parquet", "bundle": False, "layout": "frame", "columns": columns}
-    ]
-    assert resolved.dataset == FrameRef(spec_id=_SPEC, content_version=_CV)
 
 
 def _profile(stat_vars: int | None, *, within: bool | None) -> OutputProfile:

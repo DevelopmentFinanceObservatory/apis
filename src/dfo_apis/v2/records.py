@@ -179,7 +179,6 @@ def _verify(runtime: DatasetsRuntime, dataset_id: str, version_id: str) -> dict[
             raise ProblemError("service_unavailable", retry_after=1) from None
         with runtime.store.transaction(deadline=deps.deadline) as tx:
             _standing(tx, dataset_id, version_id)
-    # Archived verification can include v1 pin instructions. Return only comparison facts.
     body = {
         "outcome": result.outcome,
         "frame_content_version": result.frame_content_version,

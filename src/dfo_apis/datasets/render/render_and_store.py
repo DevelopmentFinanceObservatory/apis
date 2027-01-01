@@ -470,15 +470,12 @@ def render_and_store(
     `code_index`.
 
     A bare frame-layout Parquet file rendered with `dfo_data_tools.indexes.code_index`, a `groupby` sum's included,
-    includes the move facts of the frame an analysis root reads of it
+    includes its move facts
     (`dfo_apis.datasets.frames.move_facts.MoveFactsTap`, `ArtifactEntryModel.move_facts`), read from the
     row groups its writer writes with the default enrichment the file lacks read for their
     cells through the render's reads (`with_root_enrichment`). That enrichment is the one of
-    `version_roles`, the roles of the version's coverage (`default_enrichment.coverage_roles`),
-    which a root that leaves its columns to the default is read with
-    (`analysis_roots.record_options`), and of `entity_columns` when `None`. A file of a raw
-    or cut frame with no `groupby` and several statistical variables describes the summed read such a root makes
-    when it sums, once its checks pass over a fresh pass of `frame_chunks`
+    `version_roles`, the roles of the version's coverage (`default_enrichment.coverage_roles`), and of `entity_columns` when `None`. A file of a raw
+    or cut frame with no `groupby` and several statistical variables describes its summed read, once its checks pass over a fresh pass of `frame_chunks`
     (`check_summed_read`), which builds none of the read's output, when `facts_sum_priced` says
     the caller's reservation has that read's fold (`pricing.render_with_facts`). Otherwise
     the file states no facts. The facts are read by

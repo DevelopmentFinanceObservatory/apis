@@ -216,7 +216,7 @@ _TAKING_VERBS = frozenset({Verb.COMPARE, Verb.GROWTH})
 
 
 def verb_of(node: Mapping[str, Any]) -> Verb:
-    return Verb(node["step"].verb if "step" in node else node["op_spec"]["verb"])
+    return Verb(node["op_spec"]["verb"])
 
 
 type StepCall = tuple[str, Mapping[str, Any]]
@@ -242,15 +242,14 @@ def _names_its_amount(root: int, taken: bool) -> bool:
 def may_add(
     node: Mapping[str, Any],
     *,
-    call_of: Callable[[Mapping[str, Any]], StepCall | None] = _recorded_call,
     root_adds: Callable[[int, bool], bool] = _names_its_amount,
     taken: bool = False,
 ) -> bool:
     """Whether a value of the tree `node` may add two amounts: a step sums or averages values, or
-    takes a difference from another, which adds what the second takes away. `call_of` reads the call
-    of a node, `None` for a root, and `taken` says that a step above takes a difference. `root_adds`
-    says whether a value of a root may add two amounts, given `taken`."""
-    if (call := call_of(node)) is None:
+    takes a difference from another, which adds what the second takes away. `taken` says that
+    a step above takes a difference. `root_adds` says whether a value of a root may add two
+    amounts, given `taken`."""
+    if (call := _recorded_call(node)) is None:
         return root_adds(node["root"], taken)
     verb, parameters = call
     takes = verb in _TAKING_VERBS
@@ -259,7 +258,7 @@ def may_add(
         or (verb == Verb.RANK and parameters.get("aggregation") in ADDING)
         or (takes and taken)
         or any(
-            may_add(each, call_of=call_of, root_adds=root_adds, taken=takes or taken)
+            may_add(each, root_adds=root_adds, taken=takes or taken)
             for each in node["inputs"].values()
         )
     )

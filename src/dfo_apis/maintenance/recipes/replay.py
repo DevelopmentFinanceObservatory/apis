@@ -17,8 +17,7 @@ rows its version's coverage records, so `analysis.locate_roots` checks the run's
 first.
 It renders nothing and refreshes nothing, so a run through it writes to no store. It serves
 expanded recipe roots alone, the dataset roots each recipe it reads names
-(`replay_verdict.recorded_roots`), kept with their records as `recipe` reads them; a Spec root,
-which the runner would serve by building it, raises `RootRenderingUnreadable`.
+(`replay_verdict.recorded_roots`), kept with their records as `recipe` reads them.
 
 `replay_recipe` computes one stored recipe again through the runner's path
 (`analysis.compute_analysis` on the derived root alone, `latest` false) and compares the

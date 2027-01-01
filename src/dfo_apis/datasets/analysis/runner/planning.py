@@ -294,8 +294,8 @@ def _engine_values(values: list[Any], *, column: str, axis: str, codes: CodeInde
 
 def refuse_long_left_out(entries: Sequence[Mapping[str, Any]]) -> None:
     """Refuse `leave_out` `entries` naming more than `MAX_LEFT_OUT_VALUES` members of one column,
-    over all the entries of it, which the op-spec holds as one. The planner checks it on the
-    names as sent, so a list too long to run reads no root.
+    over all the entries of it, which the op-spec holds as one. A plan checks it
+    before it reads a root.
 
     Raises:
         AnalysisRefused: `op_spec_invalid`, naming the column and the limit.

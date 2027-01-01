@@ -6,7 +6,6 @@ from dataclasses import replace
 from typing import cast
 
 from dfo_apis.datasets.analysis.recipes.root_options import BASE_OPTIONS, mint_options
-from dfo_apis.datasets.analysis.roots.frame_refs import record_options
 from dfo_apis.datasets.analysis.roots.plans import RootPlan
 from dfo_apis.datasets.analysis.roots.recorded import RecordedRenderings
 from dfo_apis.datasets.analysis.roots.rendering import rendered_count
@@ -83,7 +82,7 @@ class RootPlanner:
             include_artifacts=False,
         )
         self.refuse_summed_version(spec_id, content_version, stored)
-        options = record_options(mint_options(named.rendering), coverage=stored.coverage)
+        options = mint_options(named.rendering)
         plan = RootPlan(named=named, stored=stored, options=options)
         if "groupby" in options and (base := self.cut_base(spec_id, content_version)) is not None:
             # The sum is read from the base with the cut in one rendering, the rendering that

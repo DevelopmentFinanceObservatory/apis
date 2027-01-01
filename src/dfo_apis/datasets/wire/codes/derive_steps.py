@@ -17,7 +17,7 @@ _OUTSIDE_THE_STEP: dict[str, str] = {
     RefusalCode.FRAME_TOO_LARGE.value: "too_many_rows",
 }
 
-# The engine's codes for a step, the runner's `several_members`, and the causes of a step that
+# The engine's codes for a step, the contract's `several_members`, and the causes of a step that
 # counts the same amounts twice, which `/v2` alone checks for.
 DERIVE_STEP_CODES: frozenset[str] = frozenset(
     {

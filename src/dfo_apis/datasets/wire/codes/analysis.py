@@ -1,9 +1,6 @@
-"""Refusal codes the analysis door owns: every engine refusal (`dfo_analysis_engine.refusal`),
-`several_members`, `caller_over_share` and `recipe_frozen`.
-
-Every engine refusal answers 422, the status the door renders one at itself. `several_members`
-(422), `caller_over_share` (429), and `recipe_frozen` (422) go out at the status the code
-registry maps on `datasets.analysis`."""
+"""Refusal codes of analysis: every engine refusal (`dfo_analysis_engine.refusal`),
+`caller_over_share`, `recipe_frozen`, and `several_members`, which the published contract lists
+and nothing here raises."""
 
 from __future__ import annotations
 
