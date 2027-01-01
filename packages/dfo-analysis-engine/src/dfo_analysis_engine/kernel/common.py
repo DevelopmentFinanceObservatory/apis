@@ -600,6 +600,7 @@ def _party_rows_kept(
         if column in ranked and _MEMBER_KIND in cells:
             left_out.append(("party_residual", _RESIDUAL_KIND))
         for reason, kind in left_out:
+            judged = original if column in told_apart else table
             is_dropped = array_kernel(
                 "equal", judged.column(kinds).combine_chunks(), pa.scalar(kind, pa.string())
             )
