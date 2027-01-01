@@ -278,8 +278,7 @@ class JudgedIncompleteAfter:
     `built_at` of the origin catalogue build that judged them, which orders the judgements of
     one version (`version_store._refresh_judged_record`). A dataset version's runs are its
     `coverage.held_back` (`judged_record`), and `None` states none, as a computed version's
-    record does. A computed version's record includes the newest build among the judgements it
-    derives from, `None` when one names none (`lineage_incomplete.derived_incomplete_after`)."""
+    record does."""
 
     entries: list[dict[str, object]]
     built_at: datetime | None

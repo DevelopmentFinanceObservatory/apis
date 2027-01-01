@@ -1,5 +1,5 @@
 """`replay_verdict.replay_verdict`: a stored recipe body's verdict, total over any JSON value,
-and the same verdict read through each surface that reads it, the analysis route's bare replay
+and the same verdict read through each surface that reads it, a computation of the recipe
 and the `normalise-recipes` sweep (`_verdict_cases.CASES`)."""
 
 from __future__ import annotations
@@ -326,7 +326,7 @@ def test_a_computation_storing_nothing_reads_a_recipe_its_verdict_lets_it(
 ) -> None:
     """A computation that stores nothing, as `diff-recipes` and `verify` run, reads the roots of
     any recipe whose roots the runner reads, and refuses one holding a scoped root by its
-    verdict, as a run that stores its answer does."""
+    verdict."""
     stores = Stores()
     roots = source(stores)
     frame, body = routed(stores, roots, case.tree)
@@ -444,7 +444,7 @@ def test_the_maintenance_replays_list_a_recipe_its_verdict_refuses_and_carry_on(
     "case", [case for case in CASES if case.swept == "written"], ids=lambda case: case.id
 )
 def test_a_row_the_sweep_writes_takes_the_routes_request_and_replay_key(case: VerdictCase) -> None:
-    """A row the sweep brings to version 2 holds the root options the analysis route writes for
+    """A row the sweep brings to version 2 holds the root options the v1 API wrote for
     the same tree and the replay key a route run computes, so its answer and a route run's are
     one stored answer."""
     stores = Stores()

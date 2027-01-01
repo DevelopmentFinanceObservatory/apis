@@ -14,7 +14,6 @@ import pyarrow as pa
 import pytest
 from dfo_frame_grammar import Frame, canonical_frame_bytes, frame_sha256
 
-from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
 from dfo_apis.datasets.models.options import GroupbyOptions, MintOptions
 from dfo_apis.datasets.render import reshape as render
 from dfo_apis.datasets.render.render_and_store import RenderedDefinition, render_and_store
@@ -34,7 +33,7 @@ from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets._render_inputs import SITE
+from tests.apis.datasets._render_inputs import SITE, serving_facts_stamp
 
 
 def _purpose(code: str, parent: str | None) -> CodeRow:

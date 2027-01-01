@@ -12,11 +12,6 @@ from dfo_frame_grammar import Frame
 
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_apis.datasets.analysis.recipes.root_options import DatasetRoot
-from dfo_apis.datasets.analysis.runner.answers import (
-    prepare_analysis,
-    run_prepared,
-    stored_answer,
-)
 from dfo_apis.datasets.analysis.runner.computing import plan_roots
 from dfo_apis.datasets.analysis.runner.covering import left_out_covers, moved_roots
 from dfo_apis.datasets.analysis.runner.planning import PlannedRoot
@@ -29,8 +24,8 @@ from dfo_data_tools.indexes.code_index.model.types import MeasureIndex, PartyCla
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.platform.vocabulary.roles import FlowFamily
 from tests.apis.datasets._analysis_doubles import AID, AID_V1, AID_V2, Stores, dataset, source, step
-from tests.apis.datasets._analysis_runs import run_analysis
 from tests.apis.datasets._description_doubles import read_record
+from tests.apis.datasets._v1_runs import run_analysis
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 
 _IATI = "dataset/InternationalAidTransparencyInitiative"
@@ -172,7 +167,7 @@ def _run(
     return run_analysis(
         AnalysisRequest.model_validate({"tree": tree, **request}),
         source=_reading(stores, frame, dataset_read, index),
-        stores=stores.analysis(),
+        stores=stores,
     )
 
 
@@ -329,7 +324,7 @@ def test_a_sum_leaves_out_what_the_name_covers_and_its_recipe_computes_it_again(
     parameters: Any = stored.body["tree"]["op_spec"]["parameters"]  # ty: ignore[not-subscriptable]
     ((entry,),) = (parameters["leave_out"],)
     assert len(entry["values"]) == 1
-    # Computed again in stores that hold only its recipe, so no stored answer is read.
+    # Computed again in stores that hold its recipe alone.
     again = Stores()
     again.recipe_store = stores.recipe_store
     replayed = _run(again, dataset(ref.spec_id, ref.content_version), frame, read)
@@ -373,10 +368,7 @@ def test_a_list_leaves_out_a_member_or_a_group_with_its_total_and_notes_no_gap(
         assert words not in notes
 
 
-@pytest.mark.parametrize("latest", [True, "stored"])
-def test_a_changed_coverage_gives_a_new_id_and_a_stored_recipe_takes_it_with_new_data(
-    latest: object,
-) -> None:
+def test_a_changed_coverage_gives_a_new_id_and_a_stored_recipe_takes_it_with_new_data() -> None:
     """One request over two code indexes is two frames under two ids. The first one's recipe
     sums what it first summed over the versions it names, and takes the index's coverage over a
     newer version or where the request has stored steps follow the tree. Both recipes share the
@@ -394,12 +386,12 @@ def test_a_changed_coverage_gives_a_new_id_and_a_stored_recipe_takes_it_with_new
     assert second.evaluation.ref.spec_id != ref.spec_id
 
     held = dataset(ref.spec_id, ref.content_version)
-    # In stores that hold only the recipes, so no stored answer is read.
+    # In stores that hold the recipes alone.
     again = Stores()
     again.recipe_store = stores.recipe_store
     replayed = _run(again, held, _UK_ON_IATI, _IATI, index=changed)
     assert (replayed.evaluation.ref, _values(again, replayed)) == (ref, whole_uk)
-    newest = _run(stores, held, _UK_ON_IATI, _IATI, index=changed, latest=latest)
+    newest = _run(stores, held, _UK_ON_IATI, _IATI, index=changed, latest=True)
     asked = _run(
         Stores(),
         _sum(dataset(AID, AID_V2), ("origin", ["country/GBR"])),
@@ -439,7 +431,7 @@ def test_a_stored_comparison_with_one_new_version_covers_a_member_alike_on_both_
         return run_analysis(
             AnalysisRequest.model_validate({"tree": tree, **request}),
             source=reading(held, index),
-            stores=held.analysis(),
+            stores=held,
         )
 
     def compared(version: str) -> dict:
@@ -526,46 +518,11 @@ def test_a_stored_sum_is_not_refused_when_a_total_may_come_to_hold_its_member(
     for refused_tree, request in (
         (tree, {}),
         (held, {"latest": True}),
-        (held, {"latest": "stored"}),
         (held, {"rolling": "tree"}),
     ):
         with pytest.raises(AnalysisRefused) as refused:
             _run(again, refused_tree, frame, _DAC2A, index=changed, **request)
         assert refused.value.code == "left_out_member_held"
-
-
-def test_an_answer_is_not_served_once_its_datasets_report_another_year() -> None:
-    """Another request that computes the same frame writes its facts record again under the new
-    release's stamp, which leaves the first request's answer standing on that record."""
-    frame = _flows(_DONOR, ("GAVI", "2024", 1.0), (_IDA, "2024", 2.0), (_IDA, "2025", 4.0))
-    stores = Stores()
-    reading = _reading(stores, frame, _CRS, _INDEX)
-
-    def prepared(total: dict) -> Any:
-        change = step(
-            "growth",
-            total,
-            window_start="2024",
-            window_end="2025",
-            entity_by=[],
-            change="absolute",
-        )
-        return prepare_analysis(AnalysisRequest.model_validate({"tree": change}), source=reading)
-
-    total = _sum(dataset(AID, AID_V1))
-    respelled = {**total, "arguments": {**total["arguments"], "allow_sparse_breakdowns": False}}
-    held = stores.analysis()
-    first = run_prepared(prepared(total), source=reading, stores=held)
-    assert stored_answer(prepared(total), stores=held) is not None
-
-    reading.newest_years[AID] = 2026
-    released = replace(held, facts_stamp="a-later-release")
-    again = run_prepared(prepared(respelled), source=reading, stores=released)
-
-    assert again.evaluation.ref == first.evaluation.ref
-    assert stored_answer(prepared(total), stores=released) is None
-    (entry,) = again.body()["one_year_members"]
-    assert entry["end_is_latest"] is False
 
 
 def test_a_request_may_not_state_what_a_name_covers() -> None:
@@ -734,9 +691,7 @@ def test_equal_sums_without_other_bodies_are_two_replays_of_one_normal_form() ->
 
     assert first.output_digest == second.output_digest
     assert first.recipe["normal_form_hash"] == second.recipe["normal_form_hash"]
-    for one in (first, second):
-        replayed = stores.recipe_store.read_replay(replay_key=one.recipe["replay_key"])
-        assert replayed is not None and replayed.spec_id == one.evaluation.ref.spec_id
+    assert first.recipe["replay_key"] != second.recipe["replay_key"]
     assert first.evaluation.ref.spec_id != second.evaluation.ref.spec_id
 
 
@@ -829,75 +784,6 @@ def test_a_root_whose_recorded_stamp_differs_has_moved() -> None:
     }
 
     assert moved == {(): set(), ("b",): set(), ("a",): {0}, (None,): {0}}
-
-
-def test_a_new_holder_keys_the_request_anew_and_a_sum_without_members_keeps_its_key() -> None:
-    """An answer stored before a total came to hold the member is not served after it."""
-    frame = _flows(
-        _DONOR,
-        ("country/GBR", "2024", 1.0),
-        ("country/NLD", "2024", 2.0),
-        ("DACPrivateDonors", "2024", 4.0),
-    )
-    changed = _index(bodies=(), USA="private")
-    data = dataset(AID, AID_V1)
-
-    def key(tree: dict, index: CodeIndex) -> str:
-        return prepare_analysis(
-            AnalysisRequest.model_validate({"tree": tree}),
-            source=_reading(Stores(), frame, _DAC2A, index),
-        ).key
-
-    without = _sum(data, ("origin", ["GroupOfSeven"]))
-    assert key(without, _INDEX) != key(without, changed)
-    assert key(_sum(data), _INDEX) == key(_sum(data), changed)
-
-    stores = Stores()
-    _run(stores, without, frame, _DAC2A)
-    with pytest.raises(AnalysisRefused) as refused:
-        _run(stores, without, frame, _DAC2A, index=changed)
-    assert refused.value.code == "left_out_member_held"
-
-
-def test_a_new_holder_of_a_body_that_left_a_member_keys_the_request_anew() -> None:
-    """A stored list went without an agency of the United Kingdom, which the index has since moved
-    out, first under no one and then under France, whose row may then include it."""
-
-    def moved_under(parent: str | None) -> CodeIndex:
-        agency = PartyRow(dcid="UKOfficeA", kind="party", party_class="official", parent=parent)
-        return CodeIndex(
-            stamp=_INDEX.stamp,
-            declarations=tuple(_INDEX.declarations.values()),
-            codes=_INDEX.codes,
-            statvars=(),
-            parties=(*_index(bodies=()).parties.values(), agency),
-        )
-
-    frame = _flows(
-        _AGENCY,
-        ("country/GBR", "2024", 1.0),
-        ("UKOfficeA", "2024", 2.0),
-        ("country/FRA", "2024", 4.0),
-    )
-    stores = Stores()
-    listed = _listed(_sum(dataset(AID, AID_V1), ("origin", ["country/GBR"])), "origin")
-    ref = _run(stores, listed, frame, _IATI, index=_index(bodies=("UKOfficeA",))).evaluation.ref
-    pooled = _pooling(dataset(ref.spec_id, ref.content_version))
-    apart, under_france = (
-        prepare_analysis(
-            AnalysisRequest.model_validate({"tree": pooled}),
-            source=_reading(stores, frame, _IATI, moved_under(parent)),
-        ).key
-        for parent in (None, "country/FRA")
-    )
-
-    assert apart != under_france
-    assert _values(stores, _run(stores, pooled, frame, _IATI, index=moved_under(None))) == {
-        "2024": 4.0
-    }
-    with pytest.raises(AnalysisRefused) as refused:
-        _run(stores, pooled, frame, _IATI, index=moved_under("country/FRA"))
-    assert refused.value.code == "left_out_member_held"
 
 
 def test_a_code_named_with_its_dcid_prefix_is_the_code() -> None:

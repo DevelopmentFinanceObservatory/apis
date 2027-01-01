@@ -99,7 +99,6 @@ from dfo_analysis_engine.vocabulary.place_type import TYPED_ROLES, enrichment_ro
 from dfo_apis.datasets.frames.frame_layout import frame_from_frame_layout_table, frame_layout_units
 from dfo_apis.datasets.models.manifest import CoverageModel, FactsKey, MoveFactsModel
 from dfo_apis.stores.dataset_records.snapshot import ManifestFacts, StoredVersion
-from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import summable_axes
 from dfo_data_tools.indexes.code_index.views.additivity import (
@@ -124,7 +123,6 @@ __all__ = [
     "facts_stamp",
     "judged_digest",
     "served_partial_years",
-    "serving_facts_stamp",
     "stored_judged",
     "version_judged",
 ]
@@ -189,16 +187,6 @@ def facts_stamp(index: CodeIndex, coverage: str) -> str:
     which a row of the facts is keyed by (`FactsKey`). A read under another coverage release
     does not find any row of the earlier one and reads the facts again."""
     return f"{index.stamp.content_hash}+{coverage}+move_facts.{_FACTS_FORMAT}"
-
-
-def serving_facts_stamp(index: CodeIndex) -> str:
-    """`facts_stamp` of `index` under the release bound where it is called, which a request or a
-    worker run computes once and hands on (`current.DefinitionDeps.facts_stamp`).
-
-    Raises:
-        dfo_data_tools.indexes.binding.release.ReleaseNotBound: No release is bound.
-    """
-    return facts_stamp(index, coverage_key(current_release()))
 
 
 def judged_digest(partial_years: Collection[int] | None) -> str:

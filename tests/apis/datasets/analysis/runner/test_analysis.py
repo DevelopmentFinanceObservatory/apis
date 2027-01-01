@@ -1,78 +1,47 @@
-"""The analysis runner over a double root source and live store SQL: a two-sided tree, latest
-and exact roots on one path, a stored rerun, derived roots, rolling periods, pending roots, and
-the bounds."""
+"""The analysis runner over a double root source, its stored recipes read back: a two-sided tree,
+latest and exact roots on one path, derived roots, rolling periods, and the bounds."""
 
 from __future__ import annotations
 
 import copy
 import dataclasses
-import json
-import logging
 from collections.abc import Callable
-from contextlib import AbstractContextManager
-from datetime import timedelta
-from importlib.resources import files
 from types import SimpleNamespace
 from typing import cast
 
-import jsonschema
-import pyarrow as pa
 import pytest
 import rfc8785
 from dfo_frame_grammar import Frame
 
-from dfo_analysis_engine.identity import execution_identity
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
-from dfo_analysis_engine.run.calls import CarriedFacts, derive_frame_content_version
 from dfo_analysis_engine.run.evaluate import RootFrame, evaluate
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.op_spec import ParameterInvalid
-from dfo_analysis_engine.spec.recipe import derived_nodes, pair
-from dfo_apis.datasets.admission import pricing
-from dfo_apis.datasets.admission.admission import bounded_materialise_slot
-from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass, CapacityOverCeiling
-from dfo_apis.datasets.admission.pricing import Price, PriceKind
-from dfo_apis.datasets.analysis.published import PUBLISH_MAX_ROWS
+from dfo_analysis_engine.spec.recipe import derived_nodes
+from dfo_apis.datasets.analysis.recipes.forms import form_faults, recipe_hashes
 from dfo_apis.datasets.analysis.recipes.output_digest import output_digest
 from dfo_apis.datasets.analysis.recipes.replay_verdict import Frozen, FrozenReason, replay_verdict
-from dfo_apis.datasets.analysis.recipes.store import ReplayedFrame
 from dfo_apis.datasets.analysis.roots import frame_refs
 from dfo_apis.datasets.analysis.roots import rendering as roots_rendering
 from dfo_apis.datasets.analysis.roots.source import LiveRootSource
-from dfo_apis.datasets.analysis.runner import answers, computing, planning, recording
-from dfo_apis.datasets.analysis.runner import requests as analysis
-from dfo_apis.datasets.analysis.runner.answers import (
-    prepare_analysis,
-    run_prepared,
-    stored_answer,
-)
+from dfo_apis.datasets.analysis.runner import computing, planning
 from dfo_apis.datasets.analysis.runner.planning import (
     column_for,
 )
 from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisBounds,
-    AnalysisPending,
     AnalysisRequest,
-    AnalysisStoreDiverges,
     AnalysisTooLarge,
     RecipeFrozen,
     RootRecipeMissing,
     RootSource,
     SeveralMembers,
 )
-from dfo_apis.datasets.execution.deps import build_ledger
-from dfo_apis.datasets.models import recipe as publish_models
 from dfo_apis.datasets.models.manifest import ArtifactEntryModel, MoveFactsModel
 from dfo_apis.datasets.render import renditions
-from dfo_apis.datasets.render.renditions import (
-    CANONICAL_FRAME_RENDERING,
-    Frame1PastDecodeBound,
-)
-from dfo_apis.datasets.runtime.config import DEFAULT_FRAME1_DECODE_MAX_BYTES, DatasetsBuildSettings
+from dfo_apis.datasets.runtime.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
 from dfo_apis.maintenance.recipes.replay import StoredRootSource
-from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
 from dfo_data_tools.materialise.frames.frame_build import build_frame
-from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from tests.apis.datasets._analysis_doubles import (
     AID,
     AID_V1,
@@ -89,34 +58,9 @@ from tests.apis.datasets._analysis_doubles import (
     step,
     strip_rolling_rule,
 )
-from tests.apis.datasets._analysis_runs import run_analysis
 from tests.apis.datasets._deps_doubles import Unwired
-from tests.apis.datasets._description_doubles import read_record, store_as_frame1_era
-from tests.apis.datasets._frame_doubles import (
-    FRAME1_PAST_DECODE_CAP,
-    canonical_frame_digest,
-    link_frame1_only,
-    record_frame1_size,
-    spy_on_requests,
-)
-
-_REF_SCHEMA = json.loads(
-    (files("dfo_client_contract") / "dataset-ref.schema.json").read_text(encoding="utf-8")
-)
-
-
-def _permit(
-    ledger: ByteLedger | None, taken: list[Price] | None = None
-) -> Callable[[Price], AbstractContextManager[object]]:
-    """A run's permit on `ledger`, reserving the price it is given with no wait and recording
-    it in `taken`."""
-
-    def permit(price: Price) -> AbstractContextManager[object]:
-        if taken is not None:
-            taken.append(price)
-        return bounded_materialise_slot(ledger, charge=price, wait_seconds=0)
-
-    return permit
+from tests.apis.datasets._description_doubles import read_record
+from tests.apis.datasets._v1_runs import V1Run, run_analysis
 
 
 def _run(stores: Stores, tree: dict, *, latest: bool = False, **kwargs: object):
@@ -124,9 +68,16 @@ def _run(stores: Stores, tree: dict, *, latest: bool = False, **kwargs: object):
     return run_analysis(
         request,
         source=kwargs.pop("root_source", None) or source(stores),  # ty: ignore[invalid-argument-type]
-        stores=stores.analysis(),
+        stores=stores,
         **kwargs,  # ty: ignore[invalid-argument-type]
     )
+
+
+def _latest(result: V1Run) -> tuple[str, str]:
+    """The latest period the run's rolling steps count from, and the rule that gave it."""
+    periods = result.evaluation.resolved_periods
+    assert periods is not None
+    return periods.period, periods.rule
 
 
 def _stored_frame_of(stores: Stores, ref: FrameRef) -> Frame:
@@ -175,20 +126,14 @@ def test_a_two_sided_tree_pairs_roles_by_column_and_stores_its_frame() -> None:
     assert result.evaluation.ref == expected.ref
     named = {expected.ref.spec_id: "mv_d355e59c50ff8cf07e86a4da12b64297"}
     assert result.output_digest == output_digest(expected.frame, named)
-    assert result.created
-    jsonschema.validate(result.ref(), _REF_SCHEMA)
-    member = result.ref()["members"][0]
-    assert member["spec"]["spec_id"] == expected.ref.spec_id
-    assert member["content_version"] == expected.ref.content_version
-    assert member["output_digest"] == result.output_digest
-    assert [root["spec_id"] for root in member["roots"]] == [AID, POPULATION]
-    assert member["resolved_periods"] == []
+    assert [root.dataset.spec_id for root in result.roots] == [AID, POPULATION]
+    assert result.evaluation.resolved_periods is None
     stored = stores.recipe_store.read_recipe(
         spec_id=expected.ref.spec_id, content_version=expected.ref.content_version
     )
     assert stored is not None
-    assert stored.normal_form_hash == member["spec"]["recipe"]["normal_form_hash"]
-    assert stored.replay_key == member["spec"]["recipe"]["replay_key"]
+    assert form_faults(stored.body) == []
+    assert recipe_hashes(stored.body) == (stored.normal_form_hash, stored.replay_key)
 
 
 def test_a_derived_record_names_each_step_and_the_inputs_its_roots_retrieve() -> None:
@@ -249,7 +194,7 @@ def _stored_steps(stores: Stores, result) -> list[dict] | None:
     return [step.model_dump(mode="json", exclude_unset=True) for step in record.steps]
 
 
-def test_a_step_list_over_the_byte_bound_publishes_with_its_coverage_shed(
+def test_a_step_list_over_the_byte_bound_sheds_its_coverage(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     whole_stores = Stores()
@@ -298,60 +243,8 @@ def test_latest_and_exact_roots_run_one_path() -> None:
 
     assert roots.resolved == [(AID, AID_V1, True)]
     assert latest.evaluation.ref == exact.evaluation.ref
-    assert latest.ref()["members"][0]["roots"][0]["content_version"] == AID_V2
+    assert latest.roots[0].dataset.content_version == AID_V2
     assert older.evaluation.ref != exact.evaluation.ref
-
-
-def test_a_rerun_stores_nothing_new() -> None:
-    stores = Stores()
-    first = _run(stores, _PER_PERSON)
-    versions = stores.version_count()
-
-    again = _run(stores, _PER_PERSON)
-
-    assert not again.created
-    assert again.evaluation.ref == first.evaluation.ref
-    assert again.artifact_digest == first.artifact_digest
-    assert again.ref() == first.ref()
-    assert stores.version_count() == versions
-
-
-def test_a_stored_answer_stands_while_its_frame_file_is_served_and_is_recomputed_after() -> None:
-    stores = Stores()
-    roots = source(stores)
-    request = AnalysisRequest.model_validate({"tree": _PER_PERSON})
-    first = run_analysis(request, source=roots, stores=stores.analysis())
-    reads = roots.reads
-
-    prepared = prepare_analysis(request, source=roots)
-
-    assert stored_answer(prepared, stores=stores.analysis()) == first.body()
-    assert roots.reads == reads
-    with stores.store.transaction() as tx:
-        tx.execute(
-            "UPDATE datasets.artifact_location SET stored_at = %s", ("2020-01-01T00:00:00+00:00",)
-        )
-    assert stored_answer(prepared, stores=stores.analysis()) is None
-    again = run_prepared(prepared, source=roots, stores=stores.analysis())
-    assert roots.reads > reads
-    assert stored_answer(prepared, stores=stores.analysis()) == again.body()
-
-
-def test_an_answer_stored_before_rolling_counted_both_sides_is_not_served(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Engine 0.9.0 sized a rolling tree's population from one side of a pairing, so a request
-    key under it names an answer the same request no longer computes."""
-    stores = Stores()
-    roots = source(stores)
-    request = AnalysisRequest.model_validate({"tree": _PER_PERSON})
-    with monkeypatch.context() as engine:
-        engine.setattr(execution_identity, "ENGINE_VERSION", "0.9.0")
-        run_analysis(request, source=roots, stores=stores.analysis())
-
-    prepared = prepare_analysis(request, source=roots)
-
-    assert stored_answer(prepared, stores=stores.analysis()) is None
 
 
 def test_columns_listed_in_another_order_name_the_same_frame_and_recipe() -> None:
@@ -366,422 +259,9 @@ def test_columns_listed_in_another_order_name_the_same_frame_and_recipe() -> Non
     first = _run(stores, summed(["party_kind", "financingRecipient_type", "party_kind"]))
     again = _run(stores, summed(["financingRecipient_type", "party_kind"]))
 
-    assert not again.created
-    assert again.ref() == first.ref()
-    (root,) = first.ref()["members"][0]["roots"]
-    assert root["rendering"]["columns"] == ["financingRecipient_type", "party_kind"]
-
-
-def _with_column(frame: Frame, column: str, cells: list) -> Frame:
-    """`frame` with `column` holding `cells`."""
-    table = frame.table
-    at = table.schema.get_field_index(column)
-    field = table.schema.field(at)
-    return Frame.from_table(
-        columns=frame.columns, table=table.set_column(at, field, pa.array(cells, type=field.type))
-    )
-
-
-def _computed_under(monkeypatch: pytest.MonkeyPatch, ref: FrameRef) -> list[str]:
-    """Make every later run compute `ref`, as one does whose root pairs a later derivation of
-    `analysis_roots.frame_ref_for` names apart from the stored run's. Its minted rows name
-    `ref`, as a minting step's rows name its pair, and its shape names `ref` and that
-    frame's `cv_`, which the list returned collects."""
-    evaluated = computing.evaluated
-    moved_cvs: list[str] = []
-
-    def elsewhere(*args, **kwargs):
-        computed = evaluated(*args, **kwargs)
-        evaluation = computed.evaluation
-        minted = f"dcid:{evaluation.ref.spec_id}"
-        cells = evaluation.frame.table.column("stat_var").to_pylist()
-        frame = _with_column(
-            evaluation.frame,
-            "stat_var",
-            [f"dcid:{ref.spec_id}" if cell == minted else cell for cell in cells],
-        )
-        moved_cvs.append(derive_frame_content_version(frame))
-        moved = dataclasses.replace(
-            evaluation,
-            ref=ref,
-            frame=frame,
-            tree={**evaluation.tree, "frame": pair(ref)},
-            shape=evaluation.shape.model_copy(
-                update={**pair(ref), "frame_content_version": moved_cvs[-1]}
-            ),
-        )
-        return dataclasses.replace(computed, evaluation=moved)
-
-    monkeypatch.setattr(computing, "evaluated", elsewhere)
-    monkeypatch.setattr(answers, "evaluated", elsewhere)
-    return moved_cvs
-
-
-def _computed_apart(monkeypatch: pytest.MonkeyPatch, ref: FrameRef | None = None) -> list[str]:
-    """Make every later run compute other values, under `ref` when given, else under its own
-    pair, as one does whose root cells changed format under unchanged root pairs: each value
-    doubled, the shape naming that frame's `cv_`, which the list returned collects,
-    and another output digest."""
-    if ref is not None:
-        _computed_under(monkeypatch, ref)
-    evaluated = computing.evaluated
-    apart_cvs: list[str] = []
-
-    def apart(*args, **kwargs):
-        computed = evaluated(*args, **kwargs)
-        evaluation = computed.evaluation
-        values = evaluation.frame.table.column("value").to_pylist()
-        frame = _with_column(evaluation.frame, "value", [value * 2 for value in values])
-        apart_cvs.append(derive_frame_content_version(frame))
-        moved = dataclasses.replace(
-            evaluation,
-            frame=frame,
-            shape=evaluation.shape.model_copy(update={"frame_content_version": apart_cvs[-1]}),
-        )
-        return dataclasses.replace(computed, evaluation=moved, output_digest="out_" + "0" * 32)
-
-    monkeypatch.setattr(computing, "evaluated", apart)
-    monkeypatch.setattr(answers, "evaluated", apart)
-    return apart_cvs
-
-
-_ELSEWHERE = FrameRef(spec_id="ops_" + "e" * 32, content_version="ocv_" + "e" * 32)
-
-
-def _pinned_object_gone(stores: Stores, ref: FrameRef) -> None:
-    """Record no frame hash for `ref`, and pin its canonical frame with the pinned object gone,
-    so its only servable link holds no object while its working object stays held."""
-    digest = canonical_frame_digest(
-        stores.store, subject_id=ref.spec_id, content_version=ref.content_version
-    )
-    stores.artifact_store.copy(digest, from_tier=Tier.working, to_tier=Tier.pinned)
-    stores.gcs.buckets["pinned-bucket"].objects.clear()
-    with stores.store.transaction() as tx:
-        tx.execute(
-            "UPDATE datasets.version_record SET frame_sha256 = NULL "
-            "WHERE subject_id = %s AND content_version = %s",
-            (ref.spec_id, ref.content_version),
-        )
-
-
-@pytest.mark.parametrize("stored_as", ["hashed", "frame1-era", "pinned-object-gone"])
-def test_a_run_of_a_stored_replay_key_answers_the_stored_frame_in_every_field(
-    monkeypatch: pytest.MonkeyPatch, stored_as: str
-) -> None:
-    """A stored frame recorded before frame hashes is named by the hash of the frame read: a
-    partial frame1 document's, or a canonical frame's read from its working object when the
-    pinned object of its servable link is gone."""
-    stores = Stores()
-    first = _run(stores, _PER_PERSON)
-    stored = first.evaluation.ref
-    if stored_as == "frame1-era":
-        store_as_frame1_era(
-            stores.store,
-            stores.artifact_store,
-            subject_id=stored.spec_id,
-            content_version=stored.content_version,
-        )
-    elif stored_as == "pinned-object-gone":
-        _pinned_object_gone(stores, stored)
-    moved_cvs = _computed_under(monkeypatch, _ELSEWHERE)
-
-    again = _run(stores, _PER_PERSON)
-
-    assert not again.created
-    assert again.evaluation.ref == stored
-    assert again.evaluation.tree["frame"] == pair(stored)
-    body = again.body()
-    assert body["ref"] == first.ref()
-    assert body["frame_content_version"] == first.frame_content_version
-    assert moved_cvs and first.frame_content_version not in moved_cvs
-    prepared = prepare_analysis(
-        AnalysisRequest.model_validate({"tree": _PER_PERSON}), source=source(stores)
-    )
-    answer = stores.analysis().recipe_store.read_answer(request_key=prepared.key)
-    assert answer is not None
-    assert (answer.spec_id, answer.content_version, answer.body) == (
-        stored.spec_id,
-        stored.content_version,
-        body,
-    )
-
-
-# A class cap that holds a run of `_PER_PERSON` and no read of a stored frame to compare it
-# (`pricing.stored_frame_compare`), which holds a render base and a read at the most rows a
-# published frame holds.
-_PAST_THE_COMPARISON = 160 * 1024 * 1024
-
-
-@pytest.mark.parametrize("refusal", ["decode-cap", "capacity"])
-def test_a_replayed_pair_refused_for_capacity_keeps_its_replay_key(
-    monkeypatch: pytest.MonkeyPatch, refusal: str
-) -> None:
-    """A stored frame recorded before frame hashes is named by reading it
-    (`render.linked_stored_frame`). When its only copy is a frame1 document recorded past the
-    decode cap, the read refuses `Frame1PastDecodeBound` before the document is requested;
-    recorded within the cap on a ledger whose class cap the read's own price passes
-    (`pricing.stored_frame_compare`), it refuses `CapacityOverCeiling` before any request.
-    Either way the run refuses, publishes nothing, and the replay key stays with the stored
-    pair, since no comparison ran."""
-    stores = Stores()
-    first = _run(stores, _PER_PERSON)
-    stored = first.evaluation.ref
-    replay_key = first.ref()["members"][0]["spec"]["recipe"]["replay_key"]
-    digest = link_frame1_only(
-        stores.store,
-        stores.artifact_store,
-        subject_id=stored.spec_id,
-        content_version=stored.content_version,
-        partial=True,
-    )
-    _hashless(stores, stored)
-    if refusal == "decode-cap":
-        record_frame1_size(stores.store, digest=digest, size_bytes=FRAME1_PAST_DECODE_CAP)
-    requested = spy_on_requests(monkeypatch, stores.artifact_store, digest=digest)
-    _computed_under(monkeypatch, _ELSEWHERE)
-    ledger = ByteLedger.single(_PAST_THE_COMPARISON) if refusal == "capacity" else None
-    roots = source(stores)
-    prepared = prepare_analysis(AnalysisRequest.model_validate({"tree": _PER_PERSON}), source=roots)
-
-    with pytest.raises(OverCeilingError) as refused:
-        run_prepared(
-            prepared,
-            source=roots,
-            stores=dataclasses.replace(stores.analysis(), ledger=ledger),
-            permit=_permit(ledger),
-        )
-
-    expected = Frame1PastDecodeBound if refusal == "decode-cap" else CapacityOverCeiling
-    assert type(refused.value) is expected
-    assert refused.value.ceiling_kind == "bytes"
-    replays = stores.analysis().recipe_store
-    assert replays.read_replay(replay_key=replay_key) == ReplayedFrame(**pair(stored))
-    assert replays.read_recipe(**pair(_ELSEWHERE)) is None
-    assert requested == []
-
-
-def _hashless(stores: Stores, ref: FrameRef) -> None:
-    """Drop the frame hash `ref`'s version records, as a version recorded before frame hashes
-    holds none."""
-    with stores.store.transaction() as tx:
-        tx.execute(
-            "UPDATE datasets.version_record SET frame_sha256 = NULL "
-            "WHERE subject_id = %s AND content_version = %s",
-            (ref.spec_id, ref.content_version),
-        )
-
-
-def _counted_decodes(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """The digest of each stored frame copy decoded from here on (`render.read_stored_frame`)."""
-    decoded: list[str] = []
-    read = renditions.read_stored_frame
-
-    def counted(data: bytes, *, media_type: str, digest: str) -> object:
-        decoded.append(digest)
-        return read(data, media_type=media_type, digest=digest)
-
-    monkeypatch.setattr(renditions, "read_stored_frame", counted)
-    return decoded
-
-
-def test_a_replayed_pair_recording_no_frame_hash_is_decoded_once(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A run whose replay key names a pair recording no frame hash names that pair's frame and
-    takes its output digest from one read of its stored frame, and answers the pair."""
-    stores = Stores()
-    stored = _run(stores, _PER_PERSON).evaluation.ref
-    _hashless(stores, stored)
-    _computed_under(monkeypatch, _ELSEWHERE)
-    decoded = _counted_decodes(monkeypatch)
-
-    again = _run(stores, _PER_PERSON)
-
-    assert not again.created
-    assert again.evaluation.ref == stored
-    assert len(decoded) == 1
-
-
-def test_a_replayed_pair_recording_the_runs_frame_hash_answers_from_its_record(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A run whose replay key names a pair whose record holds the hash of the very frame the run
-    computed, under a pair of its own that holds no frame, answers the stored pair from that
-    record and decodes no stored frame."""
-    stores = Stores()
-    first = _run(stores, _PER_PERSON)
-    stored = first.evaluation.ref
-    evaluated = computing.evaluated
-
-    def renamed(*args, **kwargs):
-        computed = evaluated(*args, **kwargs)
-        moved = dataclasses.replace(computed.evaluation, ref=_ELSEWHERE)
-        return dataclasses.replace(computed, evaluation=moved)
-
-    monkeypatch.setattr(computing, "evaluated", renamed)
-    monkeypatch.setattr(answers, "evaluated", renamed)
-    decoded = _counted_decodes(monkeypatch)
-
-    again = _run(stores, _PER_PERSON)
-
-    assert not again.created
-    assert again.evaluation.ref == stored
-    assert again.frame_content_version == first.frame_content_version
-    assert decoded == []
-
-
-@pytest.mark.parametrize("ledger_charge", [1, 0], ids=["past-the-cap", "unpriced"])
-def test_a_replayed_pair_whose_read_passes_the_cap_keeps_its_replay_key(
-    monkeypatch: pytest.MonkeyPatch, ledger_charge: int
-) -> None:
-    """A run whose replay key names a pair recording no frame hash reads that pair's frame
-    under a reservation of its own once its own has ended. On a ledger whose class cap holds
-    the run and not the read (`pricing.stored_frame_compare`), the read refuses `over_ceiling`
-    (`bytes`), the run refuses with it, and the key stays with the stored pair, since the
-    comparison never ran. With no ledger the same run answers the pair."""
-    stores = Stores()
-    first = _run(stores, _PER_PERSON)
-    stored = first.evaluation.ref
-    replay_key = first.ref()["members"][0]["spec"]["recipe"]["replay_key"]
-    _hashless(stores, stored)
-    _computed_under(monkeypatch, _ELSEWHERE)
-    ledger = ByteLedger.single(_PAST_THE_COMPARISON) if ledger_charge else None
-    roots = source(stores)
-    prepared = prepare_analysis(AnalysisRequest.model_validate({"tree": _PER_PERSON}), source=roots)
-
-    def run():
-        return run_prepared(
-            prepared,
-            source=roots,
-            stores=dataclasses.replace(stores.analysis(), ledger=ledger),
-            permit=_permit(ledger),
-        )
-
-    if ledger is None:
-        assert run().evaluation.ref == stored
-    else:
-        with pytest.raises(OverCeilingError) as refused:
-            run()
-        assert refused.value.ceiling_kind == "bytes"
-        assert sum(ledger.held_by_class().values()) == 0
-    replayed = stores.analysis().recipe_store.read_replay(replay_key=replay_key)
-    assert replayed == ReplayedFrame(**pair(stored))
-
-
-@pytest.mark.parametrize("frame_file", ["served", "aged-out"])
-def test_a_run_reads_the_hashless_stored_frame_under_a_reservation_of_its_own(
-    frame_file: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A rerun over a pair whose record holds no frame hash reads the pair's stored frame once
-    the run's own reservation has ended: to name it while its frame file is served
-    (`_stored_frame_facts`), or in `doors.publish.record_published_frame`'s comparison once the
-    file aged out. The read holds a reservation of its own, priced on the pair's links before
-    any is read (`pricing.stored_frame_compare`), and no other. Every byte goes back when the
-    run ends."""
-    stores = Stores()
-    first = _run(stores, _PER_PERSON)
-    stored = first.evaluation.ref
-    with stores.store.transaction() as tx:
-        tx.execute(
-            "UPDATE datasets.version_record SET frame_sha256 = NULL "
-            "WHERE subject_id = %s AND content_version = %s",
-            (stored.spec_id, stored.content_version),
-        )
-        if frame_file == "aged-out":
-            tx.execute(
-                "UPDATE datasets.artifact_location SET stored_at = %s",
-                ("2020-01-01T00:00:00+00:00",),
-            )
-    [canonical] = [
-        location
-        for location in stores.snapshot_reader.read_artifact_locations(
-            stored.spec_id, stored.content_version
-        )
-        if location.rendering == CANONICAL_FRAME_RENDERING
-    ]
-    ledger = build_ledger(DatasetsBuildSettings.from_env())
-    held_at: list[tuple[str, int]] = []
-    get, read = LiveArtifactStore.get, renditions.read_stored_frame
-
-    def watched_get(store: LiveArtifactStore, *, artifact_digest: str, tier: Tier) -> bytes:
-        if artifact_digest == canonical.artifact_digest:
-            held_at.append(("get", ledger.held_by_class()[CallerClass.outside]))
-        return get(store, artifact_digest=artifact_digest, tier=tier)
-
-    def watched_read(data: bytes, *, media_type: str, digest: str) -> object:
-        held_at.append(("decode", ledger.held_by_class()[CallerClass.outside]))
-        return read(data, media_type=media_type, digest=digest)
-
-    monkeypatch.setattr(LiveArtifactStore, "get", watched_get)
-    monkeypatch.setattr(renditions, "read_stored_frame", watched_read)
-    roots = source(stores)
-    prepared = prepare_analysis(AnalysisRequest.model_validate({"tree": _PER_PERSON}), source=roots)
-
-    taken: list[Price] = []
-    again = run_prepared(
-        prepared,
-        source=roots,
-        stores=dataclasses.replace(stores.analysis(), ledger=ledger),
-        permit=_permit(ledger, taken),
-    )
-
-    compare = pricing.stored_frame_compare([canonical], rows=PUBLISH_MAX_ROWS, ledger=ledger)
-    assert [price.kind for price in taken] == [PriceKind.analysis, PriceKind.stored_read]
-    assert taken[1] == compare
-    assert held_at == [("get", compare.bytes), ("decode", compare.bytes)]
-    assert not again.created
-    assert again.evaluation.ref == stored
-    assert sum(ledger.held_by_class().values()) == 0
-
-
-def test_a_run_whose_replayed_frame_file_aged_out_publishes_its_own_pair_and_takes_the_key(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The stored frame's bytes can differ from the run's, so the run publishes under its own
-    pair, and the stored recipe gives up its replay key to it."""
-    stores = Stores()
-    first = _run(stores, _PER_PERSON)
-    stored = first.evaluation.ref
-    replay_key = first.ref()["members"][0]["spec"]["recipe"]["replay_key"]
-    with stores.store.transaction() as tx:
-        tx.execute(
-            "UPDATE datasets.artifact_location SET stored_at = %s", ("2020-01-01T00:00:00+00:00",)
-        )
-    _computed_under(monkeypatch, _ELSEWHERE)
-
-    moved = _run(stores, _PER_PERSON)
-    again = _run(stores, _PER_PERSON)
-
-    recipes = stores.analysis().recipe_store
-    assert moved.created
-    assert moved.evaluation.ref == again.evaluation.ref == _ELSEWHERE
-    assert not again.created
-    assert recipes.read_replay(replay_key=replay_key) == ReplayedFrame(**pair(_ELSEWHERE))
-    kept = recipes.read_recipe(spec_id=stored.spec_id, content_version=stored.content_version)
-    assert kept is not None
-    assert kept.replay_key == replay_key
-
-
-def test_a_pair_holding_another_frame_than_the_run_computes_is_not_reused(
-    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A frame stored under the run's own pair whose `cv_` differs from the run's refuses as a
-    divergence, logged with both `cv_`s."""
-    stores = Stores()
-    ref = _run(stores, _PER_PERSON).evaluation.ref
-    apart_cvs = _computed_apart(monkeypatch)
-
-    with caplog.at_level(logging.ERROR), pytest.raises(AnalysisStoreDiverges) as raised:
-        _run(stores, _PER_PERSON)
-
-    assert (raised.value.spec_id, raised.value.content_version) == (
-        ref.spec_id,
-        ref.content_version,
-    )
-    (record,) = [
-        r for r in caplog.records if r.name == "dfo_apis.datasets.analysis.runner.requests"
-    ]
-    assert f"run_frame_content_version={apart_cvs[-1]}" in record.getMessage()
+    assert again.names == first.names
+    (root,) = first.roots
+    assert root.rendering["columns"] == ["financingRecipient_type", "party_kind"]
 
 
 class _NamedRootSource(FakeRootSource):
@@ -816,12 +296,12 @@ class _NamedRootSource(FakeRootSource):
 _STAMP = "e" * 64
 
 
-def test_a_saved_analysis_over_a_kind_column_root_answers_after_a_render_format_change(
+def test_an_analysis_over_a_kind_column_root_is_a_new_frame_after_a_render_format_change(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A root read with party-kind columns whose cells a new render format rewrites, at an
-    unchanged dataset version and code index, is a new frame, so the saved analysis over it
-    computes a new output pair and answers it."""
+    unchanged dataset version and code index, is a new frame, so an analysis over it has a new
+    output pair."""
     stores = Stores()
     kinds_root = {
         "spec_id": AID,
@@ -836,7 +316,6 @@ def test_a_saved_analysis_over_a_kind_column_root_answers_after_a_render_format_
 
     again = _run(stores, tree, root_source=_NamedRootSource(**rewritten))
 
-    assert again.created
     assert again.evaluation.ref != first.evaluation.ref
     assert again.frame_content_version != first.frame_content_version
 
@@ -864,18 +343,18 @@ class _StatingRootSource(_NamedRootSource):
     )
 
 
-def test_a_result_records_move_facts_carried_from_the_root_file() -> None:
+def test_a_result_states_move_facts_carried_from_the_root_file() -> None:
     stores = Stores()
     root = {"spec_id": AID, "content_version": AID_V1, "rendering": {"columns": ["party_kind"]}}
     tree = step("aggregate", root, aggregation="sum", group_by=["time_period"])
 
     result = _run(stores, tree, root_source=_StatingRootSource(**_frames_of(stores)))
 
-    assert result.record is not None and result.record.facts is not None
-    facts = result.record.facts
-    assert facts["additive_across_entities"] is True
-    assert facts["dimensionless"] is False
-    assert facts["periods"] == {
+    facts = result.evaluation.shape.move_facts
+    assert facts is not None
+    assert facts.additive_across_entities is True
+    assert facts.dimensionless is False
+    assert dataclasses.asdict(facts.periods) == {
         "count": 2,
         "first": "2021",
         "last": "2022",
@@ -889,124 +368,6 @@ def _frames_of(stores: Stores) -> dict:
     return {"frames": held.frames, "newest": held.newest, "recipes": held.recipes}
 
 
-def test_a_replayed_frame_of_another_output_is_not_reused(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A frame stored under the replay key whose output digest differs from the run's gives up
-    the key, and the run publishes its own frame at its own pair."""
-    stores = Stores()
-    first = _run(stores, _PER_PERSON)
-    replay_key = first.ref()["members"][0]["spec"]["recipe"]["replay_key"]
-    apart_cvs = _computed_apart(monkeypatch, _ELSEWHERE)
-
-    moved = _run(stores, _PER_PERSON)
-    again = _run(stores, _PER_PERSON)
-
-    assert moved.created and not again.created
-    assert moved.evaluation.ref == again.evaluation.ref == _ELSEWHERE
-    assert moved.frame_content_version == apart_cvs[0] != first.frame_content_version
-    recipes = stores.analysis().recipe_store
-    assert recipes.read_replay(replay_key=replay_key) == ReplayedFrame(**pair(_ELSEWHERE))
-
-
-@pytest.mark.parametrize("held_file", ["servable", "aged_out"])
-def test_a_replay_key_taken_after_the_run_looked_answers_the_row_that_took_it(
-    monkeypatch: pytest.MonkeyPatch, held_file: str
-) -> None:
-    """`normalise-recipes` can move a row onto a replay key after a run looked for it. The
-    run's recipe write then finds the key held, so the run looks once more: it answers the
-    row that took the key, or, where that row's frame file aged out, takes the key itself."""
-    stores = Stores()
-    stored = _run(stores, _PER_PERSON).evaluation.ref
-    if held_file == "aged_out":
-        with stores.store.transaction() as tx:
-            tx.execute(
-                "UPDATE datasets.artifact_location SET stored_at = %s",
-                ("2020-01-01T00:00:00+00:00",),
-            )
-    _computed_under(monkeypatch, _ELSEWHERE)
-    read_replay = stores.recipe_store.read_replay
-    looks: list[str] = []
-
-    def looked_before_the_sweep(*, replay_key: str) -> ReplayedFrame | None:
-        looks.append(replay_key)
-        return None if len(looks) == 1 else read_replay(replay_key=replay_key)
-
-    monkeypatch.setattr(stores.recipe_store, "read_replay", looked_before_the_sweep)
-
-    raced = _run(stores, _PER_PERSON)
-
-    assert len(looks) == 2
-    answered = stored if held_file == "servable" else _ELSEWHERE
-    assert raced.evaluation.ref == answered
-    if held_file == "servable":
-        assert not raced.created
-    assert read_replay(replay_key=looks[0]) == ReplayedFrame(**pair(answered))
-
-
-_EUR_CONSTANT: dict[str, object] = {"currency": "EUR", "prices": "constant", "base_year": 2020}
-_USD_CURRENT: dict[str, object] = {"currency": "USD", "prices": "current"}
-
-
-def _converted_frame(constant: dict[str, object]) -> Frame:
-    """Aid from one donor to two recipients, each row once at `constant` and once in current
-    US dollars, so an unpinned step refuses `unit_heterogeneous`."""
-    return build_frame(
-        role_keys=["financingRecipient", "financingRecipient_party_kind", "origin"],
-        rows=[
-            {
-                "stat_var": "dcid:Amount_ODA",
-                "financingRecipient": recipient,
-                "financingRecipient_party_kind": "party",
-                "origin": "country/DEU",
-                "time_period": "2022",
-                "value": value,
-                "unit": unit,
-            }
-            for recipient, value in (("country/KEN", 10.0), ("country/NGA", 20.0))
-            for unit in (constant, _USD_CURRENT)
-        ],
-    )
-
-
-def _pinned(pin: dict[str, object]) -> dict:
-    return step(
-        "aggregate",
-        dataset(AID, AID_V1),
-        aggregation="max",
-        group_by=["origin"],
-        unit=pin,
-    )
-
-
-def test_a_constant_price_pin_naming_its_basis_stores_a_canonical_recipe() -> None:
-    """The control: the same frame and pin with the basis named computes and stores a recipe
-    the store takes at version 2."""
-    based: dict[str, object] = {**_EUR_CONSTANT, "deflation_basis": "donor"}
-    stores = Stores()
-    roots = source(stores, frames={(AID, AID_V1): _converted_frame(based)}, newest={AID: AID_V1})
-
-    result = _run(stores, _pinned(based), root_source=roots)
-
-    ref = result.evaluation.ref
-    stored = stores.recipe_store.read_recipe(
-        spec_id=ref.spec_id, content_version=ref.content_version
-    )
-    assert stored is not None
-    assert stored.body["schema_version"] == 2
-    assert stored.body["tree"]["op_spec"]["parameters"]["unit"] == based
-
-
-def test_the_artifact_digest_does_not_depend_on_the_time_of_publish() -> None:
-    """The frame file holds no publish time, so one tree published on another day names the
-    same file."""
-    first = _run(Stores(), _PER_PERSON)
-    later = Stores()
-    later.now = later.now + timedelta(days=400)
-
-    again = _run(later, _PER_PERSON)
-
-    assert again.artifact_digest == first.artifact_digest
-
-
 @pytest.mark.parametrize(
     "rendering",
     [{}, {"columns": ["financingRecipient_party_kind"], "without_party_totals": True}],
@@ -1014,7 +375,7 @@ def test_the_artifact_digest_does_not_depend_on_the_time_of_publish() -> None:
 )
 def test_a_derived_root_runs_as_the_chain_it_was_computed_by(rendering: dict) -> None:
     """A derived root expands into its recipe's roots read in their recorded rendering, so it
-    answers the ref of the chain it was computed by."""
+    gives the frame of the chain it was computed by."""
     stores = Stores()
     root = {**dataset(AID, AID_V1), "rendering": rendering}
     summed = step("aggregate", root, aggregation="sum", group_by=["destination"])
@@ -1024,7 +385,7 @@ def test_a_derived_root_runs_as_the_chain_it_was_computed_by(rendering: dict) ->
     from_derived = _run(stores, step("rank", stored.model_dump(), rank_by=["destination"], limit=1))
 
     assert from_derived.evaluation.ref == chained.evaluation.ref
-    assert from_derived.ref() == chained.ref()
+    assert from_derived.names == chained.names
 
 
 def test_a_derived_root_without_a_stored_recipe_refuses() -> None:
@@ -1052,12 +413,9 @@ def test_rolling_window_bounds_take_the_latest_period_and_their_populations() ->
     parameters = result.evaluation.tree["op_spec"]["parameters"]
     assert (parameters["window_start"], parameters["window_end"]) == ("2021", "2022")
     assert parameters["rolling"]["population"] == [{"spec_id": AID, "bindings": {}}]
-    assert result.resolved_periods == (
-        {"anchor": "latest", "offset": -1, "rule": "half1", "period": "2021"},
-        {"anchor": "latest", "offset": 0, "rule": "half1", "period": "2022"},
-    )
-    assert result.ref()["members"][0]["resolved_periods"] == list(result.resolved_periods)
-    jsonschema.validate(result.ref(), _REF_SCHEMA)
+    assert parameters["rolling"]["window_start"] == {**_A_YEAR_BACK, "rule": "half1"}
+    assert parameters["rolling"]["window_end"] == _ROLLING_LATEST
+    assert _latest(result) == ("2022", "half1")
 
 
 def test_anchor_roots_take_the_latest_period_over_roots_the_tree_does_not_read() -> None:
@@ -1093,7 +451,7 @@ def test_anchor_roots_take_the_latest_period_over_roots_the_tree_does_not_read()
     result = run_analysis(
         AnalysisRequest.model_validate({"tree": tree, "anchor_roots": anchor_roots}),
         source=roots,
-        stores=stores.analysis(),
+        stores=stores,
     )
     replayed = _run(stores, result.evaluation.ref.model_dump(), root_source=roots)
 
@@ -1101,9 +459,9 @@ def test_anchor_roots_take_the_latest_period_over_roots_the_tree_does_not_read()
     assert raised.value.refusal.fix["detail"] == "population_without_root"
     parameters = result.evaluation.tree["op_spec"]["parameters"]
     assert (parameters["window_start"], parameters["window_end"]) == ("2021", "2021")
-    assert [root["spec_id"] for root in result.ref()["members"][0]["roots"]] == [AID, POPULATION]
+    assert [root.dataset.spec_id for root in result.roots] == [AID, POPULATION]
     assert replayed.evaluation.ref == result.evaluation.ref
-    assert replayed.ref() == result.ref()
+    assert replayed.names == result.names
 
 
 def test_rolling_steps_over_different_populations_refuse_before_any_verb() -> None:
@@ -1177,7 +535,7 @@ def test_derived_rolling_inputs_of_different_latest_years_follow_the_tree_under_
     result = run_analysis(
         AnalysisRequest.model_validate({"tree": joined, "rolling": "tree"}),
         source=roots,
-        stores=stores.analysis(),
+        stores=stores,
     )
 
     ref = result.evaluation.ref
@@ -1205,9 +563,7 @@ def test_derived_rolling_inputs_of_different_latest_years_follow_the_tree_under_
             }
         ]
     ] * 2
-    assert result.resolved_periods == (
-        {"anchor": "latest", "offset": 0, "rule": "half1", "period": "2021"},
-    )
+    assert _latest(result) == ("2021", "half1")
 
 
 def test_rolling_tree_counts_both_sides_of_a_join_that_leaves_its_keys_to_the_engine() -> None:
@@ -1224,7 +580,7 @@ def test_rolling_tree_counts_both_sides_of_a_join_that_leaves_its_keys_to_the_en
     result = run_analysis(
         AnalysisRequest.model_validate({"tree": tree, "rolling": "tree"}),
         source=roots,
-        stores=stores.analysis(),
+        stores=stores,
     )
 
     ref = result.evaluation.ref
@@ -1240,7 +596,7 @@ def test_rolling_tree_counts_both_sides_of_a_join_that_leaves_its_keys_to_the_en
     assert [rank["rolling"]["population"] for rank in ranks] == [
         [{"spec_id": spec_id, "bindings": {}} for spec_id in sorted((AID, POPULATION))]
     ] * 2
-    assert [period["period"] for period in result.resolved_periods] == ["2021"]
+    assert _latest(result) == ("2021", "half1")
 
 
 def _recipient_frame(stat_var: str, series: dict[str, tuple[str, ...]]) -> Frame:
@@ -1294,10 +650,10 @@ def test_a_filter_above_a_join_that_leaves_its_keys_to_the_engine_narrows_both_s
     result = run_analysis(
         AnalysisRequest.model_validate({"tree": tree, "rolling": "tree"}),
         source=roots,
-        stores=stores.analysis(),
+        stores=stores,
     )
 
-    assert [period["period"] for period in result.resolved_periods] == ["2022"]
+    assert _latest(result) == ("2022", "half1")
 
 
 def test_derived_rolling_inputs_of_different_populations_refuse_without_rolling_tree() -> None:
@@ -1317,16 +673,13 @@ def test_rolling_tree_leaves_a_tree_without_rolling_as_it_is() -> None:
     tree = step("rank", summed.evaluation.ref.model_dump(), rank_by=["destination"], limit=1)
     roots = source(stores)
 
-    def prepared(**fields: object):
+    def ran(**fields: object):
         request = AnalysisRequest.model_validate({"tree": tree, **fields})
-        return prepare_analysis(request, source=roots)
+        return run_analysis(request, source=roots, stores=stores)
 
-    plain, flagged = prepared(), prepared(rolling="tree")
-    assert flagged.working == plain.working
-    assert flagged.key == plain.key
-    first = run_prepared(plain, source=roots, stores=stores.analysis())
-    second = run_prepared(flagged, source=roots, stores=stores.analysis())
-    assert second.body() == first.body()
+    plain, flagged = ran(), ran(rolling="tree")
+    assert flagged.evaluation.tree == plain.evaluation.tree
+    assert flagged.names == plain.names
 
 
 def test_an_input_holding_several_readings_refuses_naming_the_call_that_takes_one() -> None:
@@ -1373,28 +726,11 @@ def test_a_ref_naming_the_cut_as_party_totals_reads_as_without_party_totals(
         ref = ref_of((AID, AID_V1))
         ref["members"][0]["artifact"]["rendering"].update(rendering)
         tree = step("aggregate", {"ref": ref}, aggregation="sum", group_by=["destination"])
-        return _run(Stores(), tree).body()
+        return _run(Stores(), tree).names
 
     cut = aggregate({"without_party_totals": True})
 
     assert aggregate(rendering) == cut != aggregate({})
-
-
-def test_every_pending_root_answers_at_once_before_any_frame_is_read() -> None:
-    stores = Stores()
-    roots = source(stores, pending={AID: "op_aid", POPULATION: "op_population"})
-    tree = step(
-        "quotient_of",
-        {"spec_id": AID},
-        {"spec_id": POPULATION},
-        on={"destination": "place"},
-    )
-
-    with pytest.raises(AnalysisPending) as raised:
-        _run(stores, tree, root_source=roots)
-    assert raised.value.operations == ("op_aid", "op_population")
-    assert roots.reads == 0
-    assert stores.version_count() == 0
 
 
 @pytest.mark.parametrize(
@@ -1436,12 +772,11 @@ def test_root_rows_past_the_bound_refuse_before_reading_past_it(
     assert roots.reads == reads
 
 
-def test_a_frame_past_the_publish_rows_refuses_before_it_is_stored(
+def test_a_frame_past_the_output_rows_refuses(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     stores = Stores()
-    monkeypatch.setattr(computing, "PUBLISH_MAX_ROWS", 1)
-    monkeypatch.setattr(recording, "PUBLISH_MAX_ROWS", 1)
+    monkeypatch.setattr(computing, "MAX_OUTPUT_ROWS", 1)
 
     with pytest.raises(AnalysisTooLarge) as raised:
         _run(stores, _PER_PERSON)
@@ -1845,68 +1180,10 @@ def test_a_null_rolling_overlay_reads_as_none_given() -> None:
 
     with_null = _run(stores, {**tree, "arguments": {**tree["arguments"], "rolling": None}})
 
-    assert with_null.ref() == _run(stores, tree).ref()
+    assert with_null.names == _run(stores, tree).names
 
 
-_SHORT_POPULATION = {
-    (AID, AID_V1): aid_frame(),
-    (POPULATION, POPULATION_V1): population_frame(years=("2021",)),
-}
-
-
-def _left_out(stores: Stores, result) -> dict:
-    stored = stores.recipe_store.read_recipe(
-        spec_id=result.evaluation.ref.spec_id,
-        content_version=result.evaluation.ref.content_version,
-    )
-    assert stored is not None
-    return stored.body["left_out"]
-
-
-def test_a_left_out_list_past_the_recipe_bytes_is_cut_to_fit(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The population holds no 2022, so the quotient drops two series. One byte less room than
-    the whole recipe keeps the first series and marks the list incomplete."""
-    whole_stores = Stores()
-    whole = _run(
-        whole_stores, _PER_PERSON, root_source=source(whole_stores, frames=_SHORT_POPULATION)
-    )
-    whole_left_out = _left_out(whole_stores, whole)
-    assert len(whole_left_out["series"]) == 2 and whole_left_out["complete"]
-    stored = whole_stores.recipe_store.read_recipe(
-        spec_id=whole.evaluation.ref.spec_id,
-        content_version=whole.evaluation.ref.content_version,
-    )
-    assert stored is not None
-    size = len(json.dumps(stored.body, separators=(",", ":"), ensure_ascii=False).encode())
-    for module in (answers, publish_models):
-        monkeypatch.setattr(module, "MAX_RECIPE_BYTES", size - 1)
-    stores = Stores()
-
-    result = _run(stores, _PER_PERSON, root_source=source(stores, frames=_SHORT_POPULATION))
-
-    assert _left_out(stores, result) == {
-        "series": whole_left_out["series"][:1],
-        "complete": False,
-    }
-
-
-def test_a_recipe_past_its_bytes_with_no_series_listed_refuses_over_ceiling(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    for module in (answers, publish_models):
-        monkeypatch.setattr(module, "MAX_RECIPE_BYTES", 100)
-    stores = Stores()
-
-    with pytest.raises(AnalysisTooLarge) as raised:
-        _run(stores, _PER_PERSON)
-
-    assert (raised.value.ceiling_kind, raised.value.cap) == ("analysis_recipe_bytes", 100)
-    assert stores.version_count() == 0
-
-
-def test_a_step_the_engine_could_not_build_publishes_the_frame_without_steps(
+def test_a_step_the_engine_could_not_build_leaves_the_frame_without_steps(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     built = computing.evaluate
@@ -1922,7 +1199,6 @@ def test_a_step_the_engine_could_not_build_publishes_the_frame_without_steps(
     result = _run(stores, _PER_PERSON)
 
     assert _stored_steps(stores, result) is None
-    jsonschema.validate(result.ref(), _REF_SCHEMA)
 
 
 class _PopulationSumRefused(FakeRootSource):
@@ -2005,136 +1281,3 @@ def test_a_refused_sum_is_named_only_on_a_refusal_of_the_root_it_belongs_to(
     assert refused.value.code is RefusalCode.STAT_VAR_UNRESOLVED
     assert "groupby_refused" not in refused.value.refusal.fix
     assert ("groupby" in refused.value.refusal.fix) is summed_read
-
-
-def test_a_request_key_reads_what_decides_the_numbers_and_no_root_facts() -> None:
-    """The answer key holds the tree, the roots and their versions and the engine: a root whose
-    facts change keys the same answer, while another tree or another root version keys
-    another."""
-    stores = Stores()
-    roots = source(stores)
-
-    def prepared(tree: dict[str, object]) -> answers.PreparedAnalysis:
-        return prepare_analysis(AnalysisRequest.model_validate({"tree": tree}), source=roots)
-
-    summed = prepared(
-        step("aggregate", dataset(AID, AID_V1), aggregation="sum", group_by=["destination"])
-    )
-    stated = CarriedFacts(
-        additive_across_entities=True, dimensionless=False, complete_through="2020"
-    )
-
-    def key(resolved: list[analysis.ResolvedRoot]) -> str:
-        return answers.request_key(
-            summed.working, resolved, latest=summed.latest, overlapping=frozenset()
-        )
-
-    assert key([dataclasses.replace(r, carried=stated) for r in summed.resolved]) == summed.key
-    assert key([dataclasses.replace(r, carried=None) for r in summed.resolved]) == summed.key
-    other_version = FrameRef(spec_id=AID, content_version="cv_" + "9" * 32)
-    assert (
-        key([dataclasses.replace(r, dataset=other_version) for r in summed.resolved]) != summed.key
-    )
-    ranked = prepared(step("rank", dataset(AID, AID_V1), rank_by=["destination"], limit=1))
-    assert ranked.key != summed.key
-
-
-@pytest.mark.parametrize(
-    "carried",
-    [
-        # 2022 completes, so `complete_through` moves.
-        CarriedFacts(complete_through="2022"),
-        # Only `additive_across_entities` moves.
-        CarriedFacts(additive_across_entities=True),
-    ],
-    ids=["complete-through", "additive"],
-)
-def test_a_stored_answer_is_a_miss_when_its_roots_facts_move(carried: CarriedFacts) -> None:
-    """The stored answer keeps the facts its run read beside its body: a request whose roots'
-    facts move them computes again, while one under the facts the answer read answers the
-    stored body."""
-    stores = Stores()
-    roots = source(stores)
-    request = AnalysisRequest.model_validate(
-        {
-            "tree": step(
-                "aggregate",
-                dataset(AID, AID_V1),
-                aggregation="sum",
-                group_by=["destination", "time_period"],
-            )
-        }
-    )
-    prepared = prepare_analysis(request, source=roots)
-    fresh = run_prepared(prepared, source=roots, stores=stores.analysis()).body()
-    moved = dataclasses.replace(
-        prepared,
-        resolved=tuple(dataclasses.replace(root, carried=carried) for root in prepared.resolved),
-    )
-
-    assert stored_answer(prepared, stores=stores.analysis()) == fresh
-    assert stored_answer(moved, stores=stores.analysis()) is None
-
-
-def _long_unmatched_members(*, members: int = 21, length: int = 220_000) -> Frame:
-    """CRS flows to Kenya and to `members` destinations whose dcids run to `length`
-    characters, which a net ODA frame holding Kenya alone leaves unmatched."""
-    destinations = ["country/KEN", *(f"dcid:D{at:02d}" + "x" * length for at in range(members))]
-    return build_frame(
-        role_keys=["destination"],
-        rows=[
-            {
-                "stat_var": "dcid:Flow_destination",
-                "destination": destination,
-                "time_period": "2022",
-                "value": 100.0,
-                "unit": "USDollar",
-            }
-            for destination in destinations
-        ],
-    )
-
-
-def test_a_nested_compare_names_the_input_it_left_a_series_out_of_by_its_typed_sides() -> None:
-    """A compare's `data` is its right side. The nested compare below leaves out 21 right-side
-    members, and each series it left out is still named on `data`."""
-    net = build_frame(
-        role_keys=["observationAbout"],
-        rows=[
-            {
-                "stat_var": "dcid:NetOda",
-                "observationAbout": "country/KEN",
-                "time_period": "2022",
-                "value": 280.0,
-                "unit": "USDollar",
-            }
-        ],
-    )
-    compare = {
-        "op_spec": {"verb": "compare", "parameters": {"on": {"destination": "observationAbout"}}},
-        "inputs": {"frame_ref": {"root": 1}, "right_frame_ref": {"root": 0}},
-    }
-    tree = {
-        "op_spec": {"verb": "aggregate", "parameters": {"aggregation": "sum", "group_by": []}},
-        "inputs": {"frame_ref": compare},
-    }
-
-    evaluation = evaluate(
-        tree,
-        {
-            0: RootFrame(
-                ref=FrameRef(spec_id=AID, content_version=AID_V1),
-                frame=_long_unmatched_members(),
-            ),
-            1: RootFrame(
-                ref=FrameRef(spec_id=POPULATION, content_version=POPULATION_V1), frame=net
-            ),
-        },
-    )
-
-    nested = evaluation.steps[1]
-    assert (nested.verb, nested.sides) == ("compare", {"data": "right", "other": "left"})
-    assert {series.side for series in nested.dropped} == {"right"}
-    left_out = planning.left_out_of(evaluation)
-    assert left_out.series
-    assert {(series.step.node, series.side) for series in left_out.series} == {(1, "data")}

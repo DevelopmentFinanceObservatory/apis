@@ -71,8 +71,7 @@ class FrameReferenceDisposition(StrEnum):
     (`replay_verdict`)."""
     RECIPE_MISSING = "recipe_missing"
     """A derived pair (`ops_`) apis holds no recipe for, and may hold no version of. The card
-    load refuses an unpublished one as `ops_unsupported` until it is published, and a publish
-    from the bucket restores the version and its recipe both."""
+    load refuses one with no version as `ops_unsupported`."""
     RECIPE_FROZEN = "recipe_frozen"
     """A derived pair whose recipe the runner never computes again (`replay_verdict.Frozen`),
     so its card keeps the frame it loads."""
@@ -131,7 +130,7 @@ def frame_disposition(
     whose revocation withdraws it (`revoking_ids`), so a revoked version or base version cannot be
     drawn. A derived pair apis has no version of is judged by its recipe row alone, as a pair
     whose frame the load refuses, so it is `recipe_missing` when apis has no recipe for it
-    either, since a publish from the bucket restores the version with its recipe. A stored frame
+    either. A stored frame
     is judged by the card load's
     rule (`dfo_apis.presentation.frames.locate.drawable_frame`), for a dataset and a derived pair alike,
     and is `artifact_missing` when the load's admission check refuses it
@@ -696,14 +695,9 @@ def _judge_pairs(
 
 def unswept_recipes(datasets: DatasetStore, *, page_size: int = 500) -> list[FramePair]:
     """Every stored recipe row `normalise-recipes` may still bring to `RECIPE_FORM`, a row whose
-    verdict is `replay_verdict.Settleable`, oldest first. These are the rows the analysis route
-    answers `recipe_not_migrated` once `analysis_refuse_unmigrated_recipes` is on, and so are
-    the rows a version 1 store wrote since the last sweep, whether or not a card draws them now:
-    a derived root nested in another recipe is read only through that recipe. The recipe store
-    writes one for a body its rewrite cannot bring to `RECIPE_FORM` (`recipe_store.RecipeStore.
-    write_recipe`, logged as `datasets_recipe_stored_unnormalised`), so such a row is also one
-    the sweep left, one `restore-recipes` put back, or one an apis release older than that store
-    wrote. The rows are read `page_size` to a transaction, so the run has one page of
+    verdict is `replay_verdict.Settleable`, oldest first, whether or not a card draws them now:
+    a derived root nested in another recipe is read only through that recipe. Such a row is one
+    the sweep left or one `restore-recipes` put back. The rows are read `page_size` to a transaction, so the run has one page of
     bodies, never the table."""
     form = json.dumps(RECIPE_FORM)
     unswept: list[FramePair] = []

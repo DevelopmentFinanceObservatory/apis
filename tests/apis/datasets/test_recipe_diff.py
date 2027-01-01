@@ -20,15 +20,8 @@ import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar import Frame
 
-from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_apis.datasets.admission import ledger
 from dfo_apis.datasets.admission.ledger import CapacityOverCeiling, Reservation
-from dfo_apis.datasets.analysis.published import (
-    record_published_frame,
-    store_published_frame,
-    write_frame_recipe,
-)
-from dfo_apis.datasets.analysis.recipes.forms import form_faults, recipe_hashes
 from dfo_apis.datasets.analysis.roots.frame_refs import (
     frame_ref_for,
     frame_ref_under,
@@ -36,7 +29,7 @@ from dfo_apis.datasets.analysis.roots.frame_refs import (
 from dfo_apis.datasets.analysis.roots.source import (
     frame_from_frame_layout,
 )
-from dfo_apis.datasets.analysis.runner import computing, recording
+from dfo_apis.datasets.analysis.runner import computing
 from dfo_apis.datasets.analysis.runner import requests as analysis
 from dfo_apis.datasets.analysis.runner.computing import (
     compute_analysis,
@@ -44,18 +37,15 @@ from dfo_apis.datasets.analysis.runner.computing import (
 from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisBounds,
     AnalysisRequest,
-    AnalysisResult,
     DerivedRoot,
     FrameUnavailable,
     RootExpired,
     RootRenderingUnreadable,
 )
 from dfo_apis.datasets.models.options import MintOptions
-from dfo_apis.datasets.models.recipe import Recipe
 from dfo_apis.datasets.render.renditions import (
     STATISTICS_MEDIA_TYPE,
     artifact_rendering,
-    linked_stored_frame,
 )
 from dfo_apis.datasets.runtime.config import DEFAULT_FRAME1_DECODE_MAX_BYTES, frame1_decode_fitting
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
@@ -103,7 +93,6 @@ from tests.apis.datasets._analysis_doubles import (
     step,
     strip_rolling_rule,
 )
-from tests.apis.datasets._analysis_runs import run_analysis
 from tests.apis.datasets._frame_doubles import (
     FRAME1_PAST_DECODE_CAP,
     link_frame1_only,
@@ -111,8 +100,9 @@ from tests.apis.datasets._frame_doubles import (
     spy_on_requests,
 )
 from tests.apis.datasets._held_io import refuse_held_transactions
-from tests.apis.datasets._published_frames import held_stored_frame_hash
-from tests.apis.datasets._render_inputs import PREPARED_AT, SITE
+from tests.apis.datasets._render_inputs import SITE
+from tests.apis.datasets._snapshot_doubles import link_artifact
+from tests.apis.datasets._v1_runs import V1Run, run_analysis
 from tests.apis.datasets.analysis.runner.test_normalise_recipes import (
     _FLOW,
     _FRAME_LAYOUT,
@@ -146,7 +136,7 @@ def _analysed(stores: Stores, *trees: dict[str, Any]) -> None:
         run_analysis(
             AnalysisRequest.model_validate({"tree": tree}),
             source=source(stores),
-            stores=stores.analysis(),
+            stores=stores,
         )
 
 
@@ -245,7 +235,7 @@ def test_a_recipe_whose_rolling_entry_does_not_parse_is_unreadable_by_its_verdic
     ref = run_analysis(
         AnalysisRequest.model_validate({"tree": tree}),
         source=source(stores),
-        stores=stores.analysis(),
+        stores=stores,
     ).evaluation.ref
     strip_rolling_rule(stores, spec_id=ref.spec_id, content_version=ref.content_version)
 
@@ -404,7 +394,7 @@ def test_a_row_cap_refusal_is_over_ceiling_unless_the_output_outgrew_the_stored_
     differs: int,
 ) -> None:
     """Roots past the root-row cap refuse before anything is compared. An output past the rows
-    the publish door stores differs, since the stored output was published under that cap."""
+    a run stores differs, since the stored output was stored under that cap."""
     stores = Stores()
     _store_root(stores, AID, AID_V1, aid_frame())
     _store_root(stores, POPULATION, POPULATION_V1, population_frame())
@@ -416,8 +406,7 @@ def test_a_row_cap_refusal_is_over_ceiling_unless_the_output_outgrew_the_stored_
             functools.partial(compute_analysis, bounds=AnalysisBounds(max_root_rows=1)),
         )
     else:
-        monkeypatch.setattr(computing, "PUBLISH_MAX_ROWS", 1)
-        monkeypatch.setattr(recording, "PUBLISH_MAX_ROWS", 1)
+        monkeypatch.setattr(computing, "MAX_OUTPUT_ROWS", 1)
 
     found, lines = _diff(stores)
 
@@ -521,7 +510,6 @@ def test_every_frame_a_maintenance_replay_holds_is_reserved_and_freed_before_rel
     for name in ("read", "read_output"):
         monkeypatch.setattr(StoredRootSource, name, watched(getattr(StoredRootSource, name)))
     monkeypatch.setattr(computing, "Computed", Tracked)
-    monkeypatch.setattr(recording, "Computed", Tracked)
     monkeypatch.setattr(Reservation, "release", recorded)
     refused = refuse_held_transactions(monkeypatch)
 
@@ -689,7 +677,8 @@ def _link_file(
     rendering = artifact_rendering(
         MintOptions.model_validate({**_FRAME_LAYOUT, **options}), site=SITE
     )
-    LiveVersionRecordWriter(store=stores.store, now=lambda: stores.now).record_artifact(
+    link_artifact(
+        LiveVersionRecordWriter(store=stores.store, now=lambda: stores.now),
         subject_id=AID,
         content_version=AID_V1,
         artifact=ArtifactRecord(
@@ -766,7 +755,7 @@ class _FormatNamedSource(FakeRootSource):
 
 def _purpose_recipe(
     stores: Stores, cell: str, *, render_format: str | None, artifact_digest: str | None = None
-) -> AnalysisResult:
+) -> V1Run:
     """Store the recipe of a filter keeping the purpose `cell` over the aid root read with its
     purpose column, as a run named under `render_format`, or by `artifact_digest`, reading the
     file of `cell` stores it."""
@@ -784,9 +773,7 @@ def _purpose_recipe(
         },
         "inputs": {"data": _PURPOSE_ROOT},
     }
-    return run_analysis(
-        AnalysisRequest.model_validate({"tree": keep}), source=held, stores=stores.analysis()
-    )
+    return run_analysis(AnalysisRequest.model_validate({"tree": keep}), source=held, stores=stores)
 
 
 @pytest.mark.parametrize(
@@ -879,7 +866,7 @@ def test_a_digest_named_root_reads_the_file_of_its_digest_with_both_held(
     """A root record carrying `artifact_digest`, its frame named by that digest as data-mcp
     names it, reads the file holding those bytes, the older or the newer, so its predicate keeps
     the row it kept when it was stored. A record whose options state the rendering alone reads
-    the frame-layout Parquet file the route's request defaults them to."""
+    the frame-layout Parquet file the v1 API's request defaults them to."""
     stores = Stores()
     _store_root(stores, AID, AID_V1, aid_frame())
     digests = {
@@ -1027,10 +1014,10 @@ def _label_file() -> bytes:
     return sink.getvalue()
 
 
-def _label_only_body(stores: Stores) -> tuple[FrameRef, Frame, dict[str, Any]]:
-    """Run a sum over the aid root read with the recipient label alone, and return its pair, its
-    frame, and the recipe data-mcp's publish path sent for it at schema version 1: its root the
-    mint record it copied, the frame named by the digest of the label-only file it read."""
+def _copied_label_only_recipe(stores: Stores) -> tuple[str, str]:
+    """Run a sum over the aid root read with the recipient label alone, store for it the recipe
+    data-mcp's publish path sent at schema version 1, its root the mint record it copied and the
+    frame named by the digest of the label-only file it read, and return its pair."""
     # A mint's version, whose coverage gives the sweep its flow roles.
     _store_version(stores, AID, AID_V1, _roles_coverage(_ROLES[_FLOW]))
     data = _label_file()
@@ -1045,7 +1032,7 @@ def _label_only_body(stores: Stores) -> tuple[FrameRef, Frame, dict[str, Any]]:
     root = {**dataset(AID, AID_V1), "rendering": {"columns": _LABEL_ONLY}}
     tree = step("aggregate", root, aggregation="sum", group_by=["financingRecipient"])
     evaluation = run_analysis(
-        AnalysisRequest.model_validate({"tree": tree}), source=held, stores=stores.analysis()
+        AnalysisRequest.model_validate({"tree": tree}), source=held, stores=stores
     ).evaluation
     ref = evaluation.ref
     stored = stores.recipe_store.read_recipe(
@@ -1061,91 +1048,13 @@ def _label_only_body(stores: Stores) -> tuple[FrameRef, Frame, dict[str, Any]]:
         if key not in ("normal_form_hash", "replay_key")
     }
     normal, key = _hashes(body)
-    # The run frees its frame once stored, so the frame is the one it stored at the pair.
-    frame = linked_stored_frame(
-        stores.snapshot_reader.read_artifact_locations(ref.spec_id, ref.content_version),
-        artifact_store=stores.artifact_store,
-        now=stores.now,
+    _store_recipe(
+        stores,
+        ref.spec_id,
+        ref.content_version,
+        {**body, "normal_form_hash": normal, "replay_key": key},
     )
-    assert frame is not None
-    return ref, frame, {**body, "normal_form_hash": normal, "replay_key": key}
-
-
-def _copied_label_only_recipe(stores: Stores) -> tuple[str, str]:
-    """Store, at schema version 1, the recipe of `_label_only_body`. Return its pair."""
-    ref, _, body = _label_only_body(stores)
-    _store_recipe(stores, ref.spec_id, ref.content_version, body)
     return ref.spec_id, ref.content_version
-
-
-def _put(stores: Stores, ref: FrameRef, frame: Frame, recipe: Recipe) -> None:
-    """Send `recipe` as the recipe route does (`PUT .../recipe`)."""
-    write_frame_recipe(
-        recipe_store=stores.recipe_store,
-        spec_id=ref.spec_id,
-        content_version=ref.content_version,
-        recipe=recipe,
-    )
-
-
-def _publish(stores: Stores, ref: FrameRef, frame: Frame, recipe: Recipe) -> None:
-    """Send `recipe` with its frame as an analysis run does: store the frame, then record it."""
-    stored = store_published_frame(
-        frame=frame,
-        spec_id=ref.spec_id,
-        content_version=ref.content_version,
-        artifact_store=stores.artifact_store,
-        site=SITE,
-        prepared_at=PREPARED_AT,
-    )
-    record_published_frame(
-        stored,
-        input_content_versions=[AID_V1],
-        snapshot_reader=stores.snapshot_reader,
-        version_writer=stores.version_writer,
-        stored_frame_hash=held_stored_frame_hash(
-            ledger=None, wait_seconds=0.0, artifact_store=stores.artifact_store, now=PREPARED_AT
-        ),
-        recipe=recipe,
-        recipe_store=stores.recipe_store,
-    )
-
-
-@pytest.mark.parametrize("send", [_put, _publish], ids=["recipe-route", "published-frame"])
-def test_a_version_1_recipe_is_stored_in_the_form_the_sweep_writes(
-    send: Any, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """A version 1 recipe sent through a storing route is stored as the sweep would write it:
-    at version 2, its copied label-only root widened with the options it was read with kept in
-    `read_options`, under the hashes of that form, and archived replay reads the file it read."""
-    stores = Stores()
-    ref, frame, body = _label_only_body(stores)
-    with stores.store.transaction() as tx:
-        tx.execute(
-            "DELETE FROM datasets.frame_recipe WHERE subject_id = %s AND content_version = %s",
-            (ref.spec_id, ref.content_version),
-        )
-
-    send(stores, ref, frame, Recipe.model_validate(body))
-
-    stored = stores.recipe_store.read_recipe(
-        spec_id=ref.spec_id, content_version=ref.content_version
-    )
-    assert stored is not None
-    assert stored.body["schema_version"] == 2
-    assert form_faults(stored.body) == []
-    assert (stored.normal_form_hash, stored.replay_key) == recipe_hashes(stored.body)
-    (root,) = stored.body["roots"]
-    assert root["read_options"] == {**_FRAME_LAYOUT, "columns": _LABEL_ONLY}
-    assert _run(stores) == 0
-    capsys.readouterr()
-    assert _diff(stores) == (0, [])
-    counts = _counts(capsys)
-    assert counts["equal"] == 1
-    assert counts["read_options_recipes"] == {
-        **dict.fromkeys(counts["read_options_recipes"], 0),
-        "equal": 1,
-    }
 
 
 def test_a_swept_label_only_copy_replays_on_the_file_it_read(
@@ -1194,7 +1103,8 @@ def _stored_frame(stores: Stores, spec_id: str, content_version: str, frame: Fra
     document = io.BytesIO()
     write_frame1((frame,), sink=document)
     stored = stores.artifact_store.put(document.getvalue(), tier=Tier.working)
-    LiveVersionRecordWriter(store=stores.store, now=lambda: stores.now).record_artifact(
+    link_artifact(
+        LiveVersionRecordWriter(store=stores.store, now=lambda: stores.now),
         subject_id=spec_id,
         content_version=content_version,
         artifact=ArtifactRecord(
@@ -1220,10 +1130,8 @@ def _located(stores: Stores, pair: tuple[str, str]) -> list[str]:
     assert body is not None
     node = DerivedRoot.model_construct(spec_id=pair[0], content_version=pair[1])
     try:
-        # The roots a run storing nothing expands the recipe over, as the runner reads them.
-        roots = analysis.recipe_roots(
-            node, body, stores_answer=False, refuse_unmigrated=True, pinned=True
-        )
+        # The roots archived replay expands the recipe over, as the runner reads them.
+        roots = analysis.recipe_roots(node, body, pinned=True)
     except FrameUnavailable as unread:
         return [type(unread).__name__] * len(body["roots"])
     located: list[str] = []
@@ -1324,7 +1232,7 @@ def test_archived_replay_reads_the_file_it_read_before_the_sweep(root: dict[str,
     """Each root request the sweep rewrites resolves, in archived replay, to the file it
     resolved to before, the file of its columns or else its version's stored frame, though a
     newer file of its rewritten request is linked since. A root whose options state no file
-    reads the frame-layout file, the route's default (`root_options.filled_options`)."""
+    reads the frame-layout file, the v1 API's default (`root_options.filled_options`)."""
     stores = Stores()
     _store_version(stores, AID, AID_V1, _roles_coverage(_ROLES[_FLOW]))
     read = _stored_frame(stores, AID, AID_V1, aid_frame())

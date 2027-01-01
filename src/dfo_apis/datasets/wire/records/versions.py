@@ -21,7 +21,6 @@ from typing import Literal, Protocol
 
 from pydantic import JsonValue
 
-from dfo_apis.stores.artifacts.inventory import InventoryEntry
 from dfo_apis.stores.database.withheld_rows import NOT_CHECKED, RowsChecked, WithheldRows
 from dfo_apis.stores.dataset_records.snapshot import (
     NamedRowsRead,
@@ -352,8 +351,7 @@ class VersionWrite:
     """Everything one serve writes for a version, for `VersionRecordWriter.write_version`.
 
     `record` is inserted once, and its `artifacts` (the canonical frame and observation-group statistics, which
-    depend on no option and have no fact a render reads) are linked whoever inserted it. Their
-    inventory rows are written before it (`VersionRecordWriter.write_inventory`).
+    depend on no option and have no fact a render reads) are linked whoever inserted it.
 
     `judged_built_at` is the `built_at` of the catalogue build that judged this call's
     record (`manifest.JudgedIncompleteAfter.built_at`), `None` when this call judged none. It is
@@ -386,16 +384,6 @@ class WrittenVersion:
     state: VersionState
 
 
-@dataclass(frozen=True, kw_only=True)
-class DerivedRecordWrite:
-    """What `VersionRecordWriter.store_derived_facts` did: `updated`, the links of the frame
-    file the version has, 0 when it links no such file and nothing was written, and
-    `stored`, the record stored under the write's stamp after the call, `None` when none is."""
-
-    updated: int
-    stored: Mapping[str, object] | None
-
-
 @dataclass(frozen=True)
 class BuildStart:
     """What a build reads before it starts (`VersionRecordWriter.refuse_blocked`). `read_at` is the
@@ -423,19 +411,6 @@ class VersionRecordWriter(Protocol):
         """
         ...
 
-    def record_artifact(
-        self,
-        *,
-        subject_id: str,
-        content_version: str,
-        artifact: ArtifactRecord,
-        trace_id: str | None = None,
-    ) -> str:
-        """Add one rendering, idempotent on `(subject_id, content_version, rendering_key)`.
-        Return the digest linked under `artifact`'s rendering key after the call. That is
-        `artifact`'s, or the one a link kept."""
-        ...
-
     def record_move_facts(
         self, *, subject_id: str, content_version: str, move_facts: Mapping[str, object]
     ) -> None:
@@ -445,49 +420,6 @@ class VersionRecordWriter(Protocol):
 
         Raises:
             DatasetsStoreUnavailable: The store failed."""
-        ...
-
-    def store_derived_facts(
-        self,
-        *,
-        subject_id: str,
-        content_version: str,
-        artifact_digest: str,
-        move_facts: Mapping[str, object],
-    ) -> DerivedRecordWrite:
-        """Store `move_facts`, the record the run that computed the derived version
-        `{subject_id, content_version}` wrote of its frame (`analysis.derived_facts_stamp`),
-        for `artifact_digest`, its frame file, as the row of the stamp `move_facts` names
-        (`datasets.move_facts`, `manifest_models.DERIVED_JUDGED`), in place of the record
-        stored under that stamp, a record of none included, so the last run to write under a
-        stamp wins. Each derived stamp keeps its record, so a write under one stamp
-        replaces no record under another. Return how many links of the file the version has,
-        none when it links no such file and nothing is written, and the record stored after
-        the call (`DerivedRecordWrite`)."""
-
-    def read_derived_facts(
-        self, *, subject_id: str, content_version: str, artifact_digest: str, stamp: str
-    ) -> Mapping[str, object] | None:
-        """The record `store_derived_facts` last wrote for the frame file `artifact_digest` of
-        `{subject_id, content_version}` under `stamp`, the derived stamp the caller serves
-        (`analysis.derived_facts_stamp`), or `None` when none stands under it.
-
-        Raises:
-            DatasetsStoreUnavailable: The store could not be read."""
-
-    def write_inventory(
-        self, entries: Sequence[InventoryEntry], *, subject_id: str, content_version: str
-    ) -> None:
-        """Write `entries`, the inventory rows the artefacts a serve of `subject_id` at
-        `content_version` stored owe, in one transaction (`inventory.write_entry`), before the
-        version write links them. A row no link names yet is harmless: the reconciliation sweep
-        counts its object as neither orphaned nor missing.
-
-        Raises:
-            ArtifactRecordConflictError: A recorded row differs in bucket or size. It includes
-                `subject_id` and `content_version`, and nothing is written.
-            DatasetsStoreUnavailable: The store failed. Nothing is written.
-        """
         ...
 
     def refuse_blocked(self, subject_id: str) -> BuildStart:
@@ -536,40 +468,8 @@ class NullVersionRecordWriter:
         # No stored row can win a concurrent insert race.
         return True
 
-    def record_artifact(
-        self,
-        *,
-        subject_id: str,
-        content_version: str,
-        artifact: ArtifactRecord,
-        trace_id: str | None = None,
-    ) -> str:
-        return artifact.artifact_digest
-
     def record_move_facts(
         self, *, subject_id: str, content_version: str, move_facts: Mapping[str, object]
-    ) -> None:
-        pass
-
-    def store_derived_facts(
-        self,
-        *,
-        subject_id: str,
-        content_version: str,
-        artifact_digest: str,
-        move_facts: Mapping[str, object],
-    ) -> DerivedRecordWrite:
-        # Nothing is linked, so no link stores the record.
-        return DerivedRecordWrite(updated=0, stored=None)
-
-    def read_derived_facts(
-        self, *, subject_id: str, content_version: str, artifact_digest: str, stamp: str
-    ) -> Mapping[str, object] | None:
-        # Nothing is linked, so no record is stored.
-        return None
-
-    def write_inventory(
-        self, entries: Sequence[InventoryEntry], *, subject_id: str, content_version: str
     ) -> None:
         pass
 

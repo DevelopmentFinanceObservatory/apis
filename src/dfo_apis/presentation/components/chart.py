@@ -29,6 +29,7 @@ from dfo_frame_grammar import (
 )
 
 from dfo_analysis_engine.definition.lines import STAT_VAR_PREFIX
+from dfo_apis.datasets.admission.pricing import MAX_OUTPUT_ROWS
 from dfo_apis.datasets.analysis.builds.variable_names import (
     frame_codes,
     frame_variables,
@@ -37,7 +38,6 @@ from dfo_apis.datasets.analysis.builds.variable_names import (
     variable_labels,
     variables_here,
 )
-from dfo_apis.datasets.analysis.published import PUBLISH_MAX_ROWS
 from dfo_apis.datasets.render.unit_labels import UNNAMED_UNIT_LABELS
 from dfo_apis.presentation.components.saved_on import (
     OriginalUnread,
@@ -447,9 +447,9 @@ def _read_frame(
     if file is None or file.bytes <= 0:
         raise SelectionRejected("version_incompatible", "The source version has no Parquet frame.")
     stream = frame_stream(stream)
-    if pq.ParquetFile(stream).metadata.num_rows > PUBLISH_MAX_ROWS:
+    if pq.ParquetFile(stream).metadata.num_rows > MAX_OUTPUT_ROWS:
         raise SelectionRejected(
-            "limit_exceeded", f"A chart can read a frame with at most {PUBLISH_MAX_ROWS} rows."
+            "limit_exceeded", f"A chart can read a frame with at most {MAX_OUTPUT_ROWS} rows."
         )
     stream.seek(0)
     data = stream.read(file.bytes + 1)

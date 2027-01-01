@@ -12,11 +12,11 @@ from dfo_apis.datasets.analysis.recipes.store import (
     RecipeReader,
     RunWarnings,
 )
-from dfo_apis.datasets.analysis.runner.requests import overlap_policy_key
 from dfo_apis.datasets.models.manifest import (
     CitationModel,
     CitationSource,
 )
+from dfo_apis.datasets.render.reporter_counts import overlap_policy_key
 from dfo_apis.datasets.wire.warnings import (
     REPORTER_CODES,
     REPORTERS_COMBINED,
@@ -115,7 +115,7 @@ def frame_warnings(
     policy, so every row serves it. A reporter warning is served from the rows that warn under
     `serving_policy` (`_warns_under`): the warning of the row stored under `serving_policy` itself
     when it has that code, else that of the newest qualifying row with it. `rows` come
-    oldest first, as `RecipeReader.read_recipe_with_warnings` reads them, and the codes keep
+    oldest first, as `RecipeReader` reads them, and the codes keep
     the order they first appear in. Empty when no row qualifies.
 
     A row has the text of the latest run under its policy (`recipe_store`), so the row of the
@@ -125,11 +125,10 @@ def frame_warnings(
     A row warns under every policy naming two members of one of its `summed_reporters`: each
     set has the reporters one value of the frame adds together, so a run under such a
     policy counts two on that value. A row raised by a root version's stored warning
-    has no set and warns under every policy, since that warning reads no policy
-    (`analysis.summed_evidence`). A release dropping one reporter of a value adding three
+    has no set and warns under every policy, since that warning reads no policy. A release dropping one reporter of a value adding three
     leaves the row standing while two remain. A run under `serving_policy` that warned stored
     a row the rule reads, so the manifest warns wherever such a run's answer does. A row past
-    its budget has the union of its sets (`recipe_store.stored_summed_reporters`), which
+    its budget has the union of its sets, which
     also warns under a policy naming two reporters no single value added together, so there
     the manifest can warn where a run under that policy would not.
 

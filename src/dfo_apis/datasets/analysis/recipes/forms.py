@@ -32,7 +32,6 @@ from dfo_apis.datasets.analysis.recipes.root_options import (
     record_rendering,
     stated_options,
 )
-from dfo_data_tools.platform.wire.problem import Refusal
 
 
 @dataclass(frozen=True)
@@ -46,67 +45,10 @@ class RecipeRecord:
     body: Mapping[str, object]
 
 
-class RecipeRefusal(Refusal):
-    """A recipe write this store refuses whatever the retry."""
-
-
-class RecipeFormRefused(RecipeRefusal):
-    """A recipe stating `schema_version` 2 that is not in the canonical form or does not give
-    the hashes it sends (`form_faults`), or, while the write fence is on
-    (`LiveRecipeStore.write_fence`), a recipe stating 1 that the rewrite leaves at version 1,
-    its reasons in `skipped`. Maps to `request_invalid` (400), naming each fault or reason."""
-
-    code = "request_invalid"
-
-    def __init__(
-        self,
-        *,
-        spec_id: str,
-        content_version: str,
-        faults: Sequence[FormFault] = (),
-        skipped: Sequence[str] = (),
-    ) -> None:
-        self.spec_id = spec_id
-        self.content_version = content_version
-        self.faults = tuple(faults)
-        self.skipped = tuple(skipped)
-        if self.skipped:
-            message = (
-                f"the recipe for spec_id {spec_id!r} content_version {content_version!r} "
-                f"states schema_version 1 and cannot be brought to the canonical form, "
-                f"schema_version {RECIPE_FORM}, while recipe writes are fenced; it holds "
-                f"{', '.join(self.skipped)}"
-            )
-        else:
-            message = (
-                f"the recipe for spec_id {spec_id!r} content_version {content_version!r} is "
-                f"not in the canonical form, schema_version {RECIPE_FORM}, with the hashes it "
-                f"gives itself; it holds {', '.join(self.faults)}"
-            )
-        super().__init__(message)
-
-
-@dataclass(frozen=True, slots=True)
-class NormalisedRecipe:
-    """A record as the store writes it. `skipped` has the `maintenance.RecipeSkip` or
-    `maintenance.WriteSkip` values that leave a body stating version 1 as sent. It is empty
-    for a record in the canonical form."""
-
-    record: RecipeRecord
-    skipped: tuple[str, ...] = ()
-
-
 _ANCHOR_ROOTS = "anchor_roots"
 
 
 _PRIMARY_SLOT = "frame_ref"
-
-
-_ROLLING = "rolling"
-
-
-# The members of a stored recipe body its two hashes fill.
-HASH_MEMBERS = ("normal_form_hash", "replay_key")
 
 
 def canonical_tree(tree: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -115,9 +57,9 @@ def canonical_tree(tree: Mapping[str, Any]) -> Mapping[str, Any]:
     when there are any, and every `anchor_roots` below the top removed. `tree` itself when it
     is already so.
 
-    The runner calls it before it evaluates and hashes a tree, `maintenance normalise-recipes`
-    rewrites every stored tree to it, and the write path compares a stored body under it
-    (`names_same_recipe`), so the three place a recipe's anchors by one rule.
+    The runner calls it before it evaluates and hashes a tree, and `maintenance
+    normalise-recipes` rewrites every stored tree to it, so the two place a recipe's anchors by
+    one rule.
 
     Raises:
         AnalysisRefused: As `anchor_roots_of` refuses, `op_spec_invalid` for a predicate that
@@ -143,7 +85,7 @@ def _unanchored(node: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def canonical_recipe(body: Mapping[str, Any]) -> Mapping[str, Any]:
-    """The recipe `body` in the canonical form the analysis route stores, `body` itself when it
+    """The recipe `body` in the canonical form the v1 API stored, `body` itself when it
     already is: its tree's anchor roots on the top node alone (`canonical_tree`), its roots
     numbered in the order a depth-first walk first reaches them, slots in
     `recipe.input_slots` order and then the top node's anchor roots, `roots` in that order
@@ -151,8 +93,8 @@ def canonical_recipe(body: Mapping[str, Any]) -> Mapping[str, Any]:
     roots the top node did not name, an empty `anchor_roots` naming none, are listed in root
     order.
 
-    The route numbers its roots by the same walk before it evaluates (`analysis._renumbered`),
-    so a row the task hoists and the route's write of its request store one recipe.
+    The v1 API numbered its roots by the same walk before it evaluated, so a row the task hoists
+    equals the recipe the v1 API stored for its request.
 
     Raises:
         AnalysisRefused: As `canonical_tree`.
@@ -227,16 +169,15 @@ def root_merge_key(record: Mapping[str, Any], *, pin: str | None = None) -> byte
     root `record` locates its frame or file by. Those are the members the runner records
     (`ROOT_RECORD_MEMBERS`), the options its frame was read with
     (`root_options.read_options`), which archived replay reads in place of `options`, and the
-    file it pins: `pin`, which the analysis route keeps apart from the record, else the
+    file it pins: `pin`, which the runner keeps apart from the record, else the
     record's `PINNED_FILE`, by which archived replay locates a copied root
     (`recipe_replay._recorded_file`). Roots alike in all of these locate one frame in one
     file, and roots that differ in any stay two, so no merge drops a file a read of either
     locates.
 
-    The analysis route merges its resolved roots by it (`analysis.merged_roots`) and bounds
-    their rows by it, taking the pin from the request, so a pinned and an unpinned root of one
-    record stay two there, and the pin decides the refusal and the answer's key of the pinned
-    one. A stored recipe's roots are merged by it (`merged_recipe`), so a pinned and an
+    The runner merges its resolved roots by it (`computing.merged_roots`) and bounds their rows
+    by it, taking the pin from the request, so a pinned and an unpinned root of one record stay
+    two there, and the pin decides the refusal of the pinned one. A stored recipe's roots are merged by it (`merged_recipe`), so a pinned and an
     unpinned copy of one record, two copies naming different files, and two roots the sweep
     rewrote to one request from different read options stay two there too."""
     held = {name: record[name] for name in ROOT_RECORD_MEMBERS if name in record}
@@ -259,10 +200,9 @@ def anchors_by_record(
     there are none or an anchor names no root. Anchor roots name the set of roots a period is
     taken over, and the walk that numbers roots (`canonical_recipe`) numbers a root only an
     anchor reaches where its anchor stands, so two requests listing one set of such roots in
-    two orders number them alike only once they are in this order. The route orders a
-    request's anchor roots so before it numbers them, and `names_same_recipe` orders both
-    bodies so before it compares them. Anchors naming a root the inputs reach keep their
-    places, so the route and the merge `maintenance normalise-recipes` runs list them alike."""
+    two orders number them alike only once they are in this order. The runner orders a
+    request's anchor roots so before it numbers them. Anchors naming a root the inputs reach keep their
+    places, so the runner and the merge `maintenance normalise-recipes` runs list them alike."""
     anchors = tree.get(_ANCHOR_ROOTS)
     if not anchors or not all(isinstance(node, Mapping) and "root" in node for node in anchors):
         return tree
@@ -292,8 +232,8 @@ def _input_roots(node: Mapping[str, Any]) -> Iterator[int]:
 
 def merged_recipe(body: Mapping[str, Any]) -> Mapping[str, Any]:
     """The recipe `body` with the roots that are one root (`root_merge_key`) made one, each
-    numbered by the first such root and keeping that root's other members, as the analysis
-    route makes them one before it numbers and hashes a tree (`analysis.merged_roots`),
+    numbered by the first such root and keeping that root's other members, as
+    the runner makes them one before it numbers and hashes a tree (`computing.merged_roots`),
     `body` itself when no two roots are one. A merged root drops the second root's other
     members, such as `stat_var_count`, none of which a read locates by, so every file a read
     of either root locates is still located. It is marked `rendering_shared`
@@ -301,8 +241,7 @@ def merged_recipe(body: Mapping[str, Any]) -> Mapping[str, Any]:
     replay key lists the roots, so the merge moves it. The normal form states each root's
     options where the tree reads it, so renumbering leaves it as it is, but an anchor root
     list that named two merged roots names one, which moves the normal form too. A body with
-    two such roots passes `form_faults`. The merge names one recipe in two root lists, which
-    `names_same_recipe` reads as one."""
+    two such roots passes `form_faults`."""
     roots = cast("Sequence[Mapping[str, Any]]", body["roots"])
     first: dict[bytes, int] = {}
     index = {
@@ -326,8 +265,8 @@ def merged_recipe(body: Mapping[str, Any]) -> Mapping[str, Any]:
 def with_root_index(node: Any, index: Mapping[int, int]) -> Any:
     """The recipe tree node `node` with each root renumbered by `index`, and its anchor roots
     naming each renumbered root once, since an anchor root that names a root again adds no
-    root to those its period is taken over, in the order first named. The analysis route
-    renumbers its working tree by it when it merges roots (`analysis.merged_roots`), before it
+    root to those its period is taken over, in the order first named. The runner
+    renumbers its working tree by it when it merges roots (`computing.merged_roots`), before it
     derives any anchor roots the request did not state, and a stored recipe's roots are
     renumbered by it (`merged_recipe`), so a run and a stored row of one tree with stated
     anchor roots list them in one order. A node that is no object, or an anchor that names no
@@ -361,7 +300,7 @@ def _anchors_with_root_index(anchors: Sequence[Any], index: Mapping[int, int]) -
 
 def recipe_hashes(body: Mapping[str, Any]) -> tuple[str, str]:
     """The `normal_form_hash` and `replay_key` of the recipe `body`, its `tree`, `roots` and
-    `execution_identity`, as the analysis route names the frame it runs: the normal form reads
+    `execution_identity`, as the runner names the frame it runs: the normal form reads
     each root's `spec_id` and `options`, and the replay key each root's identity (its dataset
     pair and any `enrichment_stamp`) and what the tree's `leave_out` names covered."""
     tree = cast("Mapping[str, Any]", body["tree"])
@@ -379,93 +318,14 @@ def recipe_hashes(body: Mapping[str, Any]) -> tuple[str, str]:
     return normal_hash, key
 
 
-def names_same_recipe(
-    stored: Mapping[str, Any], *, stored_hashes: tuple[str, str], record: RecipeRecord
-) -> bool:
-    """Whether the stored recipe body `stored`, whose row has `stored_hashes`, and `record`
-    name one recipe: each body reproduces its hashes, and the two hash alike in the
-    form the runner stores, its roots that are one root merged and then canonical
-    (`runner_form`, `recipe_hashes`). That is the
-    equivalence a repeat write already rests on, so display members, `left_out` and root
-    record members the hashes leave out do not count, and a body whose hashes it does not
-    give itself stays divergent. The test is symmetric: a canonical write meets a row stored
-    before the runner placed anchors or numbered roots so, and a writer that still sends that
-    form meets the row `maintenance normalise-recipes` rewrote, and a row stored listing one
-    root record twice meets the runner's write of the same tree, which lists it once. Options
-    the task rewrites
-    from a root version's roles, such as the legacy `kind` column, are no part of the
-    canonical form, so a write still naming them diverges from a rewritten row."""
-    try:
-        if recipe_hashes(stored) != stored_hashes:
-            return False
-        incoming = cast("Mapping[str, Any]", record.body)
-        if recipe_hashes(incoming) != (record.normal_form_hash, record.replay_key):
-            return False
-        stored_form = runner_form(stored)
-        incoming_form = runner_form(incoming)
-        return recipe_hashes(stored_form) == recipe_hashes(incoming_form) and _pins_agree(
-            stored_form, incoming_form
-        )
-    except UNREADABLE_BODY:
-        # A body that is no recipe tree the engine reads names no recipe the other could
-        # match, and the write diverges as a differing hash does.
-        return False
-
-
-def _pins_agree(stored: Mapping[str, Any], incoming: Mapping[str, Any]) -> bool:
-    """Whether the recipes `stored` and `incoming`, both in runner form, name no different
-    file for one root: each root, by place in the merged root lists, that states a
-    `PINNED_FILE` on both sides states the same one. The hashes leave the pin out, and a merge
-    makes two roots one only when they pin alike, so a body whose merged root pins file A
-    would otherwise match one whose root pins file B and replay another file. A root that
-    states a pin on one side only matches as it always has: older rows and rows the runner
-    stores record no pin, and replay reads for them the newest file linked under their frame's
-    pair (`recipe_replay._recorded_file`)."""
-    stored_roots = cast("Sequence[Mapping[str, Any]]", stored["roots"])
-    incoming_roots = cast("Sequence[Mapping[str, Any]]", incoming["roots"])
-    return all(
-        left.get(PINNED_FILE) is None
-        or right.get(PINNED_FILE) is None
-        or left[PINNED_FILE] == right[PINNED_FILE]
-        for left, right in zip(stored_roots, incoming_roots, strict=False)
-    )
-
-
-def runner_form(body: Mapping[str, Any]) -> Mapping[str, Any]:
-    """The recipe `body` as the analysis runner stores it: its roots that are one root made
-    one (`merged_recipe`), then in canonical form (`canonical_recipe`), its top node's anchor
-    roots in walk order. Anchor roots name the set of roots a period is taken over, and a
-    merge can leave them in another order than the runner, which merges before it places
-    them, lists them in, so both sides are compared with them sorted, each root named once.
-    A row whose anchor roots name one root twice, which a merge of its roots leaves as it is,
-    then meets a run's write, which names it once (`with_root_index`). The anchor roots are
-    put in record order (`anchors_by_record`) before the roots are numbered, so a row whose
-    roots only an anchor reaches were numbered in its request's order meets a write listing
-    them in another."""
-    merged = merged_recipe(body)
-    roots = cast("Sequence[Mapping[str, Any]]", merged["roots"])
-    tree = canonical_tree(cast("Mapping[str, Any]", merged["tree"]))
-    canonical = canonical_recipe({**merged, "tree": anchors_by_record(tree, roots)})
-    tree = cast("Mapping[str, Any]", canonical["tree"])
-    if _ANCHOR_ROOTS not in tree:
-        return canonical
-    named: dict[int, Any] = {}
-    for anchor in tree[_ANCHOR_ROOTS]:
-        named.setdefault(anchor["root"], anchor)
-    anchors = sorted(named.values(), key=lambda anchor: anchor["root"])
-    return {**canonical, "tree": {**tree, _ANCHOR_ROOTS: anchors}}
-
-
 RECIPE_FORM = RECIPE_SCHEMA_VERSION
 """The `schema_version` of a recipe in the canonical form: its tree's anchor roots and roots
 as `canonical_recipe` places them, each root's options as `root_options.stated_options` writes
 them, naming no `LEGACY_KIND_COLUMN` and stating a rendering the analysis runner reads
 (`root_options.record_rendering`), no root stating a scope, each mint-record copy judged
 (`RENDERING_SHARED`), no unit pin at constant prices without its deflation basis, and no
-`FROZEN_MARK`. The analysis route writes every recipe so, `write_recipe` stores every recipe
-so, and `maintenance normalise-recipes` writes it on each row it brings to that form. A row
-stating 1 is one stored in its writer's form before `write_recipe` brought every recipe to this
-one, or one `restore-recipes` put back. The hashes read a recipe's `tree`, `roots` and
+`FROZEN_MARK`. `maintenance normalise-recipes` writes it on each row it brings to that form. A
+row stating 1 is one stored in its writer's form, or one `restore-recipes` put back. The hashes read a recipe's `tree`, `roots` and
 `execution_identity` alone, so the version moves neither.
 
 The faults `form_faults` finds are fixed for this form number: every row stored at it passes
@@ -483,8 +343,8 @@ the kinds as `default_enrichment.KIND_COLUMNS`. The door refuses it as `column_u
 
 MINT_RECORD_KEY = "stat_var_count"
 """The member every root a recipe copied from a data-mcp mint record carries
-(`common.materialisation.mint_record.MintRecord`, which dumps it even when `None`). The
-analysis route's runner records its roots itself (`rendering.resolved_root`) and writes none."""
+(`common.materialisation.mint_record.MintRecord`, which dumps it even when `None`).
+The runner records its roots itself (`rendering.resolved_root`) and writes none."""
 
 
 RENDERING_SHARED = "rendering_shared"
@@ -536,8 +396,6 @@ class FormFault(StrEnum):
     PIN_WITHOUT_BASIS = "pin_without_basis"
     # The body has `FROZEN_MARK`, which only a version 1 row includes.
     FROZEN_MARKED = "frozen_marked"
-    # The recipe's hashes (`recipe_hashes`) are not the ones it is written under.
-    HASHES = "hashes_not_reproduced"
 
 
 def form_faults(body: Mapping[str, Any]) -> list[FormFault]:
@@ -546,9 +404,8 @@ def form_faults(body: Mapping[str, Any]) -> list[FormFault]:
     total: a body that is no recipe, such as a tree naming a root index past its `roots`,
     has a fault, and the test raises nothing a body can cause (`UNREADABLE_BODY`).
 
-    Every row stored at `RECIPE_FORM` passes it: the analysis route writes only such bodies,
-    `write_recipe` refuses any other stating that form, and `maintenance normalise-recipes`
-    writes it only on a body that passes. So the analysis runner reads every root of such a
+    Every row stored at `RECIPE_FORM` passes it: `maintenance normalise-recipes` writes the form
+    only on a body that passes. So the analysis runner reads every root of such a
     row, and none states a scope."""
     found: set[FormFault] = set()
     try:
@@ -623,26 +480,4 @@ def side_without_basis(side: object) -> bool:
     """Whether `side` is a converted unit at constant prices that names no deflation basis."""
     return (
         isinstance(side, UnitRequest) and side.prices == "constant" and side.deflation_basis is None
-    )
-
-
-def form_refusal(record: RecipeRecord) -> RecipeFormRefused | None:
-    """The refusal of `record` when its body states `RECIPE_FORM` but has a `FormFault` or
-    is written under hashes it does not give, `None` for any other record. It reads `record`
-    alone, so a publish asks it before it writes anything (`published.record_published_frame`)
-    and `write_recipe` asks it again."""
-    body = cast("Mapping[str, Any]", record.body)
-    if body.get("schema_version") != RECIPE_FORM:
-        return None
-    faults = form_faults(body)
-    try:
-        hashes = recipe_hashes(body)
-    except UNREADABLE_BODY:
-        hashes = None
-    if hashes != (record.normal_form_hash, record.replay_key):
-        faults.append(FormFault.HASHES)
-    if not faults:
-        return None
-    return RecipeFormRefused(
-        spec_id=record.spec_id, content_version=record.content_version, faults=faults
     )

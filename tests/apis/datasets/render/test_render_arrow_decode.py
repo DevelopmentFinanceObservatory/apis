@@ -13,7 +13,6 @@ import pytest
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import UnitRequest
 
-from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
 from dfo_apis.datasets.render import collapse, render_and_store
 from dfo_apis.datasets.render import reshape as render
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -26,7 +25,7 @@ from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageErr
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._frame_chunks import frame_chunks_of, frame_of_rows
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets._render_inputs import SITE
+from tests.apis.datasets._render_inputs import SITE, serving_facts_stamp
 from tests.apis.datasets.frames.test_move_facts import _FRAME_FILE, _STAMP, _statvar
 
 

@@ -1,9 +1,9 @@
 """How a dataset root of an analysis is read, and the mint `options` a root record states.
 
 `RootRendering` is a root's rendering: `without_party_totals`, the enrichment `columns` and a
-`groupby` sum. `mint_options` writes it as the mint `options` the analysis route records and
+`groupby` sum. `mint_options` writes it as the mint `options` the v1 API recorded and
 mints with, its columns sorted and listed once and `groupby.by` sorted. `canonical_options`
-reads stored options back through both, so options the route writes come back unchanged, and
+reads stored options back through both, so options the v1 API wrote come back unchanged, and
 `stated_options` is the form a recipe's root options take in the canonical recipe
 (`recipe_store.form_faults`).
 
@@ -136,7 +136,7 @@ class DatasetRoot(BaseModel):
 
 def record_rendering(record: object) -> RootRendering | None:
     """The rendering the recipe root record `record` states, as the analysis runner reads it:
-    the rendering of the route's request for its mint `options` (`canonical_options`), which
+    the rendering of the v1 API's request for its mint `options` (`canonical_options`), which
     must be a mapping, `null` or left out reading as `{}`, with `columns` and `groupby.by` lists
     of names (`options_malformed`). So a record data-mcp wrote with no options, or with the
     rendering members alone, reads the bare frame-layout Parquet, and the sweep writes it as
@@ -177,16 +177,16 @@ def mint_options(rendering: RootRendering) -> dict[str, Any]:
 
 
 _ROUTE_BASE_OPTIONS = mint_options(RootRendering(columns=()))
-"""The members every root request the analysis route writes holds: the frame-layout Parquet
+"""The members every root request the v1 API wrote holds: the frame-layout Parquet
 file of `BASE_OPTIONS`."""
 
 
 def canonical_options(options: Mapping[str, Any]) -> dict[str, Any] | None:
-    """`options` as the analysis route writes a root's request (`mint_options` of
+    """`options` as the v1 API wrote a root's request (`mint_options` of
     `RootRendering.of_options`): each frame-layout member `options` leave out taken from
     `_ROUTE_BASE_OPTIONS`, `columns` sorted, listed once and dropped when empty, and
     `groupby.by` sorted. `None` when they state a member outside `ROOT_MINT_OPTIONS` or a file
-    other than the route's, which the route's request cannot say, or a rendering
+    other than the v1 API's, which the v1 API's request cannot say, or a rendering
     `RootRendering` refuses. This is the one place a stated root's options are defaulted, so
     the runner reads a root (`record_rendering`) exactly where the canonical form states it."""
     if (stated := filled_options(options)) is None:
@@ -201,7 +201,7 @@ def filled_options(options: Mapping[str, Any]) -> dict[str, Any] | None:
     """`options` with each frame-layout member they leave out taken from `_ROUTE_BASE_OPTIONS`,
     every member they state as stated, in its order: the mint options of the file a root of
     these options read. `None` when they state a member outside `ROOT_MINT_OPTIONS` or a file
-    other than the route's."""
+    other than the v1 API's."""
     if not set(options) <= ROOT_MINT_OPTIONS:
         return None
     stated = {**_ROUTE_BASE_OPTIONS, **options}
@@ -212,7 +212,7 @@ def filled_options(options: Mapping[str, Any]) -> dict[str, Any] | None:
 
 def sorted_options(options: Mapping[str, Any]) -> dict[str, Any]:
     """`options` with `columns` sorted and listed once and `groupby.by` sorted, as
-    `mint_options` writes them, every other member as given, for options the route's request
+    `mint_options` writes them, every other member as given, for options the v1 API's request
     cannot say."""
     rewritten = dict(options)
     if isinstance(columns := rewritten.get("columns"), list):
@@ -241,7 +241,7 @@ def _names(value: object) -> bool:
 
 
 def stated_options(options: Mapping[str, Any]) -> dict[str, Any]:
-    """The form a recipe root's `options` take in the canonical recipe: the route's request for
+    """The form a recipe root's `options` take in the canonical recipe: the v1 API's request for
     them (`canonical_options`) where it can say them, else their columns and `groupby.by`
     sorted (`sorted_options`)."""
     canonical = canonical_options(options)

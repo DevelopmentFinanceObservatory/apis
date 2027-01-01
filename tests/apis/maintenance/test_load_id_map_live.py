@@ -34,7 +34,6 @@ from dfo_apis.datasets.analysis.builds.stored_inputs import StoredInputs, input_
 from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.recipes.forms import FROZEN_MARK
-from dfo_apis.datasets.analysis.runner.answers import evaluation_recipe
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.analysis.runner.requests import AnalysisBounds, ResolvedRoot
 from dfo_apis.datasets.identities.import_v1 import Reference
@@ -51,6 +50,7 @@ from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.stores.specs.registry import V2Stored, store_v2_definition
 from dfo_apis.stores.specs.v2 import prepare_definition
+from tests.apis.datasets._v1_runs import run_recipe
 from tests.apis.datasets.serving.builds._support import DirectoryObjects
 from tests.apis.maintenance._way_back import store_of_version_2_definitions
 from tests.apis.stores.database.live_database import (
@@ -755,8 +755,7 @@ def _proved(
     _OPS_OF["recipe"] = ops_id
     _OPS_OF["sibling"] = ops_id
     prover = OpsProver(store=store, source=source, release=release, rules=rules)
-    body = recipe.stored_body()
-    return _Proved(rig, prover, ops_id, ocv, derived_id, head, body, recipe.normal_form_hash)
+    return _Proved(rig, prover, ops_id, ocv, derived_id, head, recipe, recipe["normal_form_hash"])
 
 
 def _record(
@@ -784,7 +783,7 @@ def _record(
         ),
         source=source,
     )
-    recipe = evaluation_recipe(computed.evaluation, computed.roots)
+    recipe = run_recipe(computed)
     frame = computed.evaluation.tree["frame"]
     ops_id, ocv = frame["spec_id"], frame["content_version"]
     _sql(
@@ -800,9 +799,9 @@ def _record(
         "replay_key, recipe, recorded_at) VALUES (%s, %s, %s, %s, %s::jsonb, now())",
         ops_id,
         ocv,
-        recipe.normal_form_hash,
-        recipe.replay_key,
-        json.dumps(recipe.stored_body()),
+        recipe["normal_form_hash"],
+        recipe["replay_key"],
+        json.dumps(recipe),
     )
     return recipe, ops_id, ocv
 

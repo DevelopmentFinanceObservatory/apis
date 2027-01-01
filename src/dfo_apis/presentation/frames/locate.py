@@ -136,7 +136,7 @@ def canonical_location(
 ) -> tuple[ServableVersion, StoredArtifactLocation]:
     """Resolve a frame ref to its stored version and servable stored frame location. The v1
     read is one `read_servable_version` transaction, the check the snapshot door makes. A
-    missing `spec_` row is `unknown`. A missing `ops_` row is `ops_unsupported` until published.
+    missing `spec_` row is `unknown`. A missing `ops_` row is `ops_unsupported`.
     Revocation of the requested or base version yields `revoked`, under the ref's id and,
     for a ref naming a posted id, its served id too (`revoked_ids`, read here unless the
     caller passes `revoked_under`). The stored frame is the version's `drawable_frame`.

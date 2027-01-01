@@ -25,6 +25,7 @@ from dfo_data_tools.materialise.output.formats import (
     write_frame1,
 )
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._snapshot_doubles import link_artifact
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 
@@ -174,7 +175,8 @@ def link_frame1_only(
     if partial:
         data = partial_frame1_document(data)
     stored = artifact_store.put(data, tier=Tier.working)
-    LiveVersionRecordWriter(store=version_store).record_artifact(
+    link_artifact(
+        LiveVersionRecordWriter(store=version_store),
         subject_id=subject_id,
         content_version=content_version,
         artifact=ArtifactRecord(

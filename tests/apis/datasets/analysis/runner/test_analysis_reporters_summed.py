@@ -1,8 +1,8 @@
-"""An analysis run warns `reporters_summed` when a value it computes adds the rows of two or
-more reporting organisations of a dataset declaring `members_report_overlapping_accounts`, the
-policy a Datasets groupby sum reads: on its 200 body whatever `include` names, on the run
-warning row stored beside its recipe, on the derived manifest of its frame, and on a run
-reading that frame as a root.
+"""An analysis run counts the reporting organisations whose rows a value it computes adds, and
+those its frame sets side by side, over a dataset declaring
+`members_report_overlapping_accounts`, the policy a Datasets groupby sum reads. The steps of its
+description state both, and the derived manifest of a frame stored with run warnings serves the
+warning its rows give.
 
 The roots are rows of `dataset/Ledger`, whose series `provenance/LedgerNorth` and
 `provenance/LedgerSouth` file (`tests.data_tools.materialise._ledger`).
@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
-from itertools import pairwise
 from typing import Any
 
 import pyarrow as pa
@@ -21,26 +20,15 @@ from dfo_frame_grammar import Frame, build_frame_from_arrow
 from dfo_frame_grammar.grammar import REPORTING_ORGANISATION_COLUMN
 from pydantic import MISSING
 
-from dfo_analysis_engine.kernel.columnar import REPORTER_SEPARATOR
 from dfo_apis.datasets.analysis.derived import frame_warnings
-from dfo_apis.datasets.analysis.recipes import store as recipe_store
-from dfo_apis.datasets.analysis.recipes.store import (
-    RunWarnings,
-    RunWarningsRefused,
-    stored_summed_reporters,
-)
+from dfo_apis.datasets.analysis.recipes.store import RunWarnings
 from dfo_apis.datasets.analysis.roots.rendering import root_reporters_summed
-from dfo_apis.datasets.analysis.runner import recording
-from dfo_apis.datasets.analysis.runner import requests as analysis
-from dfo_apis.datasets.analysis.runner.answers import (
-    prepare_analysis,
-)
 from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisRequest,
     ResolvedRoot,
-    overlap_policy_key,
 )
 from dfo_apis.datasets.models.manifest import WarningModel
+from dfo_apis.datasets.render.reporter_counts import overlap_policy_key
 from dfo_apis.datasets.versions.manifests.description_record import served_record
 from dfo_apis.datasets.versions.storage.description_store import (
     read_description,
@@ -52,14 +40,13 @@ from tests.apis.datasets._analysis_doubles import (
     AID_V1,
     FakeRootSource,
     Stores,
-    aid_frame,
     dataset,
     source,
     step,
 )
-from tests.apis.datasets._analysis_runs import run_analysis
+from tests.apis.datasets._v1_runs import V1Run, run_analysis, store_run_warnings
 from tests.apis.datasets.analysis.runner.test_analysis import _stored_frame_of
-from tests.data_tools.materialise._ledger import LEDGER, NORTH, PLAIN, SOUTH, ledger_index
+from tests.data_tools.materialise._ledger import LEDGER, NORTH, SOUTH, ledger_index
 
 _LEDGER_SPEC = "spec_" + "c" * 32
 _LEDGER_V1 = "cv_" + "4" * 32
@@ -113,7 +100,7 @@ _SUMMED = step(
 
 def _run(stores: Stores, tree: dict, root_source: Any) -> Any:
     request = AnalysisRequest.model_validate({"tree": tree})
-    return run_analysis(request, source=root_source, stores=stores.analysis())
+    return run_analysis(request, source=root_source, stores=stores)
 
 
 def _values(stores: Stores, result: Any) -> list[float]:
@@ -130,20 +117,14 @@ def _recipe_body(stores: Stores, result: Any) -> dict[str, Any]:
     return dict(record.body)
 
 
-def _run_warnings(stores: Stores, result: Any) -> list[RunWarnings]:
-    ref = result.evaluation.ref
-    stored = stores.recipe_store.read_recipe_with_warnings(
-        spec_id=ref.spec_id, content_version=ref.content_version
-    )
-    assert stored is not None
-    # The rows-only read every computed frame's load takes gives the same rows.
-    assert (
-        stores.recipe_store.read_run_warnings(
-            spec_id=ref.spec_id, content_version=ref.content_version
-        )
-        == stored[1]
-    )
-    return stored[1]
+def _summed(result: V1Run) -> dict[int, int]:
+    """The reporting organisations a value of each step adds, by the step's node, 0 the top."""
+    return {step.node: step.reporters_summed for step in result.evaluation.steps}
+
+
+def _framed(result: V1Run) -> frozenset[str]:
+    """The reporting organisations the rows of the run's frame set side by side."""
+    return min(result.evaluation.steps, key=lambda step: step.node).framed_reporters
 
 
 @pytest.mark.parametrize(
@@ -151,7 +132,15 @@ def _run_warnings(stores: Stores, result: Any) -> list[RunWarnings]:
 )
 def test_a_run_warning_row_whose_summed_reporters_are_no_sets_fails_its_read(stored: Any) -> None:
     stores = Stores()
-    result = _run(stores, _SUMMED, _ledger_source(stores))
+    pair = _run(stores, _SUMMED, _ledger_source(stores)).evaluation.ref.model_dump()
+    row = RunWarnings(
+        policy_key=overlap_policy_key({NORTH, SOUTH}),
+        overlapping_reporters=frozenset({NORTH, SOUTH}),
+        summed_reporters=frozenset({frozenset({NORTH, SOUTH})}),
+        warnings=tuple(_COUNTED),
+    )
+    store_run_warnings(stores.store, row, **pair)
+    assert stores.recipe_store.read_run_warnings(**pair) == [row]
     with stores.store.transaction() as tx:
         tx.execute(
             "UPDATE datasets.frame_run_warning SET summed_reporters = %s",
@@ -159,11 +148,10 @@ def test_a_run_warning_row_whose_summed_reporters_are_no_sets_fails_its_read(sto
         )
 
     with pytest.raises(ValueError):
-        _run_warnings(stores, result)
+        stores.recipe_store.read_run_warnings(**pair)
 
 
-def test_an_inner_sum_warns_under_a_top_step_that_adds_nothing() -> None:
-    """A filter over the sum adds no value, and the sum beneath it warns."""
+def test_an_inner_sum_counts_its_reporters_under_a_top_step_that_adds_nothing() -> None:
     stores = Stores()
     tree = step(
         "filter",
@@ -176,26 +164,25 @@ def test_an_inner_sum_warns_under_a_top_step_that_adds_nothing() -> None:
     result = _run(stores, tree, _ledger_source(stores))
 
     assert _values(stores, result) == [180.0]
-    assert result.body()["warnings"] == _WARNED
+    assert sorted(_summed(result).items()) == [(0, 0), (1, 2)]
 
 
-def test_a_sum_over_a_dataset_declaring_no_overlap_does_not_warn() -> None:
+def test_a_sum_over_a_dataset_declaring_no_overlap_counts_no_reporters() -> None:
     stores = Stores()
 
     result = _run(stores, _SUMMED, _ledger_source(stores, reporters=False))
 
     assert _values(stores, result) == [180.0]
-    assert result.body()["warnings"] == []
+    assert (_summed(result), _framed(result)) == ({0: 0}, frozenset())
     assert "warnings" not in _recipe_body(stores, result)
-    assert _run_warnings(stores, result) == []
 
 
 @pytest.mark.parametrize("reporters", [True, False], ids=["overlapping", "no-overlap"])
-def test_a_published_sum_of_two_publishers_rows_describes_the_caveat_on_its_step(
+def test_a_sum_of_two_publishers_rows_describes_the_caveat_on_its_step(
     reporters: bool,
 ) -> None:
-    """The run publishes its frame with a description whose aggregate step states
-    `reporters_summed` and whose caveat points at that step. A sum over a dataset declaring no
+    """The run's description has an aggregate step that states `reporters_summed` and a caveat
+    that points at that step. A sum over a dataset declaring no
     overlap adds the same rows and states neither."""
     stores = Stores()
 
@@ -212,45 +199,6 @@ def test_a_published_sum_of_two_publishers_rows_describes_the_caveat_on_its_step
     )
 
 
-@pytest.mark.parametrize(
-    ("spec_id", "content_version", "datasets", "rekeyed"),
-    [
-        pytest.param(AID, AID_V1, {AID: (PLAIN,)}, False, id="plain-root"),
-        pytest.param(_LEDGER_SPEC, _LEDGER_V1, {_LEDGER_SPEC: (LEDGER,)}, True, id="ledger-root"),
-        pytest.param(AID, AID_V1, None, True, id="datasets-unknown"),
-    ],
-)
-def test_a_new_ledger_publisher_rekeys_only_a_request_reading_the_ledger(
-    spec_id: str,
-    content_version: str,
-    datasets: dict[str, tuple[str, ...]] | None,
-    rekeyed: bool,
-) -> None:
-    """A release adding a third Ledger publisher keys a request reading the Ledger anew, and
-    keeps the key of a request reading only a dataset declaring no overlap, so its stored
-    answer still serves. A root that does not name its datasets keys the whole policy."""
-    stores = Stores()
-    tree = step(
-        "aggregate", dataset(spec_id, content_version), aggregation="sum", group_by=["destination"]
-    )
-    request = AnalysisRequest.model_validate({"tree": tree})
-
-    def key(members: tuple[str, ...]) -> str:
-        roots = source(
-            stores,
-            frames={
-                (AID, AID_V1): aid_frame(),
-                (_LEDGER_SPEC, _LEDGER_V1): _ledger_frame(),
-            },
-            newest={AID: AID_V1, _LEDGER_SPEC: _LEDGER_V1},
-            code_index=ledger_index(members),
-            datasets=datasets,
-        )
-        return prepare_analysis(request, source=roots).key
-
-    assert (key((NORTH, SOUTH)) != key((NORTH, SOUTH, _THIRD))) is rekeyed
-
-
 # The USA's subtotal adds North's 2022 receipts to Third's 2023 ones, Third outside the
 # Ledger's policy of North and South; the UK's adds South's two years.
 _SUBTOTALLED = (
@@ -265,11 +213,11 @@ _SUBTOTAL = step(
 
 
 @pytest.mark.parametrize("derived", [False, True], ids=["inline", "derived root"])
-def test_a_total_over_subtotals_warns_whether_the_subtotals_come_inline_or_stored(
+def test_a_total_over_subtotals_counts_reporters_whether_the_subtotals_come_inline_or_stored(
     derived: bool,
 ) -> None:
-    """Neither subtotal adds North to South, so the subtotal run warns only that its rows set
-    the two side by side, `reporters_combined`. The total adds both, whether the request sends the subtotal step inline or names the stored
+    """Neither subtotal adds North to South, whose rows the subtotals set side by side. The
+    total adds both, whether the request sends the subtotal step inline or names the stored
     subtotal frame as a derived root, which the run expands from its recipe."""
     stores = Stores()
     roots = source(
@@ -283,9 +231,9 @@ def test_a_total_over_subtotals_warns_whether_the_subtotals_come_inline_or_store
 
     total = _run(stores, step("aggregate", inner, aggregation="sum", group_by=[]), roots)
 
-    assert subtotals.body()["warnings"] == _combined(2)
+    assert (_summed(subtotals), _framed(subtotals)) == ({0: 0}, {NORTH, SOUTH})
     assert _values(stores, total) == [230.0]
-    assert total.body()["warnings"] == _COUNTED
+    assert _summed(total)[0] == 2
 
 
 class _SummedRootSource(FakeRootSource):
@@ -296,10 +244,9 @@ class _SummedRootSource(FakeRootSource):
         return replace(super().resolve(root, **kwargs), reporters_summed=True)
 
 
-def test_a_root_whose_version_summed_several_publishers_warns() -> None:
+def test_a_root_whose_version_summed_several_publishers_states_it_on_its_retrieve_step() -> None:
     """The root's own sum folded several publishers' rows, so its `reporting_organisation`
-    cells are gone and the run warns from the root's own warning. The published description
-    states it on the root's `retrieve` step."""
+    cells are gone and the description reads the root's own warning."""
     stores = Stores()
     plain = source(stores)
     roots = _SummedRootSource(frames=plain.frames, newest=plain.newest, recipes=stores.recipe_store)
@@ -313,7 +260,6 @@ def test_a_root_whose_version_summed_several_publishers_warns() -> None:
 
     result = _run(stores, tree, roots)
 
-    assert result.body()["warnings"] == _WARNED
     ref = result.evaluation.ref
     with stores.store.transaction() as tx:
         record = read_description(tx, id=ref.spec_id, content_version=ref.content_version)
@@ -348,8 +294,8 @@ _LEDGER_OTHER_SPEC = "spec_" + "e" * 32
 
 def test_a_join_of_two_frames_of_two_reporters_each_counts_all_four_once() -> None:
     """North and South report one frame, the third and fourth members the other. The joined
-    frame sets the four side by side: one warning counts them, and the description a read
-    serves from it states one caveat naming no step, its count stated on the join step."""
+    frame sets the four side by side. The description a read serves under the warning that
+    counts them states one caveat naming no step, its count stated on the join step."""
     stores = Stores()
     members = (NORTH, SOUTH, _THIRD, _D)
     roots = source(
@@ -371,47 +317,14 @@ def test_a_join_of_two_frames_of_two_reporters_each_counts_all_four_once() -> No
         roots,
     )
 
-    assert result.body()["warnings"] == _combined(4)
+    assert _framed(result) == set(members)
     ref = result.evaluation.ref
     with stores.store.transaction() as tx:
         record = read_description(tx, id=ref.spec_id, content_version=ref.content_version)
     assert record is not None and record.steps is not None
-    served = served_record(record, warnings=result.body()["warnings"])
+    served = served_record(record, warnings=_combined(4))
     assert [one.reporters_combined for one in served.steps or [] if one.op == "join"] == [4]
     assert served.caveats == [CaveatFact(kind="reporters_combined", count=4)]
-
-
-@pytest.mark.parametrize(
-    ("count", "message", "constraint"),
-    [
-        pytest.param(17, "Summed.", "frame_run_warning_count", id="seventeen"),
-        pytest.param(1, "x" * 20_000, "frame_run_warning_bytes", id="over-16-kib"),
-    ],
-)
-def test_a_run_whose_warnings_pass_a_store_check_fails_and_stores_no_answer(
-    monkeypatch: pytest.MonkeyPatch, count: int, message: str, constraint: str
-) -> None:
-    """A run's warnings past a bound of a stored warning row refuse the run as
-    `internal_error` before it stores anything: no version row, frame, recipe, warning row or
-    answer."""
-    stores = Stores()
-    warning = WarningModel.model_construct(
-        code="reporters_summed", severity="warn", message=message
-    )
-    monkeypatch.setattr(analysis, "analysis_warnings", lambda *_args: [warning] * count)
-    monkeypatch.setattr(recording, "analysis_warnings", lambda *_args: [warning] * count)
-
-    with pytest.raises(RunWarningsRefused) as refused:
-        _run(stores, _SUMMED, _ledger_source(stores))
-
-    assert (refused.value.code, refused.value.constraint) == ("internal_error", constraint)
-    assert stores.version_count() == 0
-    with stores.store.transaction() as tx:
-        assert tx.fetch_all("SELECT artifact_digest FROM datasets.artifact_inventory") == []
-        assert tx.fetch_all("SELECT subject_id FROM datasets.version_artifact") == []
-        assert tx.fetch_all("SELECT request_key FROM datasets.analysis_answer") == []
-        assert tx.fetch_all("SELECT subject_id FROM datasets.frame_recipe") == []
-        assert tx.fetch_all("SELECT subject_id FROM datasets.frame_run_warning") == []
 
 
 _A, _B, _C = "provenance/A", "provenance/B", "provenance/C"
@@ -447,58 +360,6 @@ def test_a_run_warning_row_warns_under_a_serving_policy_holding_its_summed_repor
     )
 
     assert frame_warnings([row], serving_policy=serving) == (_WARNED if warned else [])
-
-
-# A chain of 4,000 reporters, each value adding one to the next: about 160 KiB of sets.
-_CHAIN = [f"provenance/Chain{index:04d}" for index in range(4_000)]
-
-
-@pytest.mark.parametrize(
-    ("summed", "stored", "built"),
-    [
-        pytest.param(
-            [{_A, _B}, {_B, _C}, {_C, _D}],
-            [{_A, _B}, {_B, _C}, {_C, _D}],
-            1,
-            id="exact-under-budget",
-        ),
-        pytest.param(
-            [set(pair) for pair in pairwise(_CHAIN)],
-            [set(_CHAIN)],
-            0,
-            id="union-over-budget",
-        ),
-    ],
-)
-def test_a_run_warning_row_stores_its_sets_exactly_within_the_budget(
-    summed: list[set[str]],
-    stored: list[set[str]],
-    built: int,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A run's sets are stored as they are while their JSON fits the budget, and as their
-    union past it, read off the joined sets without building their JSON. Either row still
-    warns once the policy drops the first reporter, since the second and third remain in one
-    stored set."""
-    measured: list[int] = []
-    measure = recipe_store.summed_json
-    monkeypatch.setattr(
-        recipe_store, "summed_json", lambda sets: measured.append(len(sets)) or measure(sets)
-    )
-    joined = pa.array([REPORTER_SEPARATOR.join(sorted(each)) for each in summed], type=pa.string())
-
-    held = stored_summed_reporters(joined)
-    first = min(set().union(*summed))
-    row = RunWarnings(
-        policy_key=overlap_policy_key(set().union(*summed)),
-        overlapping_reporters=frozenset(set().union(*summed)),
-        summed_reporters=held,
-        warnings=tuple(_WARNED),
-    )
-
-    assert held == {frozenset(each) for each in stored}
-    assert len(measured) == built
-    assert frame_warnings([row], serving_policy=row.overlapping_reporters - {first}) == _WARNED
 
 
 @pytest.mark.parametrize(

@@ -43,8 +43,7 @@ class Frame1PastDecodeBound(CapacityOverCeiling):
     (`refuse_frame1_past_decode_bound`). The bound is the process's
     `Frame1DecodeSettings.frame1_decode_max_bytes`, derived from its flat charge, so another
     instance can read what this one refuses: it is a refusal for capacity, and a comparison
-    records no verdict from it (`ledger.CapacityOverCeiling`) and moves no replay key
-    (`analysis._replayed`). It answers as every `OverCeilingError` does."""
+    records no verdict from it (`ledger.CapacityOverCeiling`). It answers as every `OverCeilingError` does."""
 
 
 def refuse_frame1_past_decode_bound(location: StoredArtifactLocation, *, max_bytes: int) -> None:
@@ -458,8 +457,7 @@ STATISTICS_RENDERING: Mapping[str, object] = {STATISTICS_RENDERING_KEY: STATISTI
 
 
 FRAME_FILE_OPTIONS = MintOptions(format="parquet", bundle=False, layout=FRAME_LAYOUT)
-"""The bare frame-layout Parquet file a derived frame stores beside its canonical frame
-(`render_and_store_frame_file`), the file `?format=parquet&bundle=false&layout=frame` selects."""
+"""The bare frame-layout Parquet file a derived frame stores beside its canonical frame, the file `?format=parquet&bundle=false&layout=frame` selects."""
 
 
 def frame_file_rendering(site: PublicSiteSettings) -> dict[str, object]:

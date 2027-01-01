@@ -1,12 +1,12 @@
 """Stored recipe bodies and the verdict each takes (`replay_verdict.replay_verdict`), for every
-surface that reads a stored recipe to judge whether it replays: the analysis route's bare
-replay, the `normalise-recipes` sweep, and the frame-reference list and the survey above them.
+surface that reads a stored recipe to judge whether it replays: the computation `diff-recipes`
+and `verify` run, the `normalise-recipes` sweep, and the frame-reference list and the survey
+above them.
 
-Each case changes the recipe the analysis route stores for its tree, `TREE` over the doubles'
-aid root unless it names `COLUMNS_TREE`, a canonical body at schema version 2 (`routed`), and
-names the verdict of the changed body,
-the code a bare replay of it answers, the code a computation storing nothing answers, as
-`diff-recipes` and `verify` run, and what the sweep does with it: `current` for a row at
+Each case changes the recipe version 1 stored for its tree, `TREE` over the doubles' aid root
+unless it names `COLUMNS_TREE`, a canonical body at schema version 2 (`routed`), and names the
+verdict of the changed body, the code a computation of it answers, and what the sweep does with
+it: `current` for a row at
 version 2, which it does not read, `written` for one it brings to version 2, and `left` for one
 it leaves at version 1, listed with the case's verdict."""
 
@@ -15,8 +15,6 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal
-
-import pytest
 
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_apis.datasets.analysis.recipes import forms
@@ -28,10 +26,10 @@ from dfo_apis.datasets.analysis.recipes.replay_verdict import (
 )
 from dfo_apis.datasets.analysis.runner.requests import AnalysisRequest
 from tests.apis.datasets._analysis_doubles import AID, AID_V1, FakeRootSource, Stores, dataset, step
-from tests.apis.datasets._analysis_runs import run_analysis
+from tests.apis.datasets._v1_runs import run_analysis
 
 TREE = step("aggregate", dataset(AID, AID_V1), aggregation="sum")
-# The same sum over the aid root read with an enrichment column, which the route records as a
+# The same sum over the aid root read with an enrichment column, which a run records as a
 # root request stating `columns` beside the frame-layout file.
 COLUMNS_TREE = step(
     "aggregate",
@@ -59,21 +57,16 @@ def kind_of(verdict: Verdict) -> Kind:
 
 @dataclass(frozen=True)
 class VerdictCase:
-    """`change` turns the routed body into the case's body; `kind` is its verdict, `code` what
-    a bare replay of it answers, `None` for 200, `computed` what a computation storing nothing
-    answers, `None` when it computes, `swept` what the sweep does with it, and `tree` the tree
-    the route ran. `diverges` marks a `Settleable` body whose own hashes are not those of the
-    recipe a run computes from it, so a bare replay that reads it stores another recipe under
-    the row's pair and refuses `internal_error` (`analysis.AnalysisStoreDiverges`)."""
+    """`change` turns the routed body into the case's body; `kind` is its verdict, `computed`
+    what a computation of it answers, `None` when it computes, `swept` what the sweep does with
+    it, and `tree` the tree that was run."""
 
     id: str
     change: Callable[[dict[str, Any]], dict[str, Any]]
     kind: Kind
-    code: str | None
     computed: str | None
     swept: Literal["current", "written", "left"]
     tree: dict[str, Any] = field(default_factory=lambda: TREE)
-    diverges: bool = False
 
 
 def _version_1(body: dict[str, Any]) -> dict[str, Any]:
@@ -122,39 +115,31 @@ _FILE_MEMBERS = ("format", "bundle", "layout")
 
 
 CASES: tuple[VerdictCase, ...] = (
-    VerdictCase("canonical", lambda body: body, ("replayable", None), None, None, "current"),
-    VerdictCase(
-        "unmigrated", _version_1, ("settleable", None), "recipe_not_migrated", None, "written"
-    ),
+    VerdictCase("canonical", lambda body: body, ("replayable", None), None, "current"),
+    VerdictCase("unmigrated", _version_1, ("settleable", None), None, "written"),
     # A root data-mcp recorded with empty or null options, or with the rendering alone, reads
-    # the bare frame-layout Parquet, and the sweep writes the route's request for it.
+    # the bare frame-layout Parquet, and the sweep writes the runner's request for it.
     VerdictCase(
         "options-empty",
         lambda body: _first_options_as(body, {}),
         ("settleable", None),
-        "recipe_not_migrated",
         None,
         "written",
-        diverges=True,
     ),
     VerdictCase(
         "options-null",
         lambda body: _first_options_as(body, None),
         ("settleable", None),
-        "recipe_not_migrated",
         None,
         "written",
-        diverges=True,
     ),
     VerdictCase(
         "columns-alone",
         _rendering_alone,
         ("settleable", None),
-        "recipe_not_migrated",
         None,
         "written",
         tree=COLUMNS_TREE,
-        diverges=True,
     ),
     # A root with no `options` member reads the same, but the normal form reads each root's
     # `options`, so its row has no hashes to reproduce and the sweep leaves it
@@ -163,17 +148,15 @@ CASES: tuple[VerdictCase, ...] = (
         "options-left-out",
         _without_options,
         ("settleable", None),
-        "recipe_not_migrated",
         None,
         "left",
     ),
-    # A scope no run reads until the sweep proves and clears it, storing or not. A row the
+    # A scope no run reads until the sweep proves and clears it. A row the
     # sweep left `scope_unverified` stays so, so no retry clears it.
     VerdictCase(
         "scope-unverified",
         _scoped,
         ("settleable", None),
-        "rendering_not_recorded",
         "rendering_not_recorded",
         "left",
     ),
@@ -182,7 +165,6 @@ CASES: tuple[VerdictCase, ...] = (
         lambda body: {**_scoped(body), "frozen": "scope_unverified"},
         ("frozen", "accepted"),
         "recipe_frozen",
-        "recipe_frozen",
         "left",
     ),
     VerdictCase(
@@ -190,14 +172,12 @@ CASES: tuple[VerdictCase, ...] = (
         lambda body: _first_root(body, scope=SCOPE),
         ("frozen", "root_not_read"),
         "rendering_not_recorded",
-        "rendering_not_recorded",
         "current",
     ),
     VerdictCase(
         "rendering-shared",
         lambda body: _version_1(_first_root(body, rendering_shared=True)),
         ("frozen", "rendering_shared"),
-        "rendering_not_recorded",
         None,
         # A marked root is a mint-record copy, whose rewrite needs its version's roles, which
         # the doubles record none of.
@@ -208,7 +188,6 @@ CASES: tuple[VerdictCase, ...] = (
         lambda body: _version_1(_first_options(body, pivot={"index": "time_period"})),
         ("frozen", "root_not_read"),
         "rendering_not_recorded",
-        "rendering_not_recorded",
         "left",
     ),
     # A groupby the runner does not parse names no rendering it reads.
@@ -217,14 +196,12 @@ CASES: tuple[VerdictCase, ...] = (
         lambda body: _version_1(_first_options(body, groupby={"axis": "x"})),
         ("frozen", "root_not_read"),
         "rendering_not_recorded",
-        "rendering_not_recorded",
         "left",
     ),
     VerdictCase(
         "csv-at-version-2",
         lambda body: _first_options(body, format="csv"),
         ("frozen", "root_not_read"),
-        "rendering_not_recorded",
         "rendering_not_recorded",
         "current",
     ),
@@ -238,7 +215,6 @@ CASES: tuple[VerdictCase, ...] = (
         },
         ("frozen", "body_unreadable"),
         "recipe_frozen",
-        "recipe_frozen",
         "current",
     ),
     VerdictCase(
@@ -248,34 +224,19 @@ CASES: tuple[VerdictCase, ...] = (
         ),
         ("frozen", "body_unreadable"),
         "recipe_frozen",
-        "recipe_frozen",
         "left",
     ),
 )
 
 IDS = [case.id for case in CASES]
 
-# The setting a run that stores its answer reads the refusal of a `Settleable` recipe from
-# (`config.DatasetsBuildSettings.analysis_refuse_unmigrated_recipes`), each way.
-REFUSALS = pytest.mark.parametrize("refuse", [True, False], ids=["strict", "lenient"])
-
-
-def stored_code(case: VerdictCase, *, refuse: bool) -> str | None:
-    """What a run that stores its answer answers for `case`'s body: its `code`, or, with the
-    refusal of a `Settleable` recipe off, a `Settleable` body's `computed`, since such a run
-    then reads it as a computation storing nothing does, unless the recipe it stores
-    `diverges` from the row's."""
-    if refuse or case.kind[0] != "settleable":
-        return case.code
-    return "internal_error" if case.diverges else case.computed
-
 
 def routed(
     stores: Stores, roots: FakeRootSource, tree: dict[str, Any] = TREE
 ) -> tuple[FrameRef, dict[str, Any]]:
-    """The frame the analysis route stores for `tree` and the recipe body it stores with it."""
+    """The frame version 1 stored for `tree` and the recipe body it stored with it."""
     frame = run_analysis(
-        AnalysisRequest.model_validate({"tree": tree}), source=roots, stores=stores.analysis()
+        AnalysisRequest.model_validate({"tree": tree}), source=roots, stores=stores
     ).evaluation.ref
     record = stores.recipe_store.read_recipe(
         spec_id=frame.spec_id, content_version=frame.content_version

@@ -7,12 +7,12 @@ covers the bodies below it, a code the codes below it, and a group its members, 
 own bodies, and its own total too on a column the sum groups by, where no total is settled.
 
 What a name covers is part of the op-spec (`LeaveOut.covered`), so a changed membership or code
-index gives a request another id. `with_left_out` fills it before the request key is taken. A
+index gives a request another id. `with_left_out` fills it before the engine reads the tree. A
 step takes it from the code index. A stored recipe keeps the coverage it holds while all its
 roots are read at the versions it names. Once one of them moves, every sum of the recipe takes
 its coverage from the code index, since a body that joined a member since would otherwise stay
 in the sum, or go from one side of a comparison alone. Under `rolling: "tree"` it takes it from
-the code index whatever its roots' versions (`planning._follow_tree`). The three keys of a
+the code index whatever its roots' versions (`planning._follow_tree`). The two keys of a
 calculation differ in whether they name coverage (`dfo_analysis_engine.spec.recipe`): the normal
 form leaves it out, so a card stored on the recipe is drawn on either frame.
 
@@ -24,10 +24,7 @@ when the version was first built.
 
 from __future__ import annotations
 
-import hashlib
-import json
 from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import asdict
 from functools import cache
 from typing import Any
 
@@ -39,7 +36,6 @@ from dfo_analysis_engine.verbs.leave_out import (
     Covered,
     Covers,
     LeavingOut,
-    judged_cells,
     with_coverage,
 )
 from dfo_apis.datasets.analysis.recipes.root_options import DatasetRoot
@@ -288,50 +284,6 @@ def moved_roots(planned: Sequence[PlannedRoot], resolved: Sequence[ResolvedRoot]
         or named.root.content_version != read.dataset.content_version
         or named.recorded_stamps - {read.record.get("enrichment_stamp")}
     }
-
-
-def holders_digest(
-    working: Mapping[str, Any], resolved: Sequence[ResolvedRoot], *, codes: CodeIndex | None
-) -> str | None:
-    """The sha256 of what `codes` says of each cell the engine judges for a member the tree
-    `working` leaves out (`judged_cells`), at the sum that leaves it out and at every node above,
-    which may pool a column that sum lists. `None` where no node is checked. What may hold a cell,
-    its class and whether the index lists it decide refusals alone, so the op-spec leaves them out
-    (`Covered`) and the request key has them (`answers.request_key`)."""
-    for_roots = left_out_covers(codes, resolved)
-    if for_roots is None:
-        return None
-    judged: list[object] = []
-
-    def walk(node: Mapping[str, Any]) -> list[tuple[str, str, frozenset[str]]]:
-        """Record what `node` is checked for, and return each member left out at or under it:
-        its column, its name and the cells the op-spec says it covers."""
-        if "root" in node:
-            return []
-        below = [one for _, child in sorted(node["inputs"].items()) for one in walk(child)]
-        own = [
-            (column, value, frozenset(covered[value]["refs"]))
-            for entry in leave_out_entries(_parameters(node))
-            if isinstance(column := entry.get("column"), str)
-            and isinstance(covered := entry.get("covered"), dict)
-            for value in entry["values"]
-        ]
-        left_out = [*own, *below]
-        if left_out and not node.get(REPLAYED):
-            covers = for_roots(data_roots(node))
-            judged.extend(
-                [column, cell, asdict(held)]
-                for column, member, covered in left_out
-                for cell, held in judged_cells(column, member, covered, covers)
-            )
-        return left_out
-
-    walk(working)
-    if not judged:
-        return None
-    # `sorted` gives each set of cells one order.
-    text = json.dumps(judged, default=sorted, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(text.encode()).hexdigest()
 
 
 def _datasets_read(roots: Sequence[ResolvedRoot]) -> frozenset[str] | None:

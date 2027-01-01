@@ -18,7 +18,6 @@ from datetime import UTC, datetime
 
 import pytest
 
-from dfo_apis.datasets.analysis.published import frame_lineage
 from dfo_apis.datasets.models.manifest import ArtifactEntryModel, Manifest, WarningModel
 from dfo_apis.datasets.render.reshape import DerivedVersion
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
@@ -324,14 +323,6 @@ def test_a_writer_stores_the_facts_its_body_held(name: str) -> None:
     expected = facts_from_body(_as_written(case["body"]))
     assert isinstance(expected, ManifestFacts)
     assert _as_json(asdict(record.facts)) == _as_json(asdict(expected))
-
-
-@pytest.mark.parametrize("name", _FRAME_CASES)
-def test_a_publish_stores_the_lineage_its_body_held(name: str) -> None:
-    body = _CASES[name]["body"]
-    assert frame_lineage(input_content_versions=body["input_content_versions"]) == replace(
-        facts_from_body(body), composed_stat_vars=None, continuations=[]
-    )
 
 
 def _published_record(name: str) -> VersionRecord:

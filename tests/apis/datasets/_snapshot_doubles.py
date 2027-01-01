@@ -10,9 +10,11 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import cast
 
-from fastapi.testclient import TestClient
-
-from dfo_apis.datasets.versions.storage.version_store import enriched_rendering_key
+from dfo_apis.datasets.versions.storage.version_store import (
+    LiveVersionRecordWriter,
+    enriched_rendering_key,
+    insert_artifact,
+)
 from dfo_apis.datasets.wire.records.versions import (
     NULL_VERSION_RECORD_WRITER,
     ArtifactRecord,
@@ -34,10 +36,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
     VersionState,
 )
 from dfo_apis.stores.specs.reader import StoredDefinition
-from dfo_data_tools.indexes.binding.release import bound_served_release
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from dfo_data_tools.platform.web.app import Surface, create_app
-from dfo_data_tools.release.serving.service import get_release_service
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._version_facts import facts_from_body
 
@@ -188,9 +187,9 @@ class RecordingVersionWriter:
             (record.subject_id, record.content_version), unlinked_state(record).version
         )
         for artifact in record.artifacts:
-            self._link(record.subject_id, record.content_version, artifact)
+            self.link(record.subject_id, record.content_version, artifact)
 
-    def _link(self, subject_id: str, content_version: str, artifact: ArtifactRecord) -> None:
+    def link(self, subject_id: str, content_version: str, artifact: ArtifactRecord) -> None:
         key = enriched_rendering_key(artifact.rendering, artifact.enrichment_digest)
         linked = self.reader.locations.setdefault((subject_id, content_version), [])
         linked[:] = [location for location in linked if location.rendering_key != key]
@@ -259,25 +258,6 @@ class RecordingVersionWriter:
         self._record(record)
         return self.inner.record_version(record, trace_id=trace_id)
 
-    def record_artifact(
-        self,
-        *,
-        subject_id: str,
-        content_version: str,
-        artifact: ArtifactRecord,
-        trace_id: str | None = None,
-    ) -> str:
-        self._link(subject_id, content_version, artifact)
-        return self.inner.record_artifact(
-            subject_id=subject_id,
-            content_version=content_version,
-            artifact=artifact,
-            trace_id=trace_id,
-        )
-
-    def write_inventory(self, entries, *, subject_id: str, content_version: str) -> None:
-        self.inner.write_inventory(entries, subject_id=subject_id, content_version=content_version)
-
     def refuse_blocked(self, subject_id: str) -> BuildStart:
         return self.inner.refuse_blocked(subject_id)
 
@@ -287,6 +267,30 @@ class RecordingVersionWriter:
 
     def record_rendering_names(self, names) -> None:
         self.inner.record_rendering_names(names)
+
+
+def link_artifact(
+    writer: VersionRecordWriter,
+    *,
+    subject_id: str,
+    content_version: str,
+    artifact: ArtifactRecord,
+) -> str:
+    """Link `artifact` to a stored version in the store `writer` writes, as version 1 linked a
+    rendering made after its version, and return the digest the link has."""
+    if isinstance(writer, RecordingVersionWriter):
+        writer.link(subject_id, content_version, artifact)
+        writer = writer.inner
+    if not isinstance(writer, LiveVersionRecordWriter):
+        return artifact.artifact_digest
+    with writer._store.transaction() as tx:
+        return insert_artifact(
+            tx,
+            subject_id=subject_id,
+            content_version=content_version,
+            artifact=artifact,
+            now=writer._now(),
+        )
 
 
 def offline_version_pair(*, version_writer: object, snapshot_reader: object) -> dict[str, object]:
@@ -391,13 +395,3 @@ def _store_and_locate(
         rendering=rendering,
         media_type=media_type,
     )
-
-
-def make_client_for_surface(surface: Surface) -> TestClient:
-    """Mount one surface on a bare platform app.
-
-    Use this when the full datasets surface is unnecessary. Its request scope binds the release
-    the process's release service serves, as the Datasets surface's does.
-    """
-    scoped = replace(surface, request_scope=lambda: bound_served_release(get_release_service()))
-    return TestClient(create_app([scoped]), raise_server_exceptions=False)

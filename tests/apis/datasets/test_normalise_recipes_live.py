@@ -93,7 +93,7 @@ _ANCHOR = ("ops_anchor", "ocv_anchor")
 _PINNED = ("ops_pinned", "ocv_pinned")
 _UNREACHED = ("ops_unreached", "ocv_unreached")
 _RACED = ("ops_raced", "ocv_raced")
-# The pair the analysis route stores the raced row's computation under while the sweep runs.
+# The pair the v1 API stored the raced row's computation under while the sweep runs.
 _ROUTE = ("ops_route", "ocv_route")
 _WRITTEN = (_NORMALISED, _SUPERSEDED, _UNCHANGED)
 _SKIPS = {
@@ -249,7 +249,7 @@ def _sweep(
 
 
 def _race(stores: Stores, monkeypatch: pytest.MonkeyPatch, route: LiveDatasetStore) -> None:
-    """Have the analysis route store the raced row's computation under its own pair, from its
+    """Have the v1 API store the raced row's computation under its own pair, from its
     own connection and committed, while the sweep holds its transaction open, just before the
     sweep writes that row."""
     write = upgrades.write_upgrade
@@ -280,7 +280,7 @@ def test_the_sweep_survey_dry_run_and_restore_over_postgres_rows(
 ):
     """The survey and the dry run change nothing and keep no pre-image. The sweep writes a
     normalisable row, retires its twin under the partial unique index, leaves a row as stored
-    for each skip reason, and leaves alone the row whose new key the route took from another
+    for each skip reason, and leaves alone the row whose new key the v1 API took from another
     connection mid-run, its savepoint rolling back that write and its pre-image. A restore of
     the run gives each written row back its stored jsonb, hashes and `superseded_at`."""
     _seed(stores)

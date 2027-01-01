@@ -86,7 +86,7 @@ def run_normalise_recipes(
     when the run leaves it at version 1, judged once its write set is settled. An `--accept`
     naming a pair with no version 1 row, or a pair twice, stops the run before it writes, and
     one naming a row the run wrote rolls its transaction back whole. Both raise `AcceptRefused`.
-    `runner_since` is when the analysis route first wrote a recipe: a row recorded before it
+    `runner_since` is when the v1 API first wrote a recipe: a row recorded before it
     whose roots have no `stat_var_count` is a data-mcp row from before the count. `bases`
     gives the deflation basis of a pin whose roots cannot give it, by its row's
     `spec_id@content_version` and the pin's name (`_pin_names`), or with no name, of every
@@ -99,7 +99,7 @@ def run_normalise_recipes(
     new replay key a version 2 row of the same recipe uses. A row whose new key another
     unswept row has waits for that row, and the run passes over the waiting rows until a
     pass changes nothing. A row still waiting has `replay_key_held`. Each write runs under a
-    savepoint, so a live row the route stores with the same key after the holder check leaves
+    savepoint, so a live row the v1 API stored with the same key after the holder check leaves
     assigned only to that row (`_write_upgrade`). A row the rewrite cannot read takes
     `form_unreached` and the run continues. With `dry_run` the same statements run over a
     temporary copy of the rows the run reads (`dry_copy`) and the transaction rolls back, so
@@ -319,7 +319,7 @@ def run_survey_recipes(*, datasets: DatasetStore, runner_since: datetime) -> int
     `recorded_at` of a row with a root copied from a data-mcp mint record (it includes
     `stat_var_count`), which says whether a writer of copied records still writes
     (`newest_copied_recorded_at`, `None` when no row has one), and how many rows with no
-    such root at schema version 1 were recorded before `runner_since`, when the analysis route
+    such root at schema version 1 were recorded before `runner_since`, when the v1 API
     first wrote a recipe (`uncounted_before_runner`): data-mcp rows from before the count,
     which `normalise-recipes` leaves as `count_unrecorded`. It writes nothing and returns 0."""
     with datasets.transaction() as tx:

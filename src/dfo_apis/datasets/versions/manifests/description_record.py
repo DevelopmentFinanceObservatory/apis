@@ -1,19 +1,13 @@
 """Build a version's `DescriptionRecord` from what the site that writes its version row has.
 
-A record has a version's facts and evidence, fixed when the version is made. Three builders
-cover the four version-writing sites. Each is pure but for one side effect: `publish_record`
-can log the `FIGURES_UNORDERED_EVENT` warning through `published_frame_facts`, which reads
-`frame_summary`.
+A record has a version's facts and evidence, fixed when the version is made. Three
+pure builders cover the version-writing sites and the rows stored without a record.
 
 - `mint_record` builds a `spec_` version's record from its stored facts (`ManifestFacts`), the
   `SeriesFigures` of its observation-group statistics, and the code index.
 - `collapsed_record` derives a multi-contributor collapse's record, at mint or from a collapsed
   head, from its base version's record and the collapse's numbers, adding one step that
   names what was summed.
-- `publish_record_of` builds an `ops_` version's record from its lineage (`FrameLineage`), the
-  posted step records and the facts read from the published frame before it was freed
-  (`published_frame_facts`), since publish stores no statistics artefact. `publish_record`
-  builds the same record from the frame itself.
 - `backfill_record` builds the record of a `datasets.v2_version` row that stores none, when it is
   read, from its stored facts, the numbers of its rows, and today's code index.
 
@@ -22,7 +16,7 @@ Labels are evidence read by the caller: `named_refs` lists the dcids a record's 
 `with_labels` adds the labels read for them. Every text the builders copy in, such as a label,
 a source's name and licence, or a pipeline step, passes through `bounded_text`, which drops its
 U+0000 characters and clips it to the bound its field has, so a record never fails the mint
-or publish whose transaction it is inserted in.
+whose transaction it is inserted in.
 
 `WARNING_DESTINATIONS` says where each Datasets warning code goes once descriptions include the
 version's facts. The builders read the facts behind a step or caveat from the trace, so a
@@ -35,15 +29,8 @@ from __future__ import annotations
 
 import datetime
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
 from typing import NamedTuple, cast
 
-import pyarrow as pa
-from dfo_frame_grammar import (
-    STAT_VAR_COLUMN,
-    Frame,
-    frame_sha256,
-)
 from pydantic import MISSING
 
 from dfo_apis.datasets.frames.groupby import selected_contributors
@@ -60,16 +47,12 @@ from dfo_apis.datasets.versions.manifests.description_facts import (
     YEARS_DIMENSION,
     bare,
     bounded_text,
-    frame_summary,
-    period_count,
     resolved_variables,
     role_dimension,
     series_facts,
     variable_facts,
 )
 from dfo_apis.datasets.versions.manifests.description_steps import (
-    composed_variables,
-    computed_inputs,
     coverage_rows,
     coverage_years,
     index_stamp,
@@ -83,7 +66,6 @@ from dfo_apis.datasets.versions.manifests.description_steps import (
     reporter_caveats,
     shared_deflation_basis,
     source_evidence,
-    step_caveats,
     trace_index_stamp,
     with_labels,
 )
@@ -91,14 +73,11 @@ from dfo_apis.datasets.wire.records.versions import VersionRecord
 from dfo_apis.datasets.wire.warnings import REPORTERS_COMBINED, REPORTERS_SUMMED
 from dfo_apis.stores.dataset_records.snapshot import FrameLineage, ManifestFacts, StoredVersion
 from dfo_data_tools.description.records.facts import (
-    Basis,
     Builds,
     CaveatFact,
-    ComputedFacts,
     DescriptionRecord,
     Evidence,
     FixedValue,
-    InputVersion,
     RoleCount,
     SeriesFacts,
     StatusCounts,
@@ -114,10 +93,7 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.materialise.frames.statistics import (
     RoleFigure,
     SeriesFigures,
-    SeriesSummary,
 )
-from dfo_data_tools.materialise.vocabulary.continued_series import continued_series_of_entries
-from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 
 
 def mint_record(
@@ -475,170 +451,6 @@ def selected_summed_refs(
         index=code_index,
         codes=groupby.codes,
         levels=groupby.levels,
-    )
-
-
-@dataclass(frozen=True)
-class PublishedFrameFacts:
-    """What a publish's checks and record read of its frame, taken while the frame is stored so
-    the frame can be freed before any record is read (`published_frame_facts`).
-
-    Every field is a count, a digest, or a set recorded in its output records: `cells` is
-    one entry per distinct `(provenance, stat_var)` cell, as the version's `incomplete_after`
-    record lists them (`lineage_incomplete.derived_incomplete_after`), and `summary` one entry
-    per distinct provenance, unit and method sequence, as its record's `by_source_unit` list
-    does (`dfo_data_tools.materialise.frames.statistics.SeriesSummary`)."""
-
-    frame_sha256: str
-    rows: int
-    periods: int
-    cells: frozenset[tuple[str | None, str]]
-    summary: SeriesSummary
-
-
-def published_frame_facts(frame: Frame) -> PublishedFrameFacts:
-    """The `PublishedFrameFacts` of the published `frame`: its hash (`frame_sha256`), its row
-    and period counts, its cells and its summary by observation group (`frame_summary`)."""
-    table = frame.table
-    return PublishedFrameFacts(
-        frame_sha256=frame_sha256(frame),
-        rows=table.num_rows,
-        periods=period_count(table),
-        cells=_frame_cells(table),
-        summary=frame_summary(frame),
-    )
-
-
-def _frame_cells(table: pa.Table) -> frozenset[tuple[str | None, str]]:
-    """The distinct `(provenance, stat_var)` cells of `table`'s rows, `None` for a frame with no
-    `provenance` column."""
-    if STAT_VAR_COLUMN not in table.column_names:
-        return frozenset()
-    stat_vars = table.column(STAT_VAR_COLUMN).to_pylist()
-    provenances = (
-        table.column(PROVENANCE_COLUMN).to_pylist()
-        if PROVENANCE_COLUMN in table.column_names
-        else [None] * len(stat_vars)
-    )
-    return frozenset(
-        (provenance, stat_var)
-        for stat_var, provenance in zip(stat_vars, provenances, strict=True)
-        if isinstance(stat_var, str)
-    )
-
-
-def publish_record(
-    version: VersionRecord,
-    *,
-    steps: Sequence[Step] | None,
-    frame: Frame,
-    computed_at: datetime.datetime,
-) -> DescriptionRecord:
-    """The record of a published `ops_` version (`publish_record_of`), from the published
-    `frame` itself.
-
-    Raises:
-        ValueError: `version` has a dataset version's facts.
-    """
-    return publish_record_of(
-        version, steps=steps, facts=published_frame_facts(frame), computed_at=computed_at
-    )
-
-
-def publish_record_of(
-    version: VersionRecord,
-    *,
-    steps: Sequence[Step] | None,
-    facts: PublishedFrameFacts,
-    computed_at: datetime.datetime,
-) -> DescriptionRecord:
-    """The record of a published `ops_` version.
-
-    Its inputs are the root versions its `retrieve` steps name, each with its id. Observation-group facts
-    come from the frame's rows, counted from `facts` under the continuations `version`'s
-    lineage stores (`SeriesSummary.counted`), as `series_figures` counts them from the frame.
-    Each step that left data out for a gap gets a `coverage_gap` caveat pointing at it, which
-    leaves out the party totals a ranking leaves out of a role it ranks when the data is
-    counted to lack none of their members and each declares its group (`_left_out_gap`).
-    Without steps,
-    each input is a posted content version, the frame's immediate lineage, with an unknown id,
-    and the caveats and label evidence are unknown until a later publish fills the steps
-    (`version_descriptions.PublishDescriber.settle`).
-
-    Args:
-        version: the version as recorded, with its frame lineage.
-        steps: the posted step records, or `None` when the publish included none.
-        facts: what the publish read of its frame (`published_frame_facts`).
-        computed_at: when the version was computed, which its citation gives as its date.
-
-    Raises:
-        ValueError: `version` has a dataset version's facts.
-    """
-    lineage = version.facts
-    if not isinstance(lineage, FrameLineage):
-        raise ValueError(f"{version.subject_id} holds no published frame's lineage")
-    return _computed_record(
-        version,
-        basis="publish",
-        steps=steps,
-        series=series_facts(
-            facts.summary.counted(continued_series_of_entries(lineage.continuations)),
-            rows=facts.rows,
-            periods=facts.periods,
-        ),
-        computed_at=computed_at,
-    )
-
-
-def _computed_record(
-    version: VersionRecord | StoredVersion,
-    *,
-    basis: Basis,
-    steps: Sequence[Step] | None,
-    series: SeriesFacts,
-    computed_at: datetime.datetime,
-) -> DescriptionRecord:
-    lineage = version.facts
-    if not isinstance(lineage, FrameLineage):
-        raise ValueError(f"{version.subject_id} holds no published frame's lineage")
-    return DescriptionRecord(
-        id=version.subject_id,
-        content_version=version.content_version,
-        schema_version=lowest_schema_version(
-            variables=None,
-            series=series,
-            steps=steps or (),
-            caveats=None if steps is None else step_caveats(steps),
-        ),
-        basis=basis,
-        index_stamp=None,
-        variables=None,
-        computed=ComputedFacts(
-            inputs=(
-                [InputVersion(id=None, content_version=cv) for cv in lineage.input_content_versions]
-                if steps is None
-                else computed_inputs(steps)
-            ),
-            composed=composed_variables(lineage.composed_stat_vars),
-        ),
-        series=series,
-        steps=None if steps is None else list(steps),
-        caveats=None if steps is None else step_caveats(steps),
-        evidence=Evidence(
-            prepared=computed_at.date(),
-            title=None,
-            sources=[],
-            source_release=None,
-            labels=None if steps is None else [],
-            membership=None,
-            builds=Builds(
-                origin_catalogue=None,
-                code_index=None,
-                coverage=None,
-                method_status=method_status_build(),
-            ),
-        ),
-        late_fields=[],
     )
 
 

@@ -50,7 +50,6 @@ from dfo_apis.datasets.render.collapse import (
 )
 from dfo_apis.datasets.render.renditions import (
     CANONICAL_FRAME_RENDERING,
-    FRAME_FILE_OPTIONS,
     FRAME_LAYOUT,
     STATISTICS_MEDIA_TYPE,
     STATISTICS_RENDERING,
@@ -86,7 +85,7 @@ from dfo_apis.datasets.render.streaming import (
     with_root_enrichment,
 )
 from dfo_apis.datasets.runtime.timings import phase
-from dfo_apis.datasets.wire.records.versions import ArtifactRecord, enrichment_stamp, link_digest
+from dfo_apis.datasets.wire.records.versions import ArtifactRecord, enrichment_stamp
 from dfo_apis.stores.artifacts.errors import ArtifactRecordConflictError
 from dfo_apis.stores.artifacts.store import ArtifactStore, Tier
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -97,7 +96,6 @@ from dfo_data_tools.materialise.frames.content_version import mint_version_from_
 from dfo_data_tools.materialise.output.formats import (
     Rendering,
     Table,
-    frame_entity_columns,
     write_canonical_frame,
 )
 from dfo_data_tools.materialise.output.groupby_codes import CodesCollapse
@@ -923,48 +921,4 @@ def render_and_store_canonical_frame(
         artifact_digest=stored.digest,
         rendering=dict(CANONICAL_FRAME_RENDERING),
         media_type=written.media_type,
-    )
-
-
-def render_and_store_frame_file(
-    *,
-    frame_chunks: Callable[[], Iterator[Frame]],
-    subject_id: str,
-    content_version: str,
-    site: PublicSiteSettings,
-    artifact_store: ArtifactStore,
-) -> ArtifactRecord:
-    """Store the frame stored in `frame_chunks` as a version's file of `FRAME_FILE_OPTIONS`,
-    rendered by `render_and_store` as a dataset version's file of those options is, so `unit`
-    is text (a ref as its string, a converted or composed unit as its JCS text). Returns the
-    record a version links it under.
-
-    The frame layout reshapes nothing, reads no names and cuts no totals, so the render does
-    not take any code index and no enrichment lookup, and reads no graph while its caller has the
-    frame's bytes (`pricing`, rule 3). The same frame stores the same digest whenever it is
-    published."""
-    rendered = render_and_store(
-        frame_chunks=frame_chunks,
-        options=FRAME_FILE_OPTIONS,
-        spec={"spec_id": subject_id},
-        provenance_refs=[],
-        citations={},
-        content_version=content_version,
-        site=site,
-        artifact_store=artifact_store,
-        entity_columns=frame_entity_columns(next(frame_chunks()).columns),
-        enrichment=None,
-        # The frame layout refuses a pivot, and `FRAME_FILE_OPTIONS` asks for no groupby, so
-        # no fold ceiling is read.
-        pivot_max_output_cells=0,
-        groupby_fold_max_rows=0,
-        resolved_stat_var_refs=(),
-        facts_stamp=None,
-    )
-    artifact = rendered.artifact
-    return ArtifactRecord(
-        artifact_digest=artifact.artifact_digest,
-        rendering=artifact.rendering,
-        media_type=artifact.media_type,
-        enrichment_digest=link_digest(artifact.rendering, stamp=artifact.enrichment_stamp),
     )

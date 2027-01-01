@@ -42,12 +42,9 @@ Every artefact link identifies the frame read from its file in the transaction t
 (`_insert_link_name`, `datasets.rendering_name`), keeping a name already on record.
 `record_rendering_names` inserts the names a mint or a poll lists, for files linked before the
 table existed, under the link locks of their versions.
-`record_artifact` adds an idempotent rendering in its transaction, and
-`record_replacement_artifact` does the same while copying the references of the digest it
-replaces.
-`write_inventory` writes the inventory rows a serve's stored artefacts owe
-(`dfo_apis.stores.artifacts.inventory.write_entry`) in one transaction, and `write_version`
-stores the rest of the serve's write in another: the record and its links, the
+`record_replacement_artifact` adds an idempotent rendering in its transaction and copies the
+references of the digest it replaces.
+`write_version` stores a serve's write in one transaction: the record and its links, the
 rendered links and collapsed version when the stored record has the body they
 were rendered from, and the served version read back.
 `LiveVersionLister.list_versions` reads a subject's versions by `recorded_at`, newest first,
@@ -108,7 +105,7 @@ from typing import cast
 from dfo_apis.datasets.frames.frame_name import link_name
 from dfo_apis.datasets.frames.withheld import checked_rows
 from dfo_apis.datasets.identities.dataset_ids import build_block, linked_ids
-from dfo_apis.datasets.models.manifest import DERIVED_JUDGED, year_coverage_counted
+from dfo_apis.datasets.models.manifest import year_coverage_counted
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.manifests.coverage import (
     with_held_back,
@@ -129,7 +126,6 @@ from dfo_apis.datasets.wire.records.versions import (
     SUM_RULE,
     ArtifactRecord,
     BuildStart,
-    DerivedRecordWrite,
     DescriptionDiverges,
     LateFields,
     RenderingName,
@@ -145,8 +141,6 @@ from dfo_apis.datasets.wire.records.versions import (
     sums,
 )
 from dfo_apis.datasets.wire.warnings import with_rebuilt_warnings
-from dfo_apis.stores.artifacts.errors import ArtifactRecordConflictError
-from dfo_apis.stores.artifacts.inventory import InventoryEntry, write_entry
 from dfo_apis.stores.artifacts.named import NamedReads
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import (
@@ -972,8 +966,7 @@ def _record_description(
     A version without a record gets the one `record.describer` builds from the version as
     stored, so a write that found the row already there describes the stored facts and frame,
     the frame named by the hash its row records. A version recorded before frame hashes takes
-    the hash on `record`. Only `PublishDescriber` reads that hash, and a publish matches
-    the stored frame to it before it records (`_recorded_frame_matches`). Every writer since
+    the hash on `record`. Every writer since
     records a hash, so a row inserted by a concurrent writer keeps its hash. The describer
     adds late fields to the version record, including one a concurrent writer inserted first.
     If those fields fill any member, the version row also records their continuations
@@ -1229,29 +1222,6 @@ class LiveVersionRecordWriter:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
         return created
 
-    def write_inventory(
-        self, entries: Sequence[InventoryEntry], *, subject_id: str, content_version: str
-    ) -> None:
-        now = self._now()
-        failure: str | None = None
-        sqlstate: str | None = None
-        try:
-            with self._store.transaction() as tx:
-                for entry in entries:
-                    write_entry(tx, entry, now=now)
-        except ArtifactRecordConflictError as exc:
-            exc.subject_id = subject_id
-            exc.content_version = content_version
-            raise
-        except Exception as exc:
-            failure = (
-                f"writing the inventory of subject_id {subject_id!r} content_version "
-                f"{content_version!r} failed: {safe_diagnostics(exc)}"
-            )
-            sqlstate = extract_sqlstate(exc)
-        if failure is not None:
-            raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
-
     def refuse_blocked(self, subject_id: str) -> BuildStart:
         try:
             with self._store.transaction() as tx:
@@ -1355,40 +1325,6 @@ class LiveVersionRecordWriter:
                 },
             )
 
-    def record_artifact(
-        self,
-        *,
-        subject_id: str,
-        content_version: str,
-        artifact: ArtifactRecord,
-        trace_id: str | None = None,
-    ) -> str:
-        now = self._now()
-        failure: str | None = None
-        sqlstate: str | None = None
-        linked: str | None = None
-        try:
-            with self._store.transaction() as tx:
-                linked = insert_artifact(
-                    tx,
-                    subject_id=subject_id,
-                    content_version=content_version,
-                    artifact=artifact,
-                    now=now,
-                )
-        except ArtifactLinkMissing:
-            raise
-        except Exception as exc:
-            failure = (
-                f"recording artifact subject_id {subject_id!r} content_version "
-                f"{content_version!r} failed: {safe_diagnostics(exc)}"
-            )
-            sqlstate = extract_sqlstate(exc)
-        if failure is not None:
-            raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
-        assert linked is not None
-        return linked
-
     def record_move_facts(
         self, *, subject_id: str, content_version: str, move_facts: Mapping[str, object]
     ) -> None:
@@ -1412,91 +1348,6 @@ class LiveVersionRecordWriter:
             sqlstate = extract_sqlstate(exc)
         if failure is not None:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
-
-    def store_derived_facts(
-        self,
-        *,
-        subject_id: str,
-        content_version: str,
-        artifact_digest: str,
-        move_facts: Mapping[str, object],
-    ) -> DerivedRecordWrite:
-        """See `VersionRecordWriter.store_derived_facts`. The record is upserted as the row of
-        the stamp it names in `datasets.move_facts`, with `manifest_models.DERIVED_JUDGED`,
-        while the version links the file, read under `lock_version_links`, which every link
-        write takes (`insert_artifact`), and returned as the row has it after this write."""
-        stamp = str(move_facts["stamp"])
-        failure: str | None = None
-        sqlstate: str | None = None
-        links = 0
-        stored: object = None
-        try:
-            with self._store.transaction() as tx:
-                lock_version_links(tx, subject_id=subject_id, content_version=content_version)
-                linked = tx.fetch_one(
-                    "SELECT COUNT(*) AS links FROM datasets.version_artifact "
-                    "WHERE subject_id = %s AND content_version = %s AND artifact_digest = %s",
-                    (subject_id, content_version, artifact_digest),
-                )
-                links = cast(int, linked["links"]) if linked is not None else 0
-                if links:
-                    row = tx.fetch_one(
-                        "INSERT INTO datasets.move_facts "
-                        "(subject_id, content_version, artifact_digest, stamp, judged, "
-                        "move_facts, written_at) VALUES (%s, %s, %s, %s, %s, %s, %s) "
-                        "ON CONFLICT (subject_id, content_version, artifact_digest, stamp, "
-                        "judged) DO UPDATE SET move_facts = EXCLUDED.move_facts, "
-                        "written_at = EXCLUDED.written_at "
-                        "RETURNING move_facts",
-                        (
-                            subject_id,
-                            content_version,
-                            artifact_digest,
-                            stamp,
-                            DERIVED_JUDGED,
-                            dict(move_facts),
-                            self._now(),
-                        ),
-                    )
-                    stored = None if row is None else row["move_facts"]
-        except Exception as exc:
-            failure = (
-                f"storing derived move facts subject_id {subject_id!r} content_version "
-                f"{content_version!r} failed: {safe_diagnostics(exc)}"
-            )
-            sqlstate = extract_sqlstate(exc)
-        if failure is not None:
-            raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
-        return DerivedRecordWrite(
-            updated=links,
-            stored=cast("Mapping[str, object]", stored) if isinstance(stored, Mapping) else None,
-        )
-
-    def read_derived_facts(
-        self, *, subject_id: str, content_version: str, artifact_digest: str, stamp: str
-    ) -> Mapping[str, object] | None:
-        """See `VersionRecordWriter.read_derived_facts`."""
-        failure: str | None = None
-        sqlstate: str | None = None
-        row: Mapping[str, object] | None = None
-        try:
-            with self._store.transaction() as tx:
-                row = tx.fetch_one(
-                    "SELECT move_facts FROM datasets.move_facts "
-                    "WHERE subject_id = %s AND content_version = %s AND artifact_digest = %s "
-                    "AND stamp = %s AND judged = %s",
-                    (subject_id, content_version, artifact_digest, stamp, DERIVED_JUDGED),
-                )
-        except Exception as exc:
-            failure = (
-                f"reading derived move facts subject_id {subject_id!r} content_version "
-                f"{content_version!r} failed: {safe_diagnostics(exc)}"
-            )
-            sqlstate = extract_sqlstate(exc)
-        if failure is not None:
-            raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
-        stored = None if row is None else row["move_facts"]
-        return cast("Mapping[str, object]", stored) if isinstance(stored, Mapping) else None
 
     def record_rendering_names(self, names: Sequence[RenderingName]) -> None:
         """See `VersionRecordWriter.record_rendering_names`. A name already on record keeps its

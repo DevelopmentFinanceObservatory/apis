@@ -7,7 +7,6 @@ from __future__ import annotations
 import pytest
 from dfo_frame_grammar import Frame
 
-from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
 from dfo_apis.datasets.models.options import GroupbyOptions, MintOptions
 from dfo_apis.datasets.render import reshape as render
 from dfo_apis.datasets.render.render_and_store import render_and_store
@@ -29,7 +28,7 @@ from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._frame_chunks import frame_chunks_of, frame_of_rows
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets._render_inputs import SITE
+from tests.apis.datasets._render_inputs import SITE, serving_facts_stamp
 
 _STAMP = IndexStamp(
     graph_endpoint="https://example.test/core/api",

@@ -14,7 +14,6 @@ from dfo_frame_grammar import Frame
 
 from dfo_analysis_engine.identity import execution_identity
 from dfo_apis.datasets.analysis.recipes.output_digest import (
-    digest_document,
     minted_variable_names,
     output_digest,
 )
@@ -43,7 +42,7 @@ _FIXED = frozenset(
 
 
 @pytest.mark.parametrize("vector", _VECTORS, ids=[vector["name"] for vector in _VECTORS])
-def test_each_vector_frame_digests_to_its_document_and_digest(vector: dict[str, Any]) -> None:
+def test_each_vector_frame_digests_to_its_digest(vector: dict[str, Any]) -> None:
     columns = vector["frame"]["columns"]
     roles = [column for column in columns if column not in _FIXED]
     frame = build_frame(
@@ -57,11 +56,6 @@ def test_each_vector_frame_digests_to_its_document_and_digest(vector: dict[str, 
     names = vector.get("variables", {})
 
     assert output_digest(frame, names) == vector["digest"]
-    picked = ["stat_var", *roles, "time_period", "value", "unit"]
-    rows = [[row[columns.index(name)] for name in picked] for row in vector["frame"]["rows"]]
-    for row in rows:
-        row[0] = names.get(row[0].removeprefix("dcid:"), row[0])
-    assert digest_document(role_columns=roles, rows=rows).decode() == vector["document"]
 
 
 def test_a_quotient_names_its_variable_as_the_contract_vector_does() -> None:

@@ -6,7 +6,7 @@ canonical frame, Parquet, built into the parsed frame1 document the assembler re
 (`dfo_data_tools.materialise.output.formats.canonical_frame_document`), or for a version with only a frame1
 document, that document. Distinct cells of the built document are shared objects, so a
 250,000-row frame costs far less resident memory than a parsed frame1 document. A canonical
-frame of more rows than `dfo_apis.datasets.analysis.published.PUBLISH_MAX_ROWS` (250,000) refuses `missing_rendering`. A dataset
+frame of more rows than `dfo_apis.datasets.admission.pricing.MAX_OUTPUT_ROWS` (250,000) refuses `missing_rendering`. A dataset
 version, whose facts record `coverage.rows`, refuses on that count before its object is
 fetched, which bounds the bytes and documents in one load. A published `ops_` frame,
 whose lineage records no count, is fetched whole and refuses on its Parquet footer's count

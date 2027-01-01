@@ -24,7 +24,6 @@ from dfo_analysis_engine.run.calls import admit, build_op_spec
 from dfo_analysis_engine.run.checked_calls import call_verb
 from dfo_apis.datasets.frames import move_facts
 from dfo_apis.datasets.frames.frame_layout import frame_from_frame_layout
-from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
 from dfo_apis.datasets.models import manifest as manifest_models
 from dfo_apis.datasets.models.options import GroupbyOptions, MintOptions
 from dfo_apis.datasets.render import bundle, streaming
@@ -49,7 +48,7 @@ from dfo_data_tools.materialise.reads.graph import GraphReader
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._frame_chunks import frame_chunks_of
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets._render_inputs import PREPARED_AT, SITE
+from tests.apis.datasets._render_inputs import PREPARED_AT, SITE, serving_facts_stamp
 from tests.apis.datasets._snapshot_doubles import _location
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.apis.datasets.versions.manifests.test_manifest_schema_conformance import (

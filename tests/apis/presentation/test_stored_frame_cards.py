@@ -1,32 +1,29 @@
-"""Publish frames as an analysis run does, then draw and export their cards."""
+"""Cards drawn and exported from computed frames, stored as version 1 stored them."""
 
 from __future__ import annotations
 
 import csv
 import io
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, cast
+from typing import Any
 
 import pyarrow.parquet as pq
 import pytest
 import rfc8785
-from fastapi.testclient import TestClient
 
 from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
-from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.presentation.frames.frame_store import LiveFrameStore
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_data_tools.assembler.catalogue import CatalogueRelease
-from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
 from dfo_data_tools.assembler.intents.reply import WriteReply
 from dfo_data_tools.assembler.pipeline.export_component import export_component_data
 from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry, FakeRevisionStore
-from dfo_data_tools.platform.web.app import create_app
-from tests.apis.datasets._deps_doubles import fake_deps_cell
-from tests.apis.datasets._published_frames import PUBLISH_PATH, publisher_surface
+from dfo_data_tools.description.records.steps import Step
+from dfo_data_tools.materialise.frames.frame_build import build_frame
+from tests.apis.datasets._v1_runs import store_frame
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.apis.presentation.frames.test_frame_store import FakeGraphReader, FakeReferenceWriter
 from tests.apis.stores.artifacts.conftest import FakeGCSClient
@@ -38,27 +35,21 @@ _PAYLOAD_UNIT = {
     "numerator": "US Dollar",
     "denominator": {"stat_var": "dcid:Count_Person", "label": "Total population"},
 }
-_PUBLISH_BODY = {
-    "schema_version": 1,
-    **_FRAME_REF,
-    "role_keys": ["recipient"],
-    "rows": [
-        {
-            "stat_var": "dcid:MalariaGrantDisbursements",
-            "recipient": "country/ETH",
-            "time_period": period,
-            "value": value,
-            "unit": _FRAME_UNIT,
-        }
-        for period, value in (("2023", 3.1), ("2024", 3.34))
-    ],
-    "input_content_versions": ["cv_" + "c" * 32],
-}
+_MALARIA_ROWS = [
+    {
+        "stat_var": "dcid:MalariaGrantDisbursements",
+        "recipient": "country/ETH",
+        "time_period": period,
+        "value": value,
+        "unit": _FRAME_UNIT,
+    }
+    for period, value in (("2023", 3.1), ("2024", 3.34))
+]
 
 
 @dataclass(frozen=True)
 class _Deployment:
-    client: TestClient
+    store: FakeVersionRecordDatasetStore
     artifact_store: LiveArtifactStore
     frame_store: LiveFrameStore
     revision_store: FakeRevisionStore
@@ -74,14 +65,24 @@ class _Deployment:
         assert reply.revision == 1
         return reply
 
-    def publish_with_steps(self, body: dict[str, object]) -> None:
-        """Publish `body`, whose record is written to the store the frame store
-        reads, listing as its inputs the versions its `retrieve` steps name."""
-        steps = cast("list[dict[str, Any]]", body["steps"])
-        retrieved = [step["input"]["content_version"] for step in steps if step["op"] == "retrieve"]
-        body = {**body, "input_content_versions": list(dict.fromkeys(retrieved))}
-        published = self.client.post(PUBLISH_PATH, json=body)
-        assert published.status_code == 200, published.text
+    def store_frame(
+        self,
+        *,
+        rows: Sequence[Mapping[str, object]],
+        role_keys: Sequence[str] = (),
+        steps: Sequence[dict[str, Any]] | None = None,
+    ) -> str:
+        """Store `rows` as the frame of `_FRAME_REF`, computed from the versions its `retrieve`
+        steps name, and return the digest of its frame file."""
+        retrieved = [step["input"]["content_version"] for step in steps or () if "input" in step]
+        return store_frame(
+            build_frame(role_keys=role_keys, rows=rows),
+            **_FRAME_REF,
+            inputs=list(dict.fromkeys(retrieved)) or ["cv_" + "c" * 32],
+            steps=None if steps is None else [Step.model_validate(step) for step in steps],
+            artifact_store=self.artifact_store,
+            store=self.store,
+        )
 
 
 @pytest.fixture
@@ -93,13 +94,6 @@ def deployment(release: CatalogueRelease) -> Iterator[_Deployment]:
         client=FakeGCSClient(),
     )
     snapshot_reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
-    datasets = publisher_surface(
-        fake_deps_cell(
-            artifact_store=artifact_store,
-            snapshot_reader=snapshot_reader,
-            version_writer=LiveVersionRecordWriter(store=store),
-        )
-    )
     frame_store = LiveFrameStore(
         snapshots=snapshot_reader,
         artifacts=artifact_store,
@@ -117,27 +111,23 @@ def deployment(release: CatalogueRelease) -> Iterator[_Deployment]:
         description_reader=LiveDescriptionStore(store=store),
     )
     try:
-        with TestClient(create_app([datasets]), raise_server_exceptions=False) as client:
-            yield _Deployment(
-                client=client,
-                artifact_store=artifact_store,
-                frame_store=frame_store,
-                revision_store=FakeRevisionStore(),
-                release_registry=FakeReleaseRegistry(release=release),
-            )
+        yield _Deployment(
+            store=store,
+            artifact_store=artifact_store,
+            frame_store=frame_store,
+            revision_store=FakeRevisionStore(),
+            release_registry=FakeReleaseRegistry(release=release),
+        )
     finally:
         store.close()
 
 
-def test_a_published_composed_unit_frame_resolves_to_cards_naming_both_sides(
+def test_a_stored_composed_unit_frame_resolves_to_cards_naming_both_sides(
     deployment: _Deployment,
 ):
-    published = deployment.client.post(PUBLISH_PATH, json=_PUBLISH_BODY)
-    assert published.status_code == 200, published.text
-    # The published digest names the frame file, whose `unit` is the composed unit's JCS text.
-    frame_file = deployment.artifact_store.get(
-        artifact_digest=published.json()["published"]["artifact_digest"], tier=Tier.working
-    )
+    digest = deployment.store_frame(rows=_MALARIA_ROWS, role_keys=["recipient"])
+    # The `unit` of the frame file is the composed unit's JCS text.
+    frame_file = deployment.artifact_store.get(artifact_digest=digest, tier=Tier.working)
     assert (
         pq.read_table(io.BytesIO(frame_file)).column("unit").to_pylist()
         == [rfc8785.dumps(_FRAME_UNIT).decode()] * 2
@@ -179,25 +169,22 @@ def _two_sided(
     }
 
 
-def test_a_published_composed_stat_var_names_its_series_on_every_card(deployment: _Deployment):
+def test_a_stored_composed_stat_var_names_its_series_on_every_card(deployment: _Deployment):
     """The frame's rows sit under a StatVar the graph does not hold. The step that wrote it
     names the series on a chart, a stat card and a table export."""
     stat_var = "dcid:ops_ae6d604db16b8e2378c4a2deb8acf943"
     label = "Nominal GDP per total population"
-    deployment.publish_with_steps(
-        {
-            **_PUBLISH_BODY,
-            "role_keys": [],
-            "rows": [
-                {"stat_var": stat_var, "time_period": period, "value": value}
-                for period, value in (("2023", 3.1), ("2024", 3.34))
-            ],
-            "steps": [
-                _retrieve("s1", "Nominal GDP", "1"),
-                _retrieve("s2", "Total population", "2"),
-                _two_sided("s3", "quotient", "s1", "s2", stat_var=stat_var),
-            ],
-        }
+    deployment.store_frame(
+        role_keys=[],
+        rows=[
+            {"stat_var": stat_var, "time_period": period, "value": value}
+            for period, value in (("2023", 3.1), ("2024", 3.34))
+        ],
+        steps=[
+            _retrieve("s1", "Nominal GDP", "1"),
+            _retrieve("s2", "Total population", "2"),
+            _two_sided("s3", "quotient", "s1", "s2", stat_var=stat_var),
+        ],
     )
 
     components = {}
@@ -229,27 +216,24 @@ def test_a_published_composed_stat_var_names_its_series_on_every_card(deployment
     [("s2", "Aid as a share of nominal GDP"), ("s1", "Share of aid")],
     ids=["two-sides", "equal-sides"],
 )
-def test_a_published_share_names_its_series_and_carries_the_percent_unit(
+def test_a_stored_share_names_its_series_and_carries_the_percent_unit(
     deployment: _Deployment, denominator: str, label: str
 ):
     """A share's step names the series on a chart, a stat card and the fact summary, and a
     share of one variable within its own total reads `Share of <variable>`. A bare `Percent`
     unit cell reads `Percent` on a line chart's series and in the fact summary."""
     stat_var = "dcid:ops_ae6d604db16b8e2378c4a2deb8acf943"
-    deployment.publish_with_steps(
-        {
-            **_PUBLISH_BODY,
-            "role_keys": [],
-            "rows": [
-                {"stat_var": stat_var, "time_period": period, "value": value, "unit": "Percent"}
-                for period, value in (("2023", 4.1), ("2024", 5.33))
-            ],
-            "steps": [
-                _retrieve("s1", "Aid", "1"),
-                _retrieve("s2", "Nominal GDP", "2"),
-                _two_sided("s3", "share", "s1", denominator, stat_var=stat_var),
-            ],
-        }
+    deployment.store_frame(
+        role_keys=[],
+        rows=[
+            {"stat_var": stat_var, "time_period": period, "value": value, "unit": "Percent"}
+            for period, value in (("2023", 4.1), ("2024", 5.33))
+        ],
+        steps=[
+            _retrieve("s1", "Aid", "1"),
+            _retrieve("s2", "Nominal GDP", "2"),
+            _two_sided("s3", "share", "s1", denominator, stat_var=stat_var),
+        ],
     )
 
     components = {}
@@ -270,26 +254,24 @@ def test_a_composed_stat_var_beside_a_graph_one_leads_its_series_label(deploymen
     The composed StatVar's lines lead with its worded label, and no label in a chart or a table
     holds its ref."""
     composed = "dcid:ops_ae6d604db16b8e2378c4a2deb8acf943"
-    deployment.publish_with_steps(
-        {
-            **_PUBLISH_BODY,
-            "rows": [
-                {
-                    "stat_var": stat_var,
-                    "recipient": "country/ETH",
-                    "time_period": period,
-                    "value": value,
-                }
-                for stat_var in ("dcid:Amount_ODA", composed)
-                for period, value in (("2023", 3.1), ("2024", 3.34))
-            ],
-            "steps": [
-                _retrieve("s1", "Aid", "1"),
-                _retrieve("s2", "Total population", "2"),
-                _two_sided("s3", "quotient", "s1", "s2", stat_var=composed),
-                {"id": "s4", "op": "join", "inputs": {"left": "s1", "right": "s3"}},
-            ],
-        }
+    deployment.store_frame(
+        role_keys=["recipient"],
+        rows=[
+            {
+                "stat_var": stat_var,
+                "recipient": "country/ETH",
+                "time_period": period,
+                "value": value,
+            }
+            for stat_var in ("dcid:Amount_ODA", composed)
+            for period, value in (("2023", 3.1), ("2024", 3.34))
+        ],
+        steps=[
+            _retrieve("s1", "Aid", "1"),
+            _retrieve("s2", "Total population", "2"),
+            _two_sided("s3", "quotient", "s1", "s2", stat_var=composed),
+            {"id": "s4", "op": "join", "inputs": {"left": "s1", "right": "s3"}},
+        ],
     )
 
     components = {}
@@ -314,32 +296,3 @@ def test_a_composed_stat_var_beside_a_graph_one_leads_its_series_label(deploymen
         "Aid per total population",
     }
     assert not [text for text in shown if "dcid:ops_" in text]
-
-
-@pytest.mark.parametrize(
-    ("structured", "key_text"),
-    [
-        (_FRAME_UNIT, '{"denominator":{"stat_var":"dcid:Count_Person"},"numerator":"USDollar"}'),
-        ({"currency": "USD", "prices": "current"}, "USD/current"),
-    ],
-    ids=["composed", "converted"],
-)
-def test_a_frame_whose_unit_ref_spells_a_structured_unit_s_key_is_not_stored(
-    deployment: _Deployment, structured: dict[str, object], key_text: str
-):
-    """Grouping would put the structured rows under the string rows' unit, so no reader opens
-    such a frame and the store refuses it."""
-    rows = [
-        {**row, "unit": unit, "value": value}
-        for unit, value in ((structured, 1.0), (key_text, 99.0))
-        for row in _PUBLISH_BODY["rows"]
-    ]
-    published = deployment.client.post(PUBLISH_PATH, json={**_PUBLISH_BODY, "rows": rows})
-    assert published.status_code == 400, published.text
-    assert published.json()["code"] == "request_invalid"
-    assert published.json()["pointer"] == "/rows"
-
-    with pytest.raises(FrameUnavailable) as unavailable:
-        deployment.frame_store.load(frame_ref=FrameRef(**_FRAME_REF))
-    assert unavailable.value.reason == "ops_unsupported"
-    assert not deployment.artifact_store._client.buckets

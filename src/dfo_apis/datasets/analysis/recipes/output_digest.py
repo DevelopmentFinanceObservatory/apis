@@ -130,17 +130,6 @@ def _document(role_columns: Sequence[str], rows: bytes) -> bytes:
     )
 
 
-def digest_document(*, role_columns: Sequence[str], rows: Sequence[Sequence[object]]) -> bytes:
-    """The JCS bytes of the digest document over `rows`, each with a frame row's `stat_var`,
-    its cells in `role_columns`, then `time_period`, `value` and the unit cell in its JSON
-    form."""
-    texts = sorted(
-        rfc8785.dumps([*row[:-1], _without_recipe(row[-1])])  # ty: ignore[invalid-argument-type]  # rfc8785 checks values
-        for row in rows
-    )
-    return _document(role_columns, b",".join(texts))
-
-
 def _float_text(cell: float | None) -> bytes:
     """The JCS form of a float cell. Where `repr` writes no exponent, JCS writes the same
     digits with a trailing `.0` dropped; `rfc8785` writes the rest, zero, NaN and the
@@ -172,7 +161,7 @@ def output_digest(frame: Frame, names: Mapping[str, str]) -> str:
     # A row's JCS form is `[`, its cells' JCS forms joined by `,`, and `]`. Each distinct cell
     # is spelt once, `[` rides on the `stat_var` cell and `],` on the unit cell. No row's JCS
     # form is a proper prefix of another's, so the trailing `,` leaves the byte order of the
-    # rows as `digest_document` sorts them, and the sorted texts concatenate to the
+    # rows as the digest's document sorts them, and the sorted texts concatenate to the
     # document's `rows` with one `,` left over.
     unit_column = table.column(UNIT_COLUMN)
     codes = unit_codes(unit_column)
@@ -212,7 +201,6 @@ def output_digest(frame: Frame, names: Mapping[str, str]) -> str:
 __all__ = [
     "DIGEST_PREFIX",
     "DIGEST_VERSION",
-    "digest_document",
     "minted_variable_names",
     "output_digest",
     "stat_vars",

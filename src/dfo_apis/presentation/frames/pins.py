@@ -112,9 +112,8 @@ def pin(
     The frame `frame_ref` names is what the card draws, so it must pin or the call refuses.
     Its roots pin so the data it was computed from stays fetchable, and the frame is stored
     without them. The recipes are read first, so a refusal over them pins nothing. A
-    derived frame, or a derived root, whose recipe is not written yet refuses
-    `recipe_pending`, since the recipe a publish writes after its frame, or a later recipe
-    write, makes a retry pin the roots. A derived frame with no recipe that a reference
+    derived frame, or a derived root, whose recipe is not stored refuses
+    `recipe_pending`. A derived frame with no recipe that a reference
     already names pins with no roots (`recipe_roots`). A store with no recipe reader, and
     a recipe root that names no dataset version, refuse `recipe_unreadable`, a server
     fault no retry clears (`dfo_apis.presentation.wire.refusals`). Then the frame pins,
@@ -182,7 +181,7 @@ def recipe_roots(deps, frame_ref: FrameRef) -> list[FrameRef]:
     roots, and one written later makes the next pin name them.
 
     Raises:
-        FrameUnavailable: `recipe_pending` for a derived frame with no recipe yet, and
+        FrameUnavailable: `recipe_pending` for a derived frame with no recipe, and
             `recipe_unreadable` for a store with no recipe reader or a root naming no
             dataset version.
     """

@@ -1,9 +1,8 @@
-"""Tests for the description record builders, over versions the Datasets fixtures mint and
-publish.
+"""Tests for the description record builders, over versions the Datasets fixtures mint, and for
+the description of a computed version's record.
 
-A mint record is built from a version's stored facts, its series figures and the code index;
-a collapse's from its base version's record; a publish's from its lineage, its posted steps and
-its frame. Each record round-trips through `describe_version` into a description the kit's
+A mint record is built from a version's stored facts, its series figures and the code index,
+and a collapse's from its base version's record. Each record round-trips through `describe_version` into a description the kit's
 schema accepts.
 """
 
@@ -35,7 +34,6 @@ from dfo_apis.datasets.versions.manifests.description_facts import (
     ROLE_VALUES_MAX,
     WARNING_DESTINATIONS,
     bounded_text,
-    series_facts,
     series_figures,
     series_slices,
     unit_from_cell,
@@ -43,7 +41,6 @@ from dfo_apis.datasets.versions.manifests.description_facts import (
 from dfo_apis.datasets.versions.manifests.description_record import (
     collapsed_record,
     mint_record,
-    publish_record,
 )
 from dfo_apis.datasets.versions.manifests.description_steps import (
     method_status_build,
@@ -61,7 +58,6 @@ from dfo_data_tools.description.records.facts import (
     DescriptionRecord,
     DimensionFacts,
     DimensionValue,
-    InputVersion,
     LabelEvidence,
     PipelineStep,
     RoleCount,
@@ -108,15 +104,14 @@ from tests.apis.datasets._description_doubles import (
     NUMERATOR,
     OCV,
     OPS_ID,
-    publish_body,
     quotient_steps,
 )
+from tests.apis.datasets._v1_runs import computed_description
 from tests.apis.datasets._version_facts import facts_from_body
 from tests.data_tools.description._kit import validate_description
 from tests.data_tools.description.text.test_accept_compose import PROVIDERS as _WORKED_PROVIDERS
 from tests.data_tools.description.text.test_accept_compose import WORKED_DIMENSIONS
 
-_COMPUTED_AT = datetime.datetime(2026, 10, 11, 9, 0, tzinfo=datetime.UTC)
 _FIXTURE_STAMP = CodeIndexStamp(
     content_hash="sha256:fixture",
     exported_at="2026-09-15T00:00:00Z",
@@ -1217,33 +1212,27 @@ def test_a_collapse_of_a_base_whose_steps_are_unknown_holds_its_sum_after_them()
     assert "processed by" in _family_manifests()[1]["citation"]["text"]
 
 
-# Publish
+# A computed version
 
 
-def _publish(steps: list[dict[str, object]] | None) -> DescriptionRecord:
-    body = publish_body(steps=steps)
-    version = VersionRecord(
-        subject_id=OPS_ID,
-        subject_kind="ops",
-        content_version=OCV,
-        schema_version=1,
-        facts=FrameLineage(
-            input_content_versions=body["input_content_versions"],
-            composed_stat_vars=[
+def _computed(steps: list[dict[str, object]] | None) -> DescriptionRecord:
+    """The record of a one-row frame computed from `NUMERATOR` and `DENOMINATOR`."""
+    return computed_description(
+        build_frame(
+            role_keys=["recipient"],
+            rows=[
                 {
                     "stat_var": "dcid:Exemplar",
-                    "relation": "quotient",
-                    "first": [f"dcid:{NUMERATOR[0]}"],
-                    "second": ["dcid:GNI"],
+                    "time_period": "2020",
+                    "value": 1.0,
+                    "recipient": "country/KEN",
                 }
             ],
         ),
-    )
-    return publish_record(
-        version,
+        spec_id=OPS_ID,
+        content_version=OCV,
+        inputs=[NUMERATOR[1], DENOMINATOR[1]],
         steps=None if steps is None else [Step.model_validate(step) for step in steps],
-        frame=build_frame(role_keys=body["role_keys"], rows=body["rows"]),
-        computed_at=_COMPUTED_AT,
     )
 
 
@@ -1323,39 +1312,6 @@ def test_figures_folded_over_series_slices_equal_one_pass_over_the_frame(
     assert sum(part.num_rows for part in series_slices(frame, rows=3)) == frame.num_rows
 
 
-def test_a_publish_records_series_figures_equal_a_whole_frame_fold(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The record's figures are folded over slices with no Parquet file, and equal a fold
-    of the whole frame's statistics table through `SeriesStatisticsSink`, continuations
-    included; its rows and periods come from the whole frame."""
-    monkeypatch.setattr(description_facts, "FIGURES_SLICE_ROWS", 3)
-    frame = build_frame(role_keys=("financingProvider", "financingRecipient"), rows=_mixed_rows())
-    version = VersionRecord(
-        subject_id=OPS_ID,
-        subject_kind="ops",
-        content_version=OCV,
-        schema_version=1,
-        facts=FrameLineage(input_content_versions=[OCV], continuations=_CONTINUING),
-    )
-    whole = SeriesStatisticsSink(continuing=continued_series_of_entries(_CONTINUING))
-    whole.write(compute_series_statistics_table(frame))
-    slice_rows: list[int] = []
-    per_slice = description_facts.compute_series_statistics_table
-
-    def recording(part: Frame) -> object:
-        slice_rows.append(part.num_rows)
-        return per_slice(part)
-
-    monkeypatch.setattr(description_facts, "compute_series_statistics_table", recording)
-
-    record = publish_record(version, steps=None, frame=frame, computed_at=_COMPUTED_AT)
-
-    assert len(slice_rows) > 1
-    assert sum(slice_rows) == frame.num_rows
-    assert record.series == series_facts(whole.finish().figures, rows=43, periods=6)
-
-
 @pytest.mark.parametrize(
     ("order", "sizes", "warned"),
     [
@@ -1393,60 +1349,6 @@ def test_series_slices_follow_group_runs_and_fold_as_a_whole_frame(
     assert actual == sizes
     assert warnings == ([{"event": FIGURES_UNORDERED_EVENT, "rows": 9}] if warned else [])
     assert figures == whole.finish().figures
-
-
-def test_a_publish_record_names_each_retrieved_input_by_its_step() -> None:
-    steps = quotient_steps()
-
-    record = _publish(steps)
-
-    assert (record.id, record.content_version, record.basis, record.variables) == (
-        OPS_ID,
-        OCV,
-        "publish",
-        None,
-    )
-    assert record.steps is not None
-    assert [step.model_dump(mode="json") for step in record.steps] == steps
-    assert record.computed is not None
-    assert record.computed.inputs == [
-        InputVersion(
-            id=NUMERATOR[0], content_version=NUMERATOR[1], label="Gross ODA disbursements"
-        ),
-        InputVersion(
-            id=DENOMINATOR[0], content_version=DENOMINATOR[1], label="Gross national income"
-        ),
-    ]
-    assert record.computed.composed is not None
-    assert [(item.variable, item.first, item.second) for item in record.computed.composed] == [
-        ("Exemplar", [NUMERATOR[0]], ["GNI"])
-    ]
-    assert record.caveats == [CaveatFact(kind="coverage_gap", step="s3")]
-    assert (record.series.series, record.series.rows, record.series.periods) == (1, 1, 1)
-    assert record.series.entities_by_role == [RoleCount(role="recipient", entities=1)]
-    assert record.evidence.prepared == _COMPUTED_AT.date()
-    assert record.evidence.builds.method_status == method_status_build()
-
-
-def test_a_publish_without_steps_keeps_each_input_without_an_id() -> None:
-    """Its inputs are the posted lineage with unknown ids, and what its steps would state, the
-    caveats and label evidence, is unknown."""
-    record = _publish(None)
-
-    assert record.computed is not None
-    assert record.computed.inputs == [
-        InputVersion(id=None, content_version=NUMERATOR[1]),
-        InputVersion(id=None, content_version=DENOMINATOR[1]),
-    ]
-    assert (record.steps, record.caveats, record.evidence.labels) == (None, None, None)
-
-
-def test_a_publish_whose_steps_retrieve_nothing_has_no_inputs() -> None:
-    """The inputs are the versions the `retrieve` steps name, never the posted lineage."""
-    record = _publish([])
-
-    assert record.computed is not None
-    assert (record.computed.inputs, record.steps, record.caveats) == ([], [], [])
 
 
 # Warning destinations
@@ -1770,7 +1672,7 @@ def test_a_ref_a_step_names_outside_its_inputs_is_a_named_ref(
     steps = quotient_steps()
     steps[2][member] = value
 
-    record = _publish(steps)
+    record = _computed(steps)
 
     assert ref in named_refs(record)
 
@@ -1935,8 +1837,8 @@ def test_a_collapsed_record_is_described_with_its_sum() -> None:
     assert [step["op"] for step in served["steps"]] == ["sum_variables"]
 
 
-def test_a_publish_record_with_steps_is_described_with_its_inputs_ids() -> None:
-    served = _described(_publish(quotient_steps()))
+def test_a_computed_record_with_steps_is_described_with_its_inputs_ids() -> None:
+    served = _described(_computed(quotient_steps()))
 
     assert [entry["id"] for entry in served["freshness"]["inputs"]] == [
         NUMERATOR[0],
@@ -1945,8 +1847,8 @@ def test_a_publish_record_with_steps_is_described_with_its_inputs_ids() -> None:
     assert not [gap for gap in served["gaps"] if gap.endswith(".id") or gap.endswith(".ref")]
 
 
-def test_a_publish_record_without_steps_is_described_with_null_input_ids_and_gaps() -> None:
-    served = _described(_publish(None))
+def test_a_computed_record_without_steps_is_described_with_null_input_ids_and_gaps() -> None:
+    served = _described(_computed(None))
 
     assert [(entry["id"], entry["content_version"]) for entry in served["freshness"]["inputs"]] == [
         (None, NUMERATOR[1]),

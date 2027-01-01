@@ -240,16 +240,8 @@ CREATE TABLE datasets.frame_run_warning (
     FOREIGN KEY (subject_id, content_version) REFERENCES frame_recipe (subject_id, content_version),
     CONSTRAINT frame_run_warning_count CHECK (json_array_length(warnings) BETWEEN 1 AND 16),
     -- Measures the UTF-8 bytes of the JSON text the store sends, the measure Postgres takes of
-    -- `warnings::text` and `recipe_store.run_warnings_breach` takes.
+    -- `warnings::text`.
     CONSTRAINT frame_run_warning_bytes CHECK (length(CAST(warnings AS BLOB)) <= 16384)
-);
-CREATE TABLE datasets.analysis_answer (
-    request_key TEXT PRIMARY KEY,
-    subject_id TEXT NOT NULL,
-    content_version TEXT NOT NULL,
-    body TEXT NOT NULL,
-    facts_basis TEXT,
-    recorded_at TEXT NOT NULL
 );
 CREATE TABLE datasets.export (
     export_id TEXT PRIMARY KEY,

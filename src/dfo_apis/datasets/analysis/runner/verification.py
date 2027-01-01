@@ -7,13 +7,15 @@ from typing import Any, Literal
 
 import rfc8785
 from dfo_frame_grammar import Frame
+from dfo_frame_grammar.content_version import mint_content_version
 
 from dfo_analysis_engine.identity.execution_identity import current_execution_identity
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.ledger import CapacityOverCeiling
-from dfo_apis.datasets.admission.pricing import Price
+from dfo_apis.datasets.admission.pricing import MAX_OUTPUT_ROWS, Price
+from dfo_apis.datasets.analysis.recipes.output_digest import output_digest
 from dfo_apis.datasets.analysis.runner.computing import (
     DEFAULT_BOUNDS,
     ComputedFacts,
@@ -25,6 +27,7 @@ from dfo_apis.datasets.analysis.runner.computing import (
     planned_request,
     resolve,
     root_reads,
+    stored_minted_names,
     tree_steps,
 )
 from dfo_apis.datasets.analysis.runner.covering import with_left_out
@@ -32,13 +35,6 @@ from dfo_apis.datasets.analysis.runner.planning import (
     PlannedRoot,
     evaluation_recipe_hashes,
     roots_under,
-)
-from dfo_apis.datasets.analysis.runner.recording import (
-    Compared,
-    StoredRead,
-    compared_from_stored_records,
-    decided,
-    held_file,
 )
 from dfo_apis.datasets.analysis.runner.requests import (
     ROOT_UNAVAILABLE,
@@ -55,7 +51,20 @@ from dfo_apis.datasets.analysis.runner.requests import (
     StatVarsNeeded,
     pin_fix,
 )
-from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked
+from dfo_apis.datasets.render.renditions import (
+    frame_file_location,
+    is_canonical_frame_rendering,
+    linked_stored_frame,
+    stored_frame_sha256,
+)
+from dfo_apis.datasets.runtime.config import Frame1DecodeSettings
+from dfo_apis.stores.dataset_records.snapshot import (
+    SnapshotNotFound,
+    SnapshotRevoked,
+    StoredArtifactLocation,
+    read_servable_version,
+)
+from dfo_data_tools.materialise.output.formats import FRAME1_MEDIA_TYPE
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 
 __all__ = [
@@ -63,6 +72,7 @@ __all__ = [
     "UnavailableRoot",
     "Verification",
     "VerificationCharge",
+    "held_file",
     "verify_analysis",
 ]
 
@@ -438,6 +448,188 @@ def _read_every_root(
     return frames
 
 
+def comparable_frame_copies(
+    locations: Sequence[StoredArtifactLocation], *, frame1_max_bytes: int
+) -> list[StoredArtifactLocation]:
+    """The links of a pair a read of its stored frame may request
+    (`render.linked_stored_frame`): its canonical frames, and its frame1 documents within
+    `frame1_max_bytes`, which the read passes over unread past it. These are the copies a
+    comparison prices (`pricing.stored_frame_compare`)."""
+    return [
+        location
+        for location in locations
+        if is_canonical_frame_rendering(location.rendering)
+        or (location.media_type == FRAME1_MEDIA_TYPE and location.size_bytes <= frame1_max_bytes)
+    ]
+
+
+@dataclass(frozen=True)
+class HeldFile:
+    """A recorded pair's servable frame file's digest, the frame hash its version records
+    (`StoredVersion.frame_sha256`), and the file's location."""
+
+    artifact_digest: str
+    recorded_frame_sha256: str | None
+    location: StoredArtifactLocation
+
+
+def held_file(stores: AnalysisStores, ref: FrameRef) -> HeldFile | None:
+    """The servable frame file (`render.frame_file_location`) of the recorded pair `ref`, or
+    `None`. Servability is the derived read's (`read_servable_version`).
+
+    Raises:
+        SnapshotRevoked: The pair is taken down.
+    """
+    try:
+        stored = read_servable_version(
+            stores.snapshot_reader,
+            subject_id=ref.spec_id,
+            content_version=ref.content_version,
+            now=stores.now(),
+        )
+    except SnapshotNotFound:
+        return None
+    location = frame_file_location(stored.servable, site=stores.site)
+    if location is None:
+        return None
+    return HeldFile(
+        artifact_digest=location.artifact_digest,
+        recorded_frame_sha256=stored.version.frame_sha256,
+        location=location,
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class StoredRead:
+    """One read of a pair's stored frame to compare it, planned from records with nothing:
+    the pair's links, the frame hash its record has, the minted variables its output digest
+    is taken over (`None` takes none), the `cv_` the caller matches first, the process's
+    frame1 decode bound, and the read's price, on the links before any is read
+    (`pricing.stored_frame_compare`) at the most rows a published frame has, since a computed
+    pair records none."""
+
+    links: Sequence[StoredArtifactLocation]
+    recorded: str | None
+    names: Mapping[str, str] | None
+    same_as: str | None
+    frame1_max_bytes: int
+    price: Price
+
+
+def _stored_read(
+    stores: AnalysisStores,
+    links: Sequence[StoredArtifactLocation],
+    *,
+    recorded: str | None,
+    names: Mapping[str, str] | None,
+    same_as: str | None,
+) -> StoredRead:
+    """The read of the stored frame `links` have, priced before any is read. A frame1 copy past
+    the process's decode bound is passed over unread and priced at nothing.
+
+    Raises:
+        CapacityOverCeiling: `bytes`, the read's price passes the caller's class cap.
+    """
+    frame1_max_bytes = Frame1DecodeSettings.from_env().frame1_decode_max_bytes
+    return StoredRead(
+        links=links,
+        recorded=recorded,
+        names=names,
+        same_as=same_as,
+        frame1_max_bytes=frame1_max_bytes,
+        price=pricing.stored_frame_compare(
+            comparable_frame_copies(links, frame1_max_bytes=frame1_max_bytes),
+            rows=MAX_OUTPUT_ROWS,
+            ledger=stores.ledger,
+        ),
+    )
+
+
+def _read_stored(stores: AnalysisStores, read: StoredRead) -> tuple[str | None, str | None]:
+    """The frame hash of the stored frame `read` plans, its recorded one when it has one
+    (`render.stored_frame_sha256`), and its output digest over `read.names`, from one read of
+    the frame (`render.linked_stored_frame`). The caller has a reservation of at least
+    `read.price`, and nothing here reads a record. The digest is `None` when `read.names` is,
+    when there is no hash, when the hash names `read.same_as`, or when the store has no
+    copy of the frame. The frame is released before this returns.
+
+    Raises:
+        StoredFrameUnreadable: A copy of the stored frame does not decode and no other reads.
+        Frame1PastDecodeBound: `bytes`, its only readable copy is a frame1 document past the
+            decode bound.
+    """
+    links = read.links
+    frame = linked_stored_frame(
+        links,
+        artifact_store=stores.artifact_store,
+        now=stores.now(),
+        frame1_max_bytes=read.frame1_max_bytes,
+    )
+    sha256 = (
+        read.recorded
+        if read.recorded is not None
+        else stored_frame_sha256(lambda: frame, recorded=None, locations=links)
+    )
+    if (
+        frame is None
+        or read.names is None
+        or sha256 is None
+        or mint_content_version(frame_sha256=sha256) == read.same_as
+    ):
+        return sha256, None
+    return sha256, output_digest(frame, read.names)
+
+
+def _content_version_of(sha256: str | None) -> str | None:
+    return None if sha256 is None else mint_content_version(frame_sha256=sha256)
+
+
+type Compared = tuple[str | None, str | None] | StoredRead
+"""A pair's frame `cv_` and output digest decided from records, or the read that decides them
+(`compared_from_stored_records`)."""
+
+
+def compared_from_stored_records(
+    stores: AnalysisStores,
+    ref: FrameRef,
+    *,
+    recorded: str | None,
+    facts: ComputedFacts | None = None,
+    same_as: str | None = None,
+) -> Compared:
+    """The frame-grammar `cv_` of the frame the pair `ref` stores, by its frame hash,
+    `recorded` when its record has one, and, given the `facts` of a
+    computation, its output digest, its minted variables named over the roots that
+    computation read (`stored_minted_names`), when records decide them, else the one read of
+    its stored frame that does (`StoredRead`). Reads records only.
+
+    The `cv_` is `None` when the pair has no hash to name its frame by. The output digest is
+    `None` when the `cv_` is, when it is `same_as`, a `cv_` the caller matches first, or when
+    the minted variables cannot be named or no copy of the frame is stored. The frame is read
+    only when one of the two needs it: the record has no frame hash, or the digest is taken.
+
+    Raises:
+        CapacityOverCeiling: As `_stored_read`.
+    """
+    recorded_cv = _content_version_of(recorded)
+    if recorded_cv is not None and recorded_cv == same_as:
+        return recorded_cv, None
+    names = None if facts is None else stored_minted_names(stores, ref, facts)
+    if recorded_cv is not None and names is None:
+        return recorded_cv, None
+    links = stores.snapshot_reader.read_artifact_locations(ref.spec_id, ref.content_version)
+    return _stored_read(stores, links, recorded=recorded, names=names, same_as=same_as)
+
+
+def decided(stores: AnalysisStores, compared: Compared) -> tuple[str | None, str | None]:
+    """The `cv_` and output digest `compared` gives, reading the stored frame it plans under
+    the reservation the caller has."""
+    if not isinstance(compared, StoredRead):
+        return compared
+    sha256, digest = _read_stored(stores, compared)
+    return _content_version_of(sha256), digest
+
+
 def _recorded_execution_identity(stores: AnalysisStores, ref: FrameRef) -> str | None:
     """The execution identity the recipe stored under the pair `ref` records, `None` when it
     records none."""
@@ -467,11 +659,9 @@ def verify_analysis(
     charge: VerificationCharge = UNPRICED,
     trace_id: str | None = None,
 ) -> Verification:
-    """Compute `request`'s tree again at the versions its roots name, past any stored answer,
-    and compare it with the frame stored under the pair compared with: the tree's pair when
+    """Compute `request`'s tree again at the versions its roots name and compare it with the frame stored under the pair compared with: the tree's pair when
     the tree is a derived root, else the pair the computation names, or failing a frame there
-    the pair a recipe of its replay key is stored under. Writes nothing: no frame, recipe,
-    answer, version record or rendering (`analysis_roots.LiveRootSource` with `render` false).
+    the pair a recipe of its replay key is stored under. Writes nothing.
 
     It runs in phases, and has at most one reservation at a time, each priced from records
     for one phase's peak, and nothing between them (`_computed_again`):
@@ -517,7 +707,7 @@ def verify_analysis(
     (`render.FoldPastCeiling`), each a `ledger.CapacityOverCeiling`, or a `MintBackpressure`. Only a refusal the computation's
     content decides becomes an outcome: the engine's, and the bounds the settings fix alike
     for every instance, never from its memory: `bounds.max_nodes`, `bounds.max_root_rows` and
-    `published.PUBLISH_MAX_ROWS`.
+    `pricing.MAX_OUTPUT_ROWS`.
 
     The outcome is:
 
@@ -547,9 +737,8 @@ def verify_analysis(
         AnalysisTooLarge: The tree has more than `bounds.max_nodes` nodes.
         FrameUnavailable: A derived root has no stored recipe, or names a rendering this
             runner does not read.
-        RecipeFrozen, RecipeNotMigrated: A derived root's recipe is one whose verdict refuses a
-            run storing nothing (`_recipe_roots`): a body that is no recipe the runner reads,
-            or one with a root that states a scope.
+        RecipeFrozen: A derived root's recipe is no recipe the runner reads, or is accepted as
+            frozen with a root that states a scope (`recipe_roots`).
         SnapshotRevoked: The pair compared with is taken down.
         CapacityOverCeiling: `bytes` or `rows`, a refusal for capacity, as above,
             `render.Frame1PastDecodeBound` and `render.FoldPastCeiling` among them.
@@ -568,7 +757,7 @@ def verify_analysis(
     try:
         # Planning resolves filter values, so a label naming several codes refuses here
         # (`breakdown_label_ambiguous`).
-        working, plan = planned_request(request, source=source, bounds=bounds, stores_answer=False)
+        working, plan = planned_request(request, source=source, bounds=bounds)
     except AnalysisRefused as refused:
         refusal = _refusal_of(refused)
     else:

@@ -302,7 +302,7 @@ def test_bar_retains_the_groups_its_selection_names() -> None:
 
 def test_rejects_a_large_frame_from_its_footer(monkeypatch: pytest.MonkeyPatch) -> None:
     stream, version = source((_ETH, "2020", 10), (_ETH, "2021", 15))
-    monkeypatch.setattr(chart, "PUBLISH_MAX_ROWS", 1)
+    monkeypatch.setattr(chart, "MAX_OUTPUT_ROWS", 1)
 
     with pytest.raises(SelectionRejected, match="at most 1 rows") as refused:
         draw_chart(stream, version=version, kind="line", intent={})

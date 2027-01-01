@@ -5,9 +5,7 @@ nothing.
 1. Build (`build_version`), inside one ledger reservation of the build charge
    (`RecordingServeDeps.materialise_ledger`, `pricing.build`): materialise the resolved requests, then
    store the canonical frame and the observation-group statistics. It returns a `BuiltVersion` containing
-   no frame, so the frame is freed before the reservation is given back. With nothing, the
-   serve then writes the inventory rows the two stores owe in their transaction
-   (`VersionRecordWriter.write_inventory`).
+   no frame, so the frame is freed before the reservation is given back.
 2. Describe (`describe_version`), with nothing: read the output profile's labels
    (`labelled_profile`), recording why when the read fails, so the stored work is still
    recorded, read the stored version when the caller's head
@@ -27,11 +25,8 @@ and the statistics under `store_statistics`.
 
 A serve's store work is a fixed set of transactions, each with one `dataset_store` borrow at
 a time: the head read and the block read its caller makes, a read of the stored version only when that head names
-the result's `content_version`, one write transaction for the inventory rows of the canonical
-frame and statistics, one for the version record and their links, and one for the
-materialisation row and head advance. Artifacts are stored through a `deferred` view of the
-artefact store, whose writes add their inventory rows to an `InventoryBatch` and read no
-inventory for new bytes, so the build's reservation waits on no record write. A failed
+the result's `content_version`, one write transaction for the version record and its links, and one for the
+materialisation row and head advance. A failed
 canonical frame write logs `CANONICAL_FRAME_STORE_FAILED_MARKER` and records nothing, so a head
 names a version only once its canonical frame, statistics and materialisation row are durable.
 A describe or record stage that raises leaves the stored frame and statistics inventoried and
@@ -56,11 +51,8 @@ materialising and passes its `content_version`, or `None`, for compare-and-set, 
 `serve_definition` returns the head it wrote (`ServedDefinition`).
 
 `RecordingServeDeps.deadline` bounds every SDMX, graph and metadata read of a serve. `RecordingServeDeps.work_deadline`
-bounds a whole worker run. A serve checks it before it stores the canonical frame, after it writes
-the inventory rows of what it stored, and before the version record, and raises
-`WorkDeadlinePassed` once it has passed. The inventory rows are written whatever the deadline
-says, since their bytes are stored, so a run past its deadline leaves nothing it stored
-uninventoried and starts no other write.
+bounds a whole worker run. A serve checks it before it stores the canonical frame, after it, and
+before the version record, and raises `WorkDeadlinePassed` once it has passed.
 """
 
 from __future__ import annotations
@@ -157,7 +149,6 @@ from dfo_apis.datasets.wire.records.versions import (
 )
 from dfo_apis.datasets.wire.warnings import with_rebuilt_warnings
 from dfo_apis.stores.artifacts.errors import ArtifactStoreError
-from dfo_apis.stores.artifacts.inventory import InventoryBatch, InventoryEntry
 from dfo_apis.stores.artifacts.store import ArtifactStore
 from dfo_apis.stores.database.withheld_rows import RowsChecked, WithheldRows
 from dfo_apis.stores.dataset_records.snapshot import (
@@ -312,7 +303,6 @@ class _BuildFacts:
     component_runs: tuple[_ComponentRun, ...] | None
     frame_record: ArtifactRecord
     statistics_artifact: ArtifactEntryModel
-    inventory: tuple[InventoryEntry, ...]
     reporter_policy_key: str
     read_at: datetime
     rows_checked: RowsChecked
@@ -329,9 +319,8 @@ class BuiltVersion(_BuildFacts):
     plain identity's run recorded as unserved, and `component_runs` what a composite's
     component runs read (`_ComponentRun`). Each is `None` for the other kind of identity. The
     origin reads of the describe stage take them (`origin_findings`, `component_findings`).
-    `frame_record` and `statistics_artifact` are the stored canonical frame and statistics, and
-    `inventory` the inventory rows their writes owe, which the serve writes once the build's
-    reservation ends (`VersionRecordWriter.write_inventory`). `output_profile` is the frame's
+    `frame_record` and `statistics_artifact` are the stored canonical frame and statistics.
+    `output_profile` is the frame's
     measured profile, whose labels the describe stage reads (`LabelledVersion`).
     `reporter_policy_key` is the key of the overlap policy `warnings`' reporter verdict was
     counted under (`reporter_counts.FramedReporters.policy_key`), which the version row stores.
@@ -466,8 +455,7 @@ def build_version(
     reporting organisations of an overlapping-accounts dataset it sets side by side
     (`reporter_counts.FramedReporters`) and adds `reporters_combined` to the version's stored
     warnings when it names two or more. A definition that asks for a unit nothing converts its series
-    to adds `unit_not_as_stated` (`_unit_warnings`). Then the statistics are stored, both through a
-    `deferred` view of the artefact store, whose inventory rows the caller writes once the reservation ends (`BuiltVersion.inventory`). A failed canonical
+    to adds `unit_not_as_stated` (`_unit_warnings`). Then the statistics are stored. A failed canonical
     frame write logs `CANONICAL_FRAME_STORE_FAILED_MARKER` and propagates. `deps.work_deadline`
     is checked before either write. A build that read source rows an operator named is refused
     before both (`refused_rows`). `start` has those rows, read before the build takes its
@@ -503,8 +491,7 @@ def build_version(
     # the rows a build fetched it kept.
     count("build_rows_kept", result.coverage.rows)
     check_work_deadline(deps, "storing the canonical frame and the series statistics")
-    batch = InventoryBatch()
-    artifact_store = deps.artifact_store.deferred(batch)
+    artifact_store = deps.artifact_store
     reporters = FramedReporters(deps.code_index)
     frame_record = store_canonical_frame(
         result,
@@ -542,7 +529,6 @@ def build_version(
         component_runs=runs,
         frame_record=frame_record,
         statistics_artifact=statistics_artifact,
-        inventory=tuple(batch.entries),
         reporter_policy_key=reporters.policy_key,
         read_at=start.read_at,
         rows_checked=checked_rows(start.withheld, [result.output_profile.stat_vars]),
@@ -779,10 +765,7 @@ def serve_definition(
     replaced the request's bound release, raises retryable `MintBackpressure` (503) before
     anything is fetched. The build returns a `BuiltVersion`, which has no frame, so the frame
     is freed before the reservation is given back, and the describe and record stages, which
-    wait on the graph and the store, have nothing. The inventory rows the build's stores owe are
-    written before the describe stage, whatever the work deadline says (`_record_inventory`), so
-    a work deadline that passed during the build, or a describe or record stage that raises,
-    leaves the stored bytes inventoried.
+    wait on the graph and the store, have nothing.
 
     Raises:
         ScopeFellBack: The run's default place scope was the countries fallback
@@ -806,7 +789,7 @@ def serve_definition(
             coverage_index=coverage_index,
             progress=progress,
         )
-    _record_inventory(built, subject_id=stored.spec_id, deps=deps)
+    check_work_deadline(deps, "describing the version")
     if built.dependencies.scope_unsettled and keep_head is not None and keep_head():
         raise ScopeFellBack(stored.spec_id)
     described = describe_version(
@@ -842,19 +825,6 @@ def serve_definition(
         family=built.trace.family_statement,
         content_version=built.content_version,
     )
-
-
-def _record_inventory(built: BuiltVersion, *, subject_id: str, deps: RecordingServeDeps) -> None:
-    """Write the inventory rows `built`'s stores owe in their transaction
-    (`VersionRecordWriter.write_inventory`), for `subject_id`, whatever the work deadline says,
-    since the bytes are already stored, then check the deadline. The version write links
-    them."""
-    if built.inventory:
-        with phase("record"):
-            deps.version_writer.write_inventory(
-                built.inventory, subject_id=subject_id, content_version=built.content_version
-            )
-    check_work_deadline(deps, "describing the version")
 
 
 def _base_record(

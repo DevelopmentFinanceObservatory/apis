@@ -517,8 +517,7 @@ def recorded_incomplete_after(
 ) -> list[Mapping[str, object]] | None:
     """The entries stating how complete a frame's rows are, as its version stored them
     (`incomplete_after` of `dfo_apis.datasets.versions.manifests.manifest.version_document`). A dataset version's are
-    as its mint judged them, a computed version's as its publish derived them
-    (`dfo_apis.datasets.versions.manifests.lineage_incomplete`). `None` when the version stores none, whose
+    as its mint judged them, a computed version's as its publish derived them. `None` when the version stores none, whose
     completeness is unknown."""
     held = manifest.get("incomplete_after")
     return None if held is None else list(cast("Sequence[Mapping[str, object]]", held))

@@ -13,7 +13,6 @@ from dfo_apis.datasets.admission.ledger import ByteLedger
 from dfo_apis.datasets.execution import deps as deps_module
 from dfo_apis.datasets.execution.deps import (
     Deps,
-    DepsCell,
     build_ledger,
 )
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
@@ -74,11 +73,6 @@ def fake_deps(**overrides: object) -> Deps:
     }
     assert not overrides, f"Deps has no field(s) {sorted(overrides)}"
     return Deps(**values)
-
-
-def fake_deps_cell(**overrides: object) -> DepsCell:
-    """A `DepsCell` already holding `fake_deps(**overrides)`."""
-    return DepsCell(fake_deps(**overrides))
 
 
 _DERIVED = frozenset(

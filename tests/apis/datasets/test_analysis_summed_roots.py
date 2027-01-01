@@ -1,7 +1,6 @@
 """A request root of several StatVars read summed when no step over it names `stat_var`: the
-groupby the planner implies from the words its steps name, a summable axis word naming the
-`stat_var_<axis>` column a groupby keeps, the count of StatVars summed in the answer and the
-derived record, and the refusal that names the summed read when no sum is read."""
+words its steps name, which the groupby the planner implies is read from, and how roots that
+read one record merge."""
 
 from __future__ import annotations
 
@@ -30,7 +29,6 @@ from dfo_apis.datasets.analysis.runner.requests import (
     ResolvedRoot,
     RootPin,
     SpecRoot,
-    StoredHead,
 )
 from dfo_apis.datasets.wire.records import versions as versions_module
 from tests.apis.datasets._analysis_doubles import FakeRootSource
@@ -42,9 +40,6 @@ def _aggregate(data: dict, *, group_by: list[str]) -> dict:
         "arguments": {"aggregation": "sum", "group_by": group_by},
         "inputs": {"data": data},
     }
-
-
-# The ids of this tree's frame at engine 0.9.2, minted from a read that states no groupby.
 
 
 @pytest.mark.parametrize(
@@ -110,26 +105,20 @@ def test_each_side_of_a_two_reading_step_gets_its_own_path_words(
     assert all(isinstance(planned, PlannedRoot) for planned in roots)
 
 
-def test_a_merged_root_keeps_the_by_its_refused_sum_is_logged_with() -> None:
+def test_a_merged_root_keeps_the_refusal_of_its_sum() -> None:
     """A root read unsummed and the same root read after the door refused its sum, merged into
-    one, keep the refusal with the `by` its `datasets_analysis_root_sum_refused` line
-    names."""
+    one, keep the refusal."""
     root = DatasetRoot(spec_id=f"spec_{'a' * 32}", content_version=f"cv_{'b' * 32}")
     pair = EngineFrameRef(spec_id=root.spec_id, content_version=root.content_version)
     unsummed = ResolvedRoot(frame=pair, dataset=pair, record={}, rendering={})
     refused = replace(
-        unsummed,
-        sum_refused={"axis": "stat_var", "precondition": "no_summable_axis"},
-        sum_refused_by=("time_period",),
+        unsummed, sum_refused={"axis": "stat_var", "precondition": "no_summable_axis"}
     )
     working = {"verb": "share_of", "inputs": {"data": {"root": 0}, "other": {"root": 1}}}
 
     _, (merged,) = merged_roots(working, [unsummed, refused])
 
-    assert (merged.sum_refused, merged.sum_refused_by) == (
-        refused.sum_refused,
-        refused.sum_refused_by,
-    )
+    assert merged.sum_refused == refused.sum_refused
 
 
 def _one_record_twice() -> tuple[ResolvedRoot, dict[str, Any]]:
@@ -142,8 +131,7 @@ def _one_record_twice() -> tuple[ResolvedRoot, dict[str, Any]]:
 
 @pytest.mark.parametrize("pinned_first", [True, False], ids=["pinned-first", "unpinned-first"])
 def test_a_pinned_and_an_unpinned_root_of_one_record_stay_two(pinned_first: bool) -> None:
-    """The pin refuses a replaced file and keys the answer (`request_key`), so a root pinning a
-    file is never folded into one of the same record that pins none, whichever comes first."""
+    """The pin refuses a replaced file, so a root pinning a file is never folded into one of the same record that pins none, whichever comes first."""
     unpinned, working = _one_record_twice()
     pin = RootPin(
         spec_id=unpinned.dataset.spec_id,
@@ -158,21 +146,6 @@ def test_a_pinned_and_an_unpinned_root_of_one_record_stay_two(pinned_first: bool
     assert [root.pinned for root in merged] == [root.pinned for root in roots]
     alike = replace(unpinned, pinned=pin, record={**unpinned.record, "read_options": {}})
     assert len(merged_roots(working, [pinned, alike])[1]) == 1
-
-
-def test_a_merged_root_keeps_the_stored_head_either_resolved_to() -> None:
-    """A Spec root under `latest: "stored"` beside the version it resolved to is one root that
-    still names the head (`ResolvedRoot.head`)."""
-    named, working = _one_record_twice()
-    head = StoredHead(
-        spec_id=named.dataset.spec_id,
-        content_version=named.dataset.content_version,
-        freshness="current",
-    )
-
-    _, (merged,) = merged_roots(working, [named, replace(named, head=head)])
-
-    assert merged.head == head
 
 
 def test_two_request_roots_needing_one_rendering_are_bounded_and_made_once() -> None:
@@ -259,9 +232,6 @@ def test_a_filter_on_an_observation_column_under_a_sum_reads_the_root_as_stated(
     )
 
     assert (planned.path_words is not None) is summed
-
-
-# The two members' 2020 values swapped: another dataset version whose sum is the same.
 
 
 def test_every_render_format_before_the_serving_one_is_entered_as_earlier() -> None:

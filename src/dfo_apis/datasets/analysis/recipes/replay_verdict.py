@@ -21,12 +21,8 @@ A root's scope (`recipe_store.states_scope`) is read only once `normalise-recipe
 fixed point of the root's `dataset.spec_id` and clears it, writing the row at `RECIPE_FORM`. So
 a body with a scoped root is never `Replayable`, and `recorded_roots` reads none either.
 
-The function is total: any JSON value answers a verdict and raises nothing. The analysis runner
-expands a derived root in a run that stores its answer from a `Replayable` verdict's roots, and
-from a `Settleable` one's only with `AnalysisBounds.refuse_unmigrated_recipes` off, as
-`recorded_roots` reads it (`analysis._recipe_roots`); `normalise-recipes` counts the rows it
-leaves by verdict.
-`recorded_roots` gives the roots a run storing nothing reads a recipe through: those of any
+The function is total: any JSON value answers a verdict and raises nothing. `normalise-recipes` counts the rows it leaves by verdict.
+`recorded_roots` gives the roots the analysis runner expands a derived root into: those of any
 recipe whose roots rules 1 and 2 read and none of which states a scope.
 """
 

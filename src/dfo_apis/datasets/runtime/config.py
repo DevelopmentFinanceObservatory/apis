@@ -415,8 +415,7 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     # computed from records before it reads a frame byte (`dfo_apis.datasets.admission.pricing`): a serve the
     # build charge from its first SDMX request to its last artefact write, a render from a
     # stored frame a charge priced from the frame's recorded rows, an analysis run its roots'
-    # reads and an engine share per root row by its verbs, a publish a base and a charge per
-    # decoded body byte, and a graph release swap the whole budget. The service has 4,096 MiB, and the idle
+    # reads and an engine share per root row by its verbs, and a graph release swap the whole budget. The service has 4,096 MiB, and the idle
     # process with the origin catalogue loaded uses about 1,600 MiB of it. An inline build at
     # the 250,000-row ceiling peaks at up to 430 MiB, and at about 460 MiB when it keeps 250,000
     # of 1,250,000 fetched rows (`tests/apis/datasets/test_build_peak_rss.py`), so the build
@@ -469,20 +468,12 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     # same either way.
     analysis_sum_selected_codes: bool = False
 
-    # Whether a run that stores its answer refuses a derived root whose stored recipe is not at
-    # the canonical form, schema version 2, and has no root stating a scope, with retryable
-    # `recipe_not_migrated` (`analysis.AnalysisBounds.refuse_unmigrated_recipes`). Off, such a
-    # run reads that recipe over its recorded roots, as a computation storing nothing does, and
-    # refuses a frozen one, or a scoped root, either way. It turns on only once `maintenance reference-gate` passes after every writer
-    # of a version 1 recipe has stopped (deploy/README.md), and goes off again before a rollback
-    # that brings such a writer back.
+    # Read by nothing in this image. The deployed environment sets it for an image that stores
+    # analysis answers.
     analysis_refuse_unmigrated_recipes: bool = False
 
-    # Refuse a recipe write stating schema version 1 that the write-time rewrite cannot bring
-    # to version 2 (`recipe_store.LiveRecipeStore.write_fence`): the write raises
-    # request_invalid (400) naming its skip reasons and writes nothing. Off, such a
-    # recipe is stored as sent at version 1 and logged. A version 1 recipe the rewrite brings
-    # to version 2 is stored either way.
+    # Read by nothing in this image. The deployed environment sets it for an image that writes
+    # recipes.
     recipe_write_fence: bool = False
 
     # Subjects a described arm's member walk reads when its first reverse page truncates

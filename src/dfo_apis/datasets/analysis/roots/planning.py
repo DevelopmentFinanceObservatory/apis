@@ -433,7 +433,7 @@ class RootPlanner:
         a party-totals cut minted it from, which a sum of it reads (`cut_base`). The rows the
         version records when no such version is recorded. A bound taken from it before the
         column is read refuses no tree the run computes, and the root, once read, is bounded
-        again with what it reads (`analysis._computed_again`)."""
+        again with what it reads (`verification._computed_again`)."""
         named, stored = resolution.named, resolution.stored
         spec_id, content_version = named.spec_id, named.content_version
         rows = stored.coverage.rows

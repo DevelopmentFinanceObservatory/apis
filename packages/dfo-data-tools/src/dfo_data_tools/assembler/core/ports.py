@@ -204,8 +204,7 @@ class ResolvedFrame:
     ordinal: bool = False
 
 
-# Why a frame does not load. Publishing an `ops_`/`ocv_` pair can make `ops_unsupported` succeed
-# on retry. `recipe_pending` (a derived frame with no recipe yet), which a recipe write clears, and
+# Why a frame does not load. `recipe_pending` (a derived frame with no recipe) and
 # `recipe_unreadable` (a store with no recipe reader, or a recipe root naming no dataset version),
 # which no retry clears, refuse a pin. `io` is a failure to obtain a frame's bytes, or the memory
 # to decode them.

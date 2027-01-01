@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import Annotated, Any, Literal, NotRequired, cast, get_args
+from typing import Annotated, Any, Literal, NotRequired, get_args
 
 from pydantic import (
     AwareDatetime,
@@ -921,11 +921,6 @@ class FactsKey:
     judged: str
 
 
-DERIVED_JUDGED = ""
-"""The `judged` of a derived frame's row, whose facts come from its roots' facts, which a run
-checks against the request's roots (`analysis._record_stands`), and from no judged record."""
-
-
 def facts_row(*, artifact_digest: str, key: FactsKey, facts: object) -> dict[str, object]:
     """The JSON a `datasets.move_facts` row stores of a file's move facts under `key`: the
     digest of the file they describe, the key and `facts`, null when the file states none."""
@@ -994,7 +989,7 @@ def stored_move_facts(
     member the models declare: the models default a nullable member to None, and a null
     `sum_all`, `sum_over` or call `code` says the call passes, so a truncated row must not
     read as one. An unreadable row logs one line naming `row`, at `level`. Every read of stored
-    facts takes this helper (`linked_move_facts`, `derived_frame_facts`)."""
+    facts takes this helper (`linked_move_facts`)."""
     if stored is None:
         return None
     missing = _missing_members(MoveFactsModel, stored)
@@ -1019,46 +1014,6 @@ def linked_move_facts(
     return stored_move_facts(
         row.get("facts"), row=f"subject_id={subject_id} artifact_digest={artifact_digest}"
     )
-
-
-@dataclass(frozen=True)
-class RecordRead:
-    """A derived frame's move facts record read under one stamp (`derived_frame_facts`):
-    `facts`, the JSON of facts `MoveFactsModel` reads whole, `None` for a run whose result
-    stated none or a record this build cannot read, which `readable` false marks."""
-
-    facts: Mapping[str, object] | None
-    readable: bool = True
-
-
-def derived_frame_facts(
-    stored: Mapping[str, object] | None,
-    *,
-    subject_id: str,
-    artifact_digest: str,
-    written: bool = False,
-) -> RecordRead | None:
-    """The record a derived frame's file has under the serving stamp
-    (`VersionRecordWriter.read_derived_facts`), which the run that computed the frame wrote
-    (`analysis.derived_facts_stamp`): a read of the facts, a read of none, or `None` for no
-    record. A record whose facts this build cannot read (`stored_move_facts`) reads as one of
-    none, marked unreadable: it states no facts. An unreadable record is logged as a warning
-    when `written`, the read back of the run that wrote it (`analysis._recorded_facts`), and
-    at debug on every other read. Every door stating a derived frame's facts reads them
-    here."""
-    if stored is None or "facts" not in stored:
-        return None
-    facts = stored.get("facts")
-    if facts is None:
-        return RecordRead(facts=None)
-    read = stored_move_facts(
-        facts,
-        row=f"subject_id={subject_id} artifact_digest={artifact_digest}",
-        level=logging.WARNING if written else logging.DEBUG,
-    )
-    if read is None:
-        return RecordRead(facts=None, readable=False)
-    return RecordRead(facts=cast("Mapping[str, object]", facts))
 
 
 class ColumnOptionModel(BaseModel):

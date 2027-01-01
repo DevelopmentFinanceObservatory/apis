@@ -295,7 +295,6 @@ _NO_V2_CODE = {
     # Of a stored version, its files and its roots, which a job or another route reads.
     "ArtifactExpired",
     "ArtifactNotFound",
-    "HeadFrameUnreadable",
     "PinnedFileReplaced",
     "RenderingNotRecorded",
     "RootExpired",
@@ -305,14 +304,9 @@ _NO_V2_CODE = {
     "SeveralMembers",
     "SnapshotInputsUnknown",
     "SnapshotNotFound",
-    # Of an analysis run that records its frame and recipe.
-    "PublishBytesDiverge",
-    "PublishLineageDiverge",
-    "RecipeDiverges",
-    "RecipeFrameNotStored",
+    # Of the stored recipe of an analysis, which the runner reads.
     "RecipeFrozen",
     "RecipeNotMigrated",
-    "ReplayKeyHeld",
 }
 
 

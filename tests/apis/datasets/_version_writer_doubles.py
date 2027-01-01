@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dfo_apis.datasets.wire.records.versions import (
-    ArtifactRecord,
     BuildStart,
     NullVersionRecordWriter,
     VersionRecord,
@@ -22,19 +21,6 @@ class RecordingVersionRecordWriter:
     def record_version(self, record: VersionRecord, *, trace_id: str | None = None) -> None:
         self.records.append(record)
         self.trace_ids.append(trace_id)
-
-    def record_artifact(
-        self,
-        *,
-        subject_id: str,
-        content_version: str,
-        artifact: ArtifactRecord,
-        trace_id: str | None = None,
-    ) -> str:
-        return artifact.artifact_digest
-
-    def write_inventory(self, entries, *, subject_id: str, content_version: str) -> None:
-        pass
 
     def refuse_blocked(self, subject_id: str) -> BuildStart:
         return NullVersionRecordWriter().refuse_blocked(subject_id)
