@@ -1710,6 +1710,41 @@ def test_a_rank_of_both_parties_leaves_out_the_totals_and_residuals_of_each(
     }
 
 
+def test_a_rank_summed_over_donors_leaves_out_the_residual_recipient() -> None:
+    """The total donor is the first row, so every later row moves up when it is left out."""
+    rows = [
+        {
+            "stat_var": "dcid:X",
+            "financingProvider": provider,
+            "financingProvider_party_kind": provider_kind,
+            "financingRecipient": recipient,
+            "financingRecipient_party_kind": recipient_kind,
+            "time_period": "2024",
+            "value": value,
+        }
+        for provider, provider_kind, recipient, recipient_kind, value in (
+            ("dcid:A", "total", "dcid:C", "party", 10.0),
+            ("dcid:B", "party", "dcid:C", "party", 10.0),
+            ("dcid:B", "party", "dcid:D", "party", 20.0),
+            ("dcid:B", "party", "dcid:E", "residual", 99.0),
+            ("dcid:B", "party", "dcid:F", "total", 129.0),
+        )
+    ]
+    result = run_rank(
+        _frame(rows, role_keys=[*_PARTY_ROLES, "financingRecipient_party_kind"]),
+        rank_by=("financingRecipient",),
+        aggregation="sum",
+        window_start=None,
+        window_end=None,
+        ascending=False,
+    )
+
+    assert [
+        (dict(ranked.entity_key)["financingRecipient"], ranked.value)
+        for ranked in result.entity_ranks
+    ] == [("dcid:D", 20.0), ("dcid:C", 10.0)]
+
+
 # Entities summable -----------------------------------------------------------------
 
 
