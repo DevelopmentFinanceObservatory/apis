@@ -498,9 +498,11 @@ def dispatch_job_if_due(
     task_client: TaskClient,
     timeout: float = ENQUEUE_TIMEOUT_SECONDS,
     on_timeout: Callable[[TaskQueue], object] | None = None,
+    delay_seconds: int = 0,
 ) -> Job:
     """`dispatch_if_due` for a v2 job: creates the task of a queued job with no recorded
-    dispatch, named by its submission, on its queue (`job_queue`), and records it. Any other
+    dispatch, named by its submission, on its queue (`job_queue`), to run `delay_seconds`
+    ahead, and records it. Any other
     job is returned unchanged, and a failed create or record is logged and left to the next
     caller. A create that runs past `timeout` (`TaskCallTimedOut`) also calls `on_timeout`
     with the job's queue."""
@@ -512,6 +514,7 @@ def dispatch_job_if_due(
             submission_count=job.submission_count,
             timeout=timeout,
             queue=job_queue(job),
+            delay_seconds=delay_seconds,
         )
     except Exception as exc:
         logger.warning(

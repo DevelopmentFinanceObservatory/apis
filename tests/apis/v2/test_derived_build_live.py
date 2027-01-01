@@ -5666,8 +5666,8 @@ def test_a_derived_job_whose_input_build_meets_a_release_swap_waits_for_that_bui
 def test_the_input_jobs_finish_dispatches_the_derived_job_waiting_on_it(rig):
     services = dataclasses.replace(
         rig.runtime.build_services,
-        dispatch=lambda job: dispatch_job_if_due(
-            job, job_store=rig.runtime.job_store, task_client=rig.tasks
+        dispatch=functools.partial(
+            dispatch_job_if_due, job_store=rig.runtime.job_store, task_client=rig.tasks
         ),
     )
     rig.runtime = dataclasses.replace(rig.runtime, build_services=services)

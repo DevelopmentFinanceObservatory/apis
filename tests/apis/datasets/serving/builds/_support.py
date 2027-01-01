@@ -391,6 +391,19 @@ def publish_registered(store: DatasetStore, *, built: BuiltVersion, **kwargs) ->
     return publish_version(store, built=built, **kwargs)
 
 
+class DispatchedJobs(list[Job]):
+    """A `BuildServices.dispatch` that lists the jobs it is given and, in `delays`, how far ahead
+    each is to run."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.delays: list[int] = []
+
+    def __call__(self, job: Job, /, *, delay_seconds: int = 0) -> None:
+        self.append(job)
+        self.delays.append(delay_seconds)
+
+
 _ESTIMATE = Estimate(rows=2, requests=1)
 
 

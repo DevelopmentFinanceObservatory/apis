@@ -25,6 +25,7 @@ from contextlib import AbstractContextManager, ExitStack, asynccontextmanager, c
 from contextvars import copy_context
 from dataclasses import dataclass, field
 from datetime import timedelta
+from functools import partial
 from typing import TYPE_CHECKING, BinaryIO, Protocol
 
 from pydantic import field_validator
@@ -431,8 +432,8 @@ async def open_live_runtime(cell: RuntimeCell, *, datasets: object) -> AsyncGene
                     copies=artifact_store.named_copies(
                         source=StorageTier.working, target=StorageTier.pinned
                     ),
-                    dispatch=lambda job: dispatch_job_if_due(
-                        job, job_store=job_store, task_client=task_client
+                    dispatch=partial(
+                        dispatch_job_if_due, job_store=job_store, task_client=task_client
                     ),
                 ),
                 files=_GcsVersionFiles(artifact_store=artifact_store),

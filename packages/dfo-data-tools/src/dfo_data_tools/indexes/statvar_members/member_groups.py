@@ -926,8 +926,8 @@ class Confirmation:
     vocabulary. Covers `measurementDenominator` for a `denominator_unresolved`
     ask (a concrete-dcid ask's own denominator absence is filter-covered, so
     `_matches_five_tuple` never sets this flag for it), a bound constraint's
-    own value arc, and a bound constraint's name missing from
-    `constraintProperties`. Never `typeOf` missing `StatisticalVariable`:
+    own value arc, and a constraint's name missing from
+    `constraintProperties` where the slot is bound or its value came back. Never `typeOf` missing `StatisticalVariable`:
     `_confirm_member` only enforces that with `trust_type_of=True`, which
     would raise rather than set this flag, and a `typeOf` arc absent from
     the read is not a verdict at all. This is exactly the distinction

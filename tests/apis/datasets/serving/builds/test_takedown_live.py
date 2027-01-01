@@ -756,7 +756,9 @@ def _copies(buckets: Mapping[Tier, DirectoryObjects]) -> DirectoryCopies:
     return DirectoryCopies(buckets[Tier.working], buckets[Tier.pinned].root)
 
 
-def test_a_keep_finished_before_the_takedown_has_its_copies_deleted(store, jobs, buckets):
+def test_a_takedown_deletes_the_copies_of_a_kept_version_and_those_a_repair_replaced(
+    store, jobs, buckets
+):
     dataset = register_definition(build_deps(store))
     _publish(store, jobs, buckets, dataset, _BASE)
     # The version's own file is in the working bucket alone until the keep copies it.
@@ -764,12 +766,32 @@ def test_a_keep_finished_before_the_takedown_has_its_copies_deleted(store, jobs,
     keeping.keep(
         store, _copies(buckets), version_id=_BASE, holder=keeping.Holder("component", "cmp_a")
     )
-    assert buckets[Tier.pinned].names() == [f"{_BASE}/job.1/data.csv"]
+    old, new = f"{_BASE}/job.1/data.csv", f"{_BASE}/job.2/data.csv"
+    assert buckets[Tier.pinned].names() == [old]
+    working = buckets[Tier.working]
+    with working.create(new, grant=grant_for(working, new), content_type="text/csv") as sink:
+        sink.write(b"z")
+    repaired = publish_registered(
+        store,
+        job=_claimed(jobs, dataset),
+        built=_built(
+            dataset,
+            version_id=_BASE,
+            read_at=datetime.now(UTC),
+            files={"csv": RecordedFile(object_name=new, bytes=1, sha256="1")},
+        ),
+        serving=None,
+        copies=_copies(buckets),
+        lost={"csv": RecordedFile(object_name=old, bytes=1, sha256="0")},
+    )
+    assert isinstance(repaired, Published) and repaired.repaired
+    assert buckets[Tier.pinned].live_names() == [old, new]
 
     outcome = _take_down(store, buckets)
 
     assert outcome.failed == []
     assert _live(buckets) == _EMPTY
+    assert buckets[Tier.pinned].names() == [old, new]
 
 
 @pytest.fixture
