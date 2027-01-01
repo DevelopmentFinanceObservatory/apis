@@ -578,14 +578,38 @@ def test_a_root_read_at_a_level_no_step_names_is_summed_at_that_level(definition
     assert summed["allow_sparse"], "version 1 holds the call over it to no coverage"
 
 
+_ADD = {"as": "step0", "op": "aggregate", "input": "in0", "by": ["recipient"]}
+
+
+@pytest.mark.parametrize("stated", [True, False], ids=["its-total-stated", "its-total-unstated"])
+def test_a_sum_of_a_dataset_kept_by_sector_proves_where_version_1_read_its_total(stated):
+    canonical = _canonical(
+        _definition(
+            {
+                "as": "kenya",
+                "op": "filter",
+                "input": "in0",
+                "where": {"column": "recipient", "in": ["country/KEN"]},
+            },
+            {**_ADD, "input": "kenya"},
+        )
+    )
+    recipe = _compiled(canonical)
+    [root] = recipe["roots"]
+    assert root["options"]["groupby"]["by"] == ["sector", "time_period"]
+    del root["options"]["groupby"]
+    if stated:
+        _root_options(groupby={"by": ["time_period"], "op": "sum"})(recipe)
+
+    outcome = structural_proof(recipe, ROOT_MAP, rules=RULES)
+
+    assert isinstance(outcome, Proven)
+    assert [step["op"] for step in outcome.definition["steps"]] == ["filter", "aggregate"]
+
+
 @pytest.mark.parametrize(
     ("definition", "change"),
     [
-        (_LATEST_RANK, _set(_params, "rank_by", ["destination"])),
-        (
-            _definition({"as": "step0", "op": "growth", "input": "in0", "period": {"from": 2015}}),
-            _set(_params, "entity_by", ["destination"]),
-        ),
         (_COMPARE, _set(_params, "on", {"destination": "destination"})),
         (
             _definition(
@@ -601,7 +625,14 @@ def test_a_root_read_at_a_level_no_step_names_is_summed_at_that_level(definition
             ),
             _set(_params, "denominator_by", {"stat_var_sector": "sector"}),
         ),
-        (_AGGREGATE, _root_options(groupby={"by": ["time_period"], "op": "sum"})),
+        # An average of sectors is not the average of their sums, and a sum by sector needs the sectors.
+        *(
+            (
+                _definition({**_ADD, **step}),
+                _root_options(groupby={"by": ["time_period"], "op": "sum"}),
+            )
+            for step in ({"operation": "mean"}, {"by": ["recipient", "sector"]})
+        ),
     ],
 )
 def test_a_compiled_tree_altered_by_one_argument_fails_check_1(definition, change):

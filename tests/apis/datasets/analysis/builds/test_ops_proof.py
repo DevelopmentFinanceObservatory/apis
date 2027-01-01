@@ -428,10 +428,18 @@ _DONORS = ({_PROVIDER: _FRA}, {_PROVIDER: _DEU})
 _LATEST = {"anchor": "latest", "offset": 0}
 
 
-def _call(verb: str, *, data: Mapping[str, Any] | None = None, **arguments: Any) -> dict[str, Any]:
-    """A version 1 call of `verb` over `data`, the stored dataset where it is left out."""
-    data = data or {"spec_id": A, "content_version": _LEGACY_CV}
-    return {"verb": verb, "arguments": arguments, "inputs": {"data": data}}
+def _call(
+    verb: str,
+    *,
+    data: Mapping[str, Any] | None = None,
+    other: Mapping[str, Any] | None = None,
+    **arguments: Any,
+) -> dict[str, Any]:
+    """A version 1 call of `verb` over `data`, the stored dataset where it is left out, and `other`."""
+    inputs = {"data": data or {"spec_id": A, "content_version": _LEGACY_CV}}
+    if other is not None:
+        inputs["other"] = other
+    return {"verb": verb, "arguments": arguments, "inputs": inputs}
 
 
 _IN_KENYA = {"kind": "category_match", "column": _RECIPIENT, "values": [_KEN]}
@@ -439,6 +447,21 @@ _IN_KENYA = {"kind": "category_match", "column": _RECIPIENT, "values": [_KEN]}
 
 def _ordered(column: str, op: str, value: object) -> dict[str, Any]:
     return {"kind": "ordered_threshold", "column": column, "op": op, "value": value}
+
+
+_OF_FRANCE = _call(
+    "filter", predicates=[{"kind": "category_match", "column": _PROVIDER, "values": [_FRA]}]
+)
+_EACH = _call("aggregate", group_by=[_RECIPIENT, "time_period"], aggregation="sum")
+# What each recipient was given, in one line that names it.
+_GIVEN = {
+    recipient: _call(
+        "filter",
+        data=_EACH,
+        predicates=[{"kind": "category_match", "column": _RECIPIENT, "values": [recipient]}],
+    )
+    for recipient in (_KEN, _UGA)
+}
 
 
 @pytest.mark.parametrize(
@@ -470,6 +493,37 @@ def _ordered(column: str, op: str, value: object) -> dict[str, Any]:
         ("share_of", {"numerator_by": [_RECIPIENT]}, 1),
         ("share_of", {"numerator_by": [_RECIPIENT], "numerator_entity": _DONORS[0]}, 2),
         ("share_of", {"numerator_by": [], "numerator_entity": _DONORS[0]}, 2),
+        (
+            "rank",
+            {
+                "data": _OF_FRANCE,
+                "rank_by": [_RECIPIENT],
+                "window_start": "2020",
+                "window_end": "2020",
+            },
+            3,
+        ),
+        (
+            "growth",
+            {
+                "data": _OF_FRANCE,
+                "entity_by": [_RECIPIENT],
+                "window_start": "2019",
+                "window_end": "2020",
+            },
+            3,
+        ),
+        ("sum_of", {"data": _GIVEN[_KEN], "other": _GIVEN[_UGA]}, 6),
+        (
+            "join",
+            {
+                "data": _EACH,
+                "other": _call("share_of", numerator_by=[_RECIPIENT]),
+                "join_keys": [_RECIPIENT],
+                "right_keys": {_RECIPIENT: _RECIPIENT},
+            },
+            3,
+        ),
         ("rank", {"rank_by": [_RECIPIENT], "aggregation": "sum"}, 2),
         ("rank", {"rank_by": [_RECIPIENT], "aggregation": "max"}, 2),
         (
@@ -516,6 +570,10 @@ def _ordered(column: str, op: str, value: object) -> dict[str, Any]:
         "share-of-its-own-total",
         "share-of-one-donor",
         "one-donor-of-the-total",
+        "rank-beside-one-donor",
+        "growth-beside-one-donor",
+        "add-two-recipients",
+        "join-by-pairs-of-one-name",
         "rank-of-sums",
         "rank-of-highest",
         "rank-of-means-in-one-year",

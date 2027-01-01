@@ -156,7 +156,8 @@ its statistical variables as one that states none; "14" reads a filter on a leve
 a sum that leaves members out, by what each covers on this release; "16" counts a year without a
 row as zero in the definition's rows, as the derived build does; "17" writes a call that does what
 several steps of a definition do as those steps; "18" maps a root read without its group totals to
-the dataset that leaves them out."""
+the dataset that leaves them out, and writes a rank, a growth or a pairing of two lines over the sum
+that it reads."""
 
 PROOF_MODE = "live"
 """The mode a proof's rows check reads its inputs in: each at its dataset's head, every rolling
