@@ -320,7 +320,8 @@ def test_a_card_v2_draws_differently_stays_on_v1_with_its_code(presentation, sto
     _share(presentation, "textOneA", kind="canvas", card_revision=None)
     checked = []
 
-    def check(record, *, kind, intent, frame, version, values):
+    def check(record, *, kind, intent, frame, version, values, live):
+        assert not live
         checked.append((record.revision, kind, dict(intent), frame, version.version_id))
         raise mapping.MappingDeferred("values_differ", "a value differs")
 
@@ -3552,9 +3553,9 @@ def test_a_live_share_follows_the_dataset_an_operator_named_for_its_slot(
     values = {"columns": ["recipient"], "rows": [["country/KEN"]], "labels": {}}
     checked = []
 
-    def check(_record, *, frame, version, **_):
-        checked.append((frame.spec_id, frame.content_version, version.version_id))
-        return frozenset()
+    def check(_record, *, frame, version, live, **_):
+        checked.append((frame.spec_id, frame.content_version, version.version_id, live))
+        return frozenset({"codes_unnamed"} if live else ())
 
     def differs(*_, **__):
         raise mapping.MappingDeferred("values_differ", "another figure")
@@ -3575,8 +3576,12 @@ def test_a_live_share_follows_the_dataset_an_operator_named_for_its_slot(
     mapping.check_follow(presentation, store, follow["follow"])
     assert _states(presentation) == checked == []
 
+    named = {"check": check, "originals": lambda _: values, **follow}
+    planned = _map(presentation, store, copies, dry_run=True, **named).outcomes
+    assert [o.stated for o in planned if o.old_id == "liveOneA"] == [("codes_unnamed",)]
+    checked.clear()
     assert run(**follow) == unmapped | {"liveOneA": "mapped"}
-    assert checked == [(*served, _OTHER)]
+    assert checked == [(*served, _OTHER, True)]
     slot, card, _ = _bars(presentation)
     assert slot["editing_state"]["source"] == {"dataset": _DATASET}
     assert slot["editing_state"][ORIGINAL_VALUES] == values
