@@ -24,6 +24,10 @@
 #                vars.JOB_SEARCH_CATALOGUE) -- required
 #   REGION       Cloud Run region (vars.REGION) -- required
 #   PROJECT_ID   GCP project id (vars.PROJECT_ID) -- required
+#   ARGS_DIR     a directory with one file for each job, named after it, that
+#                holds the args the job had on the serving image (job_args.sh).
+#                A job moved back takes them too. Optional: a job without a
+#                file keeps its args.
 #
 # Exits non-zero when the service or a serving revision can't be read, and,
 # after trying every job, when any job could not be read or updated. Exits 0
@@ -70,8 +74,13 @@ for job in "${jobs[@]}"; do
   fi
 
   echo "::notice::Job '$job' runs ${job_image:-no image}, not the serving image $serving. Pointing it at the serving image."
+  args=()
+  if [ -n "${ARGS_DIR:-}" ] && [ -f "$ARGS_DIR/$job" ]; then
+    args=(--args="$(<"$ARGS_DIR/$job")")
+  fi
   if ! gcloud run jobs update "$job" \
     --image="$serving" \
+    ${args[@]+"${args[@]}"} \
     --region="$REGION" \
     --project="$PROJECT_ID" \
     --quiet; then

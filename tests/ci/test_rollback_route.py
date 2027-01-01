@@ -477,7 +477,10 @@ if words.startswith("run services describe"):
 elif words.startswith("run revisions describe"):
     print(state["revisions"][args[3]])
 elif words.startswith("run jobs describe"):
-    print(state["before"])
+    container = {{"image": state["before"], "args": ["-m", "old.migrate", "up"]}}
+    spec = {{"spec": {{"containers": [container]}}}}
+    job = {{"spec": {{"template": {{"spec": {{"template": spec}}}}}}}}
+    print(json.dumps(job) if "--format=json" in args else state["before"])
 elif words.startswith("run jobs update"):
     pass
 elif words.startswith("run jobs execute"):
@@ -1051,6 +1054,8 @@ def test_a_cancellation_while_the_jobs_go_back_does_not_stop_their_return(tmp_pa
 
     assert ran.returncode == 5, ran.stdout + ran.stderr
     assert _updates(calls)[-2:] == [(f"migrate-{store}", f"--image={_BEFORE}") for store in _STORES]
+    back = [call for call in calls if f"--image={_BEFORE}" in call]
+    assert [call[5] for call in back] == ["--args=^@^-m@old.migrate@up"] * 2
 
 
 def test_a_manifest_over_the_variable_limit_is_unchecked_before_its_execution(tmp_path: Path):

@@ -392,6 +392,24 @@ jobs:
           PROJECT_ID: ${{ vars.PROJECT_ID }}
         run: '"$DEPLOY_SCRIPTS/deploy_reconcile.sh"'
 
+      # The steps below set a job's args together with its image, since the
+      # module a job runs can have another name in another image. This keeps the
+      # args each job has on the serving image, for the step that returns it.
+      - name: Record the args of the jobs
+        if: steps.decide.outputs.deploy == 'true'
+        env:
+          JOBS: >-
+            ${{ vars.JOB_GRAPH_RELEASE }} ${{ vars.JOB_SEARCH_CATALOGUE }}
+            ${{ vars.JOB_ORIGIN_CATALOGUE_CANDIDATE }} ${{ vars.JOB_DATASETS_MAINTENANCE }}
+          REGION: ${{ vars.REGION }}
+          PROJECT_ID: ${{ vars.PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/job-args"
+          for job in $JOBS; do
+            "$DEPLOY_SCRIPTS/job_args.sh" "$job" > "$RUNNER_TEMP/job-args/$job"
+          done
+
       # The registry login also serves the rollback check, which reads the
       # serving image's build commit from its config.
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -1464,7 +1482,8 @@ jobs:
       # refused. This step runs after a failure or a cancellation whenever the
       # traffic move did not succeed, and points each of those jobs at the image
       # the serving revisions run, read again from status.traffic, when it runs
-      # another (.github/scripts/deploy_reconcile.sh). When the worker step ran,
+      # another, with the args recorded before the run moved it
+      # (.github/scripts/deploy_reconcile.sh). When the worker step ran,
       # it points the worker back at that image too. A cancellation that landed
       # after Cloud Run received the move finds the new image serving and
       # leaves everything on it. Traffic split across revisions running
@@ -1481,6 +1500,7 @@ jobs:
           JOBS: >-
             ${{ vars.JOB_GRAPH_RELEASE }} ${{ vars.JOB_SEARCH_CATALOGUE }}
             ${{ vars.JOB_ORIGIN_CATALOGUE_CANDIDATE }} ${{ vars.JOB_DATASETS_MAINTENANCE }}
+          ARGS_DIR: ${{ runner.temp }}/job-args
           WORKER: ${{ vars.SERVICE_WORKER }}
           WORKER_STEP: ${{ steps.worker.outcome }}
           STAGE_STEP: ${{ steps.stage.outcome }}
