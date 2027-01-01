@@ -414,7 +414,12 @@ def check_takedown(client: httpx.Client, spec: str, version: str, stat_var: str)
                 *("--reason", "smoke-v2", "--by", "smoke-v2", "--serving", commit),
                 *(f"--rows=variable={stat_var}", *options),
             ],
-            env={**os.environ, "DFO_BUILD_COMMIT": commit},
+            env={
+                **os.environ,
+                "DFO_BUILD_COMMIT": commit,
+                "DFO_TAKEDOWN_COMPONENTS": "true",
+                "DFO_EDGE_PURGE_DATASET_FILES": "false",  # The stack has no edge cache.
+            },
             capture_output=True,
             text=True,
             check=False,
@@ -473,7 +478,10 @@ def main() -> int:
             checks += 1
 
     try:
-        with httpx.Client(base_url=os.environ["LOCAL_STACK_BASE_URL"], timeout=120) as client:
+        # A share is created for the address in this header, which Cloud Run sets on each request.
+        with httpx.Client(
+            base_url=os.environ["LOCAL_STACK_BASE_URL"], headers=FORWARDED, timeout=120
+        ) as client:
             run(lambda: check_route_6(client, oda))
             line, version, fresh = check_route_8(client, oda)
             run(lambda: line)
