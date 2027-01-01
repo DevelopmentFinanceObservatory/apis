@@ -235,23 +235,10 @@ def _un_unavailable(
     return UnSystemUnavailable(variable=variable, places=places) if places else None
 
 
-def un_unavailable_warnings(
-    blocked: UnBlockedPlaces, *, request: MaterialisationRequest | None = None
-) -> tuple[WarningModel, ...]:
+def un_unavailable_warnings(blocked: UnBlockedPlaces) -> tuple[WarningModel, ...]:
     """`un_system_unavailable` counting the places `blocked` recorded, when there are any
-    (`un_system_unavailable_warning`).
-
-    With `request`, the warning is that member's alone: none for a variable outside the UN, and
-    for a plain-bound member only the recorded places among its entities."""
-    if request is None:
-        places = _un_unserved(blocked)
-    else:
-        bound = _subject_binding(request)
-        places = _un_unserved(
-            blocked,
-            variable=request.stat_var.removeprefix(_DCID_REF_PREFIX),
-            entities=None if bound is None else bound[1],
-        )
+    (`un_system_unavailable_warning`)."""
+    places = _un_unserved(blocked)
     return (un_system_unavailable_warning(places),) if places else ()
 
 
@@ -268,7 +255,7 @@ def un_system_unavailable_warning(places: Sequence[str]) -> WarningModel:
 
 
 def un_unavailable_gaps(blocked: UnBlockedPlaces) -> tuple[OriginGap, ...]:
-    """The places `un_unavailable_warnings` names without a `request`, as an `OriginGap`."""
+    """The places `un_unavailable_warnings` names, as an `OriginGap`."""
     places = _un_unserved(blocked)
     return (OriginGap(code="un_system_unavailable", entities=places),) if places else ()
 

@@ -22,7 +22,6 @@ from dfo_apis.datasets.frames.frame_name import is_statistics_rendering
 from dfo_apis.datasets.frames.groupby import (
     refuse_stored_mixed_latest_sum,
 )
-from dfo_apis.datasets.frames.party_totals import PartyTotalsCut
 from dfo_apis.datasets.models.manifest import (
     ArtifactEntryModel,
     Manifest,
@@ -85,8 +84,6 @@ def rendered_from_frame(
     frame: StoredFrame,
     plan: StoredRenderPlan,
     artifact_store: ArtifactStore,
-    recorded_cut: PartyTotalsCut | None,
-    move_facts: bool = True,
 ) -> RenderedDefinition:
     """The rendering `options` names, rendered from the stored frame `frame` of the version
     `manifest` and written to `artifact_store`, its sources named as the stored citation names
@@ -136,12 +133,12 @@ def rendered_from_frame(
             else None
         ),
         frame_mode=plan.frame_mode,
-        recorded_cut=recorded_cut,
         partial_years=plan.partial_years,
         facts_sum_priced=plan.sums_facts,
         stated_five_tuples=stated_five_tuples(resolved_stat_vars),
         version_roles=coverage_roles(manifest.coverage),
-        move_facts=move_facts,
+        # No link keeps an in-memory rendering's facts.
+        move_facts=False,
         member_coverage=member_coverage(
             lambda: coverage_index,
             identity=manifest.definition.identity,
@@ -331,9 +328,6 @@ def render_unstored(
         frame=stored_frame,
         plan=plan,
         artifact_store=memory,
-        recorded_cut=None,
-        # No link keeps an in-memory rendering's facts.
-        move_facts=False,
     )
     derived = rendered.derived
     if derived is None:

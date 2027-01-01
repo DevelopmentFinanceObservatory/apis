@@ -877,18 +877,6 @@ class ArtifactEntryModel(BaseModel):
             dumped.pop("move_facts", None)
         return dumped
 
-    def stored_move_facts(self) -> dict[str, object] | None:
-        """The row stored of `move_facts` (`datasets.move_facts`): this file's digest, its key
-        and the facts, null when the file states none. `None` when they are unread, which
-        stores nothing."""
-        if self.move_facts_stamp is None or self.move_facts_judged is None:
-            return None
-        return facts_row(
-            artifact_digest=self.artifact_digest,
-            key=FactsKey(stamp=self.move_facts_stamp, judged=self.move_facts_judged),
-            facts=None if self.move_facts is None else self.move_facts.model_dump(mode="json"),
-        )
-
 
 @dataclass(frozen=True)
 class FactsKey:
@@ -899,17 +887,6 @@ class FactsKey:
 
     stamp: str
     judged: str
-
-
-def facts_row(*, artifact_digest: str, key: FactsKey, facts: object) -> dict[str, object]:
-    """The JSON a `datasets.move_facts` row stores of a file's move facts under `key`: the
-    digest of the file they describe, the key and `facts`, null when the file states none."""
-    return {
-        "artifact_digest": artifact_digest,
-        "stamp": key.stamp,
-        "judged": key.judged,
-        "facts": facts,
-    }
 
 
 def facts_row_under(

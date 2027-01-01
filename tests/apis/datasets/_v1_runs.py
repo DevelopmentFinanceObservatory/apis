@@ -64,7 +64,6 @@ from dfo_apis.datasets.versions.manifests.description_steps import (
 from dfo_apis.datasets.versions.manifests.manifest import version_document
 from dfo_apis.datasets.wire.records.versions import (
     ArtifactRecord,
-    link_digest,
 )
 from dfo_apis.stores.artifacts.store import ArtifactStore
 from dfo_apis.stores.database.store import DatasetStore
@@ -93,7 +92,7 @@ from dfo_data_tools.materialise.vocabulary.continued_series import continued_ser
 from dfo_data_tools.platform.vocabulary.columns import REPORTING_ORGANISATION_COLUMN
 from tests.apis.datasets._release_doubles import bound_index
 from tests.apis.datasets._render_inputs import SITE
-from tests.apis.datasets._v1_rows import V1Version, store_version
+from tests.apis.datasets._v1_rows import V1Version, link_digest, store_version
 
 _RECORDED_AT = datetime(2026, 10, 4, 9, 0, tzinfo=UTC)
 

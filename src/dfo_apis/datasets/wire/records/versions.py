@@ -115,18 +115,6 @@ def link_stamp(stamp: str, rendering: Mapping[str, object]) -> str:
     return f"{stamp}+{SUM_RULE}" if sums(rendering) else stamp
 
 
-EARLIER_RENDER_FORMATS: tuple[str | None, ...] = (
-    None,
-    "axis_label",
-    "axis_dcid",
-    "axis_dcid_party_kind",
-)
-"""Every format frame-layout files were written in before `RENDER_FORMAT`, oldest first: `None`
-for a key written before keys carried a format, then each value `RENDER_FORMAT` has held. A file
-linked under a key of one of them was written in an earlier format. Enter the old value here whenever `RENDER_FORMAT`
-changes."""
-
-
 def holds_frame_cells(rendering: Mapping[str, object]) -> bool:
     """Whether `rendering` is a frame-layout file's (`layout: "frame"`), whose cells are the
     frame's as reshaped, so its link key includes `RENDER_FORMAT`."""
@@ -158,15 +146,6 @@ def holds_party_role(role_columns: Iterable[str]) -> bool:
     return any(is_party_role(role) for role in role_columns)
 
 
-def link_digest(rendering: Mapping[str, object], *, stamp: str | None) -> str | None:
-    """The `ArtifactRecord.enrichment_digest` of a file of `rendering` rendered with `stamp`,
-    its `enrichment_stamp`: the stamp, else `NO_PARTY_ROLE` for a rendering that
-    `carries_party_kind` (its frame has no party role), else `None`."""
-    if stamp is not None:
-        return stamp
-    return NO_PARTY_ROLE if carries_party_kind(rendering) else None
-
-
 @dataclass(frozen=True)
 class ArtifactRecord:
     """Rendering metadata for one artefact in a version record.
@@ -175,9 +154,9 @@ class ArtifactRecord:
     the manifest entry was produced. `enrichment_digest` salts the link key of a rendering that
     `carries_party_kind` (`version_store.enriched_rendering_key`) and never enters `rendering`: the
     `CodeIndex.enrichment_digest` the artefact has the party kinds of, or `NO_PARTY_ROLE` for a
-    frame with no party role (`link_digest`). `None` links under the unsalted key. `move_facts` is
+    frame with no party role. `None` links under the unsalted key. `move_facts` is
     the row of the file's move facts its render read, facts or none, with the digest and key they
-    were read under (`manifest_models.ArtifactEntryModel.stored_move_facts`), `None` for a file
+    were read under, `None` for a file
     whose facts are unread or that states none for want of a frame-layout rendering."""
 
     artifact_digest: str
@@ -194,9 +173,6 @@ class VersionRecord:
     subject_id: str
     content_version: str
     facts: VersionFacts
-    # A manifest's download links derive from the subject, version and digest, so a record has
-    # artefact metadata without them.
-    artifacts: tuple[ArtifactRecord, ...] = ()
 
 
 def log_description_build_failure(version: VersionRecord) -> None:

@@ -240,35 +240,6 @@ def _sdmx() -> tuple[SdmxClient, list[httpx.Request]]:
 _SERVICE = {"materialiser_build": "build-123", "capability_version": "cap-v1"}
 
 
-def _group_of_country_and_world_members(*, probe=None):
-    """A group of `_BARE_B`, with Kenya data and a worldwide total, fetched at Kenya and Earth,
-    and `_BARE_C`, a worldwide total alone, fetched at Earth."""
-    graph = _graph()
-    sdmx, _recorded = _sdmx()
-    return materialise_group(
-        [_subject_only(BARE_B), _subject_only(BARE_C)],
-        sdmx=sdmx,
-        graph=graph,
-        parties={},
-        precomputed_probe=probe,
-        **_SERVICE,
-    )
-
-
-def test_a_group_reusing_a_probe_mints_what_it_mints_fresh():
-    requests = [_subject_only(BARE_B), _subject_only(BARE_C)]
-    graph = _graph()
-    probe = probe_collection_facets(
-        requests, settle=True, graph=graph, availability=graph.scope_availability()
-    )
-
-    reused = _group_of_country_and_world_members(probe=probe)
-    fresh = _group_of_country_and_world_members()
-
-    assert reused.coverage.rows == fresh.coverage.rows == 3
-    assert reused.content_version == fresh.content_version
-
-
 def _rows_by_member(result) -> dict[str, list[tuple[object, ...]]]:
     """Each StatVar's rows in `result`'s table, each row without its StatVar column."""
     table = ConcatenatedFrameChunks.from_chunks(result.frame_chunks())

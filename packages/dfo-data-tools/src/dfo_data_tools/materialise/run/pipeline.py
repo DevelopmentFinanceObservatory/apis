@@ -11,14 +11,12 @@ from typing import TYPE_CHECKING
 
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
-from dfo_data_tools.indexes.binding.catalogue import note_un_unserved
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.materialise.conversion.member_conversion import (
     decide_member_conversion,
     refuse_if_every_row_omitted,
 )
 from dfo_data_tools.materialise.facets.candidates import (
-    CollectionFacetProbe,
     FacetBinding,
     MemberProbe,
     admitted_candidates,
@@ -95,7 +93,6 @@ def materialise_group(
     parties: Mapping[str, PartyRow],
     member_concurrency: int = DEFAULT_MEMBER_CONCURRENCY,
     rate_cache: RateTableCache | None = None,
-    precomputed_probe: CollectionFacetProbe | None = None,
     coverage: CoverageIndex | None = None,
     deadline: float | None = None,
     progress: RowProgress | None = None,
@@ -130,10 +127,7 @@ def materialise_group(
     has a row of, serves the newest period across the read, and `latest_years` records
     the year elected and the year served.
 
-    `precomputed_probe` must match requests in order, and generation reuses it. What its UN reads
-    could not serve joins the caller's `recording_un_blocked_places` record. Groups above the
-    probe-pair limit require a supplied probe. `deadline` is one absolute monotonic bound shared by
-    every SDMX stream and retry.
+    `deadline` is one absolute monotonic bound shared by every SDMX stream and retry.
 
     Request-form unit bindings raise `MaterialisationUsageError` before fetch when `rate_cache` is
     absent. Role-bearing requests require `coverage` for facet counts and SDMX dispatch. Missing
@@ -162,8 +156,6 @@ def materialise_group(
     _check_group_unit_binding_agreement(requests)
     _refuse_group_national_currency(requests)
     rate_cache = rate_cache.for_request() if rate_cache is not None else None
-    if precomputed_probe is not None:
-        note_un_unserved(precomputed_probe.un_unserved)
     # The graph serving revision the run reads, which its trace records.
     graph_revision = graph.generation_stamp().token
 
@@ -175,7 +167,6 @@ def materialise_group(
             ceiling=ceiling,
             rate_cache=rate_cache,
             coverage=coverage,
-            precomputed_probe=precomputed_probe,
             deadline=deadline,
             progress=progress,
         )
@@ -208,7 +199,6 @@ def materialise_group(
         member_concurrency=member_concurrency,
         rate_cache=rate_cache,
         coverage_index=coverage,
-        precomputed_probe=precomputed_probe,
         deadline=deadline,
         progress=progress,
     )

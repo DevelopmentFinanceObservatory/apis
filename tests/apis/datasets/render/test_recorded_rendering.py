@@ -10,7 +10,6 @@ import pytest
 from dfo_apis.datasets.models.options import GroupbyOptions
 from dfo_apis.datasets.render.recorded_rendering import (
     MintingOptions,
-    RenderingNotRecorded,
     ServingFrame,
     StoredRendering,
     recorded_mintings,
@@ -228,20 +227,6 @@ def test_a_card_record_of_mintings_linked_out_of_order_names_the_one_it_refreshe
 
     assert rendering.to_record()["minting"] == _minting_record(_SUMMED_MINTING)
     assert rendering.refreshes_as == _SUMMED_MINTING
-
-
-@pytest.mark.parametrize(
-    "cause", [{"unmade": True}, {"agreed_on": "cv_other"}], ids=["unmade", "agreed-on"]
-)
-def test_a_rebuild_refusal_of_a_plain_frame_states_the_rebuild_cause(cause: dict[str, object]):
-    """A refusal after a rebuild, of a rendering the rebuilt version cannot make or of
-    renderings that agree on another version, states that cause for a raw version recording the
-    plain rendering as for any other version."""
-    named = {"spec_id": "spec_a", "content_version": "cv1", "renderings": 2}
-
-    assert str(RenderingNotRecorded(**named, plain=True, **cause)) == str(
-        RenderingNotRecorded(**named, **cause)
-    )
 
 
 def test_a_card_record_that_records_no_rendering_is_refused():

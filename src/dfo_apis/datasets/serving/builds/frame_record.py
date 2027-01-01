@@ -83,20 +83,20 @@ def resolve_frame[T](
     *,
     version_id: str,
     dataset_ids: Collection[str],
-    misses: tuple[type[Exception], ...] = (SnapshotNotFound,),
 ) -> T | V2Frame:
-    """`read_v1()`, or the `V2Frame` `read_v2_frame` finds when `read_v1` raises one of `misses`.
+    """`read_v1()`, or the `V2Frame` `read_v2_frame` finds when `read_v1` raises
+    `SnapshotNotFound`.
     `dataset_ids` is read only after the miss, so a reader can fill it from the v1 read. With no
     `store`, or no such row, the v1 miss propagates.
 
     Raises:
-        Whatever `read_v1` raises other than `misses`, and whatever the keyed read raises
+        Whatever `read_v1` raises other than `SnapshotNotFound`, and whatever the keyed read raises
             other than `STORE_FAILURES`.
         V2RecordUnreadable: The keyed read failed in its store.
     """
     try:
         return read_v1()
-    except misses as exc:
+    except SnapshotNotFound as exc:
         missing = exc
     if store is None:
         raise missing

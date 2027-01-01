@@ -5,7 +5,6 @@ service that keeps a Studio build free while outside mints fill their share.
 
 from __future__ import annotations
 
-import contextlib
 import contextvars
 import dataclasses
 import logging
@@ -25,17 +24,14 @@ from dfo_apis.datasets.admission.ledger import (
     AskAboveCap,
     ByteLedger,
     CallerClass,
-    HandedBytes,
     Reservation,
     Waiter,
     admitting_as,
     caller_class,
-    hand_over_held,
 )
 from dfo_apis.datasets.admission.pricing import Price, PriceKind
 from dfo_apis.datasets.execution.deps import build_ledger
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
-from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.wire.caller import (
     UNRESOLVED_IDENTITY,
@@ -252,32 +248,6 @@ def test_a_background_ask_never_waits_and_is_refused_while_any_ask_is_queued() -
     held.release()
 
 
-def test_a_shrunk_reservation_gives_its_bytes_back_and_wakes_a_waiter() -> None:
-    """`shrink_to` gives back the bytes a holder no longer keeps at once, and grants the
-    waiter they free while the holder still holds the rest."""
-    ledger = _small_ledger()
-    held = ledger.try_reserve(7 * _UNIT, caller=_OUTSIDE)
-    assert held is not None
-    granted: list[Reservation | None] = []
-    waiter = threading.Thread(
-        target=lambda: granted.append(ledger.reserve(3 * _UNIT, caller=_OUTSIDE, timeout=5))
-    )
-    waiter.start()
-    assert _within(lambda: ledger.queued() == 1)
-
-    held.shrink_to(4 * _UNIT)
-    waiter.join(timeout=5)
-
-    [woken] = granted
-    assert woken is not None
-    assert ledger.held_by_class()[_OUTSIDE] == 7 * _UNIT
-    with pytest.raises(ValueError, match="shrinks"):
-        held.shrink_to(5 * _UNIT)
-    held.release()
-    woken.release()
-    assert ledger.held_by_class() == dict.fromkeys(CallerClass, 0)
-
-
 @pytest.mark.parametrize("caller", [_OUTSIDE, _BACKGROUND])
 def test_a_slot_inside_a_held_reservation_raises_and_holds_nothing_more(
     caller: CallerClass,
@@ -345,238 +315,42 @@ def test_a_reservation_whose_context_reset_raises_still_gives_its_bytes_back() -
     assert ledger.try_reserve(_UNIT, caller=_OUTSIDE) is not None
 
 
-class _Owner:
-    """An object a handed-over reservation's bytes live in."""
-
-
-@pytest.mark.parametrize("ends", ["called", "owner-freed", "block-raised"])
-def test_a_handed_over_reservation_is_held_past_its_block_until_its_bytes_go(ends: str) -> None:
-    """A reservation handed over inside its block keeps the bytes it was told to keep, gives
-    the rest back at once and leaves the ledger's holders, so another holder is granted while
-    its bytes are held and an exclusive hold waits for them. It is given back once: by the
-    call the hand-over returns, by its owner being freed, or at once when the block raises."""
-    ledger = ByteLedger.single(_UNIT)
-    kept = _UNIT // 4
-    owner: _Owner | None = _Owner()
-    reservation = ledger.try_reserve(_UNIT, caller=_OUTSIDE)
-    assert reservation is not None
-    raised = pytest.raises(RuntimeError) if ends == "block-raised" else contextlib.nullcontext()
-    with raised, reservation:
-        release = hand_over_held(owner, keep=kept)
-        assert hand_over_held(owner, keep=_UNIT) is release
-        assert ledger.held_by_class()[_OUTSIDE] == kept
-        if ends == "block-raised":
-            raise RuntimeError("the send was never built")
-    if ends == "block-raised":
-        assert ledger.held_by_class()[_OUTSIDE] == 0
-        return
-    assert ledger.held_by_class()[_OUTSIDE] == kept
-    beside = ledger.try_reserve(_UNIT - kept, caller=_OUTSIDE)
-    assert beside is not None
-    beside.release()
-    swapped = threading.Event()
-
-    def swap() -> None:
-        with ledger.exclusive():
-            swapped.set()
-
-    swapping = threading.Thread(target=swap)
-    swapping.start()
-    assert _within(lambda: ledger.queued() == 1)
-    assert not swapped.is_set()
-    if ends == "called":
-        release()
-    else:
-        owner = None
-    swapping.join(5)
-    assert swapped.is_set()
-    assert ledger.held_by_class()[_OUTSIDE] == 0
-    release()
-    owner = None
-    assert ledger.held_by_class()[_OUTSIDE] == 0
-    assert ledger.try_reserve(_UNIT, caller=_OUTSIDE) is not None
-
-
-def test_an_owner_freed_inside_a_grant_gives_its_bytes_back_after_it_once(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Garbage collection can free a handed-over reservation's owner on a thread already
-    inside `_grant`, holding the ledger's lock. The owner's finalizer only queues the release,
-    so the grant loop runs on unchanged: no exception, the waiter it was weighing is granted
-    once when the queued bytes come back, and every byte and holder returns."""
-    ledger = ByteLedger(
-        budget_bytes=10 * _UNIT,
-        studio_reserve_bytes=0,
-        background_cap_bytes=10 * _UNIT,
-        build_charge=5 * _UNIT,
-        flat_charge=5 * _UNIT,
-    )
-    owners = [_Owner()]
-    sending = ledger.try_reserve(6 * _UNIT, caller=_OUTSIDE)
-    assert sending is not None
-    with sending:
-        sending.hand_over(owners[0], keep=6 * _UNIT)
-    fits, take = ledger._fits, ledger._take
-    freed_inside: list[bool] = []
-    taken: list[object] = []
-
-    def freeing_the_owner(waiter) -> bool:
-        if owners:
-            freed_inside.append(ledger._lock.locked())
-            # The last reference goes, so the owner's finalizer runs here, inside `_grant`.
-            owners.clear()
-        return fits(waiter)
-
-    def counted(waiter) -> None:
-        taken.append(waiter)
-        take(waiter)
-
-    monkeypatch.setattr(ledger, "_fits", freeing_the_owner)
-    monkeypatch.setattr(ledger, "_take", counted)
-
-    granted = ledger.reserve(5 * _UNIT, caller=_OUTSIDE, timeout=5)
-
-    assert freed_inside == [True]
-    assert granted is not None
-    assert len(taken) == 1
-    assert ledger.held_by_class() == {**dict.fromkeys(CallerClass, 0), _OUTSIDE: 5 * _UNIT}
-    assert (ledger._holders, ledger.queued()) == (1, 0)
-    granted.release()
-    assert ledger.held_by_class() == dict.fromkeys(CallerClass, 0)
-    assert (ledger._holders, ledger._non_studio_holders) == (0, 0)
-
-
-def test_a_swap_cuts_off_sends_handed_over_and_waits_on_holders_alone() -> None:
-    """A release swap waits on holders alone. When it queues it cuts off every send handed
-    over before, which gives its bytes back as it stops, so a client that reads nothing for
-    30 seconds stalls neither the swap nor the asks queued behind it: they wait as long as a
-    holder granted before the swap takes to end. A hand-over while the swap waits refuses
-    retryably and gives its bytes back with its block."""
-    ledger = _small_ledger()
-    slow_client = 30.0
-    cut = threading.Event()
-    stopped = threading.Event()
-
-    def send(bytes_handed) -> None:
-        # A client that reads nothing: the send stops only when it is cut off.
-        cut.wait(slow_client)
-        bytes_handed()
-        stopped.set()
-
-    file = _Owner()
-    sending = ledger.try_reserve(4 * _UNIT, caller=_OUTSIDE)
-    assert sending is not None
-    with sending:
-        handed = hand_over_held(file, keep=2 * _UNIT)
-    handed.on_cut_off(cut.set)
-    threading.Thread(target=send, args=(handed,), daemon=True).start()
-
-    holder = ledger.try_reserve(_UNIT, caller=_OUTSIDE)
-    late = ledger.try_reserve(_UNIT, caller=_STUDIO)
-    assert holder is not None and late is not None
-    held_in_swap: list[dict[CallerClass, int]] = []
-    swapped_at: list[float] = []
-
-    def swap() -> None:
-        with ledger.exclusive():
-            swapped_at.append(time.monotonic())
-            held_in_swap.append(ledger.held_by_class())
-
-    started = time.monotonic()
-    swapping = threading.Thread(target=swap)
-    swapping.start()
-    assert _within(lambda: ledger.queued() == 1)
-    behind: list[Reservation | None] = []
-    asking = threading.Thread(
-        target=lambda: behind.append(ledger.reserve(_UNIT, caller=_OUTSIDE, timeout=10))
-    )
-    asking.start()
-    assert _within(lambda: ledger.queued() == 2)
-    assert stopped.wait(5)
-    # A holder granted before the swap hands over while it waits: refused, its bytes back.
-    with pytest.raises(MintBackpressure), late:
-        hand_over_held(_Owner(), keep=_UNIT)
-    assert late.released
-    time.sleep(0.2)
-    holder.release()
-    swapping.join(5)
-    asking.join(5)
-
-    assert held_in_swap == [{**dict.fromkeys(CallerClass, 0), _STUDIO: 10 * _UNIT}]
-    assert swapped_at[0] - started < 5 < slow_client
-    (granted,) = behind
-    assert granted is not None
-    granted.release()
-    assert handed.cut
-    assert ledger.held_by_class() == dict.fromkeys(CallerClass, 0)
-    assert ledger.try_reserve(_UNIT, caller=_OUTSIDE) is not None
-
-
 @pytest.mark.parametrize("seed", range(25))
-def test_a_swap_a_hand_over_and_a_release_racing_conserve_every_byte(seed: int) -> None:
-    """A send hands over, a release swap queues and a Studio build releases its bytes, all
-    at once on three threads. Whichever order the ledger sees them in, none deadlocks: the
-    hand-over is cut off or refused, and the swap holds the whole budget as Studio alone. Every
-    byte and every holder comes back."""
+def test_a_swap_racing_two_releases_conserves_every_byte(seed: int) -> None:
+    """A release swap queues while an outside build and a Studio build release their bytes, all
+    at once on three threads. Whichever order the ledger sees them in, none deadlocks, and the
+    swap holds the whole budget as Studio alone. Every byte and every holder comes back."""
     rng = random.Random(seed)
     ledger = _small_ledger(_CheckedLedger)
-    building = ledger.reserve(2 * _UNIT, caller=_STUDIO, timeout=5)
-    assert building is not None
-    sending = ledger.try_reserve(6 * _UNIT, caller=_OUTSIDE)
-    assert sending is not None
+    studio = ledger.try_reserve(2 * _UNIT, caller=_STUDIO)
+    outside = ledger.try_reserve(6 * _UNIT, caller=_OUTSIDE)
+    assert studio is not None and outside is not None
     start = threading.Barrier(3)
-    cut = threading.Event()
     held_in_swap: list[dict[CallerClass, int]] = []
-    outcomes: dict[str, object] = {}
     errors: list[BaseException] = []
 
-    def jitter() -> None:
-        time.sleep(rng.random() / 1000)
-
-    def send() -> None:
-        try:
-            file = _Owner()
-            start.wait(5)
-            jitter()
-            try:
-                with sending:
-                    handed = hand_over_held(file, keep=2 * _UNIT)
-            except MintBackpressure:
-                outcomes["send"] = "refused"
-                return
-            # The swap's thread runs this; like the derived send's, it does not wait.
-            handed.on_cut_off(cut.set)
-            assert cut.wait(5), "the swap never cut the send off"
-            handed()
-            outcomes["send"] = "cut"
-        except BaseException as exc:
-            errors.append(exc)
-
     def swap() -> None:
+        with ledger.exclusive():
+            held_in_swap.append(ledger.held_by_class())
+
+    def racing(run: Callable[[], None]) -> None:
         try:
             start.wait(5)
-            jitter()
-            with ledger.exclusive():
-                held_in_swap.append(ledger.held_by_class())
+            time.sleep(rng.random() / 1000)
+            run()
         except BaseException as exc:
             errors.append(exc)
 
-    def release() -> None:
-        try:
-            start.wait(5)
-            jitter()
-            building.release()
-        except BaseException as exc:
-            errors.append(exc)
-
-    threads = [threading.Thread(target=run, daemon=True) for run in (send, swap, release)]
+    threads = [
+        threading.Thread(target=racing, args=(run,), daemon=True)
+        for run in (swap, outside.release, studio.release)
+    ]
     for thread in threads:
         thread.start()
     for thread in threads:
         thread.join(5)
-    assert not any(thread.is_alive() for thread in threads), outcomes
+    assert not any(thread.is_alive() for thread in threads)
     assert errors == []
-    assert outcomes["send"] in {"cut", "refused"}
     assert held_in_swap == [{**dict.fromkeys(CallerClass, 0), _STUDIO: 10 * _UNIT}]
     assert getattr(ledger, "violations", []) == []
     assert ledger.held_by_class() == dict.fromkeys(CallerClass, 0)
@@ -680,8 +454,6 @@ _OPERATIONS = [
     "try_reserve",
     "reserve",
     "release",
-    "shrink_to",
-    "hand_over",
     "held_by_class",
     "exclusive",
 ]
@@ -719,8 +491,6 @@ def test_a_give_back_fired_inside_a_critical_section_applies_once_without_nestin
     taken_before = len(ledger.taken)
     ledger.hooks.append(_armed(source, victim.release))
     held_after: list[Reservation] = [blocker]
-    handed: list[HandedBytes] = []
-    owner = _Owner()
     swapping: threading.Thread | None = None
 
     if operation == "try_reserve":
@@ -731,10 +501,6 @@ def test_a_give_back_fired_inside_a_critical_section_applies_once_without_nestin
         held_after.append(studio)
     elif operation == "release":
         spare.release()
-    elif operation == "shrink_to":
-        spare.shrink_to(0)
-    elif operation == "hand_over":
-        handed.append(spare.hand_over(owner, keep=_UNIT))
     elif operation == "held_by_class":
         ledger.held_by_class()
     else:
@@ -756,14 +522,12 @@ def test_a_give_back_fired_inside_a_critical_section_applies_once_without_nestin
     assert outside_taken == [(_OUTSIDE, 2 * _UNIT), (_OUTSIDE, _UNIT)]
     first, second = granted["first"], granted["second"]
     assert first is not None and second is not None
-    studio_held = {"release": 0, "shrink_to": 0, "reserve": 2 * _UNIT}.get(operation, _UNIT)
+    studio_held = {"release": 0, "reserve": 2 * _UNIT}.get(operation, _UNIT)
     assert ledger.held_by_class() == {_STUDIO: studio_held, _OUTSIDE: 7 * _UNIT, _BACKGROUND: 0}
 
     for reservation in [*held_after, first, second]:
         reservation.release()
-    if handed:
-        handed[0]()
-    elif operation != "release":
+    if operation != "release":
         spare.release()
     if swapping is not None:
         swapping.join(5)
@@ -771,7 +535,6 @@ def test_a_give_back_fired_inside_a_critical_section_applies_once_without_nestin
     assert ledger.held_by_class() == dict.fromkeys(CallerClass, 0)
     assert (ledger._holders, ledger._non_studio_holders, ledger.queued()) == (0, 0, 0)
     assert ledger.nested_grants == 0
-    del owner
 
 
 @pytest.mark.parametrize(
@@ -841,7 +604,7 @@ def test_a_failing_give_back_queued_before_a_good_one_stalls_nothing(
     """A give-back past what a class holds, queued before an honest release, changes nothing
     and logs one ERROR line. The honest release still frees its bytes, the waiter behind them
     is granted, and neither give-back raises into its caller. A failing swap's give-back
-    leaves the count of swaps as it was, so a hand-over after it still goes."""
+    leaves the count of swaps as it was."""
     ledger = _small_ledger(_HookedLedger)
     held = ledger.try_reserve(7 * _UNIT, caller=_OUTSIDE)
     assert held is not None
@@ -876,14 +639,14 @@ def test_a_failing_give_back_queued_before_a_good_one_stalls_nothing(
     ] == [(logging.ERROR, kind, 8 * _UNIT)]
     assert (held.released, overdrawn.released) == (True, False)
     assert ledger.held_by_class() == {_STUDIO: 0, _OUTSIDE: _UNIT, _BACKGROUND: 0}
-    with reservation:
-        hand_over_held(_Owner(), keep=0)
+    assert not ledger.swapping()
+    reservation.release()
     assert ledger.held_by_class() == dict.fromkeys(CallerClass, 0)
 
 
 @pytest.mark.parametrize(
     "operation",
-    ["reserve", "try_reserve", "hand_over", "shrink_to", "exclusive"],
+    ["reserve", "try_reserve", "exclusive"],
 )
 def test_an_operation_that_takes_the_lock_raises_inside_the_ledger(operation: str) -> None:
     """No garbage-collection path reaches an operation that waits for the ledger's lock, so
@@ -901,10 +664,6 @@ def test_an_operation_that_takes_the_lock_raises_inside_the_ledger(operation: st
                 ledger.reserve(_UNIT, caller=_STUDIO, timeout=5)
             elif operation == "try_reserve":
                 ledger.try_reserve(_UNIT, caller=_STUDIO)
-            elif operation == "hand_over":
-                held.hand_over(_Owner(), keep=_UNIT)
-            elif operation == "shrink_to":
-                held.shrink_to(0)
             else:
                 with ledger.exclusive():
                     pass
@@ -944,25 +703,17 @@ _ROUTES = [
     "call",
     "destructor",
     "coroutine",
-    "owner-freed",
     "parked-destructor",
     "parked-coroutine",
-    "parked-owner",
 ]
 
 
 def _give_back_by(ledger: _ParkingLedger, reservation: Reservation, route: str) -> None:
     """Give `reservation` back by `route`: a call, a destructor or a closed coroutine on this
-    thread, a handed-over owner freed here, or the same parked on the ledger and freed inside
+    thread, or the same parked on the ledger and freed inside
     whichever critical section runs next."""
     if route == "call":
         reservation.release()
-    elif route in {"owner-freed", "parked-owner"}:
-        owner = _Owner()
-        reservation.hand_over(owner, keep=reservation.ask)
-        if route == "parked-owner":
-            ledger.parked.append(owner)
-        del owner
     else:
         held: object = (
             _ReleasesOnDel(reservation.release)
@@ -981,7 +732,7 @@ def test_waiters_with_no_timer_are_granted_whatever_thread_or_destructor_gives_b
     seed: int,
 ) -> None:
     """Twelve waiters with no timeout block on a full ledger while three threads give its
-    holders back by every route: a call, a destructor, a closed coroutine and a freed owner on
+    holders back by every route: a call, a destructor and a closed coroutine on
     their own thread, or the same freed inside another thread's critical section. Each waiter
     gives its own grant back the same ways. Every waiter is granted within the deadline, none
     blocks with a timeout, every grant keeps the caps, and every byte and holder comes back."""
@@ -1038,7 +789,6 @@ def test_waiters_with_no_timer_are_granted_whatever_thread_or_destructor_gives_b
     ledger.parked.clear()
     assert ledger.held_by_class() == dict.fromkeys(CallerClass, 0)
     assert (ledger._holders, ledger._non_studio_holders, ledger.queued()) == (0, 0, 0)
-    assert ledger._handing == set()
 
 
 def test_no_door_asks_an_exclusive_hold_on_default_settings() -> None:

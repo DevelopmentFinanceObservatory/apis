@@ -13,7 +13,7 @@ ledger above a cap (`ledger.AskAboveCap`). A background caller is limited to the
 outside class's cap here, and one whose price fits that cap but not its declines at the
 reservation, since a foreground caller could run it.
 
-Every holder keeps seven rules:
+Every holder keeps six rules:
 
 1. Every ask comes from this module, computed from records before the holder reads a frame
    byte.
@@ -40,9 +40,6 @@ Every holder keeps seven rules:
 5. A serving path reads no frame to learn a fact a record can have.
 6. A give-back never blocks, never raises into its caller and never runs ledger code inside
    ledger code (`ledger.ByteLedger`).
-7. Sending a rendered response body keeps its bytes reserved without counting a holder
-   (`ledger.Reservation.hand_over`). A send uses only the body and stream bytes
-   and performs no store, record or graph reads.
 
 Rule 3 has these exceptions, and no others:
 

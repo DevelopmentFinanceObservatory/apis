@@ -1231,17 +1231,12 @@ def _dates_account_for_points(facet: Facet) -> bool:
 class CollectionFacetProbe:
     """Member probes for a request group, in request order.
     Subject-only groups use one graph batch. Role-bearing groups use coverage. Each
-    `members[i]` matches `probe_facets` for request `i`. Reuse as `precomputed_probe`
-    requires the same request order. A generation that reuses this probe fetches each request
-    that binds no entity at its member's `places`.
+    `members[i]` matches `probe_facets` for request `i`.
 
-    `un_unserved` is what the probe's UN reads could not serve. A materialisation that reuses
-    the probe adds it to the caller's `recording_un_blocked_places` record, so a probe made
-    before that record opened still reports the places the UN refused.
+    `un_unserved` is what the probe's UN reads could not serve.
 
     `provenance_refresh` maps distinct candidate provenance ids to their `lastDataRefreshDate`
-    from one batched `node_arcs_many` call. It is empty when no candidate has an id. A run that
-    reuses the probe takes its source tokens from it (`dfo_data_tools.materialise.run.dependencies`).
+    from one batched `node_arcs_many` call. It is empty when no candidate has an id.
     """
 
     members: tuple[MemberProbe, ...]

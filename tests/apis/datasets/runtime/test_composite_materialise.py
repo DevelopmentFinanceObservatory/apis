@@ -129,7 +129,7 @@ def test_each_component_run_is_charged_only_the_rows_the_composite_keeps(monkeyp
     }
     ceilings: dict[str, int] = {}
 
-    def _materialise(part, *, ceiling, precomputed_probe):
+    def _materialise(part, *, ceiling):
         role = part[0].component
         ceilings[role] = ceiling
         return results[role].result, None

@@ -1,8 +1,8 @@
 """Assembles manifests, records the facts each version stores, and assembles a stored
 version's manifest from its facts at read time.
 
-`assemble_manifest` combines registry records, materialisation results, artefacts, citations,
-warnings, and output options. `manifest_facts` builds the facts a version stores
+`assemble_manifest` combines registry records, materialisation results, citations, warnings, and
+output options. `manifest_facts` builds the facts a version stores
 (`dfo_apis.stores.dataset_records.snapshot.ManifestFacts`). Every read of a stored
 version assembles its wire manifest from those facts in `stored_manifest`, so a wire change is a
 read-side change.
@@ -48,7 +48,6 @@ from typing import cast
 from dfo_apis.datasets.frames.decode import statvar_code_systems
 from dfo_apis.datasets.frames.output_options import derive_output_options
 from dfo_apis.datasets.models.manifest import (
-    ArtifactEntryModel,
     ChangeModel,
     CitationModel,
     CitationSource,
@@ -78,9 +77,7 @@ from dfo_apis.datasets.versions.manifests.description_steps import mint_steps
 from dfo_apis.datasets.versions.manifests.origin import catalogue_build_id
 from dfo_apis.datasets.wire.capabilities import build_capabilities
 from dfo_apis.datasets.wire.records.versions import (
-    ArtifactRecord,
     VersionRecord,
-    link_digest,
 )
 from dfo_apis.datasets.wire.warnings import (
     served_reporter_verdict,
@@ -301,7 +298,6 @@ def assemble_manifest(
     *,
     stored: StoredDefinition,
     materialisation: MintFacts,
-    artifacts: Sequence[ArtifactEntryModel],
     provenance_refs: Sequence[str],
     source_citations: Mapping[str, SourceCitation],
     prepared_at: datetime,
@@ -310,7 +306,6 @@ def assemble_manifest(
     code_index: CodeIndex,
     settings: DatasetsBuildSettings,
     extra_warnings: Sequence[WarningModel] = (),
-    coverage_stamp: str | None = None,
     year_coverage: Mapping[str, object] | None = None,
 ) -> Manifest:
     """Builds a definition manifest. `definition_version_record` encodes it for storage.
@@ -318,10 +313,9 @@ def assemble_manifest(
     `year_coverage` has the year members of its `coverage` (`year_coverage`), counted by
     the caller that ran the materialisation. `None` states none.
 
-    Uses the caller's `CodeIndex` for rendering and the trace stamp. `coverage_stamp` is
-    admission-time lineage, excluded from `content_version`. `None` leaves it unset.
-    `prepared_at` is the version's first-mint instant. `provenance_refs` are the sources the
-    citation names (`source_refs_of`): a composite's component tables.
+    Uses the caller's `CodeIndex` for rendering and the trace stamp. `prepared_at` is the
+    version's first-mint instant. `provenance_refs` are the sources the citation names
+    (`source_refs_of`): a composite's component tables. The manifest lists no artefact.
 
     `warnings` has the materialisation's warnings, then `extra_warnings`. `diagnostics` contains
     the citation's (`citation_diagnostics`), then a stale origin catalogue's. A choice of source,
@@ -364,8 +358,7 @@ def assemble_manifest(
         trace=trace,
         warnings=warnings,
         diagnostics=[*citation_diagnostics_, *stale_diagnostics()],
-        artifacts=list(artifacts),
-        # The statistics artefact is in `artifacts`. This field includes only its count.
+        artifacts=[],
         series_count=materialisation.series_statistics.series_count,
         output_options=manifest_output_options(
             materialisation,
@@ -375,7 +368,6 @@ def assemble_manifest(
             code_index=code_index,
             settings=settings,
         ),
-        series_coverage_stamp=coverage_stamp,
     )
 
 
@@ -566,19 +558,16 @@ def definition_version_record(
     manifest: Manifest,
     stored: StoredDefinition,
     materialisation: MintFacts,
-    artifacts: Sequence[ArtifactEntryModel],
     incomplete_after: Sequence[Mapping[str, object]] | None = None,
     incomplete_after_built_at: datetime | None = None,
     labels_incomplete: str | None = None,
 ) -> VersionRecord:
-    """The version record of a definition materialisation, with the facts and `artifacts` of
-    `manifest`. `incomplete_after` is how complete the version's rows are (`incomplete_after`),
+    """The version record of a definition materialisation, with the facts of `manifest`.
+    `incomplete_after` is how complete the version's rows are (`incomplete_after`),
     `None` when unjudged, and `incomplete_after_built_at` the `built_at` of the catalogue build
     that judged it. With the `held_back` runs of `manifest.coverage` they are the version's judged
     record. `labels_incomplete` says why the graph read of the profile's labels failed, `None` when
-    it did not (`ManifestFacts.labels_incomplete`).
-
-    Each of `artifacts` has the salt of its `enrichment_stamp` (`versions.link_digest`)."""
+    it did not (`ManifestFacts.labels_incomplete`)."""
     return VersionRecord(
         subject_id=stored.spec_id,
         content_version=materialisation.content_version,
@@ -590,15 +579,5 @@ def definition_version_record(
             incomplete_after=incomplete_after,
             incomplete_after_built_at=incomplete_after_built_at,
             labels_incomplete=labels_incomplete,
-        ),
-        artifacts=tuple(
-            ArtifactRecord(
-                artifact_digest=artifact.artifact_digest,
-                rendering=artifact.rendering,
-                media_type=artifact.media_type,
-                enrichment_digest=link_digest(artifact.rendering, stamp=artifact.enrichment_stamp),
-                move_facts=artifact.stored_move_facts(),
-            )
-            for artifact in artifacts
         ),
     )
