@@ -63,6 +63,7 @@ from dfo_apis.datasets.analysis.builds.frame_facts import FrameFacts
 from dfo_apis.datasets.analysis.builds.input_measures import (
     Measured,
 )
+from dfo_apis.datasets.analysis.builds.plan import Read
 from dfo_apis.datasets.analysis.builds.result_measures import (
     computed_node,
 )
@@ -333,36 +334,36 @@ class StoredVersions:
         return self.stored_inputs.version(version_id)
 
     def resolve(
-        self,
-        root: SpecRoot | DatasetRoot,
-        *,
-        latest: object = False,
-        trace_id: str | None = None,
-        path_words: frozenset[str] | None = None,
-        codes: Mapping[str, Sequence[str]] | None = None,
+        self, root: SpecRoot | DatasetRoot, *, latest: object = False, **_: object
     ) -> ResolvedRoot:
+        """The root of an old recipe (`ops_proof`), which a plan's read stands in for."""
         if not isinstance(root, DatasetRoot):
             raise InputUnreadable("a derived build reads its inputs at recorded versions")
-        version = self.version(root.content_version)
-        dataset = FrameRef(spec_id=version.dataset_id, content_version=version.version_id)
-        groupby = (
-            None
-            if root.rendering.groupby is None
-            else root.rendering.groupby.model_dump(exclude_none=True)
+        groupby = root.rendering.groupby
+        return self.resolve_read(
+            Read(
+                root.spec_id,
+                root.content_version,
+                None if groupby is None else groupby.model_dump(exclude_none=True),
+            )
         )
+
+    def resolve_read(self, read: Read) -> ResolvedRoot:
+        version = self.version(read.version_id)
+        dataset = FrameRef(spec_id=version.dataset_id, content_version=version.version_id)
+        groupby = read.groupby
         # The one root of a derived version with a `groupby` anchors a latest period.
         counted_alone = bool(version.inputs) and groupby is not None
         if (
             groupby is None
-            # A root with no path words is under a `filter` on `value`, whose rows stay apart, or
-            # one the latest period is counted over, which is the total the steps read.
-            and (path_words is not None or version.dataset_id not in self.asked.value_filtered)
+            # Any other read is under a `filter` on `value`, whose rows stay apart, or one the
+            # latest period is counted over, which is the total the steps read.
+            and (read.one_variable or version.dataset_id not in self.asked.value_filtered)
             and self.reads_total(version)
         ):
             groupby = TOTAL
-            # A step that takes one variable is over every other root of this dataset, and a root
-            # under it has path words.
-            counted_alone = path_words is None
+            # A step that takes one variable is over every other root of this dataset.
+            counted_alone = not read.one_variable
         options: dict[str, Any] = {} if groupby is None else {"groupby": groupby}
         frame = (
             dataset

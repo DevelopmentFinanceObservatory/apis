@@ -23,6 +23,7 @@ from dfo_apis.datasets.analysis.builds.added_codes import codes_lacking
 from dfo_apis.datasets.analysis.builds.findings import (
     CodesLacking,
 )
+from dfo_apis.datasets.analysis.builds.plan import compute_plan
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.shared_series import certain_faults
 from dfo_apis.datasets.analysis.builds.stored_inputs import StoredInputs
@@ -30,13 +31,13 @@ from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
 from dfo_apis.datasets.analysis.builds.summed_frames import TOTAL
 from dfo_apis.datasets.analysis.builds.tree import (
     InputVersion,
-    derived_request,
+    calculation_plan,
     kept_by_filters,
     level_columns_read,
 )
 from dfo_apis.datasets.analysis.builds.variable_measures import distinct_cells
 from dfo_apis.datasets.analysis.counted_twice import series_facts
-from dfo_apis.datasets.analysis.runner.computing import Computed, compute_analysis
+from dfo_apis.datasets.analysis.runner.computing import Computed
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.stores.specs import runtime
 from dfo_data_tools.indexes.binding.release import current_release
@@ -222,8 +223,8 @@ def _stored(
 
 def _computed(source: StoredVersions, *steps: dict[str, Any]) -> tuple[Computed, AbsentCodes]:
     """The calculation of `steps` over `source`, and the codes it lacks as a build checks them."""
-    computed = compute_analysis(
-        derived_request(_definition(*steps), versions={"a": _A}, lines=_LINES),
+    computed = compute_plan(
+        calculation_plan(_definition(*steps), versions={"a": _A}, lines=_LINES),
         source=source,
         memberships=source.memberships,
         overlapping=frozenset({_NORTH, _SOUTH}),
@@ -308,8 +309,8 @@ def test_a_value_that_adds_two_reporting_organisations_is_known(monkeypatch, apa
     source = _source(monkeypatch)
     definition = _definition(_sum("crsPurpose" if apart else "recipient"))
 
-    computed = compute_analysis(
-        derived_request(definition, versions={"a": _A}, lines=_LINES),
+    computed = compute_plan(
+        calculation_plan(definition, versions={"a": _A}, lines=_LINES),
         source=source,
         memberships=source.memberships,
         overlapping=frozenset({_NORTH, _SOUTH}),
@@ -448,8 +449,8 @@ def test_a_total_over_unnamed_codes_lacks_none_in_a_year_its_reporter_has_no_dat
     source = _source(monkeypatch, first_year=first_year).reading(definition)
 
     with pytest.raises(RollupNotSummableError) as missing:
-        compute_analysis(
-            derived_request(definition, versions={"a": _A}, lines=_UNNAMED),
+        compute_plan(
+            calculation_plan(definition, versions={"a": _A}, lines=_UNNAMED),
             source=source,
             memberships=source.memberships,
         )
@@ -527,8 +528,8 @@ def test_a_total_over_a_stored_filter_lacks_the_codes_its_base_does(
     def answer(definition, version, lines):
         source = base.reading(definition)
         try:
-            computed = compute_analysis(
-                derived_request(definition, versions={"a": version}, lines=lines),
+            computed = compute_plan(
+                calculation_plan(definition, versions={"a": version}, lines=lines),
                 source=source,
                 memberships=source.memberships,
             )
@@ -567,8 +568,8 @@ def test_the_rows_held_for_the_check_of_totals_are_counted_once_a_frame(monkeypa
     definition = _definition(_LESS)
     source = _source(monkeypatch, first_year=2024, absent_zero=False, summable=False)
     source = source.reading(definition)
-    compute_analysis(
-        derived_request(definition, versions={"a": _A}, lines=_UNNAMED),
+    compute_plan(
+        calculation_plan(definition, versions={"a": _A}, lines=_UNNAMED),
         source=source,
         memberships=source.memberships,
     )
@@ -586,8 +587,8 @@ def test_a_total_over_unnamed_codes_that_adds_two_reporting_organisations_is_kno
     definition = _definition(_sum("provider"))
     source = _source(monkeypatch, last_year=2023).reading(definition)
 
-    computed = compute_analysis(
-        derived_request(definition, versions={"a": _A}, lines=_UNNAMED),
+    computed = compute_plan(
+        calculation_plan(definition, versions={"a": _A}, lines=_UNNAMED),
         source=source,
         memberships=source.memberships,
     )
@@ -608,8 +609,8 @@ def test_the_latest_year_of_a_breakdown_is_counted_where_its_total_lacks_a_code(
     source = _source(monkeypatch).reading(definition)
     lines = {"a": replace(_UNNAMED["a"], codes=frozenset({"crsPurpose"}))}
 
-    computed = compute_analysis(
-        derived_request(definition, versions={"a": _A}, lines=lines),
+    computed = compute_plan(
+        calculation_plan(definition, versions={"a": _A}, lines=lines),
         source=source,
         memberships=source.memberships,
     )
@@ -684,8 +685,8 @@ def test_a_total_of_one_row_a_year_of_codes_not_declared_to_add_up_names_the_one
     source = _source(monkeypatch, first_year=2024, absent_zero=False, summable=False)
     source = source.reading(definition)
 
-    computed = compute_analysis(
-        derived_request(definition, versions={"a": _A}, lines=_UNNAMED),
+    computed = compute_plan(
+        calculation_plan(definition, versions={"a": _A}, lines=_UNNAMED),
         source=source,
         memberships=source.memberships,
     )
@@ -775,8 +776,8 @@ def test_a_total_that_a_step_rests_on_is_checked_though_a_later_filter_drops_it(
     ).reading(definition)
     lines = replace(_LEVEL_LINES["a"], keys=frozenset({"provider", "recipient"}))
 
-    computed = compute_analysis(
-        derived_request(definition, versions={"a": _A}, lines={"a": lines}),
+    computed = compute_plan(
+        calculation_plan(definition, versions={"a": _A}, lines={"a": lines}),
         source=source,
         memberships=source.memberships,
     )
@@ -802,8 +803,8 @@ def test_an_average_position_rests_on_the_codes_of_every_party_ranked(monkeypatc
         monkeypatch, last_year=2023, health=(), uganda=_EARLY, absent_zero=False, summable=False
     ).reading(definition)
 
-    computed = compute_analysis(
-        derived_request(definition, versions={"a": _A}, lines=_LINES),
+    computed = compute_plan(
+        calculation_plan(definition, versions={"a": _A}, lines=_LINES),
         source=source,
         memberships=source.memberships,
     )
@@ -843,8 +844,8 @@ def test_a_group_total_that_a_sum_leaves_out_lacks_no_code(monkeypatch, chooses)
     source = _stored(monkeypatch, frame, resolved=variables, index=index).reading(definition)
     lines = {"a": Lines(keys=frozenset({"provider"}), base=True)}
 
-    computed = compute_analysis(
-        derived_request(definition, versions={"a": _A}, lines=lines),
+    computed = compute_plan(
+        calculation_plan(definition, versions={"a": _A}, lines=lines),
         source=source,
         memberships=replace(source.memberships, states_result=True),
     )
@@ -958,8 +959,8 @@ def test_a_sum_over_codes_not_declared_to_add_up_is_refused_where_one_is_in_anot
         keys=frozenset({"dac1AidType", "provider"}), slots=frozenset({"dac1AidType"}), base=True
     )
 
-    computed = compute_analysis(
-        derived_request(definition, versions={"a": _A}, lines={"a": lines}),
+    computed = compute_plan(
+        calculation_plan(definition, versions={"a": _A}, lines={"a": lines}),
         source=source,
         memberships=replace(source.memberships, series=series_facts(index, unlisted={})),
     )
@@ -1021,8 +1022,8 @@ def test_a_total_is_refused_for_a_code_missing_in_any_row_that_a_step_reads(
     source = _source(monkeypatch, last_year=2023, uganda=_LAST).reading(definition)
 
     def run():
-        request = derived_request(definition, versions={"a": _A}, lines=_UNNAMED)
-        return compute_analysis(request, source=source, memberships=source.memberships)
+        request = calculation_plan(definition, versions={"a": _A}, lines=_UNNAMED)
+        return compute_plan(request, source=source, memberships=source.memberships)
 
     if totals is None:
         with pytest.raises(RollupNotSummableError) as missing:
@@ -1048,8 +1049,8 @@ def test_a_dropped_line_counts_to_the_latest_year_as_its_total_would(
     source = _source(monkeypatch, health=health, last_year=last_year, uganda=_EARLY)
     source = source.reading(definition)
 
-    request = derived_request(definition, versions={"a": _A}, lines=_UNNAMED)
-    grown = compute_analysis(request, source=source, memberships=source.memberships)
+    request = calculation_plan(definition, versions={"a": _A}, lines=_UNNAMED)
+    grown = compute_plan(request, source=source, memberships=source.memberships)
 
     assert set(grown.evaluation.frame.table.column("time_period").to_pylist()) == {"2022/2023"}
 
@@ -1094,10 +1095,10 @@ def test_an_amount_added_twice_is_found_beside_a_dropped_line(monkeypatch, last_
     part = PlaceOverlap(places=("country/KEN", _UGANDA), shared="country/KEN")
     memberships = replace(source.memberships, places=lambda refs: [part])
 
-    request = derived_request(
+    request = calculation_plan(
         definition, versions={"a": _A, "b": other}, lines=dict.fromkeys("ab", _UNNAMED["a"])
     )
-    computed = compute_analysis(request, source=source, memberships=memberships)
+    computed = compute_plan(request, source=source, memberships=memberships)
 
     assert (found := computed.evaluation.counted_twice.found) is not None
     assert set(found.refs) == {"country/KEN", _UGANDA}
@@ -1174,8 +1175,8 @@ def test_a_code_that_only_a_place_at_no_kept_level_lacks_refuses_nothing(
     ).reading(definition)
 
     def run():
-        computed = compute_analysis(
-            derived_request(definition, versions={"a": _A}, lines=_LEVEL_LINES),
+        computed = compute_plan(
+            calculation_plan(definition, versions={"a": _A}, lines=_LEVEL_LINES),
             source=source,
             memberships=source.memberships,
         )
@@ -1207,8 +1208,8 @@ def test_the_types_a_filter_on_a_level_reads_are_priced(monkeypatch):
             reserved.append(price.bytes)
             return nullcontext()
 
-        compute_analysis(
-            derived_request(definition, versions={"a": _A}, lines=_LEVEL_LINES),
+        compute_plan(
+            calculation_plan(definition, versions={"a": _A}, lines=_LEVEL_LINES),
             source=source,
             memberships=source.memberships,
             permit=permit,
@@ -1268,8 +1269,8 @@ def test_a_calculation_with_no_room_for_a_copy_is_refused_for_a_missing_code_alo
         return nullcontext()
 
     def run():
-        return compute_analysis(
-            derived_request(definition, versions={"a": _A}, lines=_UNNAMED),
+        return compute_plan(
+            calculation_plan(definition, versions={"a": _A}, lines=_UNNAMED),
             source=source,
             memberships=source.memberships,
             permit=permit,
@@ -1296,8 +1297,8 @@ def test_totals_of_one_row_each_are_refused_for_any_missing_code_with_no_room_fo
     reserved = []
 
     def run(ledger=None):
-        return compute_analysis(
-            derived_request(definition, versions={"a": _A}, lines=_UNNAMED),
+        return compute_plan(
+            calculation_plan(definition, versions={"a": _A}, lines=_UNNAMED),
             source=source,
             memberships=source.memberships,
             permit=lambda price: nullcontext(reserved.append(price.bytes)),

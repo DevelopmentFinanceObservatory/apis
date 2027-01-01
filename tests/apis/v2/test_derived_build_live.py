@@ -3734,7 +3734,7 @@ def test_a_step_call_the_engine_finds_invalid_is_a_server_fault(rig, monkeypatch
     def invalid(*args, **kwargs):
         raise AnalysisRefused(Refusal(code=RefusalCode.OP_SPEC_INVALID, message="bad", fix={}))
 
-    monkeypatch.setattr(derived_build, "compute_analysis", invalid)
+    monkeypatch.setattr(derived_build, "compute_plan", invalid)
 
     failed = _build(rig, derived)
 
@@ -6685,7 +6685,7 @@ def _faulty_growth(rig, monkeypatch: pytest.MonkeyPatch, base: str) -> tuple[str
     that version's id. Builds after this return compute the rows."""
     grown = {"as": "grown", "op": "growth", "input": "aid", "period": {"to": 2016}}
     derived = _derived(rig, {"inputs": {"aid": base}, "steps": [grown]})
-    compute = derived_build.compute_analysis
+    compute = derived_build.compute_plan
 
     def without_rows(*args, then, **kwargs):
         def emptied(computed):
@@ -6700,7 +6700,7 @@ def _faulty_growth(rig, monkeypatch: pytest.MonkeyPatch, base: str) -> tuple[str
         return compute(*args, then=emptied, **kwargs)
 
     with monkeypatch.context() as faulty:
-        faulty.setattr(derived_build, "compute_analysis", without_rows)
+        faulty.setattr(derived_build, "compute_plan", without_rows)
         created = _build(rig, derived)
     assert created.status_code == 201, created.text
     assert created.json()["coverage"]["rows"] == 0

@@ -12,8 +12,8 @@ job. A build then does this, in order:
 2. It computes a derived input again where the build must know what its rows add up
    (`inputs_again`).
 3. It picks the start of each `growth` that states none (`growth_starts`).
-4. It turns the steps into one analysis request (`tree.derived_request`) and computes it with
-   nothing stored (`computing.compute_analysis`) over `stored_versions.StoredVersions`.
+4. It turns the steps into one plan (`tree.calculation_plan`) and computes it with
+   nothing stored (`plan.compute_plan`) over `stored_versions.StoredVersions`.
 5. Inside that run it makes the version (`DerivedBuild.version`): it refuses a certain fault,
    names the `cv_`, registers the names of the files, collects the findings, reads the names,
    writes the files and states the facts.
@@ -104,6 +104,7 @@ from dfo_apis.datasets.analysis.builds.input_measures import (
 )
 from dfo_apis.datasets.analysis.builds.inputs_again import compares_amounts, read_inputs_again
 from dfo_apis.datasets.analysis.builds.passed_on import reads_others
+from dfo_apis.datasets.analysis.builds.plan import CalculationPlan, compute_plan
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.resolved_periods import Recorded, lines_left_out, resolution
 from dfo_apis.datasets.analysis.builds.shared_series import (
@@ -127,7 +128,7 @@ from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
 from dfo_apis.datasets.analysis.builds.summed_roots import summed_whole
 from dfo_apis.datasets.analysis.builds.tree import (
     InputVersion,
-    derived_request,
+    calculation_plan,
     refuse_added_wholes,
 )
 from dfo_apis.datasets.analysis.builds.variable_names import (
@@ -148,10 +149,9 @@ from dfo_apis.datasets.analysis.runner.computing import (
     DEFAULT_BOUNDS,
     Computed,
     Permit,
-    compute_analysis,
 )
 from dfo_apis.datasets.analysis.runner.planning import described_steps
-from dfo_apis.datasets.analysis.runner.requests import AnalysisBounds, AnalysisRequest
+from dfo_apis.datasets.analysis.runner.requests import AnalysisBounds
 from dfo_apis.datasets.frames.groupby import (
     bare_dcid,
 )
@@ -278,7 +278,7 @@ def build_derived(
         InputUnreadable: An input version cannot be read.
         SharedAmountsRefused: A step surely counts the same amounts twice, and the version is not
             the stored one that `recorded` is of.
-        As `compute_analysis` and the publication.
+        As `compute_plan` and the publication.
     """
     release = current_release()
     read_at = began_reading_at(services.store, job)
@@ -356,7 +356,7 @@ def build_derived(
         read_at=read_at,
         rows_checked=checked,
     )
-    request = derived_request(
+    plan = calculation_plan(
         definition,
         versions=versions,
         lines=lines,
@@ -369,7 +369,7 @@ def build_derived(
     with phase("labels"):
         before = build.read_before()
     built = evaluate_derived(
-        request,
+        plan,
         source=source,
         deps=deps,
         measured_inputs=build.measured,
@@ -382,7 +382,7 @@ def build_derived(
 
 
 def evaluate_derived[T](
-    request: AnalysisRequest,
+    plan: CalculationPlan,
     *,
     source: StoredVersions,
     deps: DefinitionDeps,
@@ -392,20 +392,18 @@ def evaluate_derived[T](
     ledger: ByteLedger | None,
     then: Callable[[Computed[FrameFacts]], T],
     bounds: AnalysisBounds = DEFAULT_BOUNDS,
-    trace_id: str | None = None,
 ) -> T:
-    """Evaluate a derived tree under the build's policies, keeping its frame inside the permit."""
+    """Evaluate a derived plan under the build's policies, keeping its frame inside the permit."""
     memberships = replace(source.memberships, states_result=True)
     if unlisted is not None:
         memberships = replace(memberships, series=series_facts(deps.code_index, unlisted=unlisted))
     with source.explains(measured_inputs):
-        return compute_analysis(
-            request,
+        return compute_plan(
+            plan,
             source=source,
             permit=permit,
             ledger=ledger,
             bounds=bounds,
-            trace_id=trace_id,
             memberships=memberships,
             overlapping=overlapping_reporters(deps.code_index),
             beside=source.held_bytes,

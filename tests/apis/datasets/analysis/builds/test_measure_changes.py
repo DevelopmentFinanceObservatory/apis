@@ -23,12 +23,12 @@ from dfo_apis.datasets.analysis.builds.measure_changes import (
     measures_mixed,
     spliced_read,
 )
+from dfo_apis.datasets.analysis.builds.plan import compute_plan
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable
 from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
-from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
+from dfo_apis.datasets.analysis.builds.tree import InputVersion, calculation_plan
 from dfo_apis.datasets.analysis.builds.years_read import ALL_YEARS
-from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.serving.builds.repeated_cautions import beside_own
 from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
 from dfo_data_tools.indexes.code_index.model.types import YearPeriod
@@ -132,8 +132,8 @@ class _Headline(OwnInputs, StoredVersions):
     def computed(self, origin: str, steps: list[dict[str, Any]], **asked: Any) -> Any:
         definition, lines = self.tree(origin, steps)
         versions = {name: _version(name) for name in origin}
-        request = derived_request(definition, versions=versions, lines=lines)
-        return compute_analysis(
+        request = calculation_plan(definition, versions=versions, lines=lines)
+        return compute_plan(
             request,
             source=self.reading(definition),
             memberships=replace(self.memberships, **asked),

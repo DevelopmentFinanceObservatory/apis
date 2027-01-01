@@ -16,10 +16,10 @@ from dfo_apis.datasets.analysis.builds.base_definitions import base_lines
 from dfo_apis.datasets.analysis.builds.findings import (
     keys_left_out,
 )
+from dfo_apis.datasets.analysis.builds.plan import compute_plan
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
-from dfo_apis.datasets.analysis.builds.tree import derived_request
-from dfo_apis.datasets.analysis.runner.computing import compute_analysis
+from dfo_apis.datasets.analysis.builds.tree import calculation_plan
 from tests.apis.datasets.analysis.builds._inputs import no_store, warnings_of
 from tests.apis.datasets.analysis.builds.test_tree import _A, _B, _Stored
 from tests.apis.v2.support import schema_errors
@@ -112,8 +112,8 @@ def _evaluated(
             groupby_index=None,
         ).reading(definition, lines=lines)
         source.latest_asked = reading.latest_asked
-    request = derived_request(definition, versions=_VERSIONS, lines=lines, counts_pairs=asks)
-    return definition, compute_analysis(request, source=source).evaluation
+    request = calculation_plan(definition, versions=_VERSIONS, lines=lines, counts_pairs=asks)
+    return definition, compute_plan(request, source=source).evaluation
 
 
 def _latest(*frames_and_steps, **asked) -> ResolvedPeriods:

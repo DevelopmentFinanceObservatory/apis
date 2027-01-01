@@ -15,7 +15,7 @@ from dfo_apis.datasets.analysis.builds.shared_series import unlisted_series
 from dfo_apis.datasets.analysis.builds.step_kinds import checks_amounts
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable, StoredInputs
 from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
-from dfo_apis.datasets.analysis.builds.tree import derived_request, growth_inputs
+from dfo_apis.datasets.analysis.builds.tree import calculation_plan, growth_inputs
 
 if TYPE_CHECKING:
     from dfo_apis.datasets.analysis.runner.computing import Computed, Permit
@@ -39,7 +39,6 @@ def reproduce(
     services: BuildServices,
     bounds: AnalysisBounds,
     permit: Permit,
-    trace_id: str | None,
 ) -> Reproduced:
     """Compute an exact stored calculation without building, writing or resolving newer inputs."""
     definition = inputs.definition(version.dataset_id)
@@ -50,7 +49,7 @@ def reproduce(
     recorded = Recorded.of(version)
     if any(name not in recorded.growth_from for name, *_ in growth_inputs(definition)):
         raise InputUnreadable("the derived version lacks a recorded growth start")
-    request = derived_request(
+    plan = calculation_plan(
         definition,
         versions=versions,
         lines=lines,
@@ -58,7 +57,7 @@ def reproduce(
         period=recorded.period,
         counts_pairs=True,
     )
-    if request.anchor_roots:
+    if plan.anchors:
         raise InputUnreadable("the derived version lacks its recorded latest period")
     source = StoredVersions(
         stored_inputs=inputs,
@@ -96,7 +95,7 @@ def reproduce(
         return Reproduced(version_id=version_id, rows_sha256=digest)
 
     return evaluate_derived(
-        request,
+        plan,
         source=source,
         deps=deps,
         measured_inputs={
@@ -107,6 +106,5 @@ def reproduce(
         permit=permit,
         ledger=ledger,
         bounds=bounds,
-        trace_id=trace_id,
         then=compare_rows,
     )

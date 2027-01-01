@@ -25,10 +25,10 @@ from dfo_apis.datasets.analysis.builds.findings import (
     worded,
 )
 from dfo_apis.datasets.analysis.builds.frame_facts import FrameFacts
+from dfo_apis.datasets.analysis.builds.plan import compute_plan
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
-from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
-from dfo_apis.datasets.analysis.runner.computing import compute_analysis
+from dfo_apis.datasets.analysis.builds.tree import InputVersion, calculation_plan
 from dfo_apis.datasets.execution.step_refusals import step_refusal_detail
 from dfo_apis.datasets.render.unit_labels import composed_prices_label
 from dfo_apis.datasets.serving.builds.native_units import (
@@ -251,9 +251,9 @@ def _evaluated(
             unit=unit if unit is None or isinstance(unit, str) else "CurrencyUSD",
             origin=origin,
         )
-    request = derived_request(definition, versions=_AT, lines=_LINES)
+    request = calculation_plan(definition, versions=_AT, lines=_LINES)
     try:
-        computed = compute_analysis(request, source=source, memberships=_MEMBERSHIPS)
+        computed = compute_plan(request, source=source, memberships=_MEMBERSHIPS)
     except AnalysisRefused as refused:
         refused.args = (step_refusal_detail(refused, definition, lines=_LINES),)
         raise

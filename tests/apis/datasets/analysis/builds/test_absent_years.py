@@ -17,12 +17,12 @@ from dfo_apis.datasets.analysis.builds.findings import (
     NewerPeriod,
     years_lacking,
 )
+from dfo_apis.datasets.analysis.builds.plan import compute_plan
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.resolved_periods import Recorded, resolution
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable
 from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
-from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
-from dfo_apis.datasets.analysis.runner.computing import compute_analysis
+from dfo_apis.datasets.analysis.builds.tree import InputVersion, calculation_plan
 from dfo_apis.datasets.execution.step_refusals import step_refusal_detail
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A
@@ -189,8 +189,8 @@ def _evaluated(
     slots = frozenset(keys) - {"provider", "recipient"}
     lines = {"a": Lines(keys=frozenset(keys), slots=slots, base=True)}
     read = source.reading(definition)
-    computed = compute_analysis(
-        derived_request(definition, versions={"a": _A}, lines=lines),
+    computed = compute_plan(
+        calculation_plan(definition, versions={"a": _A}, lines=lines),
         source=read,
         memberships=read.memberships,
     )
@@ -320,8 +320,8 @@ def test_a_named_donor_has_the_latest_year_it_reported_in(steps, until, period, 
 
     def run(source: _Aid, repeated: str | None):
         read = source.reading(definition, lines=lines, period=repeated)
-        request = derived_request(definition, versions={"a": _A}, lines=lines, period=repeated)
-        return compute_analysis(request, source=read, memberships=read.memberships).evaluation, read
+        request = calculation_plan(definition, versions={"a": _A}, lines=lines, period=repeated)
+        return compute_plan(request, source=read, memberships=read.memberships).evaluation, read
 
     built, read = run(source, None)
     again, _ = run(replace(source, recorded_years=read.years_reported), period)

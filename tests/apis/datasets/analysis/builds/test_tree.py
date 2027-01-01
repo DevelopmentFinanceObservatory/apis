@@ -1,4 +1,4 @@
-"""The derived build's analysis request (`tree.derived_request`) computed by the engine over
+"""The derived build's analysis request (`tree.calculation_plan`) computed by the engine over
 frames stated by hand."""
 
 from __future__ import annotations
@@ -32,6 +32,7 @@ from dfo_apis.datasets.analysis.builds import step_columns, stored_versions, sum
 from dfo_apis.datasets.analysis.builds.base_definitions import base_lines
 from dfo_apis.datasets.analysis.builds.findings import keys_left_out, parties_left_out
 from dfo_apis.datasets.analysis.builds.inputs_again import read_inputs_again
+from dfo_apis.datasets.analysis.builds.plan import Read, compute_plan
 from dfo_apis.datasets.analysis.builds.resolved_periods import lines_left_out
 from dfo_apis.datasets.analysis.builds.step_kinds import StepsAsked
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable
@@ -39,18 +40,16 @@ from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
 from dfo_apis.datasets.analysis.builds.summed_frames import TOTAL, grouped_frame, summed_amounts
 from dfo_apis.datasets.analysis.builds.tree import (
     InputVersion,
+    calculation_plan,
     compared_inputs,
-    derived_request,
     one_variable_inputs,
     reads_two_roots,
     value_filtered_inputs,
 )
-from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.analysis.runner.requests import (
     DatasetRoot,
     LocatedRoot,
     ResolvedRoot,
-    SpecRoot,
 )
 from dfo_apis.datasets.execution.step_refusals import step_refusal_detail
 from dfo_apis.datasets.execution.v2_jobs import not_buildable_problem, step_refused_problem
@@ -111,9 +110,12 @@ class _Frames:
     def code_index(self) -> None:
         return None
 
-    def resolve(self, root: SpecRoot | DatasetRoot, **_: object) -> ResolvedRoot:
+    def resolve(self, root: object, **_: object) -> ResolvedRoot:
         assert isinstance(root, DatasetRoot)
-        pair = FrameRef(spec_id=root.spec_id, content_version=root.content_version)
+        return self.resolve_read(Read(root.spec_id, root.content_version))
+
+    def resolve_read(self, read: Read) -> ResolvedRoot:
+        pair = FrameRef(spec_id=read.dataset_id, content_version=read.version_id)
         record = {
             "schema_version": 1,
             "frame": pair.model_dump(),
@@ -151,13 +153,13 @@ def _computed(
         "inputs": {"a": _A.dataset_id, "b": _B.dataset_id},
         "steps": steps,
     }
-    request = derived_request(
+    request = calculation_plan(
         definition,
         versions={"a": _A, "b": _B},
         lines=lines or {"a": _BY_RECIPIENT, "b": _BY_RECIPIENT},
         growth_from=growth_from,
     )
-    computed = compute_analysis(request, source=_Frames(frames))
+    computed = compute_plan(request, source=_Frames(frames))
     return computed.evaluation.frame.table.to_pylist()
 
 
@@ -377,11 +379,11 @@ def test_the_latest_year_of_a_pair_is_one_that_half_the_places_have_on_both_side
     }
     definition = {"inputs": {"a": _A.dataset_id, "b": _B.dataset_id}, "steps": steps}
     versions = {"a": _A, "b": _B}
-    request = derived_request(
+    request = calculation_plan(
         definition, versions=versions, lines=dict.fromkeys(versions, _BY_RECIPIENT)
     )
 
-    evaluation = compute_analysis(request, source=_Frames(frames)).evaluation
+    evaluation = compute_plan(request, source=_Frames(frames)).evaluation
 
     found = evaluation.resolved_periods
     assert found is not None
@@ -409,10 +411,10 @@ def test_a_pair_with_no_common_year_is_refused_with_the_latest_year_of_each_side
         _A.version_id: _ending(2024, 2024, 2024, 2024, variable="dcid:SV"),
         _B.version_id: _frame(early, variable="dcid:Other"),
     }
-    request = derived_request(definition, versions={"a": _A, "b": _B}, lines=lines)
+    request = calculation_plan(definition, versions={"a": _A, "b": _B}, lines=lines)
 
     with pytest.raises(AnalysisRefused) as refused:
-        compute_analysis(request, source=_Frames(frames))
+        compute_plan(request, source=_Frames(frames))
 
     detail = step_refusal_detail(refused.value, definition, lines=lines)
     if len(ranked) == 1:
@@ -463,11 +465,11 @@ def test_a_pair_that_matches_in_no_year_names_the_cause_and_an_edit_that_helps(
         "steps": [*ranks, {"as": "p", **on, **_PAIRED[verb]}],
     }
     lines = {"a": _BY_RECIPIENT, "b": _BY_RECIPIENT}
-    request = derived_request(definition, versions={"a": _A, "b": _B}, lines=lines)
+    request = calculation_plan(definition, versions={"a": _A, "b": _B}, lines=lines)
     frames = {_A.version_id: frame(years[0], "dcid:SV"), _B.version_id: frame(years[1], "dcid:O")}
 
     with pytest.raises(AnalysisRefused) as refused:
-        compute_analysis(request, source=_Frames(frames))
+        compute_plan(request, source=_Frames(frames))
 
     detail = step_refusal_detail(refused.value, definition, lines=lines)
     assert says in detail
@@ -567,7 +569,7 @@ def test_a_pair_that_matches_in_no_period_is_worded_by_the_kinds_of_period(
         "steps": [*filter(None, each.values()), pair],
     }
     lines = {"a": _BY_RECIPIENT, "b": _BY_RECIPIENT}
-    request = derived_request(definition, versions={"a": _A, "b": _B}, lines=lines)
+    request = calculation_plan(definition, versions={"a": _A, "b": _B}, lines=lines)
     frames = {
         version.version_id: _frame(
             [("country/KEN", period, 1.0 + at) for at, period in enumerate(periods)],
@@ -577,7 +579,7 @@ def test_a_pair_that_matches_in_no_period_is_worded_by_the_kinds_of_period(
     }
 
     with pytest.raises(AnalysisRefused) as refused:
-        compute_analysis(request, source=_Frames(frames))
+        compute_plan(request, source=_Frames(frames))
 
     detail = step_refusal_detail(refused.value, definition, lines=lines)
     for words in says:
@@ -637,11 +639,11 @@ def test_a_line_that_the_latest_year_leaves_out_names_the_input_it_was_read_from
         _A.version_id: _ending(2024, 2024, 2024, 2023, variable="dcid:SV"),
         _B.version_id: _ending(2024, 2024, 2024, 2024, variable="dcid:SV"),
     }
-    request = derived_request(
+    request = calculation_plan(
         definition, versions=versions, lines=dict.fromkeys(versions, _BY_RECIPIENT)
     )
 
-    evaluation = compute_analysis(request, source=_Frames(frames)).evaluation
+    evaluation = compute_plan(request, source=_Frames(frames)).evaluation
 
     lines = lines_left_out(evaluation, versions)
     assert {line.get("input") for line in lines} == late
@@ -815,8 +817,8 @@ def test_an_aggregate_by_level_gives_the_rows_of_v1s_groupby_with_that_level(lev
     }
     definition = {"identity_version": 2, "inputs": {"a": _A.dataset_id}, "steps": [step]}
 
-    request = derived_request(definition, versions={"a": _A}, lines={"a": base})
-    derived = compute_analysis(request, source=_Stored({_A.version_id: frame}, index))
+    request = calculation_plan(definition, versions={"a": _A}, lines={"a": base})
+    derived = compute_plan(request, source=_Stored({_A.version_id: frame}, index))
 
     wanted = ("stat_var_crsPurpose", "time_period", "value")
     v1_rows = _cells(v1.table.to_pylist(), *wanted)
@@ -878,7 +880,7 @@ def _over_bases(
     versions = dict(zip(frames, (_A, _B), strict=False))
     inputs = {name: version.dataset_id for name, version in versions.items()}
     definition = {"identity_version": 2, "inputs": inputs, "steps": stated}
-    request = derived_request(definition, versions=versions, lines=lines)
+    request = calculation_plan(definition, versions=versions, lines=lines)
     stored = {versions[name].version_id: frame for name, frame in frames.items()}
     # A stored calculation records no variables.
     source = (
@@ -893,7 +895,7 @@ def _over_bases(
         value_filtered=value_filtered_inputs(definition),
     )
     with source.explains():
-        return compute_analysis(request, source=source).evaluation.frame.table.to_pylist()
+        return compute_plan(request, source=source).evaluation.frame.table.to_pylist()
 
 
 def _built(row: Mapping) -> dict:
@@ -1167,8 +1169,8 @@ def _over_stored(frame: Frame, index, first: dict, *steps: dict) -> list[dict]:
         ops=frozenset(step["op"] for step in steps),
         one_variable=one_variable_inputs(definition),
     )
-    request = derived_request(definition, versions={first["as"]: _B}, lines=lines)
-    return compute_analysis(request, source=source).evaluation.frame.table.to_pylist()
+    request = calculation_plan(definition, versions={first["as"]: _B}, lines=lines)
+    return compute_plan(request, source=source).evaluation.frame.table.to_pylist()
 
 
 @pytest.mark.parametrize("operation", ["difference", "sum", "relative"])
@@ -1563,8 +1565,8 @@ def test_the_amounts_of_a_sum_of_two_measures_are_those_of_its_own_measure(purpo
     frame = _measures_by_place(purposes, {"KEN": ["Gross", "Net"]})
     source = _Stored({_A.version_id: frame}, index, manifest={"trace": _counts([frame])})
     source.asked, source.compares = StepsAsked(one_variable=frozenset({_A.dataset_id})), True
-    asked = DatasetRoot(spec_id=_A.dataset_id, content_version=_A.version_id)
-    root = LocatedRoot.of(source.resolve(asked, path_words=frozenset()))
+    read = Read(_A.dataset_id, _A.version_id, one_variable=True)
+    root = LocatedRoot.of(source.resolve_read(read))
 
     summed = source.read(root)
 
@@ -1775,7 +1777,7 @@ def _summed(
         "inputs": {name: version.dataset_id for name, version in versions.items()},
         "steps": list(steps),
     }
-    request = derived_request(
+    request = calculation_plan(
         definition, versions=versions, lines=dict.fromkeys(versions, _SLOTTED)
     )
     source = _Stored(
@@ -1789,7 +1791,7 @@ def _summed(
         prices.append(price.bytes)
         return nullcontext()
 
-    computed = compute_analysis(
+    computed = compute_plan(
         request,
         source=source,
         memberships=source.memberships if checked else None,
@@ -1988,8 +1990,8 @@ def test_a_summed_input_less_a_stored_difference_names_what_both_add():
         steps=steps,
     )
     recorded, lines = source.calculation(None)
-    stored = compute_analysis(
-        derived_request(recorded, versions={"c": _C}, lines=lines),
+    stored = compute_plan(
+        calculation_plan(recorded, versions={"c": _C}, lines=lines),
         source=source.reading(recorded),
         memberships=source.memberships,
     ).evaluation.frame
@@ -2002,13 +2004,13 @@ def test_a_summed_input_less_a_stored_difference_names_what_both_add():
     }
     reading = source.reading(definition)
     read_inputs_again(reading, definition, versions)
-    request = derived_request(
+    request = calculation_plan(
         definition,
         versions=versions,
         lines={"a": _SLOTTED, "b": Lines(keys=frozenset({"crsPurpose"}))},
     )
 
-    found = compute_analysis(
+    found = compute_plan(
         request, source=reading, memberships=reading.memberships
     ).evaluation.counted_twice.found
 
@@ -2086,8 +2088,8 @@ def test_a_stored_calculation_over_every_sector_added_to_one_of_them_is_counted_
         lines=Lines(keys=frozenset({"recipient"}), columns=frozenset({"provider"}), base=True),
     )
     recorded, lines = source.calculation(None)
-    stored = compute_analysis(
-        derived_request(recorded, versions={"c": _C}, lines=lines),
+    stored = compute_plan(
+        calculation_plan(recorded, versions={"c": _C}, lines=lines),
         source=source.reading(recorded),
     ).evaluation.frame
     source.frames = {**source.frames, _B.version_id: stored}
@@ -2099,13 +2101,13 @@ def test_a_stored_calculation_over_every_sector_added_to_one_of_them_is_counted_
     }
     reading = source.reading(definition)
     read_inputs_again(reading, definition, versions)
-    request = derived_request(
+    request = calculation_plan(
         definition,
         versions=versions,
         lines={"a": source.lines, "b": Lines(keys=frozenset({"recipient"}))},
     )
 
-    found = compute_analysis(
+    found = compute_plan(
         request, source=reading, memberships=reading.memberships
     ).evaluation.counted_twice.found
 
@@ -2173,9 +2175,9 @@ def test_inputs_recording_more_rows_together_than_the_root_cap_still_compute(cas
         definition, frame, index = _summed_by_level_and_slot()
         versions, lines = {"a": _A, "b": _A}, {"a": _SLOTTED, "b": _SLOTTED}
         source = _Stored({_A.version_id: frame}, index, rows={_A.version_id: 1_500_000})
-    request = derived_request(definition, versions=versions, lines=lines)
+    request = calculation_plan(definition, versions=versions, lines=lines)
 
-    computed = compute_analysis(request, source=source)
+    computed = compute_plan(request, source=source)
 
     assert computed.evaluation.frame.num_rows > 0
 
@@ -2204,7 +2206,7 @@ def test_a_grouped_root_is_priced_as_a_fold(recorded: str | None):
             return located[-1]
 
     source = Recording({_A.version_id: frame}, index, rows={_A.version_id: rows}, manifest=manifest)
-    request = derived_request(
+    request = calculation_plan(
         definition, versions={"a": _A, "b": _A}, lines={"a": _SLOTTED, "b": _SLOTTED}
     )
     held: list[Price] = []
@@ -2213,7 +2215,7 @@ def test_a_grouped_root_is_priced_as_a_fold(recorded: str | None):
         held.append(price)
         return nullcontext()
 
-    compute_analysis(request, source=source, permit=permit)
+    compute_plan(request, source=source, permit=permit)
 
     # The profile's 2 StatVars, 3 providers, 4 recipients and 5 periods bound 120 groups.
     groups = 120 if recorded == "profiled" else rows
@@ -2277,8 +2279,8 @@ def test_a_total_over_unnamed_codes_counts_no_group_total_of_the_donors(monkeypa
     )
     lines = {"a": base_lines(stated, between_parties=lambda _: True)}
 
-    computed = compute_analysis(
-        derived_request(definition, versions={"a": _A}, lines=lines), source=source
+    computed = compute_plan(
+        calculation_plan(definition, versions={"a": _A}, lines=lines), source=source
     )
 
     found = {
