@@ -88,6 +88,7 @@ _BY_MIGRATION = {
     },
     "datasets/serving/operations/amounts_check.py": {"lock_version"},
     "datasets/serving/operations/jobs.py": {"withdrawn_condition"},
+    "datasets/serving/reads/stored_exports.py": {"version_refusal"},
     "presentation/components/accounts.py": {"a query", "fence_subject", "withdrawals_of"},
     "presentation/components/component_pass.py": {"get_withdrawal"},
     "presentation/components/mapping.py": {
@@ -139,7 +140,8 @@ when it decides only whether a new version may be built
 when an image without the read makes the same one in another module (`admission.py`,
 `staleness.py`, and `keeping.py`, in `publication.py`, `component_retention.py`, `share_holds.py` and
 `v2/versions.py`, `component_page.py`, in `components.py`, `component_edits.py`, in
-`component_writes.py`, and `pins.py`, in itself by a lookup of the same name). Any other new read of an older marker goes in
+`component_writes.py`, `stored_exports.py`, in `stored_files.py`, and `pins.py`, in itself by a lookup
+of the same name). Any other new read of an older marker goes in
 `_BY_STATEMENT`, since an image can hold the migration and lack the read."""
 
 _BY_STATEMENT = {
