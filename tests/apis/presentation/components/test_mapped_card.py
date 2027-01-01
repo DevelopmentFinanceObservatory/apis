@@ -22,7 +22,7 @@ from dfo_apis.presentation.components.mapped_card import (
     stated_differences,
 )
 from dfo_data_tools.assembler.core.frame_view import compute_structural_view
-from dfo_data_tools.assembler.core.ports import FrameRef
+from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
 from dfo_data_tools.assembler.mint.provenance import WARNING_KIND_BY_CODE
 from dfo_data_tools.assembler.pipeline import render
 from dfo_data_tools.assembler.pipeline.write import require_release_not_behind
@@ -75,6 +75,7 @@ _NAMES = {"InternationalDollar": "International dollar"}
         ("series/0/label", "KENYA", "labels_differ"),
         ("title/text", "Loans", "labels_differ"),
         ("series/0/unit", "US dollar", "units_differ"),
+        ("series/0/unit", "internationalDollar", "units_differ"),
         ("series/0/unit", None, "units_differ"),
         ("series/0/unit", {"currency": "USD", "magnitude": "Million"}, "units_differ"),
         ("series/0/points/0/status", "estimated", "values_differ"),
@@ -296,22 +297,27 @@ _CODE = "stat_var_crsPurpose"
 
 
 @pytest.mark.parametrize(
-    ("kind", "live", "codes", "moved", "code"),
+    ("kind", "title", "changed", "code"),
     [
-        ("line", True, ("malaria", "malaria"), 0.0, None),
-        ("table", True, ("malaria", "malaria"), 0.0, None),
-        ("line", False, ("malaria", "malaria"), 0.0, "labels_differ"),
-        ("key_number", True, ("malaria", "malaria"), 0.0, "labels_differ"),
-        ("line", True, ("malaria", "health"), 0.0, "labels_differ"),
-        ("line", True, ("malaria", "malaria"), 1.0, "values_differ"),
+        ("line", "Malaria aid", {}, None),
+        ("table", "Malaria aid", {}, None),
+        ("key_number", "Malaria aid", {}, None),
+        ("line", "Aid", {}, "labels_differ"),
+        ("table", "Aid", {}, "labels_differ"),
+        ("line", "Malaria aid", {"live": False}, "labels_differ"),
+        ("line", "Malaria aid", {"codes": ("malaria", "health")}, "labels_differ"),
+        ("line", "Malaria aid", {"moved": 1.0}, "values_differ"),
+        ("line", "Malaria aid", {"fault": "io"}, "frame_unread"),
     ],
 )
-def test_a_live_chart_may_lose_the_name_of_a_code_that_all_its_rows_share(
-    monkeypatch, kind, live, codes, moved, code
+def test_a_live_card_may_leave_out_a_code_all_its_rows_share_where_it_shows_its_name(
+    monkeypatch, kind, title, changed, code
 ):
+    live, moved = changed.get("live", True), changed.get("moved", 0.0)
+    codes = changed.get("codes", ("malaria", "malaria"))
     stream, version = source(("country/ETH", "2023", 1.0), ("country/KEN", "2023", 2.0))
     recipient = "country/ETH" if kind == "key_number" else ["country/ETH", "country/KEN"]
-    intent = {"select": {"stat_var": _VAR, "recipient": recipient}, "title": "Aid"}
+    intent = {"select": {"stat_var": _VAR, "recipient": recipient}, "title": title}
     drawn = draw_chart(stream, version=version, kind=kind, intent=intent)
     payload = drawn.at_revision(component_id="comp_" + "0" * 26, revision=1).public()
     stream.seek(0)
@@ -338,6 +344,12 @@ def test_a_live_chart_may_lose_the_name_of_a_code_that_all_its_rows_share(
         catalog_version=payload["catalog_version"],
     )
     record.resolved_payload = mapped_card._rendered(cast(Any, record), ref, store)
+    if "fault" in changed:
+
+        def unread(*, frame_ref):
+            raise FrameUnavailable(reason=changed["fault"], detail="down")
+
+        store.load = unread
     check = mapped_card.LiveCardCheck(cast(Any, None))
     opened = SimpleNamespace(
         frames=SimpleNamespace(frame_store=store), labels=SimpleNamespace(lookup=_none)

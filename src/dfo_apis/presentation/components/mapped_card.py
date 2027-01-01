@@ -6,8 +6,8 @@ import functools
 import json
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import ExitStack
-from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Literal, Protocol, Self, cast
+from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING, Any, Literal, Protocol, Self, cast
 
 from dfo_frame_grammar import STAT_VAR_COLUMN, UNIT_COLUMN, unit_cell_from_json
 from pyarrow import ArrowInvalid
@@ -93,8 +93,8 @@ type DeferralCode = Literal[
 
 type StatedDifference = Literal["sources_differ", "warnings_differ", "codes_unnamed"]
 """What the `/v2` drawing states about its data otherwise than v1's. It defers no card, since
-`/v2` can name a source or a warning that v1 left out, and the name of a live card's variable
-says the codes that all its rows share (`LiveCardCheck`)."""
+`/v2` can name a source or a warning that v1 left out, and a label of a live card can leave out
+a code that the card names elsewhere (`LiveCardCheck`)."""
 
 
 class MappingDeferred(Exception):
@@ -161,7 +161,7 @@ def drawing_difference(
     Six differences are allowed: an identifier in `_INTERNAL`; a setting that only the `/v2`
     drawing records, since an old card predates it (a new member of a unit, a point or a label is
     a difference); a label or unit that v1 stored as a bare graph id where `/v2` shows the graph's
-    name of that same id (`name_of`); the case of a name's first letter; unless the card is
+    name of that same id (`name_of`); the case of a label's first letter; unless the card is
     `titled`, the text of its title, which the drawing makes up when the card's intent holds none;
     and a key number's saved title that states the drawn one twice, as "X — X" cut to `LABEL_MAX`,
     which v1 made up for a series named by its measure."""
@@ -201,14 +201,18 @@ def drawing_difference(
             and isinstance(old, str)
             and isinstance(new, str)
             and (
-                old[:1].upper() + old[1:] == new[:1].upper() + new[1:]
-                or name_of(old.removeprefix("dcid:")) == new
+                name_of(old.removeprefix("dcid:")) == new
+                or (code == "labels_differ" and _capitalised(old) == _capitalised(new))
             )
         ):
             return None
         return code, place
 
     return compare(_plain(saved), _plain(drawn), "settings_differ", "")
+
+
+def _capitalised(name: str) -> str:
+    return name[:1].upper() + name[1:]
 
 
 def stated_differences(
@@ -323,8 +327,8 @@ class LiveCardCheck:
 
     V1 wrote the codes of each variable in columns of a calculation, and named them in its labels
     even where every row had the same one. `/v2` leaves those to the name of the variable. A `live`
-    chart or table is therefore compared without them too (`_without_shared_codes`). A key number can
-    show no variable, so it is not."""
+    card is therefore compared without them too (`_without_shared_codes`), and keeps to v1 unless
+    its `/v2` drawing shows each of their names somewhere."""
 
     def __init__(self, datasets: DatasetStore) -> None:
         self._datasets = datasets
@@ -377,30 +381,36 @@ class LiveCardCheck:
         from dfo_data_tools.materialise.reads.enrichment import NamesUnread
 
         frames = self._open().frames
+        bare: _WithoutCodes | None = None
+
+        def compare(
+            drawing: Mapping[str, object], *, led: bool
+        ) -> tuple[tuple[DeferralCode, str] | None, bool]:
+            """The difference of `drawing`, and whether it is none but for `bare`."""
+            differs = functools.partial(
+                self._difference, record, drawn=drawing, kind=kind, version=version, led=led
+            )
+            found = differs(saved)
+            if bare is None or found is None or found[0] != "labels_differ":
+                return found, False
+            if (left := differs(bare.payload)) is not None:
+                return left, False
+            return (None, True) if bare.named_in(drawing) else (found, False)
+
         try:
+            drawn = self._drawn(record, kind=kind, intent=intent, version=version, values=values)
             saved = _saved_payload(record, frame, frames)
-            unnamed = False
-            # V1 did not say that values are changes or ranks, and gave each series the name the
-            # graph has. The same steps, named so, give the label it stored.
-            for led in (True, False):
-                drawn = self._drawn(
-                    record, kind=kind, intent=intent, version=version, values=values, led=led
+            difference, unnamed = compare(drawn, led=True)
+            if live and difference is not None and difference[0] == "labels_differ":
+                bare = self._without_shared_codes(record, frame, saved)
+                difference, unnamed = compare(drawn, led=True)
+            if difference is not None and difference[0] in _NAMED_CODES:
+                # V1 did not say that values are changes or ranks, and gave each series the name
+                # the graph has. The same steps, named so, give the label it stored.
+                unled = self._drawn(
+                    record, kind=kind, intent=intent, version=version, values=values, led=False
                 )
-                differs = functools.partial(
-                    self._difference, record, drawn=drawn, kind=kind, version=version, led=led
-                )
-                difference = differs(saved)
-                if (
-                    live
-                    and kind != "key_number"
-                    and difference is not None
-                    and difference[0] == "labels_differ"
-                    and (bare := self._without_shared_codes(record, frame, saved)) is not None
-                ):
-                    difference = differs(bare)
-                    unnamed = difference is None
-                if difference is None or difference[0] not in _NAMED_CODES:
-                    break
+                difference, unnamed = compare(unled, led=False)
         except NamesUnread as exc:
             raise MappingDeferred("labels_unread", str(exc)) from exc
         if difference is not None:
@@ -413,21 +423,24 @@ class LiveCardCheck:
 
     def _without_shared_codes(
         self, record: RevisionRecord, frame: FrameRef, saved: Mapping[str, object]
-    ) -> Mapping[str, object] | None:
+    ) -> _WithoutCodes | None:
         """V1's render of `record` were the codes that every row of `frame` shares not in columns
         of it, or `None` where v1 cannot render the card or would not repeat its `saved` drawing."""
         store = self._open().frames.frame_store
+        without = _WithoutSharedCodes(store)
         try:
             again = _rendered(record, frame, store)
-            bare = _rendered(record, frame, _WithoutSharedCodes(store))
-        except MappingDeferred:
+            bare = _rendered(record, frame, without)
+        except MappingDeferred as exc:
+            if exc.code == "frame_unread":
+                raise
             return None
         changed = drawing_difference(
             cast("Mapping[str, object]", saved["component"]),
             cast("Mapping[str, object]", again["component"]),
             name_of=lambda _: None,
         )
-        return bare if changed is None else None
+        return _WithoutCodes(bare, frozenset(without.names)) if changed is None else None
 
     def originals(self, record: RevisionRecord) -> Mapping[str, object] | None:
         """The `Originals` over the live frame store."""
@@ -595,20 +608,53 @@ def _saved_payload(
 
 
 @dataclass(frozen=True, slots=True)
+class _WithoutCodes:
+    """V1's drawing of a card without the codes its rows share, and their `names`."""
+
+    payload: Mapping[str, object]
+    names: frozenset[str]
+
+    def named_in(self, drawing: Mapping[str, object]) -> bool:
+        """Whether a title, an axis, a label or a column of the `/v2` `drawing` shows each name."""
+        component = cast("dict[str, Any]", drawing["component"])
+        columns = {column["key"] for column in component.get("columns") or ()}
+        shown = [
+            (component.get("title") or {}).get("text"),
+            component.get("label"),
+            *((component.get(axis) or {}).get("label") for axis in ("y_axis", "value_axis")),
+            *(one.get("label") for one in component.get("series") or ()),
+            *(
+                label
+                for row in component.get("rows") or ()
+                for column, label in row["dimensions"].items()
+                if column in columns
+            ),
+        ]
+        said = [text.casefold() for text in shown if text]
+        return all(any(name.casefold() in text for text in said) for name in self.names)
+
+
+@dataclass(frozen=True, slots=True)
 class _WithoutSharedCodes:
-    """`store`, whose frames lack each column of codes that has one code in all their rows."""
+    """`store`, whose frames lack each column of codes that has one in all their rows. `names` has
+    the label of each code left out of a frame that was loaded."""
 
     store: FrameStore
+    names: set[str] = field(default_factory=set)
 
     def load(self, *, frame_ref: FrameRef) -> ResolvedFrame:
         loaded = self.store.load(frame_ref=frame_ref)
         columns = cast("Sequence[str]", loaded.frame["columns"])
         rows = cast("Sequence[Sequence[object]]", loaded.frame["rows"])
-        kept = [
-            at
+        cells = {
+            at: {cast("str | None", row[at]) for row in rows}
             for at, name in enumerate(columns)
-            if not name.startswith(STAT_VAR_PREFIX) or len({row[at] for row in rows}) > 1
-        ]
+            if name.startswith(STAT_VAR_PREFIX)
+        }
+        shared = {at: codes for at, codes in cells.items() if len(codes) == 1}
+        codes = frozenset[str | None]().union(*shared.values()) - {None}
+        self.names.update(loaded.labels.get(code, code) for code in codes if code)
+        kept = [at for at in range(len(columns)) if at not in shared]
         document = {
             **loaded.frame,
             "columns": [columns[at] for at in kept],
