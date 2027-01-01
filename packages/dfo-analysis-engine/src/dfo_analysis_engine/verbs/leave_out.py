@@ -46,10 +46,9 @@ that rule to read, and neither is one total read against another, so `without_me
 it to both (`Covered.classes`): a total stays only where its class differs.
 
 Given `Memberships`, totals are settled cell by cell (`dfo_analysis_engine.kernel.party_totals`),
-so a total stays in a year that lists none of its members, and beside members that do not add up
-to it. Every total that stays in any cell is then judged against all that the name covers, by the
-members of each, and so is every group of places. A total that goes is judged against the parties
-that stay in the same way.
+so a total stays in a year without a party that may be inside it. Every total that stays in any
+cell is then judged against all that the name covers, by the members of each, and so is every
+group of places. A total that goes is judged against the parties that stay in the same way.
 
 Which rows are totals comes from the party's kind column, so a sum across a party column of a
 frame without one is refused by `LeaveOutRuleError`.
@@ -404,6 +403,14 @@ def named_members(
     return tuple(named)
 
 
+def rows_covered(table: pa.Table, named: Sequence[NamedMember]) -> pa.Array:
+    """Whether one of `named` covers each row of `table`."""
+    covered = pa.repeat(pa.scalar(False), table.num_rows)
+    for one in named:
+        covered = array_kernel("or", covered, _is_one_of(table, one.column, one.refs))
+    return covered
+
+
 def without_members(
     table: pa.Table,
     named: Sequence[NamedMember],
@@ -426,12 +433,10 @@ def without_members(
         LeftOutMemberHeldError: A row that stays may include a member's amount.
         NoMemberLeftError: No row stays.
     """
-    removed = pa.array([False] * table.num_rows, type=pa.bool_())
     members: list[LeftOutMember] = []
     dropped = _totals_dropped(settled_out)
     for one in named:
-        covered = _is_one_of(table, one.column, one.refs)
-        rows = table.filter(covered)
+        rows = table.filter(_is_one_of(table, one.column, one.refs))
         went = distinct(rows, one.column)
         group = (
             _listed_group_without_members(one, table)
@@ -440,7 +445,6 @@ def without_members(
         )
         if group is not None:
             raise LeftOutGroupWithoutMembersError(column=one.column, member=one.member, group=group)
-        removed = array_kernel("or", removed, covered)
         whole, summed = _added(rows, one, table=table, memberships=memberships)
         members.append(
             LeftOutMember(
@@ -465,7 +469,7 @@ def without_members(
             raise LeftOutGroupWithoutMembersError(
                 column=one.column, member=one.member, group=one.member
             )
-    kept = table.filter(array_kernel("invert", removed))
+    kept = table.filter(array_kernel("invert", rows_covered(table, named)))
     if not kept.num_rows:
         raise NoMemberLeftError("leave_out names every member this sum adds, so none is left")
     pooled = [gone for one, gone in zip(named, members, strict=True) if not one.listed]

@@ -205,7 +205,7 @@ def compute_plan[Known](
     then: Callable[[Computed[Known]], object] | None = None,
 ) -> object:
     """Compute `plan` over `source` under a `permit` of its price, and store nothing. The price
-    counts the `beside` bytes the caller holds. `then` runs on the result inside the permit, so
+    counts the `beside` bytes the caller has in memory. `then` runs on the result inside the permit, so
     that its frame is freed before the reservation ends.
 
     `memberships` gives the parties inside each group total, and `overlapping` the reporting

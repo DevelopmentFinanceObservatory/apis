@@ -12,6 +12,7 @@ import os
 import threading
 from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
+from datetime import timedelta
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -27,6 +28,7 @@ from dfo_apis.datasets.analysis.builds import ops_proof as ops_proof_module
 from dfo_apis.datasets.analysis.builds.ops_proof import (
     PROOF_CHECKS,
     OpsProver,
+    ProofReason,
     Redirect,
     write_redirects,
 )
@@ -39,6 +41,8 @@ from dfo_apis.datasets.analysis.runner.answers import evaluation_recipe
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.analysis.runner.requests import AnalysisBounds, ResolvedRoot
 from dfo_apis.datasets.identities.import_v1 import Reference
+from dfo_apis.datasets.serving.builds.build import release_read_time
+from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.maintenance import conversation_export, upkeep
 from dfo_apis.maintenance import prove_ops as prove_ops_module
 from dfo_apis.maintenance.cli import main
@@ -52,6 +56,8 @@ from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.stores.specs.registry import V2Stored, store_v2_definition
 from dfo_apis.stores.specs.v2 import prepare_definition
+from dfo_data_tools.indexes.binding.release import bound_release, current_release
+from dfo_data_tools.materialise.run import dependencies
 from tests.apis.datasets.serving.builds._support import DirectoryObjects
 from tests.apis.maintenance._way_back import store_of_version_2_definitions
 from tests.apis.stores.database.live_database import (
@@ -73,6 +79,7 @@ from tests.apis.v2.test_versions_live import (
 from tests.apis.v2.test_versions_live import (
     _enable_v2_identity as _enable_fixture_identity,
 )
+from tests.data_tools.release.support import release_with
 
 _SOURCE = "spec_" + "a" * 32
 _HELD = "spec_" + "b" * 32
@@ -755,7 +762,13 @@ def _proved(
     recipe, ops_id, ocv = _record(store, source, derive, head=head, rules=rules)
     _OPS_OF["recipe"] = ops_id
     _OPS_OF["sibling"] = ops_id
-    prover = OpsProver(store=store, source=source, release=release, rules=rules)
+    prover = OpsProver(
+        store=store,
+        source=source,
+        release=release,
+        serving=ServingRelease.of(current_release()),
+        rules=rules,
+    )
     body = recipe.stored_body()
     return _Proved(rig, prover, ops_id, ocv, derived_id, head, body, recipe.normal_form_hash)
 
@@ -838,6 +851,7 @@ def _rerun(proved: _Proved) -> OpsProver:
         store=proved.prover.store,
         source=proved.prover.source,
         release=proved.prover.release,
+        serving=proved.prover.serving,
         rules=proved.prover.rules,
     )
 
@@ -1103,7 +1117,13 @@ def test_a_recipe_summing_recipients_is_proven_over_the_kinds_a_build_reads(
     version_one = _source(rig, store, reader=_VersionOne).reading(derive)
     _, ops_id, _ = _record(store, version_one, derive, head=head, rules=rules)
 
-    [outcome] = OpsProver(store=store, source=source, release=release, rules=rules).prove([ops_id])
+    [outcome] = OpsProver(
+        store=store,
+        source=source,
+        release=release,
+        serving=ServingRelease.of(current_release()),
+        rules=rules,
+    ).prove([ops_id])
 
     assert (outcome.unproven, outcome.dataset_id) == (None, derived_id)
 
@@ -1267,6 +1287,7 @@ def test_a_proof_naming_a_gone_dataset_other_than_the_one_proven_now_stays_unpro
         store=store,
         source=proved.prover.source,
         release=proved.prover.release,
+        serving=proved.prover.serving,
         rules=proved.prover.rules,
     )
 
@@ -1280,6 +1301,54 @@ def test_a_proof_naming_a_gone_dataset_other_than_the_one_proven_now_stays_unpro
         )
         == []
     )
+
+
+@_live
+def test_a_recipe_is_proven_over_a_head_that_a_later_release_left_unchanged(
+    store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+):
+    """A later release that gives the base's source another revision leaves the recipe unproven
+    until a build finds the same rows, which keeps the version and the release it names."""
+    monkeypatch.setattr(
+        dependencies,
+        "run_imported_data",
+        lambda *, stat_vars, provenances: current_release().imported_data,
+    )
+    proved = _proved(store, tmp_path, monkeypatch, request)
+    [(base, built_under)] = _sql(
+        "SELECT dataset_id, release FROM datasets.v2_version WHERE id = %s", proved.head
+    )
+    first = current_release()
+    assert first.activation is not None
+    later = release_with(
+        read_timestamp=(release_read_time(first) + timedelta(days=1)).isoformat(),
+        import_execution_id="exec-2",
+        activation=first.activation + 1,
+    )
+    with bound_release(later):
+        prover = dataclasses.replace(
+            _rerun(proved), release=later.release_id, serving=ServingRelease.of(later)
+        )
+        [moved] = prover.prove([proved.ops_id])
+        built = proved.rig.client.post(f"/v2/datasets/{base}/versions", content="{}", headers=_JSON)
+        [found] = prover.prove([proved.ops_id])
+        # A head past its refresh window holds too.
+        _sql(
+            "UPDATE datasets.v2_dataset SET head_read_at = t.at, head_sources_read_at = t.at, "
+            "head_activation_read_at = t.at FROM (SELECT now() - interval '30 days' AS at) AS t WHERE dataset_id = %s",
+            base,
+        )
+        [aged] = prover.prove([proved.ops_id])
+        _sql("UPDATE datasets.v2_dataset SET stale_at = now() WHERE dataset_id = %s", base)
+        [marked] = prover.prove([proved.ops_id])
+
+    assert moved.unproven is not None
+    assert moved.unproven.reason is ProofReason.INPUT_UNBUILT
+    assert (built.status_code, built.json()["id"]) == (201, proved.head)
+    assert built_under != later.release_id
+    assert (found.unproven, found.dataset_id) == (None, proved.derived_id)
+    assert aged == found
+    assert marked.unproven == moved.unproven
 
 
 @_live
@@ -1305,6 +1374,7 @@ def test_a_recipe_over_the_analysis_ceiling_is_unproven_and_the_batch_goes_on(
         store=store,
         source=proved.prover.source,
         release=proved.prover.release,
+        serving=proved.prover.serving,
         rules=proved.prover.rules,
         compute=lambda request, source: (
             (compute_plan if isinstance(request, CalculationPlan) else compute_analysis)(
@@ -1355,6 +1425,7 @@ def test_a_population_bound_to_a_selection_is_held_and_maps_nothing(
         store=store,
         source=proved.prover.source,
         release=proved.prover.release,
+        serving=proved.prover.serving,
         rules=proved.prover.rules,
     )
 
