@@ -1,0 +1,96 @@
+{
+  "format_version": 1,
+  "rule": "cache-dir",
+  "vectors": [
+    {
+      "name": "dfo-variable",
+      "platform": "linux",
+      "home": "/home/ana",
+      "env": {
+        "DFO_CACHE_DIR": "/env/dfo",
+        "BBLOCKS_CACHE_DIR": "/env/bblocks"
+      },
+      "root": "/env/dfo"
+    },
+    {
+      "name": "dfo-variable-with-home-expands",
+      "platform": "macos",
+      "home": "/Users/ana",
+      "env": {
+        "DFO_CACHE_DIR": "~/dfo-cache"
+      },
+      "root": "/Users/ana/dfo-cache"
+    },
+    {
+      "name": "family-variable",
+      "platform": "linux",
+      "home": "/home/ana",
+      "env": {
+        "BBLOCKS_CACHE_DIR": "/env/bblocks"
+      },
+      "root": "/env/bblocks"
+    },
+    {
+      "name": "empty-variables-count-as-unset",
+      "platform": "linux",
+      "home": "/home/ana",
+      "env": {
+        "DFO_CACHE_DIR": "",
+        "BBLOCKS_CACHE_DIR": "",
+        "XDG_CACHE_HOME": ""
+      },
+      "root": "/home/ana/.cache/dfo"
+    },
+    {
+      "name": "xdg-cache-home-on-linux",
+      "platform": "linux",
+      "home": "/home/ana",
+      "env": {
+        "XDG_CACHE_HOME": "/home/ana/.xdg-cache"
+      },
+      "root": "/home/ana/.xdg-cache/dfo"
+    },
+    {
+      "name": "platform-default-on-linux",
+      "platform": "linux",
+      "home": "/home/ana",
+      "env": {},
+      "root": "/home/ana/.cache/dfo"
+    },
+    {
+      "name": "platform-default-on-macos",
+      "platform": "macos",
+      "home": "/Users/ana",
+      "env": {
+        "XDG_CACHE_HOME": "/Users/ana/.xdg-cache"
+      },
+      "root": "/Users/ana/Library/Caches/dfo"
+    },
+    {
+      "name": "platform-default-on-windows",
+      "platform": "windows",
+      "home": "C:\\Users\\ana",
+      "env": {
+        "LOCALAPPDATA": "C:\\Users\\ana\\AppData\\Local"
+      },
+      "root": "C:\\Users\\ana\\AppData\\Local\\dfo\\Cache"
+    },
+    {
+      "name": "dfo-variable-on-windows",
+      "platform": "windows",
+      "home": "C:\\Users\\ana",
+      "env": {
+        "DFO_CACHE_DIR": "D:\\cache",
+        "LOCALAPPDATA": "C:\\Users\\ana\\AppData\\Local"
+      },
+      "root": "D:\\cache"
+    },
+    {
+      "name": "platform-default-on-windows-without-local-app-data",
+      "platform": "windows",
+      "home": "C:\\Users\\ana",
+      "env": {},
+      "root": "C:\\Users\\ana\\AppData\\Local\\dfo\\Cache"
+    }
+  ]
+}

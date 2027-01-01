@@ -12,6 +12,9 @@
       "$ref": "#/$defs/credentials_path"
     },
     {
+      "$ref": "#/$defs/cache_dir"
+    },
+    {
       "$ref": "#/$defs/credentials_file"
     },
     {
@@ -196,6 +199,46 @@
                 "$ref": "#/$defs/env"
               },
               "path": {
+                "$ref": "#/$defs/path"
+              }
+            }
+          }
+        }
+      }
+    },
+    "cache_dir": {
+      "$ref": "#/$defs/suite",
+      "additionalProperties": false,
+      "properties": {
+        "format_version": true,
+        "rule": {
+          "const": "cache-dir"
+        },
+        "vectors": {
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "platform",
+              "home",
+              "env",
+              "root"
+            ],
+            "properties": {
+              "name": {
+                "$ref": "#/$defs/name"
+              },
+              "platform": {
+                "$ref": "#/$defs/platform"
+              },
+              "home": {
+                "$ref": "#/$defs/path"
+              },
+              "env": {
+                "$ref": "#/$defs/env"
+              },
+              "root": {
                 "$ref": "#/$defs/path"
               }
             }
