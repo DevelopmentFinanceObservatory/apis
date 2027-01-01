@@ -1737,8 +1737,37 @@ def _recipients(
     `types`."""
     donor = "country/DEU"
     given = {recipient: (years or {}).get(recipient, 2016) for recipient in values}
-    amounts = [(recipient, given[recipient], value) for recipient, value in values.items()]
-    amounts += [(each, given[each] + 1, value) for each, value in (next_year or {}).items()]
+    amounts = [(donor, each, given[each], value) for each, value in values.items()]
+    amounts += [(donor, each, given[each] + 1, value) for each, value in (next_year or {}).items()]
+    return _flows(rig, amounts, donors=[donor], recipients=list(named or values), types=types)
+
+
+def _donors(
+    rig,
+    values: Mapping[str, Mapping[int, float]],
+    *,
+    types: Mapping[str, tuple[str, ...]] | None = None,
+) -> str:
+    """The version 2 dataset (`_flows`) of what each donor of `values` gave Kenya in each year."""
+    amounts = [
+        (donor, "country/KEN", year, value)
+        for donor, given in values.items()
+        for year, value in given.items()
+    ]
+    return _flows(rig, amounts, donors=list(values), recipients=["country/KEN"], types=types)[1]
+
+
+def _flows(
+    rig,
+    amounts: Sequence[tuple[str, str, int, float]],
+    *,
+    donors: list[str],
+    recipients: list[str],
+    types: Mapping[str, tuple[str, ...]] | None,
+) -> tuple[str, str]:
+    """Register the version 1 dataset of `amounts`, each what a donor gave a recipient in a year,
+    and its version 2 equivalent, as `_recipients` describes them."""
+    pairs = dict.fromkeys((donor, recipient) for donor, recipient, *_ in amounts)
     graph = FakeMintGraphReader(
         arcs={
             _STAT_VAR: {
@@ -1751,7 +1780,7 @@ def _recipients(
             "GrantEquivalent": {"typeOf": ("MeasurementMethod",)},
             **{place: {"typeOf": of} for place, of in (types or {}).items()},
         },
-        facets={(_STAT_VAR, recipient): [_FACET] for recipient in values},
+        facets={(_STAT_VAR, recipient): [_FACET] for _, recipient in pairs},
     )
     # The fake's reverse subject pages have a different type, but this test only uses forward reads.
     reader = cast("GraphReader", graph)
@@ -1762,9 +1791,9 @@ def _recipients(
                 "facet1",
                 donor,
                 recipient,
-                [year for each, year, _ in amounts if each == recipient],
+                [year for *pair, year, _ in amounts if pair == [donor, recipient]],
             )
-            for recipient in values
+            for donor, recipient in pairs
         ],
         role_names={
             _STAT_VAR: RoleNames(donor="financingProvider", recipient="financingRecipient")
@@ -1781,7 +1810,7 @@ def _recipients(
             year=str(year),
             value=str(value),
         )
-        for recipient, year, value in amounts
+        for donor, recipient, year, value in amounts
     )
     sdmx = SdmxClient(
         base_url="https://datacommons.one.org/core/api",
@@ -1806,7 +1835,7 @@ def _recipients(
     )
     scope = Scope.model_validate(
         {
-            "entities": {"financingProvider": [donor], "financingRecipient": list(named or values)},
+            "entities": {"financingProvider": donors, "financingRecipient": recipients},
             "facets": {
                 "provenance": {"ref": "OECD_DAC2A"},
                 "measurementMethod": {"ref": "GrantEquivalent"},
@@ -1820,7 +1849,7 @@ def _recipients(
         identity_definition=base.identity, schema_version=1, supplied_spec_id=base.spec_id
     )
     public = public_definition(dict(base.identity))
-    public["roles"] = {"provider": [donor], "recipient": list(named or values)}
+    public["roles"] = {"provider": donors, "recipient": recipients}
     peer, canonical = prepare_definition(public, rules=enabled_rules())
     assert peer != base.spec_id
     # A definition row holds the canonical public definition its id hashes.
@@ -3931,6 +3960,166 @@ def test_a_place_of_unknown_level_is_left_out_unless_the_filter_is_strict(rig, s
     assert not schema_errors("Warning", warning)
     assert (warning["params"]["kind"], warning["params"]["count"]) == ("level_unknown", 1)
     assert [node["id"] for node in warning["params"]["members"]] == ["country/ZZZ"]
+
+
+# Two official and two private donors, with two totals of the official ones. Who is in the second
+# total is not known, so a sum of donors keeps it beside them.
+_GIVEN = {
+    "country/DEU": {2019: 10, 2020: 100},
+    "country/FRA": {2019: 20, 2020: 200},
+    "Arcadia": {2019: 5, 2020: 50},
+    "ComicRelief": {2019: 1, 2020: 7},
+    "DACCountriesTotal": {2019: 30, 2020: 300},
+    "DACOfficialDonors": {2019: 30, 2020: 300},
+}
+_CLASS = "provider_party_class"
+_BY_CLASS = {"as": "each", "op": "aggregate", "input": "aid", "by": _CLASS}
+_BY_DONOR = {**_BY_CLASS, "by": ["provider", _CLASS]}
+_OFFICIAL = {"column": _CLASS, "in": ["official"]}
+
+
+@pytest.mark.parametrize(
+    ("steps", "expected"),
+    [
+        ([_BY_CLASS], {("official", "2020"): 300, ("private", "2020"): 57}),
+        (
+            [{**_BY_CLASS, "period": "all"}],
+            {("official", "2019/2020"): 330, ("private", "2019/2020"): 63},
+        ),
+        (
+            [_BY_CLASS, {"as": "g", "op": "growth", "input": "each", "operation": "relative"}],
+            {("official", "2019/2020"): 9, ("private", "2019/2020"): 8.5},
+        ),
+        ([_BY_CLASS, _rank("each")], {("official", "2020"): 300, ("private", "2020"): 57}),
+        (
+            [_BY_DONOR, {**_rank("each"), "limit": 1, "partition_by": _CLASS}],
+            {("official", "2020"): 200, ("private", "2020"): 50},
+        ),
+        (
+            [
+                _BY_DONOR,
+                {"as": "s", "op": "share", "input": "each", "of": "each", "by": _CLASS}
+                | {"match": "pooled"},
+            ],
+            {("official", "2020"): 300 / 3.57, ("private", "2020"): 57 / 3.57},
+        ),
+        (
+            [
+                _BY_CLASS,
+                {"as": "o", "op": "filter", "input": "each", "where": _OFFICIAL},
+                {"as": "c", "op": "compare", "input": "each", "of": "o"},
+            ],
+            {("official", "2020"): 0},
+        ),
+    ],
+    ids=["sum", "all-years", "growth", "rank", "rank-within", "share", "compare"],
+)
+def test_a_calculation_by_the_class_of_donor_counts_no_group_total(rig, steps, expected):
+    aid = _donors(rig, _GIVEN)
+
+    created = _build(rig, _derived(rig, {"inputs": {"aid": aid}, "steps": steps}))
+
+    assert created.status_code == 201, created.text
+    facts = created.json()
+    assert not schema_errors("VersionFacts", facts)
+    latest = max(year for _, year in expected)
+    rows = _rows_of(rig, facts["id"])
+    found = {(r[_CLASS], r["time_period"]): r["value"] for r in rows if r["time_period"] == latest}
+    assert found == {line: pytest.approx(value) for line, value in expected.items()}
+    left_out = [
+        each["params"] for each in facts["warnings"] if each["params"].get("kind") == "total"
+    ]
+    assert {party["id"] for each in left_out for party in each["members"]} == {
+        "DACCountriesTotal",
+        "DACOfficialDonors",
+    }
+    assert "places_or_donors_overlap" not in {each["code"] for each in facts["warnings"]}
+
+
+@pytest.mark.parametrize("apart", [True, False], ids=["two-classes", "a-class-and-all"])
+def test_adding_the_sums_of_two_classes_is_told_from_adding_one_twice(rig, apart):
+    given = {donor: _GIVEN[donor] for donor in _GIVEN if not donor.startswith("DAC")}
+    aid = _donors(rig, given)
+    total = {"op": "aggregate", "by": "period"}
+    steps = [
+        {"as": "o", "op": "filter", "input": "aid", "where": _OFFICIAL},
+        {"as": "p", "op": "filter", "input": "aid", "where": {**_OFFICIAL, "in": ["private"]}},
+        {"as": "official", "input": "o", **total},
+        {"as": "other", "input": "p" if apart else "aid", **total},
+        {"as": "c", "op": "compare", "input": "official", "of": "other", "operation": "sum"},
+    ]
+    derive = {"inputs": {"aid": aid}, "steps": [s for s in steps if apart or s["as"] != "p"]}
+
+    created = _build(rig, _derived(rig, derive))
+
+    if not apart:
+        assert created.json()["cause"] == "series_counted_twice"
+        return
+    assert created.status_code == 201, created.text
+    assert _values_of(rig, created.json()["id"]) == [36, 357]
+    assert "warnings" not in created.json()
+
+
+def test_a_calculation_by_the_class_of_donor_says_what_each_line_is(rig):
+    aid = _donors(rig, _GIVEN)
+    first = _derived(rig, {"inputs": {"aid": aid}, "steps": [_BY_CLASS]})
+    headed = {**_BY_CLASS, "by": "financingProvider_party_class"}
+    assert _derived(rig, {"inputs": {"aid": aid}, "steps": [headed]}) == first
+
+    facts = _build(rig, first).json()
+
+    assert [each["label"] for each in facts["series"]] == [
+        "Official providers",
+        "Private providers",
+    ]
+    assert "One figure for each class of provider and year." in facts["sentence"]
+    [dimension] = facts["dimensions"]
+    assert (dimension["name"], dimension["noun"]["plural"]) == (_CLASS, "classes of provider")
+    rows = rig.client.get(f"/v2/datasets/{first}/versions/{facts['id']}/data?format=json").json()
+    described = {key: value for key, value in rows["items"][0].items() if key.startswith(_CLASS)}
+    assert described == {_CLASS: "official", f"{_CLASS}_label": "Official providers"}
+
+    kept = {"as": "o", "op": "filter", "input": "each", "where": _OFFICIAL}
+    over = _build(rig, _derived(rig, {"inputs": {"each": first}, "steps": [kept]})).json()
+    assert over["title"].endswith("for official providers.")
+    assert {row[_CLASS]: row["value"] for row in _rows_of(rig, over["id"])} == {"official": 300}
+
+
+def test_a_donor_of_unknown_type_has_a_line_of_its_own_and_is_named_by_a_filter(rig):
+    types = dict.fromkeys(("country/DEU", "country/FRA"), ("Country",))
+    aid = _donors(
+        rig,
+        {donor: _GIVEN[donor] for donor in ("country/DEU", "country/FRA", "Arcadia")},
+        types={**types, "Arcadia": ()},
+    )
+    by_type = {**_BY_CLASS, "by": "provider_type"}
+    kept = {"as": "k", "op": "filter", "input": "aid"}
+
+    def built(step: dict, where: dict | None = None):
+        steps = [step if where is None else {**step, "where": where}]
+        dataset = _derived(rig, {"inputs": {"aid": aid}, "steps": steps})
+        return dataset, _build(rig, dataset)
+
+    dataset, created = built(by_type)
+    rows = _rows_of(rig, created.json()["id"])
+    assert {row["provider_type"]: row["value"] for row in rows if row["time_period"] == "2020"} == {
+        "Country": 300,
+        "untyped": 50,
+    }
+    again = _build(rig, dataset, rebuild=created.json()["id"])
+    assert again.json()["id"] == created.json()["id"]
+
+    _, countries = built(kept, {"column": "provider_type", "in": ["Country"]})
+    assert _values_of(rig, countries.json()["id"]) == [10, 20, 100, 200]
+    [warning] = countries.json()["warnings"]
+    assert not schema_errors("Warning", warning)
+    assert warning["params"]["kind"] == "class_unknown"
+    assert [member["id"] for member in warning["params"]["members"]] == ["Arcadia"]
+
+    _, refused = built(kept, {"column": "provider_type", "in": ["Ministry"]})
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["cause"] == "filter_predicate_type_mismatch"
+    assert "The types are 'Country'." in refused.json()["detail"]
 
 
 @pytest.mark.parametrize("stored", [False, True], ids=["in-one-step", "over-a-stored-filter"])

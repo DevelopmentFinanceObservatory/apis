@@ -43,7 +43,7 @@ from __future__ import annotations
 import functools
 import json
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -53,7 +53,7 @@ from dfo_descriptions.structure import StepsError
 from dfo_frame_grammar import Frame, stream_frame_sha256
 from pydantic import ValidationError
 
-from dfo_analysis_engine.definition.lines import Lines, by_words, left_out_words
+from dfo_analysis_engine.definition.lines import Lines, by_words, left_out_words, output_lines
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.run.evaluate import Evaluation
 from dfo_analysis_engine.run.one_year import OneYearMembers
@@ -421,11 +421,14 @@ def derived_rows(
     versions: Mapping[str, InputVersion],
     recorded: Recorded,
     growth_from: Mapping[str, str],
+    columns: Collection[str],
 ) -> tuple[Frame, str, dict[str, Any] | None, str]:
-    """The version's frame, row hash, resolved periods, and content version before publication."""
+    """The version's frame, row hash, resolved periods, and content version before publication.
+    `columns` are those its lines have by definition (`Lines.names`)."""
     supplied = source.run.temporary_fields
     frame = without_columns(
-        evaluation.frame, [name for name in evaluation.frame.columns if supplied.get(name)]
+        evaluation.frame,
+        [name for name in evaluation.frame.columns if supplied.get(name) and name not in columns],
     )
     resolved = resolution(
         evaluation.resolved_periods,
@@ -592,6 +595,7 @@ class DerivedBuild:
             made,
             divided=evaluation.divided,
             named=[*self._series_refs(evaluation), *(ref for each in found for ref in each.refs)],
+            attributes=frozenset().union(*self.source.asked.attributes.values()),
             lineage=self.stored_inputs.lineage,
             labels=before.labels,
             deps=self.deps,
@@ -761,6 +765,7 @@ class DerivedBuild:
             versions=self.versions,
             recorded=self.recorded,
             growth_from=self.growth_from,
+            columns=output_lines(self.definition, self.lines).names,
         )
         if version_id != self.recorded.version_id:
             if self.stored_fault is not None:

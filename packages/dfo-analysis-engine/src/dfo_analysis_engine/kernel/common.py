@@ -86,19 +86,20 @@ from dfo_analysis_engine.kernel.party_totals import (
     totals_left_out,
 )
 from dfo_analysis_engine.vocabulary.place_type import (
+    ATTRIBUTE_WORDS,
     PARTY_KINDS,
     PARTY_ROLES,
     PRIVATE_CLASS,
     TOTAL_KIND,
-    TYPED_ROLES,
     UNTYPED,
     WHOLE_CELL,
     PartyClass,
     PartyKind,
     at_one_level,
+    attribute_columns,
     class_column,
+    described_role,
     enrichment_columns,
-    enrichment_role,
     kind_column,
     type_column,
     whole_column,
@@ -416,6 +417,7 @@ def without_party_totals(
     *,
     ranked: Collection[str] = (),
     keyed: Collection[str] = (),
+    told_apart: Collection[str] = (),
     side: ExclusionSide | None = None,
     members: PartyMembers | None = None,
 ) -> tuple[Frame, Exclusions]:
@@ -445,7 +447,8 @@ def without_party_totals(
     Given the `members` of each total, a role outside `ranked` follows the rule of
     `dfo_analysis_engine.kernel.party_totals` in place of the paragraphs above that read whole
     and class columns: each cell keeps its totals or leaves them out on what its own parties
-    add up to, and `keyed` are all the columns the verb groups by.
+    add up to, and `keyed` are all the columns the verb groups by. `told_apart` are the roles it
+    groups by a class or type of.
     """
     kept, exclusions = _party_rows_kept(
         frame,
@@ -453,6 +456,7 @@ def without_party_totals(
         columns,
         ranked=ranked,
         keyed=keyed,
+        told_apart=told_apart,
         side=side,
         members=members,
     )
@@ -474,10 +478,17 @@ def without_party_totals_within(
     partition keeps or leaves out its totals as a frame of its rows alone
     would, so one partition's parties never decide another's. The rows kept
     stay in `frame`'s order. Each partition's exclusions are merged into one
-    record per reason and role. No `partition_by` is `without_party_totals`."""
+    record per reason and role. No `partition_by` is `without_party_totals`. A class or type
+    of a role in `columns` (`ATTRIBUTE_WORDS`) parts no rows, since a total and its members can
+    be of different ones."""
+    columns = tuple(columns)
+    partition_by = [
+        column
+        for column in partition_by
+        if column not in ATTRIBUTE_WORDS or described_role(column, columns=columns) is None
+    ]
     if not partition_by:
         return without_party_totals(frame, columns, ranked=ranked, members=members)
-    columns = tuple(columns)
     table = frame.table
     dropped_rows: list[pa.Array] = []
     records: list[ExclusionRecord] = []
@@ -489,6 +500,7 @@ def without_party_totals_within(
             columns,
             ranked=ranked,
             keyed=partition_by,
+            told_apart=(),
             side=None,
             members=members,
         )
@@ -555,6 +567,7 @@ def _party_rows_kept(
     *,
     ranked: Collection[str],
     keyed: Collection[str],
+    told_apart: Collection[str],
     side: ExclusionSide | None,
     members: PartyMembers | None,
 ) -> tuple[pa.Array | None, Exclusions]:
@@ -596,6 +609,7 @@ def _party_rows_kept(
                         role=column,
                         members=members,
                         keyed_by=(*keyed, TIME_PERIOD_COLUMN) if column in keyed else None,
+                        told_apart=column in told_apart,
                     )
                 )
             dropped = table.filter(is_dropped)
@@ -832,12 +846,12 @@ def entity_roles(frame: Frame) -> tuple[str, ...]:
     """The role columns of `frame` that identify an entity: every role
     column less the `{role}_type` column and the `{role}_party_kind`,
     `{role}_party_class` and `{role}_party_whole` columns
-    (`dfo_analysis_engine.vocabulary.place_type.enrichment_role`), which describe a place or party
+    (`dfo_analysis_engine.vocabulary.place_type.described_role`), which describe a place or party
     another column names. A verb counts entities over these alone."""
     return tuple(
         column
         for column in role_columns(frame)
-        if enrichment_role(column, roles=TYPED_ROLES) is None
+        if described_role(column, columns=frame.columns) is None
     )
 
 
@@ -863,7 +877,7 @@ def member_columns(columns: Collection[str], keys: Collection[str]) -> tuple[str
         column
         for column in columns
         if column in read
-        and enrichment_role(column, roles=TYPED_ROLES) is None
+        and described_role(column, columns=columns) is None
         and iso_role(column, columns) is None
     )
 
@@ -898,7 +912,7 @@ def frame_keeping_role_types(
     for role in role_keys:
         cells = columns[role]
         places = cells.combine_chunks() if isinstance(cells, pa.ChunkedArray) else cells
-        for enrichment in enrichment_columns(role):
+        for enrichment in (*enrichment_columns(role), *attribute_columns(role)):
             if enrichment in role_keys or enrichment not in source.columns:
                 continue
             described[enrichment] = _agreed_cells(

@@ -78,7 +78,7 @@ the build that meets such data.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -97,7 +97,7 @@ from dfo_analysis_engine.definition.periods import (
 from dfo_analysis_engine.definition.values import Use
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 from dfo_analysis_engine.spec.op_spec import OpSpecRequestAdapter
-from dfo_analysis_engine.vocabulary.place_type import type_column
+from dfo_analysis_engine.vocabulary.place_type import ATTRIBUTE_WORDS, type_column
 from dfo_apis.datasets.analysis.runner.requests import (
     SLOTS,
     AnalysisRequest,
@@ -757,6 +757,50 @@ def level_columns_read(
     directly or through the steps under it. The members of a share or a comparison are those of its
     `input`, so its `of` is not among them. `lines` are those of each input, where they are known,
     and leave out a column the input lacks."""
+    return _columns_followed(
+        definition,
+        [
+            (step["input"], step["where"]["column"])
+            for step in definition["steps"]
+            if step["op"] == "filter" and "place_level" in step["where"]
+        ],
+        has=lambda name, column: lines is None or column in lines[name].names,
+    )
+
+
+def attributes_read(
+    definition: Mapping[str, Any], lines: Mapping[str, Lines] | None = None
+) -> dict[str, frozenset[str]]:
+    """The class and type columns (`ATTRIBUTE_WORDS`) of each dataset `definition` reads that an
+    `aggregate` or a `filter` names, directly or through the steps under it. `lines` are as in
+    `level_columns_read`, and leave out one that the input stores."""
+    named = [
+        (step["input"], word)
+        for step in definition["steps"]
+        for word in (
+            line_rules.by_words(step)
+            if step["op"] == "aggregate"
+            else [step["where"]["column"]]
+            if step["op"] == "filter"
+            else []
+        )
+        if word in ATTRIBUTE_WORDS
+    ]
+    return _columns_followed(
+        definition,
+        named,
+        has=lambda name, word: lines is None or word in lines[name].attributes,
+    )
+
+
+def _columns_followed(
+    definition: Mapping[str, Any],
+    named: Sequence[tuple[str, str]],
+    *,
+    has: Callable[[str, str], bool],
+) -> dict[str, frozenset[str]]:
+    """The columns of each dataset under the steps and inputs that `named` gives with a column, of
+    those that the input `has`."""
     steps = {step["as"]: step for step in definition["steps"]}
     found: dict[str, set[str]] = {}
 
@@ -765,14 +809,13 @@ def level_columns_read(
             follow(step["input"], column)
             if step["op"] == "join":
                 follow(step["of"], column)
-        elif lines is None or column in lines[name].names:
+        elif has(name, column):
             value = definition["inputs"][name]
             dataset_id = value["dataset"] if isinstance(value, Mapping) else value
             found.setdefault(dataset_id, set()).add(column)
 
-    for step in definition["steps"]:
-        if step["op"] == "filter" and "place_level" in step["where"]:
-            follow(step["input"], step["where"]["column"])
+    for name, column in named:
+        follow(name, column)
     return {dataset_id: frozenset(columns) for dataset_id, columns in found.items()}
 
 
@@ -851,7 +894,7 @@ def _code_words(step: Mapping[str, Any]) -> frozenset[str]:
     if step["op"] != "aggregate":
         return frozenset()
     words = {*line_rules.by_words(step), *line_rules.left_out_words(step)}
-    return frozenset(words) - line_rules.PARTY_WORDS
+    return frozenset(words).difference(line_rules.PARTY_WORDS, ATTRIBUTE_WORDS)
 
 
 def steps_running(definition: Mapping[str, Any], verb: str) -> list[str]:
@@ -882,6 +925,7 @@ def growth_inputs(definition: Mapping[str, Any]) -> Sequence[tuple[str, str, Any
 __all__ = [
     "InputVersion",
     "StepRefused",
+    "attributes_read",
     "check_steps",
     "derived_request",
     "growth_inputs",
