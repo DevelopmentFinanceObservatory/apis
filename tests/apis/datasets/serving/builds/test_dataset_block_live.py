@@ -46,13 +46,13 @@ from dfo_apis.stores.database import (
     withdrawals,
 )
 from dfo_apis.stores.database.v2_versions import VersionSource
+from dfo_apis.stores.database.version_facts import FrameLineage
 from dfo_apis.stores.database.version_id import base_version_id
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
     LiveSnapshotReader,
     SnapshotRevoked,
 )
-from dfo_apis.stores.dataset_records.version_facts import FrameLineage
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY
 from dfo_data_tools.platform.wire.store_errors import store_failure_is_permanent

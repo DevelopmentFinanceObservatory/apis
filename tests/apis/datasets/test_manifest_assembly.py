@@ -46,8 +46,8 @@ from dfo_apis.datasets.wire.records.versions import (
     NullVersionRecordWriter,
     VersionRecord,
 )
+from dfo_apis.stores.database.version_facts import ManifestFacts
 from dfo_apis.stores.dataset_records.snapshot import StoredVersion
-from dfo_apis.stores.dataset_records.version_facts import ManifestFacts
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.description.text.citation import citation_line
 from dfo_data_tools.indexes.binding.catalogue import (

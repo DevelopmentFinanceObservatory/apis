@@ -59,7 +59,7 @@ from dfo_apis.datasets.runtime.config import (
     ARROW_FOLD_BYTES_PER_ROW,
 )
 from dfo_apis.datasets.serving.builds.engine_query import DefinitionNotBuildable
-from dfo_apis.stores.dataset_records.build_record import BuildRecord
+from dfo_apis.stores.database.build_record import BuildRecord
 from dfo_apis.stores.specs.runtime import opens_new_definitions
 from dfo_apis.v2.codes import stored_problem
 from dfo_apis.v2.problems import ProblemError

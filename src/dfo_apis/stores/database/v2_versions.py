@@ -31,9 +31,9 @@ from typing import Any, Literal, NamedTuple, cast
 
 from dfo_apis.stores.database import api_heads, component_live
 from dfo_apis.stores.database.allowance_units import refund_units
+from dfo_apis.stores.database.build_record import BuildRecord
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.stored_facts import BOUND_MEMBERS, BUILD, Statement, build_facts
-from dfo_apis.stores.dataset_records.build_record import BuildRecord
 
 type FileFormat = Literal["parquet", "data", "csv", "codes", "xlsx", "bundle"]
 """The key a version records a file under. `parquet` is the canonical frame and `data` the named

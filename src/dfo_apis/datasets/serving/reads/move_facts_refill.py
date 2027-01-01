@@ -163,9 +163,9 @@ from dfo_apis.datasets.wire.records.versions import ArtifactRecord, VersionListe
 from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError, ArtifactNotFoundError
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database.clock import Clock
+from dfo_apis.stores.database.version_facts import ManifestFacts
 from dfo_apis.stores.dataset_records.snapshot import select_servable_locations
 from dfo_apis.stores.dataset_records.trace_sources import provenance_refs_of
-from dfo_apis.stores.dataset_records.version_facts import ManifestFacts
 from dfo_data_tools.indexes.binding.catalogue import (
     CatalogueNotBound,
     bound_catalogue,

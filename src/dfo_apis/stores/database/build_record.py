@@ -9,7 +9,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Self, cast
 
-from dfo_apis.stores.dataset_records.version_facts import (
+from dfo_apis.stores.database.version_facts import (
     ManifestFacts,
     manifest_facts_document,
     manifest_facts_from_document,

@@ -197,11 +197,11 @@ from dfo_apis.stores.database import (
     withheld_rows,
     write_grants,
 )
+from dfo_apis.stores.database.build_record import BuildRecord
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.stored_facts import FindingKind, Statement, bound_facts
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, VersionSource
 from dfo_apis.stores.database.withheld_rows import NOT_CHECKED, RowsChecked
-from dfo_apis.stores.dataset_records.build_record import BuildRecord
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline

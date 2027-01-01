@@ -108,6 +108,11 @@ from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.migrate import MIGRATIONS_DIR, apply_pending
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.stores.database.version_facts import (
+    VERSION_FACT_COLUMNS,
+    FrameLineage,
+    VersionFactsMissing,
+)
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
     NO_FACTS,
@@ -115,11 +120,6 @@ from dfo_apis.stores.dataset_records.snapshot import (
     LiveSnapshotReader,
     SnapshotRevoked,
     read_servable_version,
-)
-from dfo_apis.stores.dataset_records.version_facts import (
-    VERSION_FACT_COLUMNS,
-    FrameLineage,
-    VersionFactsMissing,
 )
 from dfo_apis.stores.specs.errors import (
     IdentityQuarantined,
@@ -5539,7 +5539,7 @@ def test_0031_backfills_each_fact_from_the_stored_body(live_store):
     nothing. A version written through `LiveVersionRecordWriter` stores the body its facts
     encode in `immutable_body` and reads back its facts."""
     from dfo_apis.datasets.versions.manifests.manifest import stored_manifest
-    from dfo_apis.stores.dataset_records.version_facts import ManifestFacts
+    from dfo_apis.stores.database.version_facts import ManifestFacts
     from tests.apis.datasets._version_facts import facts_from_body, golden_cases
 
     suffix = uuid4().hex

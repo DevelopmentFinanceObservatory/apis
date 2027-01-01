@@ -39,8 +39,8 @@ from dfo_apis.datasets.wire.records.versions import (
 )
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
+from dfo_apis.stores.database.version_facts import FrameLineage, ManifestFacts, VersionFacts
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
-from dfo_apis.stores.dataset_records.version_facts import FrameLineage, ManifestFacts, VersionFacts
 from dfo_apis.stores.specs.errors import IdentityQuarantined
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.indexes.code_index.model.shared import get_index

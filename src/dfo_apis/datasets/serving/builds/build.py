@@ -150,13 +150,13 @@ from dfo_apis.datasets.versions.manifests.stored_description import StoredDescri
 from dfo_apis.stores.artifacts.named import NamedCopies, NamedObjects, NamedReads, ObjectNameTaken
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import takedown_causes, v2_versions, withheld_rows, write_grants
+from dfo_apis.stores.database.build_record import BuildRecord
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.stored_facts import SERVED_PERIODS
 from dfo_apis.stores.database.v2_versions import VersionSource
 from dfo_apis.stores.database.version_id import base_version_id, other_party_totals
 from dfo_apis.stores.database.withdrawals import block_of_rows
 from dfo_apis.stores.database.withheld_rows import WithheldRows
-from dfo_apis.stores.dataset_records.build_record import BuildRecord
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
 from dfo_apis.stores.specs.definition import public_definition
 from dfo_apis.stores.specs.reader import StoredDefinition

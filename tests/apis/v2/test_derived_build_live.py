@@ -86,6 +86,7 @@ from dfo_apis.maintenance.withhold_rows import named_rows
 from dfo_apis.presentation.components.chart import draw_chart, frame_view
 from dfo_apis.search.models.request import RawTextInput, ResolveRequest
 from dfo_apis.stores.database import dataset_blocks, pinned_map, v2_versions, withheld_rows
+from dfo_apis.stores.database.build_record import BuildRecord
 from dfo_apis.stores.database.migrate import MIGRATIONS_DIR
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
@@ -97,7 +98,6 @@ from dfo_apis.stores.database.stored_facts import (
     cautions_of,
 )
 from dfo_apis.stores.database.version_id import derived_version_id
-from dfo_apis.stores.dataset_records.build_record import BuildRecord
 from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.stores.specs.definition import public_definition
 from dfo_apis.stores.specs.errors import SpecRegistryUnavailable

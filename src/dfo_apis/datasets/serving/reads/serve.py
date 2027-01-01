@@ -154,10 +154,10 @@ from dfo_apis.stores.artifacts.errors import ArtifactStoreError
 from dfo_apis.stores.artifacts.inventory import InventoryBatch, InventoryEntry
 from dfo_apis.stores.artifacts.store import ArtifactStore
 from dfo_apis.stores.database.clock import utc_now
+from dfo_apis.stores.database.version_facts import ManifestFacts
 from dfo_apis.stores.database.withheld_rows import RowsChecked, WithheldRows
 from dfo_apis.stores.dataset_records.snapshot import Revocation, SnapshotRevoked, VersionState
 from dfo_apis.stores.dataset_records.trace_sources import provenance_refs_of, source_refs_of
-from dfo_apis.stores.dataset_records.version_facts import ManifestFacts
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.datacommons.graph.errors import (
     GraphCapExceededError,

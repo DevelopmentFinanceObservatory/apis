@@ -19,7 +19,7 @@ from dfo_apis.maintenance.references import (
 )
 from dfo_apis.presentation.frames.frame_store import LiveFrameStore
 from dfo_apis.stores.artifacts.store import Tier
-from dfo_apis.stores.dataset_records.version_facts import FrameLineage, ManifestFacts
+from dfo_apis.stores.database.version_facts import FrameLineage, ManifestFacts
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.materialise.frames.frame_build import build_frame

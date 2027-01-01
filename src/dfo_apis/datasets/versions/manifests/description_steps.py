@@ -28,7 +28,7 @@ from dfo_apis.datasets.versions.manifests.description_facts import (
     bounded_text,
 )
 from dfo_apis.datasets.wire.records.versions import VersionRecord
-from dfo_apis.stores.dataset_records.version_facts import ManifestFacts
+from dfo_apis.stores.database.version_facts import ManifestFacts
 from dfo_data_tools.description.records.facts import (
     CaveatFact,
     CodeIndexStamp,

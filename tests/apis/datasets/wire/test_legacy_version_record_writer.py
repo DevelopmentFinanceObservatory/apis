@@ -17,7 +17,7 @@ from dfo_apis.datasets.wire.records.versions import (
     VersionWrite,
     WrittenVersion,
 )
-from dfo_apis.stores.dataset_records.version_facts import ManifestFacts
+from dfo_apis.stores.database.version_facts import ManifestFacts
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
