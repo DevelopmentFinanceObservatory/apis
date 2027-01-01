@@ -3688,6 +3688,22 @@ def test_two_slots_with_one_card_each_follow_the_dataset_named_for_them(
     with _stopping_at_the_page(monkeypatch):
         assert deferred() == 1
     only_these()
+
+    def serve(frame):
+        with presentation.transaction() as tx:
+            tx.execute(
+                "UPDATE presentation.share_slot_check SET frame_spec_id = %s, "
+                "frame_content_version = %s WHERE slot = 2",
+                frame,
+            )
+
+    # V1 moves the stored slot to a version of another dataset, and then back.
+    serve((_DATASET, _DERIVED))
+    assert deferred() == 1
+    only_these()
+    serve(_calculation(store, "3"))
+    # A proof that arrives later leaves each slot on the dataset named for it.
+    _prove(store)
     assert deferred() == 0
 
     only_these()

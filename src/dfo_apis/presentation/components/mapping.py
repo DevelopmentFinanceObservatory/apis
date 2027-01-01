@@ -738,8 +738,8 @@ class _Mapper:
 
     def name_frames(self, source: _Source) -> None:
         """Fill `named` with each frame that a followed slot of the share shows, or that its card was
-        made on, where the frame has no version and no proof. A slot is followed when `follow` has
-        it, or when a slot of the share stored a name with its card (`NAMED`).
+        made on, where the frame has no version. A slot is followed when `follow` has it, or when a
+        slot of the share stored a name with its card (`NAMED`).
 
         Raises:
             MappingDeferred: Two slots name one frame's dataset differently, or a slot without a
@@ -764,7 +764,7 @@ class _Mapper:
             record, _ = self.saved_card(card_id, card_revision)
             shown = {_frame(slot), _frame(slot, prefix="served_"), _own_frame(record)}
             for frame in filter(None, shown):
-                if (named := self.named.get(frame)) is None and self.needs_name(frame):
+                if (named := self.named.get(frame)) is None and not self.has_version(frame):
                     self.named[frame] = dataset_id
                 elif named not in {None, dataset_id}:
                     raise MappingDeferred(
@@ -803,12 +803,11 @@ class _Mapper:
             )
         return self.stored_with[key]
 
-    def needs_name(self, frame: Frame) -> bool:
-        """Whether the frame has neither a version nor a proof."""
+    def has_version(self, frame: Frame) -> bool:
         with suppress(MappingDeferred):
             self.resolve(frame)
-            return False
-        return self.calculation(frame) is None
+            return True
+        return False
 
     def unversioned(self, frame: Frame | None) -> Frame | None:
         """`frame` when it is of a v1 calculation or `named`, and so has no version of its own."""
@@ -963,7 +962,7 @@ class _Mapper:
             own = _own_frame(record)
             # A card the page shows now needs a version, a proof or a name for each of its frames.
             for frame in filter(None, (saved, own if self.named else None)):
-                if self.needs_name(frame):
+                if self.calculation(frame) is None:
                     self.resolve(frame)
             if version := self.saved_version(saved, keep_calculation=True):
                 self.selection(record, kind, [(saved, version)], old_slot=old_slot)
@@ -1830,28 +1829,28 @@ class _Mapper:
         return version
 
     def calculation(self, frame: Frame) -> _Calculation | None:
-        """The calculation of the v1 frame where it is proven to compute a dataset, else the
-        dataset `named` for the frame. A recipe that cannot share the proof of its normal form
-        (`ops_proof.ineligible`) has no proof. `None` for any other frame, and for one that is
-        quarantined or has an unknown input."""
+        """The dataset `named` for the v1 frame, else the one its calculation is proven to compute.
+        A name comes first, since a proof can arrive after a slot has moved by it. A recipe that
+        cannot share the proof of its normal form (`ops_proof.ineligible`) has no proof. `None` for
+        any other frame, and for one that is quarantined or has an unknown input."""
         from dfo_apis.datasets.analysis.builds.ops_proof import ineligible
 
         if self.unversioned(frame) is None:
             return None
-        with self.datasets.transaction(deadline=bounded_deadline(None)) as tx:
-            dataset_id, named = saved_frames.proven_dataset(tx, frame), False
-            recipes = ops_proofs.recipes_of(tx, [frame[0]]) if dataset_id else []
-        if dataset_id is None or any(
-            ineligible(each) for each in recipes if each.content_version == frame[1]
-        ):
-            dataset_id, named = self.named.get(frame), True
+        named = self.named.get(frame)
+        if (dataset_id := named) is None:
+            with self.datasets.transaction(deadline=bounded_deadline(None)) as tx:
+                dataset_id = saved_frames.proven_dataset(tx, frame)
+                recipes = ops_proofs.recipes_of(tx, [frame[0]]) if dataset_id else []
+            if any(ineligible(each) for each in recipes if each.content_version == frame[1]):
+                return None
         if dataset_id is None:
             return None
         with self.datasets.transaction(deadline=bounded_deadline(None)) as tx:
             refusal = saved_frames.drawing_refusal(tx, frame, mapped=dataset_id)
         if refusal not in {None, "revoked"}:
             return None
-        return _Calculation(dataset_id, withdrawn=refusal is not None, named=named)
+        return _Calculation(dataset_id, withdrawn=refusal is not None, named=named is not None)
 
     def commit(
         self,
@@ -1870,6 +1869,16 @@ class _Mapper:
         unavailable: bool = False,
         history: tuple[dict[str, object], ...] = (),
     ) -> None:
+        if (
+            source.kind == "slot"
+            and source.current
+            and source.current.get("current_revision") == revision
+            and source.current["source_dataset"] != source_dataset
+        ):
+            # The stored revision keeps its dataset, so the card would name one and draw another.
+            raise MappingDeferred(
+                "changed_during_map", "the slot holds this revision on another dataset"
+            )
         legacy = LegacyProjection(
             old_id=source.old_id,
             kind=source.kind,
