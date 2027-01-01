@@ -32,8 +32,8 @@ def note_version(event: Delivery, version: Version, *, measures: bool = False) -
         event.rows_available = rows
     if type(series := version.facts.get("series_total")) is int:
         event.series_count = series
-    trace = (version.manifest or {}).get("trace")
-    if isinstance(trace, Mapping) and (refs := delivery_measures(trace)) is not None:
+    trace = version.record.trace
+    if trace is not None and (refs := delivery_measures(trace)) is not None:
         event.measure_count = len(refs)
         if measures:
             event.measures = refs

@@ -17,9 +17,9 @@ from dfo_apis.datasets.versions.manifests.description_record import published_fr
 from dfo_apis.datasets.versions.manifests.lineage_incomplete import derived_incomplete_after
 from dfo_apis.datasets.versions.manifests.manifest import version_document
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
+from dfo_apis.stores.database.version_facts import FrameLineage
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
-    FrameLineage,
     LiveSnapshotReader,
     SnapshotReader,
 )

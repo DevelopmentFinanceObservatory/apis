@@ -10,7 +10,7 @@ import pyarrow.compute as pc
 from dfo_frame_grammar import TIME_PERIOD_COLUMN, Frame, collation_sort_keys
 from pydantic import MISSING
 
-from dfo_apis.stores.dataset_records.snapshot import FrameLineage
+from dfo_apis.stores.database.version_facts import FrameLineage
 from dfo_data_tools.description.records.facts import (
     DescriptionRecord,
     DimensionFacts,

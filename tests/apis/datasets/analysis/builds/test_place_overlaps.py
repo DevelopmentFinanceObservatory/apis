@@ -5,7 +5,6 @@ from __future__ import annotations
 
 from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
-from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -45,6 +44,7 @@ from tests.apis.datasets.analysis.builds._inputs import (
 from tests.apis.datasets.analysis.builds.test_ops_decompile import (
     _canonical as canonical_definition,
 )
+from tests.apis.datasets.support.stand_ins import version_stand_in
 from tests.apis.v2.support import facts_of
 
 # UNICEF's Middle East and North Africa, which no list declares.
@@ -200,7 +200,7 @@ class _Places(OwnInputs, StoredVersions):
     def _row(self, version_id: str) -> Any:
         dataset_id = version_id.replace("cv_", "spec_")
         source, _ = self.derived.get(dataset_id, (None, None))
-        return SimpleNamespace(
+        return version_stand_in(
             dataset_id=dataset_id,
             version_id=version_id,
             inputs={} if source is None else {"a": source.replace("spec_", "cv_")},

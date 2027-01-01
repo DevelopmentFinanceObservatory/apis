@@ -59,9 +59,9 @@ from dfo_apis.stores.database.connection import default_is_broken
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
+from dfo_apis.stores.database.version_facts import FrameLineage
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
-    FrameLineage,
     LiveSnapshotReader,
     StoredArtifactLocation,
     StoredVersion,

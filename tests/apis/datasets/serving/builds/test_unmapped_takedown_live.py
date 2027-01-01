@@ -32,10 +32,10 @@ from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.v2_versions import read_withdrawn_datasets
+from dfo_apis.stores.database.version_facts import FrameLineage
 from dfo_apis.stores.database.version_id import base_version_id
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
-    FrameLineage,
     LiveSnapshotReader,
     SnapshotRevoked,
 )

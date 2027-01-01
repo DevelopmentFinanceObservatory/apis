@@ -483,8 +483,8 @@ class StoredVersions:
     def _may_lack_a_code(self, version: Version) -> bool:
         """Whether a total of `version` can be refused for a code of unknown amount, by the dataset
         its trace says its rows are of (`absent_codes.may_lack_a_code`)."""
-        trace = ((self.stored_inputs.rows_of(version) or version).manifest or {}).get("trace")
-        facets = trace.get("facets") if isinstance(trace, Mapping) else None
+        trace = (self.stored_inputs.rows_of(version) or version).record.trace or {}
+        facets = trace.get("facets")
         datasets = provenance_refs_of(facets or ())
         return (
             self.groupby_index is None
@@ -522,11 +522,10 @@ class StoredVersions:
         for any other derived version, without the code index, and for a version recording no profile
         or no traced statistical variables."""
         base = self.stored_inputs.rows_of(version)
-        manifest = None if base is None else base.manifest
-        if self.groupby_index is None or base is None or manifest is None:
+        if self.groupby_index is None or base is None:
             return None
-        profile, trace = manifest.get("output_profile"), manifest.get("trace")
-        if not isinstance(profile, Mapping) or not isinstance(trace, Mapping):
+        profile, trace = base.record.profile, base.record.trace
+        if profile is None or trace is None:
             return None
         if not isinstance(trace.get("resolved_stat_vars"), list):
             return None
@@ -657,8 +656,8 @@ class StoredVersions:
         for version in self.stored_inputs.under(version_id):
             if version.inputs:
                 continue
-            trace = (version.manifest or {}).get("trace")
-            if not isinstance(trace, Mapping):
+            trace = version.record.trace
+            if trace is None:
                 return False
             definition = dict(self._definition(version.dataset_id))
             identity = registry_projection(definition, str(definition["identity_version"]))
@@ -682,8 +681,8 @@ class StoredVersions:
         for version in self.stored_inputs.under(version_id):
             if version.inputs:
                 continue
-            trace = (version.manifest or {}).get("trace")
-            datasets = trace_datasets(trace) if isinstance(trace, Mapping) else ()
+            trace = version.record.trace
+            datasets = () if trace is None else trace_datasets(trace)
             if not datasets:
                 return None
             found |= dict.fromkeys(datasets)

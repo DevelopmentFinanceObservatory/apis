@@ -11,7 +11,6 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any, cast
 
 import pyarrow as pa
@@ -60,6 +59,7 @@ from dfo_apis.datasets.runtime.config import (
     ARROW_FOLD_BYTES_PER_ROW,
 )
 from dfo_apis.datasets.serving.builds.engine_query import DefinitionNotBuildable
+from dfo_apis.stores.database.build_record import BuildRecord
 from dfo_apis.stores.specs.runtime import opens_new_definitions
 from dfo_apis.v2.codes import stored_problem
 from dfo_apis.v2.problems import ProblemError
@@ -75,6 +75,7 @@ from tests.apis.datasets.analysis.builds._inputs import (
     no_store,
 )
 from tests.apis.datasets.frames.test_groupby import _profile
+from tests.apis.datasets.support.stand_ins import version_stand_in
 from tests.apis.v2.support import facts_of
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 
@@ -740,7 +741,7 @@ class _Stored(StoredVersions):
         # those `rows` states. Its manifest, `None` as a derived version's, may bound the
         # groups a sum of it keeps. A base has one, and the base of a calculation no rows here.
         if version_id in self.inputs.values():
-            below = SimpleNamespace(
+            below = version_stand_in(
                 dataset_id=_BELOW,
                 version_id=version_id,
                 facts=facts_of(),
@@ -751,7 +752,7 @@ class _Stored(StoredVersions):
         if version_id not in self.frames:
             raise InputUnreadable(f"version {version_id} has no row")
         rows = self.recorded.get(version_id, self.frames[version_id].num_rows)
-        row = SimpleNamespace(
+        row = version_stand_in(
             dataset_id=(_B if version_id == _B.version_id else _A).dataset_id,
             version_id=version_id,
             facts=facts_of(coverage={"rows": rows}),
@@ -779,6 +780,7 @@ class _Counted(_Stored):
     def version(self, version_id: str):
         version = super().version(version_id)
         version.manifest = {"trace": _counts([self.frames[version_id]])}
+        version.record = BuildRecord(version.manifest)
         return as_built(version, code_index=self.groupby_index)
 
 
@@ -1938,7 +1940,7 @@ class _Again(OwnInputs, StoredVersions):
 
     def version(self, version_id: str):
         base = version_id != _B.version_id
-        row = self.stored_inputs.versions[version_id] = SimpleNamespace(
+        row = self.stored_inputs.versions[version_id] = version_stand_in(
             dataset_id=version_id.replace("cv_", "spec_"),
             version_id=version_id,
             facts=facts_of(coverage={"rows": self.frames[version_id].num_rows}),
@@ -2267,7 +2269,7 @@ def test_a_total_over_unnamed_codes_counts_no_group_total_of_the_donors(monkeypa
         enrichment=None,  # ty: ignore[invalid-argument-type]
         groupby_index=index,
     ).reading(definition)
-    source.stored_inputs.versions[_A.version_id] = SimpleNamespace(  # ty: ignore[invalid-assignment]
+    source.stored_inputs.versions[_A.version_id] = version_stand_in(  # ty: ignore[invalid-assignment]
         dataset_id=_A.dataset_id,
         version_id=_A.version_id,
         inputs={},

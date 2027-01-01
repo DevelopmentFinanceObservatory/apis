@@ -24,7 +24,7 @@ from dfo_apis.datasets.versions.manifests.description_steps import named_refs, w
 from dfo_apis.datasets.versions.manifests.stored_description import StoredDescription
 from dfo_apis.datasets.versions.manifests.version_descriptions import read_labels
 from dfo_apis.stores.database import v2_versions
-from dfo_apis.stores.dataset_records.snapshot import StoredVersion, manifest_facts_from_document
+from dfo_apis.stores.dataset_records.snapshot import StoredVersion
 from dfo_data_tools.materialise.vocabulary.continued_series import continued_series_of_trace
 
 if TYPE_CHECKING:
@@ -105,8 +105,8 @@ class DescriptionReads:
         if version.manifest is None:
             return None
         try:
-            facts = manifest_facts_from_document(
-                version.manifest, subject_id=version.dataset_id, content_version=version.version_id
+            facts = version.record.facts(
+                dataset_id=version.dataset_id, version_id=version.version_id
             )
             record = backfill_record(
                 StoredVersion(

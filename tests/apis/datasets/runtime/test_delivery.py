@@ -21,7 +21,7 @@ from dfo_apis.datasets.runtime.delivery import (
     record_manifest,
     record_rows_served,
 )
-from dfo_apis.stores.dataset_records.snapshot import ManifestFacts
+from dfo_apis.stores.database.version_facts import ManifestFacts
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.wire.caller import (
     UNRESOLVED_IDENTITY,

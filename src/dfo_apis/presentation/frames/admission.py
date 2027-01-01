@@ -7,11 +7,8 @@ import pyarrow.parquet as pq
 
 from dfo_apis.datasets.analysis.published import PUBLISH_MAX_ROWS
 from dfo_apis.datasets.runtime.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
-from dfo_apis.stores.dataset_records.snapshot import (
-    ManifestFacts,
-    StoredArtifactLocation,
-    StoredVersion,
-)
+from dfo_apis.stores.database.version_facts import ManifestFacts
+from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation, StoredVersion
 from dfo_data_tools.assembler.core.ports import FrameUnavailable
 from dfo_data_tools.materialise.output.formats import FRAME1_MEDIA_TYPE
 

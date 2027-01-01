@@ -69,10 +69,10 @@ from dfo_apis.stores.artifacts.errors import ArtifactWriteError
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import ExistsRead, LiveArtifactStore, Tier
 from dfo_apis.stores.database.migrate import MIGRATIONS_DIR
+from dfo_apis.stores.database.version_facts import FrameLineage
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
     WORKING_TIER_RETENTION,
-    FrameLineage,
     LiveSnapshotReader,
     StoredArtifactLocation,
 )

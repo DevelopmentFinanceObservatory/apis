@@ -14,11 +14,8 @@ import pytest
 from dfo_apis.datasets.versions.manifests.manifest import version_document
 from dfo_apis.maintenance.descriptions import run_backfill_descriptions
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
-from dfo_apis.stores.dataset_records.snapshot import (
-    EVERY_FACTS_ROW,
-    FrameLineage,
-    LiveSnapshotReader,
-)
+from dfo_apis.stores.database.version_facts import FrameLineage
+from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_data_tools.assembler.core.frame_view import (
     compute_structural_view,
     continuation_known,

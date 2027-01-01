@@ -30,7 +30,7 @@ from dfo_apis.datasets.versions.manifests.coverage import (
 from dfo_apis.datasets.versions.manifests.manifest import (
     version_document,
 )
-from dfo_apis.stores.dataset_records.snapshot import ManifestFacts
+from dfo_apis.stores.database.version_facts import ManifestFacts
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.assembler.mint.provenance import partial_period
 from dfo_data_tools.assembler.testing.frames import build_resolved_frame

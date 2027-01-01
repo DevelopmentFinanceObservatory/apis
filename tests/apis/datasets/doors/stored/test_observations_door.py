@@ -29,9 +29,9 @@ from dfo_apis.search.families.series.member_facts import ArcsMemberFacts, IndexM
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.runtime.observation_settings import ObservationSettings
 from dfo_apis.stores.artifacts.store import Tier
+from dfo_apis.stores.database.version_facts import ManifestFacts
 from dfo_apis.stores.dataset_records.snapshot import (
     WORKING_TIER_RETENTION,
-    ManifestFacts,
     Revocation,
     StoredVersion,
 )

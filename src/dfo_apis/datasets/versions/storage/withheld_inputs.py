@@ -117,10 +117,9 @@ def _stored_rows(base: BaseVersion, reads: Mapping[Tier, NamedReads]) -> Iterato
 
 def v2_base(version: v2_versions.Version) -> BaseVersion:
     """`version`, a v2 one with no inputs, as a `BaseVersion`."""
-    manifest = version.manifest or {}
     return BaseVersion(
-        trace=_mapping(manifest.get("trace")),
-        profile=_mapping(manifest.get("output_profile")),
+        trace=version.record.trace or {},
+        profile=version.record.profile or {},
         file=file_location(version, "parquet") if "parquet" in version.files else None,
     )
 

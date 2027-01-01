@@ -875,8 +875,8 @@ class VersionReads:
             for row in rows:
                 if row.inputs:
                     continue
-                trace = (row.manifest or {}).get("trace")
-                datasets = trace_datasets(trace) if isinstance(trace, Mapping) else ()
+                trace = row.record.trace
+                datasets = () if trace is None else trace_datasets(trace)
                 if not datasets:
                     return None
                 found.update(datasets)
@@ -904,7 +904,7 @@ class VersionReads:
                 read = {version.inputs.get(name) for name in self.followed(version.dataset_id)}
                 found = any(self.serves_excluded(self.get(input_id)) for input_id in read)
             else:
-                found = serves_excluded_series((version.manifest or {}).get("trace"))
+                found = serves_excluded_series(version.record.trace)
             self._excluded[version.version_id] = found
         return self._excluded[version.version_id]
 

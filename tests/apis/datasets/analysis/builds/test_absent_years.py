@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, fields, replace
-from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -32,6 +31,7 @@ from tests.apis.datasets.analysis.builds._inputs import OwnInputs, no_store, war
 from tests.apis.datasets.analysis.builds.test_ops_decompile import (
     _canonical as canonical_definition,
 )
+from tests.apis.datasets.support.stand_ins import version_stand_in
 from tests.apis.search.support._fake_coverage import build_coverage_index
 from tests.apis.v2.support import facts_of, schema_errors
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
@@ -76,7 +76,7 @@ class _Aid(OwnInputs, StoredVersions):
 
     def version(self, version_id: str) -> Any:
         ref = {"ref": f"dcid:{self.variable}"}
-        return SimpleNamespace(
+        return version_stand_in(
             dataset_id=_A.dataset_id,
             version_id=version_id,
             inputs={},

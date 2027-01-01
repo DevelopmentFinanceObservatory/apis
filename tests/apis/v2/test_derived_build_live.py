@@ -86,6 +86,7 @@ from dfo_apis.maintenance.withhold_rows import named_rows
 from dfo_apis.presentation.components.chart import draw_chart, frame_view
 from dfo_apis.search.models.request import RawTextInput, ResolveRequest
 from dfo_apis.stores.database import dataset_blocks, pinned_map, v2_versions, withheld_rows
+from dfo_apis.stores.database.build_record import BuildRecord
 from dfo_apis.stores.database.migrate import MIGRATIONS_DIR
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
@@ -237,7 +238,7 @@ def _restamp(*version_ids: str) -> None:
             "UPDATE datasets.v2_version SET facts = jsonb_set(jsonb_set(facts, '{build,amounts}', "
             "%s::jsonb), '{build,declared}', to_jsonb(%s::text)) WHERE id = %s",
             json.dumps(price_basis.stored_amounts(known).document),
-            series_prices.declared_digest(names_read(manifest)),
+            series_prices.declared_digest(names_read(BuildRecord(manifest))),
             version_id,
         )
 

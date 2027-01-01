@@ -48,11 +48,11 @@ from dfo_apis.stores.artifacts.errors import (
 )
 from dfo_apis.stores.artifacts.store import ArtifactStore, RenewingArtifactStore, Tier
 from dfo_apis.stores.database.store import DatasetStore
+from dfo_apis.stores.database.version_facts import ManifestFacts
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
     WORKING_TIER_RETENTION,
     LiveSnapshotReader,
-    ManifestFacts,
     StoredArtifactLocation,
     working_tier_expired,
 )

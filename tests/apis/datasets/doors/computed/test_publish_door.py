@@ -60,9 +60,9 @@ from dfo_apis.datasets.wire.records.versions import (
 )
 from dfo_apis.stores.artifacts.inventory import InventoryBatch, LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
+from dfo_apis.stores.database.version_facts import FrameLineage
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
-    FrameLineage,
     LiveSnapshotReader,
     SnapshotRevoked,
     select_servable_locations,
