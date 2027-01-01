@@ -3301,8 +3301,7 @@ def _kept(record: DescriptionRecord, refs: Sequence[str]) -> DescriptionRecord:
 
 
 def _summed_root_record(frame_ref: FrameRef) -> DescriptionRecord:
-    """A dataset version's record whose one step sums the 64 aid members, as a
-    multi-contributor collapse writes it (`summed_steps`)."""
+    """A dataset version's record whose one step sums the 64 aid members (`summed_steps`)."""
     record = description_record(malaria_frame(frame_ref=frame_ref), source="src_oecd_dac")
     steps = summed_steps([], variables=_SUMMED_AID)
     return record.model_copy(update={"steps": steps})

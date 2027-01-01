@@ -477,7 +477,7 @@ def dispatch_refresh(
     """The refresh dates of the provenances `selections` dispatch, called before the fetch so a
     run's source tokens are never newer than its rows, from one `node_arcs_many`. A declared
     dataset's id takes the newest of its Dataset node's date and every member's
-    (`facets._probe_provenance_refresh`)."""
+    (`candidates.probe_provenance_refresh`)."""
     return probe_provenance_refresh(dispatched_provenances(selections), graph=graph)
 
 

@@ -36,11 +36,10 @@ from the materialisation's result, which includes the ones its facet probe read.
 the scope again (`_refusal_scopes`) to cover every place a country-only fallback could serve.
 
 A mint materialises inside `dfo_data_tools.indexes.binding.catalogue.recording_un_blocked_places`, whose record has
-what UN observation reads could not serve. These are places the UN front door refuses, and UN
-reads that failed inside a read that served our variables. A facet probe made
-before the record opened includes its record, and the materialisation that reuses the probe
-adds it to this one, so the record covers the probe at every door. `un_unavailable_warnings`
-counts those places as `un_system_unavailable`. Each warning has an `OriginGap` beside it, the
+what UN observation reads could not serve, its facet probe's included. These are places the UN
+front door refuses, and UN reads that failed inside a read that served our variables.
+`un_unavailable_warnings` counts those places as `un_system_unavailable`. Each warning has an
+`OriginGap` beside it, the
 places it names as the manifest's trace records them. A UN member with no candidate, or with no
 default on a facet axis, refuses `upstream_error` (`UnSystemUnavailable`) at such a place,
 since its probe says nothing about data there. A member that binds no entity covers every
