@@ -140,25 +140,17 @@ read, and `stat_var_count` or `rendering_shared`, which locate nothing.
 
 
 PINNED_FILE = "artifact_digest"
-"""The root record member naming the file a root read, which a data-mcp mint record copies.
-The analysis runner writes none. Archived replay locates a
-stored root carrying it by that digest (`recipe_replay._recorded_file`)."""
+"""The file a root read. Only a copied data-mcp mint record stores it, since the runner writes none.
+"""
 
 
 def root_merge_key(record: Mapping[str, Any]) -> bytes:
-    """The identity by which two roots of a recipe are one root: every fact a read of the
-    root `record` locates its frame or file by. Those are the members the runner records
-    (`ROOT_RECORD_MEMBERS`), the options its frame was read with
-    (`root_options.read_options`), which archived replay reads in place of `options`, and the
-    file it names (`PINNED_FILE`), by which archived replay locates a copied root
-    (`recipe_replay._recorded_file`). Roots alike in all of these locate one frame in one
-    file, and roots that differ in any stay two, so no merge drops a file a read of either
-    locates.
+    """The identity by which two roots of a recipe are one: every fact a read locates its frame or
+    file by, including its read options and pinned file.
 
-    The runner merges its resolved roots by it (`computing.merged_roots`) and bounds their rows
-    by it. A stored recipe's roots are merged by it (`merged_recipe`). A copy naming a file and
-    one naming none, two copies naming different files, and two roots the sweep
-    rewrote to one request from different read options stay two in both."""
+    Roots that differ in any of these stay two, so no merge drops a file a read locates. The runner
+    and `merged_recipe` must both merge by this.
+    """
     held = {name: record[name] for name in ROOT_RECORD_MEMBERS if name in record}
     held[READ_OPTIONS] = read_options(record)
     if (file := record.get(PINNED_FILE)) is not None:
@@ -170,15 +162,10 @@ def anchors_by_record(
     tree: Mapping[str, Any],
     records: Sequence[Mapping[str, Any]],
 ) -> Mapping[str, Any]:
-    """The recipe tree `tree` with the anchor roots of its top node that name a root its inputs
-    do not reach ordered by the identity of the root each names (`root_merge_key` of its record in
-    `records`), each in a place such a root had, `tree` itself when
-    there are none or an anchor names no root. Anchor roots name the set of roots a period is
-    taken over, and the walk that numbers roots (`canonical_recipe`) numbers a root only an
-    anchor reaches where its anchor stands, so two requests listing one set of such roots in
-    two orders number them alike only once they are in this order. The runner orders a
-    request's anchor roots so before it numbers them. Anchors naming a root the inputs reach keep their
-    places, so the runner and the merge `maintenance normalise-recipes` runs list them alike."""
+    """Order the anchor roots that only anchors reach by root identity, so two requests listing one
+    set in two orders number them alike. The runner and `maintenance normalise-recipes` must
+    match.
+    """
     anchors = tree.get(_ANCHOR_ROOTS)
     if not anchors or not all(isinstance(node, Mapping) and "root" in node for node in anchors):
         return tree

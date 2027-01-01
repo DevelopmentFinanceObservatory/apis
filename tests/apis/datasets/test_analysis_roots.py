@@ -138,7 +138,6 @@ def test_mint_options_name_the_root_s_columns_cut_and_sorted_groupby() -> None:
 
 
 def _root(columns: tuple[str, ...] = ()) -> DatasetRoot:
-    """A root at the stored version `_CV`."""
     return DatasetRoot(spec_id=_SPEC, content_version=_CV, rendering=RootRendering(columns=columns))
 
 
@@ -161,8 +160,6 @@ def _recorded_deps() -> Any:
 
 
 def test_a_verification_refuses_to_read_the_newest_version() -> None:
-    """A stored recipe names a version for every root, so asking for the newest one is a fault
-    of the caller, met before any store is read."""
     roots = LiveRootSource(deps=Unwired("deps"), recipes=Unwired("recipes"))  # ty: ignore[invalid-argument-type]
 
     with pytest.raises(TypeError):

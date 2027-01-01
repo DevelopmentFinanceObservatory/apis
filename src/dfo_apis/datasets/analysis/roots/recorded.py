@@ -32,8 +32,9 @@ class RecordedRenderings:
         self._deps = deps
 
     def read(self, found: Recorded | None) -> Manifest | None:
-        """The manifest of `found`, the recorded version `lookup` found, when it lists the file of
-        its rendering. A version whose stored frame is not served serves nothing."""
+        """The recorded version's manifest when its stored frame is served and it lists its
+        rendering's file.
+        """
         if found is None or found.frame is None:
             return None
         return found.manifest if data_artifact(found.manifest) is not None else None

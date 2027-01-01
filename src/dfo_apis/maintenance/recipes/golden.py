@@ -195,7 +195,6 @@ class FixtureRootSource:
         return recipe
 
     def resolve(self, root: DatasetRoot, *, latest: Latest) -> ResolvedRoot:
-        """`root` as its stored recipe's record names it."""
         held = next(held for seen, held in self._seen if seen == root)
         record = {key: value for key, value in held.items() if key != "file"}
         return ResolvedRoot(

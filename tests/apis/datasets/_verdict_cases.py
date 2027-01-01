@@ -212,7 +212,6 @@ IDS = [case.id for case in CASES]
 def routed(
     stores: Stores, roots: FakeRootSource, tree: dict[str, Any] = TREE
 ) -> tuple[FrameRef, dict[str, Any]]:
-    """The frame version 1 stored for `tree` and the recipe body it stored with it."""
     frame = run_analysis(tree, source=roots, stores=stores).evaluation.ref
     record = stores.recipe_store.read_recipe(
         spec_id=frame.spec_id, content_version=frame.content_version

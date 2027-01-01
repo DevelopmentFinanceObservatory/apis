@@ -1,5 +1,4 @@
-"""A replay of a stored recipe resolves the labels and synonyms its filters name against its code
-index."""
+"""A replay resolves the labels and synonyms in a stored recipe's filters by its code index."""
 
 from __future__ import annotations
 
@@ -46,8 +45,7 @@ _FRAGILITY_PURPOSES = (
 def _sent(
     index: CodeIndex, column: str, values: list[str], *, held: Sequence[str] = ("TestAxisA",)
 ) -> list[str]:
-    """The values that a stored filter of `column` by `values` is run with, over a frame whose
-    cells are `held`."""
+    """The values a stored filter runs with over a frame whose cells are `held`."""
     frame = build_frame(
         role_keys=[] if column in ("stat_var", "time_period") else [column],
         rows=[
@@ -149,9 +147,7 @@ def test_a_value_on_another_column_stays_as_given(column: str) -> None:
 def test_the_website_filter_labels_each_name_one_code_of_the_recorded_index(
     column: str, label: str
 ) -> None:
-    """Each label the website's pages filter by names one code of the code index recorded from
-    dev, the index the suite's release serves, so it resolves to that code's dcid and its own
-    label."""
+    """The recorded index is the one from dev that the suite's release serves."""
     index = load_index(INDEX_FIXTURE)
     held = [row.dcid for row in index.codes if row.label.casefold() == label.casefold()]
 

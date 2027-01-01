@@ -1,10 +1,5 @@
-"""What a live root source learns of a dataset version besides its records (`VersionFacts`):
-the statistical variables its sums count.
-
-A root whose groupby summed statistical variables names them (`ResolvedRoot.stat_vars_summed`). A
-version's records may have the statistical variables of a version whose trace counts no observations
-(`VersionLister.read_frame_stat_vars`), which are read before any rendering is made or frame read.
-Nothing is written.
+"""What a live root source learns of a dataset version besides its records: the statistical
+variables its sums count. Nothing is written to the records.
 """
 
 from __future__ import annotations
@@ -75,10 +70,6 @@ def _bare_stat_vars(cells: Sequence[object]) -> list[str]:
 
 
 class VersionFacts:
-    """What one source learns of a dataset version besides its records, kept
-    by it alone: the statistical variables a version's sums count. It records none on the
-    version's records."""
-
     def __init__(self, *, deps: DefinitionDeps) -> None:
         self._deps = deps
         self._stat_vars: dict[tuple[str, str], list[str]] = {}

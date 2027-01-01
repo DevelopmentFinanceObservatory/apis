@@ -24,10 +24,9 @@ if TYPE_CHECKING:
 
 
 def analysis_stores(current: Deps, *, deps: DefinitionDeps) -> AnalysisStores:
-    """What a verification reads stored frames and recipes through. The reader is stamped with the
-    facts stamp of `deps`, the request's retrieval view (`DefinitionDeps.facts_stamp`), whether or
-    not `current` is served (`Deps.serving`), so a code index read twice in a request cannot split
-    the stores from the roots."""
+    """The reader is stamped with the facts stamp of `deps`, whether or not `current` is served, so
+    a code index read twice in a request cannot split the stores from the roots.
+    """
     return AnalysisStores(
         snapshot_reader=stamped_reader(current.snapshot_reader, deps.facts_stamp),
         artifact_store=current.artifact_store,
@@ -39,7 +38,6 @@ def analysis_stores(current: Deps, *, deps: DefinitionDeps) -> AnalysisStores:
 
 
 def analysis_bounds(current: Deps) -> AnalysisBounds:
-    """The tree-size, root-row and join-row bounds the settings give a run."""
     settings = current.settings
     return AnalysisBounds(
         max_nodes=settings.analysis_max_nodes,
@@ -49,9 +47,7 @@ def analysis_bounds(current: Deps) -> AnalysisBounds:
 
 
 def analysis_permit(current: Deps, deps: DefinitionDeps) -> Permit:
-    """Reserve bytes while a run reads its root frames and computes its result.
-    Use the supplied price (`analysis.run_price`), which refuses past the caller's
-    class cap before it gets here."""
+    """Reserves a price, which must already be checked against the caller's class cap."""
 
     def permit(price: Price) -> AbstractContextManager[object]:
         return bounded_materialise_slot(

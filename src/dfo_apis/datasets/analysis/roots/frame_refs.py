@@ -1,10 +1,4 @@
-"""How an analysis root's frame is named.
-
-The frame is named by the pair `frame_ref_for` derives from the columns, the groupby and the
-party-totals cut, and for a frame-layout file from the render format its cells were written
-under (`versions.RENDER_FORMAT`), and for a sum from the rule that added it
-(`versions.SUM_RULE`), so two renderings of one version are two frames.
-"""
+"""How an analysis root's frame is named."""
 
 from __future__ import annotations
 

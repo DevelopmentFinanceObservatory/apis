@@ -457,7 +457,6 @@ _CALLS = [
 
 
 def _figures(computed: Computed) -> list[tuple]:
-    """Each row's period, amounts and members, whatever its columns are named."""
     rows = computed.evaluation.frame.table.to_pylist()
     figures = []
     for row in rows:

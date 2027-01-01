@@ -237,14 +237,10 @@ class _RecipeSource:
 
 
 type Compute = Callable[[DerivedRoot | CalculationPlan, Any], str]
-"""What computes an old recipe by a `latest` run, or a definition's plan, over a source, and gives
-its output digest."""
 
 
 def _computed_digest(asked: DerivedRoot | CalculationPlan, source: Any) -> str:
-    """The output digest of the frame of `asked` less the enrichment columns, which no version
-    stores. Only a derived build's source gives the members of the party totals, and no digest reads
-    what the values count twice, so nothing is checked."""
+    """The output digest less the enrichment columns, which no version stores."""
     computed = (
         compute_plan(asked, source=source, memberships=replace(source.memberships, check=False))
         if isinstance(asked, CalculationPlan)

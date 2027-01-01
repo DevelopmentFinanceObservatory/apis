@@ -1,11 +1,5 @@
-"""Definition mints and analysis runs stored as version 1 stored them, for tests of what this
-build reads of them.
-
-`mint_version` builds and describes a definition through the live functions and stores its frame,
-version row and description record.
-`run_analysis` computes a tree through the live functions and stores its frame, version row,
-description record and recipe. `store_frame`, `store_recipe` and `store_run_warnings` each write
-one of those rows for a frame, recipe body or warnings that a test states.
+"""Definition mints and analysis runs stored as version 1 stored them, computed through the live
+functions.
 """
 
 from __future__ import annotations
@@ -278,7 +272,6 @@ class V1Run:
 def run_analysis(
     tree: Mapping[str, Any], *, source: RootSource, stores: RunStores, **options: Any
 ) -> V1Run:
-    """Compute `tree` (`_step_plans.computed`) and store it in `stores`."""
     computed = compute(tree, source=source, **options)
     evaluation = computed.evaluation
     pair = evaluation.ref.model_dump()
@@ -304,7 +297,6 @@ def run_analysis(
 
 
 def recipe_body(computed: Computed) -> Mapping[str, Any]:
-    """The tree, roots and execution identity of the recipe of `computed`, in canonical form."""
     return canonical_recipe(
         {
             "tree": computed.evaluation.tree,

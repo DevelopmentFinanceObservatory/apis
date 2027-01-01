@@ -426,7 +426,7 @@ def test_the_highest_year_counts_no_year_without_a_row():
 def test_the_period_has_the_years_that_count_as_zero(
     step, operation, until, changes, period, years
 ):
-    """Angola has rows in 2019 and 2021 alone, and `years` are those counted with them."""
+    """Angola has rows in 2019 and 2021 alone. `years` is how many years its mean divides by."""
     rows = [row for row in _ROWS if row[1] == _AGO]
     source = _source(rows, {(_FRA, _NET): range(2010, until + 1)}, **changes)
 

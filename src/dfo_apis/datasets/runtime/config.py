@@ -347,8 +347,7 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     analysis_max_root_rows: int = Field(default=2_000_000, ge=1)
     analysis_max_join_rows: int = Field(default=250_000, ge=1)
 
-    # Read by nothing in this image. The deployed environment sets it for an image that stores
-    # analysis answers.
+    # Read by nothing in this image, but set by the deployed environment for another image.
     analysis_refuse_unmigrated_recipes: bool = False
 
     # Read by nothing in this image, but set by the deployed environment for another image.

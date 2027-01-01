@@ -148,12 +148,10 @@ def _hold_aid(stores: Stores) -> None:
 
 
 def _v1_run(stores: Stores, request: dict[str, Any], *, roots: Any = None) -> V1Run:
-    """What the v1 API stored for `request`, a tree with the options of its run."""
     return run_analysis(**request, source=roots or source(stores), stores=stores)
 
 
 def _frame_of_key(stores: Stores, replay_key: str) -> tuple[object, object]:
-    """The pair of the one row that holds `replay_key`."""
     with stores.store.transaction() as tx:
         (row,) = tx.fetch_all(
             "SELECT subject_id, content_version FROM datasets.frame_recipe "
@@ -2299,7 +2297,6 @@ def _aid(content_version: str) -> dict[str, Any]:
 
 
 def _over(ranked: dict[str, Any], content_version: str) -> dict[str, Any]:
-    """A quotient of `ranked` by a rolling path over its own aid root."""
     return step(
         "quotient_of",
         ranked,
@@ -2333,7 +2330,7 @@ _ROUTE_WRITES: dict[str, Any] = {
         )
     },
     "rolling-over-rolling": {"tree": _over(_rolling(_aid(AID_V1)), AID_V2)},
-    # The anchor roots name a root outside the tree.
+    # The tree does not read the second anchor root.
     "stated-anchors-over-rolling": {
         "tree": _over(_rolling(_aid(AID_V1)), AID_V1),
         "anchor_roots": [_aid(AID_V1), _aid(AID_V2)],
@@ -2389,10 +2386,7 @@ def _top_anchor_frames(row: dict[str, Any]) -> list[str]:
 @pytest.mark.parametrize(
     ("write", "frames"),
     [
-        # The path over each version.
         ("rolling-over-rolling", [AID_V1, AID_V2]),
-        # The stated anchors, the second version outside the tree included, and the path over
-        # the first version.
         ("stated-anchors-over-rolling", [AID_V1, AID_V2]),
     ],
 )
@@ -2655,7 +2649,7 @@ def test_a_hoisted_row_whose_period_moves_refuses_an_exact_read_and_moves_on_ref
         return _v1_run(stores, request, roots=moving)
 
     tree = _over(_rolling(_aid(AID_V1)), AID_V2)
-    # The period the former rule took: over the derived root's own anchor alone.
+    # The period the former rule took: over the derived root's anchor alone.
     old = run({"tree": tree, "anchor_roots": [_aid(AID_V1)]})
     assert old.evaluation.resolved_periods.period == "2022"
     pair = (old.evaluation.ref.spec_id, old.evaluation.ref.content_version)

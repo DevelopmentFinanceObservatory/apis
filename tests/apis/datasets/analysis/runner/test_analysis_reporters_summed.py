@@ -193,8 +193,7 @@ _SUBTOTAL = step(
 
 
 def test_a_total_over_subtotals_counts_the_reporters_no_subtotal_adds() -> None:
-    """Neither subtotal adds North to South, whose rows the subtotals set side by side. The
-    total adds both."""
+    """North and South report on different origins, so only the total adds them."""
     stores = Stores()
     roots = source(
         stores,

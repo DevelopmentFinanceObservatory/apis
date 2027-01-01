@@ -133,8 +133,6 @@ def _run(
     enrichment: EnrichmentLookup | None = None,
     variables: tuple[str, ...] = (),
 ) -> Computed[Any]:
-    """Compute `tree` over the frames, each of whose cells is a sum of `variables` where given,
-    checking what its values count twice."""
     frames = {(_ONE, _V1): one} | ({} if other is None else {(_OTHER, _V1): other})
     roots = source(
         Stores(),

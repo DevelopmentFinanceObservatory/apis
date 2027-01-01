@@ -356,8 +356,6 @@ def _frames_of(stores: Stores) -> dict:
     ids=["default", "columns"],
 )
 def test_a_stored_recipe_runs_as_the_chain_it_was_computed_by(rendering: dict) -> None:
-    """A stored recipe's roots are read in their recorded rendering, so it gives the frame of the
-    chain it was computed by."""
     stores = Stores()
     root = {**dataset(AID, AID_V1), "rendering": rendering}
     summed = step("aggregate", root, aggregation="sum", group_by=["destination"])
@@ -525,7 +523,7 @@ def test_a_join_of_two_rolling_sides_takes_the_latest_year_of_their_pairing() ->
 
 
 def test_a_join_that_leaves_its_keys_to_the_engine_counts_both_sides() -> None:
-    """The right side's latest year holds the period back, as a left-only count would not."""
+    """Only the right side's latest year, 2021, holds the period back."""
     stores = Stores()
     other = aid_frame(stat_var="dcid:Other", years=("2021",))
     roots = source(stores, frames={(AID, AID_V1): aid_frame(), (POPULATION, POPULATION_V1): other})
@@ -825,8 +823,7 @@ def test_a_rolling_argument_the_engines_models_refuse_names_where(tree: dict, at
 def test_a_relative_year_where_the_verb_declares_no_period_refuses(
     verb: str, arguments: dict, at: str
 ) -> None:
-    """A relative year lifts into the overlay only where the verb's op-spec declares the
-    period it stands in for."""
+    """The op-spec declares no period for it to stand in for."""
     with pytest.raises(AnalysisRefused) as raised:
         _run(Stores(), step(verb, dataset(AID, AID_V1), **arguments))
 
@@ -1046,8 +1043,7 @@ def _two_stat_var_aid_frame() -> Frame:
 def test_a_summed_read_is_named_only_on_a_refusal_of_several_stat_vars(
     data: dict, summed_read: bool
 ) -> None:
-    """A refusal for an empty window over one StatVar names no summed read, and one for a frame's
-    two StatVars names the summed read of its root."""
+    """An empty window over one StatVar is refused under the same code."""
     stores = Stores()
     roots = source(
         stores,

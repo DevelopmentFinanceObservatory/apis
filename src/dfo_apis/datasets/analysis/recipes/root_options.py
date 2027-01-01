@@ -76,8 +76,9 @@ ARTIFACT_DIGEST_PATTERN = r"^sha256:[0-9a-f]{64}$"
 
 
 def artifact_digest_field() -> Any:
-    """A root's `artifact_digest`: the frame-layout file its record names. Left out of every dump
-    when unset, so such a root's form states only its pair and rendering."""
+    """Left out of every dump when unset, so an unpinned root's form states only its pair and
+    rendering.
+    """
     return Field(
         default=None,
         pattern=ARTIFACT_DIGEST_PATTERN,
@@ -132,8 +133,6 @@ def mint_options(rendering: RootRendering) -> dict[str, Any]:
 
 
 _ROUTE_BASE_OPTIONS = mint_options(RootRendering())
-"""The members every root request the v1 API wrote holds: the frame-layout Parquet
-file of `BASE_OPTIONS`."""
 
 
 def canonical_options(options: Mapping[str, Any]) -> dict[str, Any] | None:

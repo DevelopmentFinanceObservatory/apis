@@ -173,8 +173,7 @@ def _lines_at_zero(
 def _for_every_line(
     table: pa.Table, lines_by: Sequence[str], lines: YearsOfLines, unread: pa.Table | None
 ) -> frozenset[int]:
-    """The years of `lines` that count as zero for every line of `table` and have no row of
-    `unread`."""
+    """The years that count as zero for every line of `table`, less those with a row in `unread`."""
     if not lines:
         return frozenset()
     every = frozenset.intersection(
@@ -277,8 +276,9 @@ def _span_of(frame: Frame) -> tuple[int, int] | None:
 def lacking_years(
     inputs: Mapping[str, Input], trees: Mapping[str, Mapping[str, Any]]
 ) -> dict[str, list[int]]:
-    """The years each of the two sides `inputs` of a share or quotient lacks of those they cover
-    together, by side. Empty unless each side is an input, a sum or a mean of one period."""
+    """The years each side of a share or quotient lacks of those they cover together. Empty unless
+    each side is an input, or a sum or mean, of one period.
+    """
     spans = {
         slot: span
         for slot, each in inputs.items()

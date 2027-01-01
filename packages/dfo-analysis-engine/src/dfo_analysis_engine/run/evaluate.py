@@ -210,9 +210,8 @@ def may_add(
     taken: bool = False,
 ) -> bool:
     """Whether a value of the tree `node` may add two amounts: a step sums or averages values, or
-    takes a difference from another, which adds what the second takes away. `taken` says that
-    a step above takes a difference. `root_adds` says whether a value of a root may add two
-    amounts, given `taken`."""
+    takes a difference, which adds what the second takes away.
+    """
     if (call := _recorded_call(node)) is None:
         return root_adds(node["root"], taken)
     verb, parameters = call

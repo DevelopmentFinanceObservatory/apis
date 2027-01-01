@@ -84,8 +84,7 @@ def verify_record(
         raise VerificationRecordMissing from None
     with admitting_as(CallerClass.outside), refusing_materialise_waits():
         if spec_id.startswith("ops_") and content_version.startswith("ocv_"):
-            # Check the exact archived record before evaluating its recipe. `held_file` also
-            # refuses withdrawn legacy versions before any of their inputs are read.
+            # Also refuses withdrawn legacy versions before any of their inputs are read.
             stores = analysis_stores(current, deps=deps)
             if held_file(stores, pair) is None:
                 raise VerificationRecordMissing

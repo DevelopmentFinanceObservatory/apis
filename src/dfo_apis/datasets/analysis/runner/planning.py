@@ -75,8 +75,9 @@ __all__ = [
 
 @dataclass(frozen=True, kw_only=True)
 class PlannedRoot:
-    """A root of the working tree. `recorded_stamps` has the enrichment stamp that each record of
-    the recipe that reads it states, `None` for a record stating none."""
+    """`recorded_stamps` has the enrichment stamp of each record that reads the root, `None` for a
+    record stating none.
+    """
 
     root: DatasetRoot
     recorded_stamps: frozenset[str | None] = frozenset()
@@ -84,23 +85,19 @@ class PlannedRoot:
 
 @dataclass(kw_only=True)
 class Plan:
-    """The roots of a recipe's working tree, each numbered by its first reach. Nodes are counted as
-    the walk reaches them, so a tree past `max_nodes` refuses at the first node over it."""
+    """Nodes are counted as the walk reaches them, so a tree past `max_nodes` refuses at the first
+    node over it.
+    """
 
     max_nodes: int
     nodes: int = 0
     indices: dict[str, int] = field(default_factory=dict)
     roots: list[PlannedRoot] = field(default_factory=list)
-    # The dataset pair of each root the recipe marks `RENDERING_SHARED`, once each in the order
-    # met: roots whose recorded options may be another request's.
+    # The dataset pairs of roots marked `RENDERING_SHARED`, whose recorded options may be another
+    # request's.
     shared: dict[tuple[str, str], None] = field(default_factory=dict)
 
     def count(self) -> None:
-        """Count one node.
-
-        Raises:
-            AnalysisTooLarge: The node is past `max_nodes`.
-        """
         self.nodes += 1
         if self.nodes > self.max_nodes:
             raise AnalysisTooLarge(
@@ -108,8 +105,6 @@ class Plan:
             )
 
     def root(self, root: DatasetRoot, *, stamp: str | None) -> dict[str, Any]:
-        """Count `root`, whose record states the enrichment `stamp`, and number it, once per
-        distinct root."""
         self.count()
         index = self.indices.setdefault(root.model_dump_json(), len(self.roots))
         if index == len(self.roots):
@@ -120,8 +115,7 @@ class Plan:
 
 
 def leave_out_entries(arguments: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """The entries of an `aggregate`'s `leave_out` that are objects. The engine refuses any
-    other."""
+    """The `leave_out` entries that are objects. The engine refuses any other."""
     entries = arguments.get("leave_out")
     if not isinstance(entries, list):
         return []
@@ -131,16 +125,13 @@ def leave_out_entries(arguments: Mapping[str, Any]) -> list[dict[str, Any]]:
 def plan_recipe(
     derived: DerivedRoot, *, source: RootSource, max_nodes: int, pinned: bool = False
 ) -> tuple[dict[str, Any], Plan]:
-    """The stored recipe of `derived` as the runner's working tree, and the plan that walked it: a
-    node as `{"op_spec", "inputs"}`, a root as `{"root": i}`. Any recipe whose roots the runner
-    reads and none of whose roots states a scope is planned (`recipe_roots`), and with `pinned`, as
-    archived replay reads it, each root is pinned to the file its record names.
+    """The stored recipe of `derived` as the runner's working tree, and its plan. With `pinned`,
+    each root is pinned to the file its record names.
 
     Raises:
-        FrameUnavailable: The recipe is not stored, or reads a root in a rendering the runner does
-            not reproduce.
+        FrameUnavailable: The recipe is not stored, or reads a rendering the runner does not
+            reproduce.
         RecipeFrozen: As `recipe_roots` raises it.
-        AnalysisTooLarge: The tree has more than `max_nodes` nodes.
     """
     stored = source.recipe(spec_id=derived.spec_id, content_version=derived.content_version)
     if stored is None:
@@ -163,9 +154,7 @@ def plan_recipe(
 def _expand(
     tree: Mapping[str, Any], roots: Sequence[tuple[DatasetRoot, str | None]], plan: Plan
 ) -> dict[str, Any]:
-    """A stored recipe's `tree` as working nodes over `roots`, the dataset root each of its
-    root records names (`recipe_roots`), with the enrichment stamp the record states. Filter values
-    stay as stored, and are matched to the frames read once they are read (`Engine.matched`)."""
+    """Filter values stay as stored until the frames are read (`Engine.matched`)."""
     if "root" in tree:
         root, stamp = roots[tree["root"]]
         return plan.root(root, stamp=stamp)
@@ -184,19 +173,14 @@ def _expand(
 
 
 def role_columns(frame: Frame) -> tuple[str, ...]:
-    """The role columns of `frame`, between `stat_var` and `time_period`."""
     return frame.columns[1 : frame.columns.index(TIME_PERIOD_COLUMN)]
 
 
 def column_for(word: str, columns: Sequence[str], *, parameter: str) -> str:
-    """The column of `columns` that `word` names: itself when a column is so named, else
-    `stat_var_<word>` when a groupby kept the summable axis `word` as that column, else
-    `observationAbout` for `place`, else the one column on the flow axis `origin` or
-    `destination` names. The type column of any of these is that of the column it names
-    (`destination_type`). Any other word passes through for the engine to judge.
+    """The column `word` names, else `word` for the engine to judge.
 
     Raises:
-        AnalysisRefused: `role_ambiguous`, when several columns sit on the axis.
+        AnalysisRefused: `role_ambiguous`, when several columns are on the axis.
     """
     if word in columns:
         return word
@@ -218,8 +202,6 @@ def column_for(word: str, columns: Sequence[str], *, parameter: str) -> str:
 
 
 def _axis_of(word: object, codes: CodeIndex) -> str | None:
-    """The code system the column word `word` names, as the axis or as its `stat_var_<axis>`
-    column, else `None`."""
     if not isinstance(word, str):
         return None
     axis = word.removeprefix(STAT_VAR_PREFIX)
@@ -227,9 +209,6 @@ def _axis_of(word: object, codes: CodeIndex) -> str | None:
 
 
 def _codes_named(value: str, axis: str, codes: CodeIndex) -> tuple[CodeRow, ...]:
-    """The codes of `axis` that `value` names: the code whose dcid it is, else the code whose
-    publisher code it is, else the codes whose label it is under `fold_text`, else those
-    whose synonym it is (`CodeIndex.codes_by_text`)."""
     if (row := codes.code_by_dcid(value)) is not None and row.code_system == axis:
         return (row,)
     if (row := codes.code_by_code(axis, value)) is not None:
@@ -240,7 +219,9 @@ def _codes_named(value: str, axis: str, codes: CodeIndex) -> tuple[CodeRow, ...]
 
 
 def _label_names_one_code(row: CodeRow, codes: CodeIndex) -> bool:
-    """Whether no other code of `row`'s axis has `row`'s label, so a frame with label cells used this label for `row` alone."""
+    """Whether no other code of the axis has `row`'s label, so a frame with label cells used it for
+    `row` alone.
+    """
     folded = fold_text(row.label)
     return [
         hit.dcid
@@ -250,11 +231,6 @@ def _label_names_one_code(row: CodeRow, codes: CodeIndex) -> bool:
 
 
 def _one_code_named(value: str, *, column: str, axis: str, codes: CodeIndex) -> CodeRow | None:
-    """The one code of `axis` that `value` names, `None` when it names none.
-
-    Raises:
-        AnalysisRefused: `breakdown_label_ambiguous`, for a label naming several codes.
-    """
     named = _codes_named(value, axis, codes)
     if len(named) > 1:
         raise AnalysisRefused(
@@ -268,12 +244,8 @@ def _one_code_named(value: str, *, column: str, axis: str, codes: CodeIndex) -> 
 
 
 def _engine_values(values: list[Any], *, column: str, axis: str, codes: CodeIndex) -> list[Any]:
-    """`values` of a `category_match` on the breakdown column `column` as the engine matches
-    them: a value naming one code of `axis` as the code's dcid, followed by its label when that
-    label names no other code of the axis, and any other value as given.
-
-    Raises:
-        AnalysisRefused: `breakdown_label_ambiguous`, for a label naming several codes.
+    """A value naming one code becomes the code's dcid, and also its label when no other code of the
+    axis has it. Any other value stays as given.
     """
     sent: list[Any] = []
     for value in values:
@@ -293,12 +265,8 @@ def _engine_values(values: list[Any], *, column: str, axis: str, codes: CodeInde
 
 
 def refuse_long_left_out(entries: Sequence[Mapping[str, Any]]) -> None:
-    """Refuse `leave_out` `entries` naming more than `MAX_LEFT_OUT_VALUES` members of one column,
-    over all the entries of it, which the op-spec holds as one. A plan checks it
-    before it reads a root.
-
-    Raises:
-        AnalysisRefused: `op_spec_invalid`, naming the column and the limit.
+    """Call it before a root is read. The limit is over all entries of a column, which the op-spec
+    keeps as one.
     """
     counts: Counter[str] = Counter()
     for entry in entries:
@@ -317,20 +285,15 @@ def refuse_long_left_out(entries: Sequence[Mapping[str, Any]]) -> None:
 
 @dataclass(kw_only=True)
 class Engine:
-    """The working tree turned to the engine's tree over the read root frames. `codes` is the
-    code index an op-spec's filter values resolve through (`matched`)."""
-
     frames: Sequence[Frame]
     codes: CodeIndex | None = None
     lifted: bool = False
 
     def matched(self, node: Mapping[str, Any]) -> Mapping[str, Any]:
-        """The op-spec of the working node `node`, each `category_match` predicate on a
-        breakdown column of `codes` resolved by `_engine_values` when a value
-        it specifies is missing from the column in the root frames under `node` while a code it
-        names is present there, as a stored label is against a frame whose cells have dcids. Any
-        other predicate stays as stored, so a recipe whose values match its frames keeps its
-        ids.
+        """The op-spec of `node`. A `category_match` on a breakdown column is resolved to codes only
+        when one of its values is missing from that column of the root frames while a code it names
+        is there. Any other predicate stays as stored, so a recipe whose values match its frames
+        keeps its ids.
 
         Raises:
             AnalysisRefused: `breakdown_label_ambiguous`, for a label naming several codes.
@@ -366,7 +329,6 @@ class Engine:
         return {**op_spec, "parameters": {**op_spec["parameters"], "predicates": resolved}}
 
     def held(self, node: Mapping[str, Any], column: str) -> set[object]:
-        """The values of `column` in the root frames under `node` that have it."""
         held: set[object] = set()
         for index in roots_under(node):
             frame = self.frames[index]
@@ -389,7 +351,7 @@ class Engine:
 
 
 def roots_under(node: Mapping[str, Any]) -> Iterator[int]:
-    """The root indices of the working tree `node`, its anchor roots included."""
+    """The root indices under `node`, its anchor roots included."""
     if "root" in node:
         yield node["root"]
         return
@@ -398,9 +360,9 @@ def roots_under(node: Mapping[str, Any]) -> Iterator[int]:
 
 
 def renumbered(tree: dict[str, Any], count: int) -> tuple[dict[str, Any], list[int]]:
-    """`tree` with its roots numbered in the order a depth-first walk first reaches them,
-    slots in `recipe.input_slots` order and then a node's anchor roots, and the old index of
-    each new one."""
+    """`tree` with its roots numbered by first reach, and the old index of each new one. The walk
+    takes slots in `recipe.input_slots` order, then a node's anchor roots.
+    """
     order: list[int] = []
 
     def walk(node: dict[str, Any]) -> dict[str, Any]:
@@ -426,9 +388,10 @@ def renumbered(tree: dict[str, Any], count: int) -> tuple[dict[str, Any], list[i
 def uncounted_columns(
     tree: Mapping[str, Any], roots: Sequence[ResolvedRoot], frames: Sequence[Frame]
 ) -> list[frozenset[str]]:
-    """The code columns (`stat_var_<axis>`) of each of `roots` that no anchor root of its dataset
-    has: a breakdown of the rows the latest period of `tree` is taken over, whose lines do not
-    decide it. None for a root that does not ask for it (`ResolvedRoot.counted_without_codes`)."""
+    """For each root, the code columns that no anchor root of its dataset has. They break down the
+    rows the latest period is taken over, so their lines do not decide it. Empty for a root that
+    does not ask for it (`ResolvedRoot.counted_without_codes`).
+    """
     counted: dict[str, set[str]] = {}
     for node in anchor_roots_of(tree):
         dataset = roots[node["root"]].dataset.spec_id
@@ -448,8 +411,6 @@ def uncounted_columns(
 def fill_populations(
     tree: dict[str, Any], roots: Sequence[ResolvedRoot], frames: Sequence[Frame]
 ) -> None:
-    """Set the populations of every rolling overlay that states none, from the tree. Its latest
-    period is counted without the columns of `uncounted_columns`."""
     missing = [
         node["op_spec"]["parameters"][ROLLING]
         for node in derived_nodes(tree)
@@ -469,9 +430,10 @@ def asked_populations(
     frames: Sequence[Frame],
     latest: LatestAsked,
 ) -> Asked:
-    """What `latest` asks of the latest period of `tree`: the populations of its pairs too, where a
-    step matches a dataset that states no relative period with one that does and the anchor roots
-    of `tree` have both."""
+    """What `latest` asks of the latest period of `tree`. It has the populations of pairs only where
+    a step matches a dataset that states no relative period with one that does, and the anchor roots
+    have both.
+    """
     anchored = {roots[node["root"]].dataset.spec_id for node in anchor_roots_of(tree)}
     partners = [
         index
@@ -513,14 +475,7 @@ POPULATIONS: TypeAdapter[Populations] = TypeAdapter(Populations)
 
 
 def fill_literals(tree: Mapping[str, Any], period: str) -> None:
-    """Set each period left to fill to the latest `period` at its rolling reference's offset
-    (`dfo_analysis_engine.run.calls.rolling_ref`). A null period no rolling reference states is
-    left for the engine to refuse.
-
-    Raises:
-        AnalysisRefused: `op_spec_invalid`, for an overlay entry that is no rolling reference
-            and for an offset that moves `period` off the calendar.
-    """
+    """A null period with no rolling reference is left for the engine to refuse."""
 
     def shifted(reference: RollingRef) -> str:
         offset = reference.offset
@@ -558,20 +513,10 @@ _STEPS: TypeAdapter[list[Step]] = TypeAdapter(list[Step])
 
 
 def described_steps(evaluation: Evaluation, roots: Sequence[ResolvedRoot]) -> list[Step] | None:
-    """The step list of `evaluation`'s frame: each root as a `retrieve` step whose input is its
-    dataset pair and whose `options` are its mint options, and each derived node as its call's
-    step (`EvaluatedStep.step`), each once, after the steps of the frames it reads, in the
-    order a depth-first walk of the inputs first finishes them. Steps are numbered `s1`,
-    `s2`, ..., and each input names the step of the frame in that role. A list over the kit's
-    byte bound (`MAX_STEPS_BYTES`) sheds coverage members until it fits
-    (`dfo_analysis_engine.run.call_steps.shed_coverage`). A step states `reporters_summed` where a
-    value of it adds the rows of two or more reporting organisations of an overlapping-accounts
-    dataset: a call's step whose `EvaluatedStep.reporters_summed` is 2 or more, and a root's
-    `retrieve` step whose version's sum warns so (`ResolvedRoot.reporters_summed`). No step states `reporters_combined`: a read states it on
-    the top step from the frame's serving run row (`description_record.served_record`). A
-    list over `MAX_STEPS`, or still over
-    the kit's bounds with no coverage left, or with a step the engine could not build
-    (`EvaluatedStep.step` `None`), is logged and gives `None`."""
+    """The step list of `evaluation`'s frame, each step after those it reads, or `None` when a step
+    could not be built or the list passes a bound after its coverage is shed. No step states
+    `reporters_combined`, which a read adds to the top step from the frame's serving run row.
+    """
     ref = evaluation.ref
     if any(call.step is None for call in evaluation.steps):
         logger.warning(

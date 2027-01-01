@@ -18,8 +18,6 @@ from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation
 
 @dataclass(frozen=True)
 class FrameLayoutFile:
-    """A root read from its frame-layout file `artifact`."""
-
     artifact: ArtifactEntryModel
 
 
@@ -40,18 +38,11 @@ class UnstoredFrame:
 
 @dataclass(frozen=True)
 class RootPlan:
-    """What the records say of a root (`LiveRootSource._planned`): `named`, the dataset
-    version it reads, whose manifest is `stored`; `options`, the mint options it is read with; and `stat_vars`, the
-    version's statistical variables with data, which count what a groupby summed where no stored
-    rendering does.
+    """What the records say of a root.
 
     `render` is `none` when `served` answers the read, `render` when the rendering must be made in
     memory, and `count` when the statistical variables must first be read from the stored frame.
-
-    - `none`: `served`, the stored frame or a stored rendering, serves the read.
-    - `render`: no stored file serves the rendering, which is made in memory before it is read.
-    - `count`: the version's statistical variables are known once its stored frame's `stat_var`
-      column is read."""
+    """
 
     named: DatasetRoot
     stored: Manifest
@@ -69,9 +60,8 @@ class Needs:
     plan: RootPlan
 
 
-# The most plans one root's resolution makes: one for the fact it may acquire, then the final
-# plan. A root acquires at most the statistical variables of the version its groupby sums. A
-# rendering is made outside the resolution (`RenderNeeded`).
+# One plan for the one fact a root may acquire (the statistical variables of its version), then the
+# final one.
 MOST_PLANS = 2
 
 

@@ -95,9 +95,9 @@ SUMMED_READ = MintOptions(
     layout=FRAME_LAYOUT,
     groupby=GroupbyOptions(by=list(SUMMED_READ_BY), op="sum"),
 )
-"""The options of the summed read that the move facts of a file of two or more StatVars
-describe: the frame-layout file, so the read refuses as a render of that file refuses,
-`unsummed_axis_values` included (`groupby.refuse_frameless_sum`)."""
+"""The read that the move facts of a file of several `StatVar`s describe. It is of the frame-layout
+file, so it refuses as a render of that file would.
+"""
 
 
 def rendition_token(site: PublicSiteSettings) -> str:

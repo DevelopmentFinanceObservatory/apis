@@ -1,61 +1,9 @@
 """`build_and_publish`: build a v2 version of a dataset and publish it.
 
-The build starts at `serve.materialise_definition`, so it writes no v1 version record, materialisation row, head
-or artefact inventory row. It reads one graph release from start to end, the one bound to the
-calling context, and takes the job's `claimed_at`, the database clock at the attempt's claim,
-as `read_at`. Under one ledger reservation of the build's charge (`build_charge`: the flat
-build charge, or a party-totals cut's price by its estimated rows), every step that reads the
-frame runs in `_build_version`: it materialises the definition, cuts the group totals out of a
-definition that leaves party totals out (`without_party_totals`), mints the `cv_` from the
-dataset id and the canonical rows (`version_id.base_version_id`), compares the rows with the
-source rows an operator named (`withheld.refused_rows`), registers the names its
-files take (`write_grants.register`), which stops at a withdrawn `cv_` before it uploads
-anything, reads the graph fields of every node the frame names once
-(`facts.read_build_fields`), which the named files, the codebook and the facts all read, and
-whose failure fails the attempt retryable, writes the attempt's files
-(`files.write_version_files`), where a name a takedown's tombstone took stops the build as
-withdrawn (`publication.fenced_withdrawal`), takes the preview rows, describes
-the build as v1 describes a version (`facts.describe_build`) and computes the version's facts
-(`facts.version_facts`). It returns a `BuiltVersion`, which has no frame, so the frame is
-freed before the reservation's bytes go back to the ledger. Publication then runs on that
-value alone: `publication.refuse_withdrawn` for a withdrawn `cv_`, else
-`publication.publish_version` with the v1 manifest facts the description gives, encoded as
-v1's version record stores them (`build_record.BuildRecord`), which Presentation's frame
-store loads the version from, and with the version's description record under its `cv_`
-(`BuiltVersion.description`).
-
-A version 2 definition stating `party_totals: left_out` is cut as v1 cuts a `without_party_totals`
-rendering (`dfo_apis.datasets.frames.party_totals`): for each open party role of the query
-(`open_party_roles`), the rows whose party the code index declares a total in the row's dataset
-leave the frame, cell by cell. The cut replaces the materialisation's result before any read of
-it, so the `cv_`, the files, the preview, the `series_statistics`, the coverage counts, the
-output profile and the v1 manifest all describe the cut rows (`leave_party_totals_out`). The v1
-manifest's trace lists the totals left out under `party_totals_left_out`, the key a v1 cut
-version records, and the facts name each party left out (`party_totals_left_out`). A cut that
-leaves nothing out keeps the frame, so its rows are those a `kept` definition's frame gives. A
-build whose uncut rows make a withdrawn version of the `kept` definition, or of its own dataset, is
-refused, as v1 refuses a cut of a withdrawn version (`BuiltVersion.uncut_versions`).
-
-Before that cut, the rows of figures that are known to be wrong leave the frame in the same way
-(`leave_wrong_figures_out`), and the version names their places and years.
-
-The version records the release id and the instant the release read the graph
-(`release_read_time`). The activation of the pointer that named the release, with `read_at`,
-is the build's observation for the dataset's head (`release_observation`),
-each source it read with its revision and how the revision was known (`VersionSource`), the
-window its definition resolved from the clock and the periods a `latest` read elected. A
-source is known by the release when the origin catalogue lists every member provenance of its
-dataset as DFO's (`dfo_source`), whatever else the build read. Its
-revision is the one the release gives it (`Release.source_revision`): the revision of the
-provenances it reads where the release records one per provenance, the imported-data digest
-where it does not. Otherwise a source with a refresh date is known by it, and one without by
-its age. The same revisions go with the build's observation of the dataset's head
-(`publication.publish_version`), which the staleness rule reads.
-
-`JobProgress` is the row counter an attempt's build reports to: a writer thread writes the rows
-written, the estimate and the instance's memory use over its limit every `interval`, each
-write renewing the attempt's lease (`LiveJobStore.progress`). A write the fence refuses, or
-an inline attempt's stop (`v2_jobs.InlineStop`), cancels the build at its next chunk.
+A build reads one graph release from start to end, and every step that reads the frame runs under
+one ledger reservation. Rows of known wrong figures and of left-out party totals are cut from the
+materialisation before anything else reads it, so the `cv_`, the files and every fact describe the
+cut rows. A build whose uncut rows make a withdrawn version is refused too.
 """
 
 from __future__ import annotations

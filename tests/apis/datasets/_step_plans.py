@@ -1,5 +1,4 @@
-"""The plan of a tree of steps stated as tests state them: `{verb, arguments, inputs}` over
-dataset roots, with the keys of a two-sided verb as `on`."""
+"""Plans from trees of `{verb, arguments, inputs}` steps over dataset roots."""
 
 from __future__ import annotations
 
@@ -22,14 +21,10 @@ from dfo_apis.datasets.analysis.runner.requests import (
 
 @dataclass(frozen=True, kw_only=True)
 class RootRead(Read):
-    """The read of a dataset root in the rendering it states."""
-
     root: DatasetRoot
 
 
 class PlanSource:
-    """The root source `source` as a plan reads it: each `RootRead` at the version it names."""
-
     def __init__(self, source: RootSource[Any]) -> None:
         self._source = source
 
@@ -87,8 +82,7 @@ def computed(
     latest: bool = False,
     **options: Any,
 ) -> Computed[Any]:
-    """`tree` computed over `source`: a tree of steps by its plan, and a stored frame's pair by
-    its recipe, which `latest` reads over the newest versions of its roots."""
+    """`tree` is a tree of steps, or the pair of a stored frame, which its recipe recomputes."""
     if "verb" not in tree:
         derived = DerivedRoot.model_validate(tree)
         return compute_analysis(derived, source=source, latest=latest, **options)

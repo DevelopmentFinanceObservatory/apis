@@ -1,9 +1,4 @@
-"""The Postgres reader of stored version 1 dataset versions.
-
-`list_head_versions` reads the versions one raw head made or is the recorded base of, each with
-every link and the heads it records, servable or not. `read_frame_stat_vars` reads the statistical
-variables a version 1 analysis found in a version's stored frame (`datasets.version_stat_vars`).
-"""
+"""The Postgres reader of stored version 1 dataset versions."""
 
 from __future__ import annotations
 

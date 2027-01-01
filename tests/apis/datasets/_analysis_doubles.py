@@ -155,7 +155,6 @@ class FakeRootSource:
         self.versions: Mapping[str, str] = {}
 
     def resolve(self, root: DatasetRoot, *, latest: Latest) -> ResolvedRoot:
-        """`root` at its version, read as it is, with no sum of its statistical variables."""
         self.resolved.append((root.spec_id, root.content_version, latest))
         content_version = self.newest[root.spec_id] if latest else root.content_version
         if (root.spec_id, content_version) not in self.frames:

@@ -1,24 +1,9 @@
-"""What each member an `aggregate` leaves out covers in the frames it reads, for the engine
-(`dfo_analysis_engine.verbs.leave_out.Covers`), from the code index and the membership policy.
+"""What each member an `aggregate` leaves out covers in the frames it reads.
 
-Leaving out one cell can leave the member's money in the sum. On IATI the United Kingdom's rows
-sit under its agencies, and a CRS sector's records are apart from its sub-sectors'. So a party
-covers the bodies below it, a code the codes below it, and a group its members, each with their
-own bodies, and its own total too on a column the sum groups by, where no total is settled.
-
-What a name covers is part of the op-spec (`LeaveOut.covered`), so a changed membership or code
-index gives a request another id. `with_left_out` fills it before the engine reads the tree. A
-step takes it from the code index. A stored recipe keeps the coverage it holds while all its
-roots are read at the versions it names. Once one of them moves, every sum of the recipe takes
-its coverage from the code index, since a body that joined a member since would otherwise stay
-in the sum, or go from one side of a comparison alone. The two keys of a
-calculation differ in whether they name coverage (`dfo_analysis_engine.spec.recipe`): the normal
-form leaves it out, so a card stored on the recipe is drawn on either frame.
-
-A build of a derived version takes the coverage from its source's rules (`SourceRules`), which
-keep it for the version's facts. A rebuild takes what the version recorded, and every step of it is
-marked `REPLAYED`, as a sum over an input that lists the members beside one left out was judged
-when the version was first built.
+Leaving out one cell can leave the member's money in the sum, as the United Kingdom's IATI rows sit
+under its agencies. So a party covers the bodies below it, a code the codes below it, and a group
+its members with their bodies. Coverage is part of the op-spec, so a changed membership or code
+index gives a request another id.
 """
 
 from __future__ import annotations
@@ -61,9 +46,7 @@ from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 def left_out_covers(
     codes: CodeIndex | None, resolved: Sequence[ResolvedRoot]
 ) -> Callable[[frozenset[int]], Covers] | None:
-    """For the indices of the roots of `resolved` whose rows a call reads, what the member a
-    `leave_out` names covers in a column (`frames.left_out.member_covers`), `None` with no code
-    index."""
+    """The function returned takes the indices of the roots a call reads."""
     if codes is None:
         return None
     index = codes
@@ -86,17 +69,15 @@ def left_out_covers(
 def source_covers(
     codes: CodeIndex | None, rules: SourceRules[Any] | None, resolved: Sequence[ResolvedRoot]
 ) -> Callable[[frozenset[int]], Covers] | None:
-    """What a member covers in the roots `resolved` (`left_out_covers`), as the `rules` of a
-    build's source give it, or else by `codes`."""
     return left_out_covers(codes, resolved) if rules is None else rules.covers(resolved)
 
 
 def bilateral_flows_alone(
     identity: Mapping[str, object], trace: Mapping[str, Any], *, codes: CodeIndex
 ) -> bool:
-    """Whether a version of `identity` and `trace` holds aid whose every variable leaves a
-    provider's core contributions out of its own figure (`counts_bilateral_flows_alone`), over
-    the destinations its identity binds."""
+    """Whether the version has aid whose every variable leaves a provider's core contributions out
+    of its figure, over the destinations the identity binds.
+    """
     return minted_flow_family(
         identity, trace, code_index=codes
     ) == "aid" and counts_bilateral_flows_alone(
@@ -110,14 +91,14 @@ def bilateral_flows_alone(
 def core_contributors(
     codes: CodeIndex | None, resolved: Sequence[ResolvedRoot]
 ) -> Callable[[frozenset[int]], CoreContributors] | None:
-    """For the indices of the roots of `resolved` whose rows a call reads, the members it leaves
-    out whose core contributions stay in the sum, `None` with no code index. A member is one
-    where it is a country, or a group with a country among its members or the rows that went, on
-    the provider side, while the sum still adds a multilateral's figures
-    (`holds_a_multilateral`). A multilateral left out takes its own figure with it. There is
-    none unless every root is known to leave core contributions out of a provider's own figure
-    (`ResolvedRoot.bilateral_flows_alone`): in a total that counts them, they went with the
-    country."""
+    """The members a call leaves out whose core contributions stay in the sum, by the indices of the
+    roots it reads. `None` with no code index.
+
+    Such a member is a provider that is a country, or a group with a country among its members or
+    the rows that went, while the sum still adds a multilateral's figures. A multilateral left out
+    takes its figure with it. There is none unless every root is known to leave core contributions
+    out of a provider's figure, since in a total that counts them they went with the country.
+    """
     if codes is None:
         return None
     index = codes
@@ -171,8 +152,6 @@ def core_contributors(
 def source_core_contributors(
     codes: CodeIndex | None, rules: SourceRules[Any] | None, resolved: Sequence[ResolvedRoot]
 ) -> Callable[[frozenset[int]], CoreContributors] | None:
-    """The `core_contributors` of the roots `resolved`, as the `rules` of a build's source give
-    them, or else by `codes`."""
     return (
         core_contributors(codes, resolved) if rules is None else rules.core_contributors(resolved)
     )
@@ -186,22 +165,19 @@ def with_left_out(
     rules: SourceRules[Any] | None = None,
     moved: Collection[int] = (),
 ) -> dict[str, Any]:
-    """The working tree `working` over `resolved`, each `leave_out` entry given its coverage by
-    `source_covers`, or as the version that the `rules` rebuild recorded it. The `rules` keep what
-    each entry was given, and a rebuild has every step marked `REPLAYED`. A tree that states
-    its coverage, as a stored recipe does, is decided whole. It keeps that coverage, each sum that
-    leaves members out and each op-spec above one marked `REPLAYED`, while its roots are all
-    outside `moved`, the indices of roots read at another version than the recipe names
-    (`moved_roots`). Once one of them moves, all its coverage is dropped and filled again. A tree
-    with no `leave_out` is unchanged. With no code index an entry to fill has no coverage, which the
-    engine refuses."""
+    """`working` with the coverage of each `leave_out` entry filled. With no code index an entry has
+    none, which the engine refuses.
+
+    A tree that states all its coverage, as a stored recipe does, keeps it while none of its roots
+    is in `moved`. Once one moves, all its coverage is filled again, since a body that has since
+    joined a member would otherwise stay in the sum, or go from one side of a comparison alone.
+    """
     for_roots = source_covers(codes, rules, resolved)
 
     replays = rules is not None and rules.replays
 
     def filled(node: dict[str, Any], *, kept: bool | None = None) -> dict[str, Any]:
-        """`node` with its coverage. `kept` is whether the tree around it keeps its own, `None`
-        at its top."""
+        """`kept` is whether the tree around `node` keeps its coverage, `None` at its top."""
         if "root" in node or not (replays or _leaves_out(node)):
             return node
         if kept is None:
@@ -236,7 +212,6 @@ def with_left_out(
 
 
 def _leaves_out(node: Mapping[str, Any]) -> bool:
-    """Whether a sum at or under the working node `node` leaves members out."""
     return "root" not in node and (
         bool(leave_out_entries(node["op_spec"]["parameters"]))
         or any(map(_leaves_out, node["inputs"].values()))
@@ -244,9 +219,10 @@ def _leaves_out(node: Mapping[str, Any]) -> bool:
 
 
 def _grouped(entries: Sequence[Mapping[str, Any]], group_by: object) -> set[str]:
-    """The columns of `entries`, as they spell them, that `group_by` names too. A sum may
-    name one column by its flow axis in one place and by its own name in the other. The axis is
-    refused where several columns are on it (`planning.column_for`), so the two are one."""
+    """The columns of `entries`, as they spell them, that `group_by` names too. One may use the flow
+    axis and the other the column's name. The two are one column, since `planning.column_for`
+    refuses an axis with several.
+    """
     words = (
         [word for word in group_by if isinstance(word, str)] if isinstance(group_by, list) else []
     )
@@ -260,9 +236,9 @@ def _grouped(entries: Sequence[Mapping[str, Any]], group_by: object) -> set[str]
 
 
 def moved_roots(planned: Sequence[PlannedRoot], resolved: Sequence[ResolvedRoot]) -> set[int]:
-    """The indices of `resolved` read at another version than `planned` names, or under another enrichment stamp than a recipe's record of it states. A
-    version keeps its `content_version` across a change of party kinds, which moves the stamp
-    alone (`dfo_analysis_engine.spec.recipe.root_identity`)."""
+    """The indices of roots read at another version than planned, or under another enrichment stamp
+    than the recipe records. A change of party kinds moves the stamp alone.
+    """
     return {
         index
         for index, (named, read) in enumerate(zip(planned, resolved, strict=True))
@@ -272,7 +248,6 @@ def moved_roots(planned: Sequence[PlannedRoot], resolved: Sequence[ResolvedRoot]
 
 
 def _datasets_read(roots: Sequence[ResolvedRoot]) -> frozenset[str] | None:
-    """The datasets `roots` read rows from, `None` when one of them does not name its own."""
     found: set[str] = set()
     for root in roots:
         if root.datasets is None:
@@ -282,7 +257,6 @@ def _datasets_read(roots: Sequence[ResolvedRoot]) -> frozenset[str] | None:
 
 
 def _depth(root: ResolvedRoot, system: str) -> int | None:
-    """The depth `root` was read with `system`'s codes summed up to (`GroupbyOptions.levels`),
-    `None` where it was read by its own codes."""
+    """The depth `system`'s codes were summed up to, `None` where they were not."""
     options: Any = root.record.get("options") or {}
     return ((options.get("groupby") or {}).get("levels") or {}).get(system)

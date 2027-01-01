@@ -351,9 +351,9 @@ def test_a_list_leaves_out_a_member_or_a_group_with_its_total_and_notes_no_gap(
 
 
 def test_a_changed_coverage_gives_a_new_id_and_a_stored_recipe_takes_it_with_new_data() -> None:
-    """One request over two code indexes is two frames under two ids. The first one's recipe
-    sums what it first summed over the versions it names, and takes the index's coverage over a
-    newer version. Both recipes share the normal form a card is drawn by."""
+    """A stored recipe keeps its coverage over the versions it names and takes the index's over
+    newer ones. Both share the normal form a card is drawn by.
+    """
     stores, tree = Stores(), _sum(dataset(AID, AID_V1), ("origin", ["country/GBR"]))
     changed = _index(bodies=("UKOfficeA",))
     whole_uk = {"2023": 8.0, "2024": 16.0, "2025": 32.0}
@@ -649,7 +649,6 @@ def test_equal_sums_without_other_bodies_are_two_replays_of_one_normal_form() ->
 
 
 def _root(**record: object) -> Any:
-    """The dataset root of the runner's doubles, whose record also has `record`."""
     root = DatasetRoot(spec_id=AID, content_version=AID_V1)
     resolved = source(Stores()).resolve(root, latest=False)
     return replace(resolved, record={**resolved.record, **record})

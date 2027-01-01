@@ -1,34 +1,8 @@
 """Reads the roots of a stored `ops_` recipe again for a verification (`LiveRootSource`).
 
-A root is a dataset version and the rendering it is read in. A mint record's `options` are the bare
-frame-layout Parquet `{"format": "parquet", "bundle": false, "layout": "frame"}`, with `columns`
-when the root asks for enrichment, `without_party_totals: true` when it leaves party totals out,
-and `groupby` when it reads the frame summed.
-
-- A root read with any of those three is rendered as a definition read renders that mint from
-  the version's stored frame. A `groupby` sum or a party-totals cut that changes the frame is a
-  separate version (`render.DerivedVersion`), and that version is the root's dataset, as it is
-  the `dataset` of data-mcp's mint record.
-- With no `columns` the frame is the dataset version's stored frame, its canonical frame (or
-  frame1 document).
-- With `columns` the frame is the dataset version's frame-layout file of those columns, decoded
-  as data-mcp decodes it: every column outside the grammar's reserved set is a role key, an
-  empty enrichment cell reads `untyped`, and a text `unit` cell has a unit ref or the JCS text
-  of a converted unit.
-
-Every root is planned from records (`LiveRootSource._planned`) to the version it reads, the
-options it is read with and its statistical variables (`RootPlan`), or to the fact the records
-leave open (`Needs`): statistical variables only the version's stored frame names, or a rendering
-no stored file serves. The source acquires that fact (`LiveRootSource._acquire`) and
-plans the root again once it is, at most `MOST_PLANS` times.
-
-Nothing is written: a rendering no stored file serves is planned from records, and made in memory
-from that plan where the verification resolves the `RenderNeeded`, under its reservation.
-
-The source's parts each hold one concern, built for each source and living as long as it:
-the plan of a root from records (`planning.RootPlanner`), what it learns of a version besides its
-records (`version_facts.VersionFacts`) and the renderings records name
-(`recorded.RecordedRenderings`). How a root's frame is named is `frame_refs`'s.
+A root is a dataset version and the rendering it is read in. Nothing is written: a rendering no
+stored file serves is planned from records and made in memory, under the reservation of the
+verification that resolves its `RenderNeeded`.
 """
 
 from __future__ import annotations
@@ -156,16 +130,12 @@ class LiveRootSource:
         """None: the cells of its frames decide."""
 
     def resolve(self, root: DatasetRoot, *, latest: Latest) -> ResolvedRoot:
-        """The version `root` is read at (`RootSource.resolve`), planned from records
-        (`_planned`). A stated groupby the code index cannot serve refuses first
-        (`check_options_supported`), before any version, stored rendering or answer is looked
-        up by it.
+        """Plan the version `root` is read at from records. An unserviceable stated groupby refuses
+        before any record is looked up by it.
 
         Raises:
-            QueryOptionsInvalid: As `check_options_supported` refuses `root`'s rendering.
-            StatVarsNeeded: The root's sum waits on its version's statistical variables. Its
-                `read` reads them and resolves the root again.
-            RenderNeeded: No stored file serves the root's rendering. Its `read` makes it.
+            QueryOptionsInvalid: The rendering is not supported.
+            StatVarsNeeded, RenderNeeded: The records leave a fact open, and `read` acquires it.
             TypeError: `latest` asks for another version than `root` names.
         """
         if latest:
@@ -173,10 +143,6 @@ class LiveRootSource:
         return self._resolve_root(root)
 
     def _resolve_root(self, root: DatasetRoot, *, count: bool = False) -> ResolvedRoot:
-        """`resolve`, reading a version's `stat_var` column with `count`. The root is planned from
-        records (`_planned`). A plan that waits on a fact (`Needs`) acquires it (`_acquire`) and
-        the root is planned again, so each plan has more than the last, and at most `MOST_PLANS`
-        are made."""
         try:
             for _ in range(MOST_PLANS):
                 planned = self._planned(root)
@@ -189,16 +155,12 @@ class LiveRootSource:
         raise RuntimeError(f"{root!r} still waits on a fact after {MOST_PLANS} plans")
 
     def _planned(self, root: DatasetRoot) -> RootPlan | Needs:
-        """The plan of `root` from its records (`RootPlanner.resolution`), or the fact it waits
-        on: statistical variables only the version's stored frame names (`stat_vars`), or a
-        rendering that no stored file serves (`render`)."""
         plan = self._planner.resolution(root)
         if plan.render == "none":
             return plan
         return Needs(kind="stat_vars" if plan.render == "count" else "render", plan=plan)
 
     def _final(self, plan: RootPlan) -> ResolvedRoot:
-        """The root the records serve for a final `plan`."""
         served = plan.served
         assert served is not None, "a root the records serve names what serves it"
         content_version = plan.named.content_version
@@ -258,7 +220,6 @@ class LiveRootSource:
         )
 
     def _finished(self, resolution: RootPlan, root: ResolvedRoot) -> ResolvedRoot:
-        """`root`, read as `resolution` says."""
         return replace(
             root,
             newest_year=partial(self._newest_year, resolution),
@@ -279,9 +240,7 @@ class LiveRootSource:
         )
 
     def _in_memory(self, resolution: RootPlan, planned: UnstoredPlan) -> ResolvedRoot:
-        """The root `resolution` reads with its rendering made in memory by the plan `planned`
-        from the version's stored frame (`current.render_unstored`), storing nothing and reading
-        no record, for a verification, which has the reservation that prices it.
+        """The root with its rendering made in memory, storing nothing.
 
         Raises:
             RootExpired: The stored frame cannot make the rendering.

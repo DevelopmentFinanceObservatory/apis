@@ -1,10 +1,5 @@
-"""The analysis runner against the client contract's `operation-outputs` vectors.
-
-Each vector names a verb, its arguments in the client's words, the rows of `data` and of
-`other`, and either the output rows or the refusal code. The runner computes the step over the
-two readings as a calculation's plan does (`compute_plan`), so `data` and `other`
-fill the verb's slots and `on` names its pairing. Rows compare in any
-order, and a row of an operation that writes under its own variable leaves `stat_var` out.
+"""The analysis runner against the client contract's `operation-outputs` vectors. Rows compare in
+any order.
 """
 
 from __future__ import annotations
