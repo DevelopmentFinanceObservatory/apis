@@ -28,6 +28,8 @@ from dfo_apis.presentation.components.row_projection import saved_card_rows, sto
 from dfo_apis.presentation.components.saved_on import OriginalBusy, saved_on
 from dfo_apis.presentation.components.selection import ROW_ENVELOPE_BYTES as ROW_ENVELOPE_BYTES
 from dfo_apis.presentation.components.selection import (
+    FrameDiffers,
+    FrameUnread,
     SelectionRejected,
     draw_selection,
     drawn_order,
@@ -270,6 +272,10 @@ def stored_payload(
         raise _selection_problem(exc) from None
     except OriginalBusy as exc:
         raise StoreOutage("The version the card was made on did not answer.") from exc
+    except FrameUnread as exc:
+        raise StoreOutage("The version's frame did not answer.") from exc
+    except FrameDiffers as exc:
+        raise ProblemError("service_unavailable", detail=str(exc)) from exc
     except MemoryError:
         raise ProblemError(
             "service_unavailable", detail="Component frame readers are busy."

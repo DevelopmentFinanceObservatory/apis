@@ -23,7 +23,7 @@ from dfo_apis.datasets.serving.builds.price_basis import (
 from dfo_apis.presentation.components import chart
 from dfo_apis.presentation.components.chart import draw_chart, frame_view
 from dfo_apis.presentation.components.row_projection import served_rows, stored_rows
-from dfo_apis.presentation.components.selection import SelectionRejected, read_rows
+from dfo_apis.presentation.components.selection import FrameDiffers, SelectionRejected, read_rows
 from dfo_apis.presentation.store.v2_component_reads import SavedDrawing
 from dfo_apis.stores.database.stored_facts import BuildFacts
 from dfo_apis.stores.database.v2_versions import Lineage, RecordedFile, Version, Withdrawal
@@ -221,7 +221,7 @@ def test_parquet_must_match_the_recorded_object() -> None:
         version, files={"parquet": replace(version.files["parquet"], sha256="0" * 64)}
     )
 
-    with pytest.raises(SelectionRejected, match="does not match"):
+    with pytest.raises(FrameDiffers):
         draw_chart(stream, version=version, kind="table", intent={})
 
 

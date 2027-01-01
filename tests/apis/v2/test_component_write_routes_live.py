@@ -8,8 +8,10 @@ import operator
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from io import BytesIO
 from threading import Barrier
 from types import SimpleNamespace
 
@@ -28,8 +30,10 @@ from dfo_apis.datasets.wire.warnings import stored_fault_caution
 from dfo_apis.presentation.components import chart, component_pass, row_projection
 from dfo_apis.presentation.components import selection as selection_bounds
 from dfo_apis.presentation.components.saved_on import OriginalBusy
+from dfo_apis.presentation.components.selection import FrameDiffers, FrameUnread
 from dfo_apis.presentation.store import v2_components
 from dfo_apis.presentation.store.shares import ImportedShare, LiveShareStore, ShareIdTaken
+from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
 from dfo_apis.stores.database import provider, v2_versions
 from dfo_apis.stores.database.pinned_map import PinnedMapping, insert_pinned_mapping
@@ -2554,6 +2558,32 @@ def _fix(client, url, headers, *, etag=None, **body):
     return client.post(f"{url}/fix", json=body, headers=wire)
 
 
+def _fail_frames(patch, rig, *, fault):
+    """Make every read of a frame drop its connection, find the object gone, or give a byte the
+    version did not record."""
+
+    class Stream(BytesIO):
+        def read(self, size=-1):
+            if fault == "gone":
+                raise ObjectMissing(bucket="working", object_name="frame")
+            raise ConnectionError("reset")
+
+    def failing(open_file):
+        @contextmanager
+        def opened(*args, **kwargs):
+            with open_file(*args, **kwargs) as stream:
+                data = bytearray(stream.read())
+            data[len(data) // 4] ^= 1
+            yield BytesIO(data) if fault == "changed" else Stream(data)
+
+        return opened
+
+    files, reads = rig.runtime.files, rig.runtime.build_services.reads
+    patch.setattr(type(files), "open", failing(type(files).open))
+    for bucket in {type(each): each for each in reads.values()}:
+        patch.setattr(bucket, "open_reader", failing(bucket.open_reader))
+
+
 def test_a_chart_without_a_selection_is_titled_where_one_fits_and_follows_its_data(
     store, presentation, tmp_path, monkeypatch
 ):
@@ -2597,11 +2627,26 @@ def test_a_chart_without_a_selection_is_titled_where_one_fits_and_follows_its_da
     deps = component_pass.PassDeps(
         presentation, store, services.copies, services.reads, definition=PASS_LABELS
     )
-    for component_id in (bar, plain):
-        switched = component_pass.switch_component(
+
+    def switched(component_id):
+        return component_pass.switch_component(
             deps=deps, component_id=component_id, dataset_id=rig.dataset, target=two
         )
-        assert switched == "switched"
+
+    # A read that fails says nothing of the version: no reader gets plain rows for it, and no
+    # refresh keeps the earlier drawing for good.
+    for fault, status, error in (
+        ("dropped", 503, FrameUnread),
+        ("changed", 503, FrameDiffers),
+        ("gone", 410, ObjectMissing),
+    ):
+        with monkeypatch.context() as patch:
+            _fail_frames(patch, rig, fault=fault)
+            assert client.get(f"{_PATH}/{bar}").status_code == status, fault
+            with pytest.raises(error):
+                switched(bar)
+        assert shown(bar)[:2] == (one, True)
+    assert [switched(bar), switched(plain)] == ["switched", "switched"]
     assert shown(bar) == shown(plain) == shown(create(kind="bar"))
     assert shown(bar)[:2] == (two, False) and len(shown(bar)[2]) == 8
 

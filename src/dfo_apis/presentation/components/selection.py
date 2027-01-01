@@ -44,9 +44,41 @@ class SelectionRejected(Exception):
         super().__init__(detail)
 
 
+class FrameUnread(Exception):
+    """The file store failed during a read of the frame, so the drawing can be tried again."""
+
+
+class FrameDiffers(Exception):
+    """The bytes read are not those the version recorded for its frame."""
+
+
+class _FrameStream:
+    """A frame's stream whose dropped read raises `FrameUnread`. The Parquet reader raises `OSError`
+    for a damaged file, and a dropped connection is an `OSError` too. Other errors of the file
+    store pass through the reader as they are."""
+
+    def __init__(self, stream: BinaryIO) -> None:
+        self._stream = stream
+
+    def read(self, size: int = -1) -> bytes:
+        try:
+            return self._stream.read(size)
+        except OSError as exc:
+            raise FrameUnread("The file store did not answer a read of the frame.") from exc
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._stream, name)
+
+
+def frame_stream(stream: BinaryIO) -> BinaryIO:
+    """`stream` for a reader that has to tell a failed read from a damaged file."""
+    return cast("BinaryIO", _FrameStream(stream))
+
+
 def draw_selection[T](state: Mapping[str, object], draw: Callable[[Mapping[str, object]], T]) -> T:
     """`draw` of `state` with the selection it shows. A state that has none shows a titled chart of
-    its whole dataset, the empty intent, or its plain rows where that is refused."""
+    its whole dataset, the empty intent, or its plain rows where the version refuses that. A failed
+    read (`FrameUnread`, `FrameDiffers`) decides nothing."""
     if "select" in state:
         return draw(state)
     try:
@@ -210,7 +242,7 @@ def read_rows(
             pointer="/select/series",
         )
     try:
-        parquet = pq.ParquetFile(stream)
+        parquet = pq.ParquetFile(frame_stream(stream))
         if series is not None and series not in parquet.schema_arrow.names:
             raise SelectionRejected(
                 "version_incompatible",

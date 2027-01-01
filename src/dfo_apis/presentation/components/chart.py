@@ -47,9 +47,11 @@ from dfo_apis.presentation.components.saved_on import (
 from dfo_apis.presentation.components.selection import (
     CHART_PAYLOAD_BYTES,
     ROW_ENVELOPE_BYTES,
+    FrameDiffers,
     SelectionRejected,
     bounded_rows,
     encoded,
+    frame_stream,
 )
 from dfo_apis.presentation.store.v2_component_reads import COMPONENT_ID
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry, CatalogueRelease
@@ -425,7 +427,7 @@ def _read_original(
             found = exc.why
         except MemoryError:
             raise
-        except (SelectionRejected, *STORED_FRAME_DECODE_ERRORS):
+        except (SelectionRejected, FrameDiffers, *STORED_FRAME_DECODE_ERRORS):
             found = "has a file that cannot be read"
         originals[version.version_id] = found
     if isinstance(found, str):
@@ -445,6 +447,7 @@ def _read_frame(
     file = version.files.get("parquet")
     if file is None or file.bytes <= 0:
         raise SelectionRejected("version_incompatible", "The source version has no Parquet frame.")
+    stream = frame_stream(stream)
     if pq.ParquetFile(stream).metadata.num_rows > PUBLISH_MAX_ROWS:
         raise SelectionRejected(
             "limit_exceeded", f"A chart can read a frame with at most {PUBLISH_MAX_ROWS} rows."
@@ -452,9 +455,7 @@ def _read_frame(
     stream.seek(0)
     data = stream.read(file.bytes + 1)
     if len(data) != file.bytes or hashlib.sha256(data).hexdigest() != file.sha256:
-        raise SelectionRejected(
-            "version_incompatible", "The Parquet frame does not match the recorded version."
-        )
+        raise FrameDiffers("The Parquet frame does not match the recorded version.")
     table = read_canonical_frame_table(data)
     document = canonical_frame_document(table)
     # The lineage read keeps the bound request deadline, as the label read below does.

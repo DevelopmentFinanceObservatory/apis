@@ -203,7 +203,7 @@ from dfo_apis.stores.specs.reader import LiveSpecReader, read_stored_definitions
 from dfo_apis.stores.specs.registry import LiveSpecRegistry, V2Stored, store_v2_definition
 from dfo_apis.stores.specs.runtime import enabled_rules, import_digest
 from dfo_apis.stores.specs.v2 import Taxonomy, prepare_definition
-from dfo_data_tools.indexes.binding.release import bound_release
+from dfo_data_tools.indexes.binding.release import bound_release, release_uri
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.platform.memo import normalise_query
 from dfo_data_tools.platform.publication.jobs import emit
@@ -215,6 +215,7 @@ from dfo_data_tools.platform.telemetry.job_output import (
     key_digest,
 )
 from dfo_data_tools.platform.wire.caller import CALLER_KEY_DIGEST_LENGTH, CALLER_KEY_PREFIXES
+from dfo_data_tools.release.format import read_activated_pointer
 from dfo_data_tools.release.serving.service import Release, get_release_service
 
 
@@ -1024,25 +1025,44 @@ def queue_live_builds(store: DatasetStore, *, task_client: TaskClient) -> tuple[
     """Queue the builds of `live_datasets` that are due (`stale_live_datasets`) and that the daily
     tasks left out for a full queue, or whose last one failed and has waited `LIVE_BUILD_RETRY`.
     One that is queued, or ended well in the last day, is left to those tasks: a dataset can stay
-    due after a build, as one with a list of places that cannot be read does."""
+    due after a build, as one with a list of places that cannot be read does. The release is opened
+    only where a build has a place and a dataset that can have one was built before the release
+    pointer last moved."""
+    jobs = LiveJobStore(store=store)
+    if jobs.upkeep_waits():
+        return 0, 0
+
+    def free(tx: Transaction, dataset_id: str, mode: str) -> bool:
+        return not _live_build_waits(tx, dataset_id, mode) and not built_lately(
+            tx,
+            dataset=dataset_id,
+            mode=mode,
+            build_rule=V2_BUILD_RULE,
+            within=LIVE_BUILD_RETRY_LONGEST,
+        )
+
     with store.transaction() as tx:
-        if not live_datasets(tx):
-            return 0, 0
-    stale = stale_live_datasets(store, live_datasets, serving=served_release(), report=False)
+        live = live_datasets(tx)
+        # A release makes the `latest` build due.
+        heads = [v2_versions.get_dataset(tx, each) for each in live if free(tx, each, "latest")]
+    built_under = [head.head_activation for head in heads if head and head.head_activation]
+    serving = served_release() if _pointer_moved_since(built_under) else None
+    stale = stale_live_datasets(store, lambda _: live, serving=serving, report=False)
     with store.transaction() as tx:
-        due = [
-            (dataset_id, mode)
-            for dataset_id, mode in stale
-            if not _live_build_waits(tx, dataset_id, mode)
-            and not built_lately(
-                tx,
-                dataset=dataset_id,
-                mode=mode,
-                build_rule=V2_BUILD_RULE,
-                within=LIVE_BUILD_RETRY_LONGEST,
-            )
-        ]
-    return enqueue_live_refresh(due, jobs=LiveJobStore(store=store), task_client=task_client)
+        due = [(dataset_id, mode) for dataset_id, mode in stale if free(tx, dataset_id, mode)]
+    return enqueue_live_refresh(due, jobs=jobs, task_client=task_client)
+
+
+def _pointer_moved_since(activations: Collection[int]) -> bool:
+    """Whether the release pointer moved after the earliest of `activations`. It reads the pointer
+    alone. `True` where that cannot be read, so that `served_release` reports why."""
+    if not activations:
+        return False
+    try:
+        pointer = read_activated_pointer(release_uri() or "")
+    except Exception:
+        return True
+    return pointer is None or pointer[1] > min(activations)
 
 
 def served_release() -> ServingRelease | None:
