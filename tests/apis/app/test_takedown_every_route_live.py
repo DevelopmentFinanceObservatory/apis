@@ -42,6 +42,7 @@ from tests.apis.stores.database.live_database import (
     live_database,  # noqa: F401 (fixture)
     live_params,
 )
+from tests.apis.v2.answer.test_route import _pinned_date
 from tests.apis.v2.support import contract
 
 _VERIFY = "verify-secret"
@@ -287,13 +288,14 @@ def test_no_route_serves_a_version_that_was_taken_down(
                 headers = dict(made.owner)
             if method in ("PATCH", "DELETE") or path.endswith("/fix"):
                 headers["If-Match"] = etag
-            return made.client.request(
-                method,
-                url,
-                params=call.query,
-                json=_filled(call.body, names),
-                headers={**headers, **call.headers},
-            )
+            with _pinned_date():
+                return made.client.request(
+                    method,
+                    url,
+                    params=call.query,
+                    json=_filled(call.body, names),
+                    headers={**headers, **call.headers},
+                )
 
         etag = made.client.get(f"/v2/components/{made.chart}", headers=made.owner).headers["etag"]
         before = {route: ask(route, call) for route, call in _CALLS.items() if call.reads}

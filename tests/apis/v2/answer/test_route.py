@@ -228,7 +228,12 @@ def _recorded(answers: Mapping[str, ResolveResponse], *, gate: asyncio.Event | N
 
 @contextmanager
 def _pinned_date() -> Iterator[None]:
-    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
+    """The recorded year, for the reads inside a request and outside one. A live test needs both:
+    `_pin_request_day` leaves it out."""
+    with (
+        patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime),
+        patch("search.engine.core.datetime", PinnedDatetime),
+    ):
         yield
 
 
