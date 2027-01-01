@@ -125,7 +125,7 @@ def _query(stored: StoredDefinition) -> Mapping[str, Any] | None:
     inputs and steps and has none."""
     if "inputs" in stored.identity or "steps" in stored.identity:
         return None
-    return definition_plan(stored.identity).query
+    return definition_plan(stored.identity).query.document
 
 
 def _servable(

@@ -33,7 +33,7 @@ from dfo_apis.search.scope.composite import (
 from dfo_apis.search.scope.edits import rebound_destinations
 from dfo_apis.search.scope.tables import AxisTable, Conflict, ScopeFacts
 from dfo_apis.search.scope.vocabulary import measure_basis_option_id, provider_option_id
-from dfo_apis.stores.specs.runtime import legacy_member_document
+from dfo_apis.stores.specs.runtime import member_query
 from dfo_data_tools.indexes.binding.catalogue import pinned_reads
 from dfo_data_tools.indexes.code_index.model.composites import (
     CompositeNotServable,
@@ -668,7 +668,7 @@ def _tables(
     scope but each component's pin for a composite's components
     (`dfo_data_tools.indexes.binding.catalogue.pinned_reads`), as a mint of it reads them, and the caller's
     otherwise."""
-    document = legacy_member_document(identity.model_dump(mode="json", exclude_none=True))
+    document = member_query(identity.model_dump(mode="json", exclude_none=True)).document
     components = component_identities(facts.index, document)
     if components is None:
         return [document], nullcontext()
@@ -866,9 +866,9 @@ def _providers_not_offered(
     providers = identity.entities.get("origin") or []
     if not providers:
         return "all_providers"
-    document = legacy_member_document(identity.model_dump(mode="json", exclude_none=True))
+    document = member_query(identity.model_dump(mode="json", exclude_none=True)).document
     components = component_identities(
-        facts.index, legacy_member_document(_with_composite(document, source.composite))
+        facts.index, member_query(_with_composite(document, source.composite)).document
     )
     assert components is not None
     imputed = next(c.identity for c in components if c.role == "imputed")

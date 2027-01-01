@@ -39,6 +39,7 @@ from dfo_data_tools.indexes.code_index.model.declarations import (
     DATASETS,
     IDS,
 )
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
@@ -230,10 +231,16 @@ def is_summable(column: str) -> bool:
     return _CODE_SYSTEMS[column].summable
 
 
-def legacy_member_document(document: Mapping[str, Any]) -> Mapping[str, Any]:
-    """Recover a fresh Search query for the legacy engine, never for hashing or storage."""
+def member_query(document: Mapping[str, Any]) -> MemberQuery:
+    """What the base definition `document`, at either identity version, asks of the data. A version 2
+    one states its family, which binds the columns the definition leaves out: to the value its
+    source fixes, or open. It is never hashed.
+
+    Raises:
+        IdentityError: the working taxonomy has no family `document` names for its shape.
+    """
     if document.get("identity_version") != 2:
-        return document
+        return MemberQuery(document)
     query: dict[str, Any] = dict(document, identity_version=identity.IDENTITY_VERSION)
     query.pop("party_totals", None)
     family_id = query.pop("family", None)
@@ -250,7 +257,7 @@ def legacy_member_document(document: Mapping[str, Any]) -> Mapping[str, Any]:
     query["slots"] = [
         slots[prop] for prop in sorted(slots) if slots[prop]["binding"]["state"] != "absent"
     ]
-    return query
+    return MemberQuery(query)
 
 
 @cache

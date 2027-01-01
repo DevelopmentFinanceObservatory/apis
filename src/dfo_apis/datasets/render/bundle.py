@@ -16,7 +16,6 @@ import pyarrow as pa
 
 from dfo_apis.datasets.frames.frame_name import is_statistics_rendering
 from dfo_apis.datasets.frames.output_options import movable_totals_roles
-from dfo_apis.datasets.identities.adapter import pinned_member_ref
 from dfo_apis.datasets.models.manifest import (
     ArtifactEntryModel,
     CitationModel,
@@ -57,6 +56,7 @@ from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSIT
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.indexes.code_index.views.labels import PRICES_BY_QUALIFIER
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.materialise.download.bundle import ArtifactEntry as BundleArtifactEntry
 from dfo_data_tools.materialise.download.bundle import (
     BundleContext,
@@ -570,7 +570,7 @@ def _rebuild_request(spec: Mapping[str, object], options: MintOptions) -> dict[s
 def _site_replayable(spec: Mapping[str, object]) -> bool:
     """Whether the website can open `spec`: its identity is a described arm, the only arm
     Search's `dataset_resubmit` replays."""
-    return pinned_member_ref(cast("Mapping[str, object]", spec.get("identity", {}))) is None
+    return MemberQuery(cast("Mapping[str, object]", spec.get("identity", {}))).variable is None
 
 
 def bundle_context(

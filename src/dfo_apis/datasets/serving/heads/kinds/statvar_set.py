@@ -24,6 +24,7 @@ from dfo_apis.datasets.serving.heads.kinds.spec_id import (
 )
 from dfo_apis.datasets.serving.heads.mint_deps import MintDeps
 from dfo_apis.stores.specs.identity import recompute_identity
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 
 
 def mint_statvar_set(
@@ -49,7 +50,7 @@ def mint_statvar_set(
         recomputed = recompute_identity(
             build_identity_document(shape, scope=scope, graph=deps.graph)
         )
-        require_legacy_data_path(recomputed.identity, spec_id=recomputed.spec_id)
+        require_legacy_data_path(MemberQuery(recomputed.identity), spec_id=recomputed.spec_id)
         check_served_window(
             recomputed.identity,
             scope=scope,
@@ -80,7 +81,7 @@ def mint_statvar_set(
             trace_id=trace_id,
         )
         request = to_materialisation_request(
-            stored.identity, shape=shape, code_index=deps.code_index
+            MemberQuery(stored.identity), shape=shape, code_index=deps.code_index
         )
 
     return serve_mint(stored, requests=(request,), options=options, deps=deps, trace_id=trace_id)

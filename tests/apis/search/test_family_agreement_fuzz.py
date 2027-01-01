@@ -80,10 +80,10 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measur
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.code_index.views.members import (
     DatasetScope,
+    MemberQuery,
     elected_pins,
     index_decides,
     invariant_bindings,
-    named_dataset,
     publishers,
 )
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
@@ -349,7 +349,7 @@ def _mint(identity: dict, *, pinned: StatVarRow | None = None) -> tuple[frozense
     graph = FakeMintGraphReader(arcs={pinned.dcid: _mint_arcs(pinned)} if pinned else {})
     try:
         resolved = resolve_definition_members(
-            identity,
+            MemberQuery(MemberQuery(identity)),
             spec_id="spec_fuzz",
             graph=graph,
             enumerator=MemberEnumerator(),
@@ -561,12 +561,12 @@ def _first_pass_disagreements(
     shape = _first_pass_shape(drawn, rng)
     bindings = _first_pass_bindings(drawn.identity)
     # The engine carries the dataset an identity names as one source binding.
-    source = named_dataset(get_index(), drawn.identity.get("facets", {}))
+    source = MemberQuery({"facets": drawn.identity.get("facets", {})}).named_dataset(get_index())
     if source is not None:
         bindings.append(source_binding(source))
     query = shape_query(shape, bindings, drawn.identity.get("entities", {}))
     # A part naming two or more provenances elects among them alone, as the identity that
-    # pins them does (`identity_family_query`).
+    # pins them does (`MemberQuery`).
     refs = frozenset(drawn.identity.get("facets", {}).get("provenance", {}).get("refs", ()))
     if len(refs) > 1:
         query = dataclasses.replace(query, scope=DatasetScope(allowed=refs, named=True))
@@ -648,9 +648,9 @@ def _resubmit_disagreements(drawn: _Drawn, monkeypatch, kinds: dict[str, int]):
         where = next(slot for slot in spec.resolved.slots if slot.key.axis == "where")
         if not isinstance(where.binding, BindingValue) or where.binding.value.ref.ref != KEN:
             found.append(f"resubmit: the where slot binds {where.binding!r}")
-        if named_dataset(get_index(), returned.get("facets", {})) != named_dataset(
-            get_index(), drawn.identity.get("facets", {})
-        ):
+        if MemberQuery({"facets": returned.get("facets", {})}).named_dataset(
+            get_index()
+        ) != MemberQuery({"facets": drawn.identity.get("facets", {})}).named_dataset(get_index()):
             found.append("resubmit: the returned identity names another dataset")
         if invariant_bindings(get_index(), identity_query(spec.definition.identity)):
             found.append("resubmit: the returned identity is not canonical")
@@ -827,7 +827,7 @@ def _mint_role_case(
     graph = FakeMintGraphReader(arcs={member.dcid: member.walk_arcs() for member in members})
     try:
         resolved = resolve_definition_members(
-            identity,
+            MemberQuery(MemberQuery(identity)),
             spec_id="spec_fuzz",
             graph=graph,
             enumerator=MemberEnumerator(),
@@ -1096,7 +1096,7 @@ def _mint_answer(identity: dict) -> tuple:
     graph = FakeMintGraphReader(arcs={})
     try:
         resolved = resolve_definition_members(
-            identity,
+            MemberQuery(MemberQuery(identity)),
             spec_id="spec_grid",
             graph=graph,
             enumerator=_NoWalk(),

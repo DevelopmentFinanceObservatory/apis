@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from dfo_apis.stores.specs.definition import engine_definition
-from dfo_apis.stores.specs.runtime import legacy_member_document
+from dfo_apis.stores.specs.runtime import member_query
 from search.eval.checks.base import (
     PASS,
     MembersRefused,
@@ -39,7 +39,7 @@ def slot_bindings(definition: Mapping[str, Any]) -> Bindings:
     }
     document = engine_definition({"identity_version": 2, **stated})
     bound: dict[str, frozenset[str] | None] = {}
-    for slot in legacy_member_document(document)["slots"]:
+    for slot in member_query(document).slots:
         binding = slot["binding"]
         match binding["state"]:
             case "unbound":

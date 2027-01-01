@@ -100,6 +100,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
     SourceCodeRow,
     StatVarRow,
 )
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.indexes.code_index.views.ratio_twins import ratio_twins
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import ProvenanceRow, SourceRef
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import admit_facets
@@ -459,7 +460,7 @@ def _minted_members(spec) -> set[str]:
     as the orchestrator's fetch by its spec_id reads them."""
     identity = spec.definition.identity.model_dump(mode="json", exclude_none=True)
     resolved = resolve_definition_members(
-        identity,
+        MemberQuery(identity),
         spec_id=spec.spec_id,
         graph=FakeMintGraphReader(arcs={}),
         enumerator=MemberEnumerator(),

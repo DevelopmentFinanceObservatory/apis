@@ -44,7 +44,7 @@ from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityShapePin
 from dfo_apis.stores.specs.issued import admitting
 from dfo_apis.stores.specs.runtime import (
     enabled_rules,
-    legacy_member_document,
+    member_query,
     registry_projection,
     search_projection,
 )
@@ -60,8 +60,8 @@ from dfo_apis.stores.specs.v2 import (
 from dfo_data_tools.indexes.binding.release import served_content_key
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.members import (
+    MemberQuery,
     canonical_identity,
-    identity_family_query,
     index_family,
 )
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
@@ -401,7 +401,7 @@ def _hashed(projection: Mapping[str, Any], refs: frozenset[str], *, reads: bool)
 def _version_1(identity: BaseIdentity) -> BaseIdentity:
     """`identity` as `/api` states it. A version 2 identity with no family has lost the slots
     version 1 states unbound, and a name does without them."""
-    document = legacy_member_document(_document(identity))
+    document = member_query(_document(identity)).document
     canonical = identity_core.build_projection(canonical_identity(get_index(), document))
     return BaseIdentity.model_validate(canonical)
 
@@ -437,7 +437,7 @@ def _dataset_read(first: BaseIdentity, sources: Collection[str]) -> str | None:
         return None
     if not isinstance(first.shape, IdentityShapePin):
         index = get_index()
-        family = index_family(index, identity_family_query(index, document))
+        family = index_family(index, MemberQuery(document).family_query(index))
         if family is not None and family.provenance:
             return family.provenance
     return next(iter(sources)) if len(sources) == 1 else None

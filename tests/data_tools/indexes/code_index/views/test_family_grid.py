@@ -12,9 +12,9 @@ import pytest
 
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.views.members import (
+    MemberQuery,
     SourceNotInFamily,
     deciding_query,
-    identity_family_query,
     index_family,
 )
 from tests.data_tools.indexes.code_index.family_grid import (
@@ -85,7 +85,7 @@ def test_the_index_rows_decide_the_family_of_every_grid_identity(name: str):
     disagreements = []
 
     for identity in grid_identities(index):
-        query = identity_family_query(index, identity)
+        query = MemberQuery(identity).family_query(index)
         asked = asked_family(rows[query.five_tuple], query)
         resolved = _resolved(index, query)
         if asked.refused is not None:

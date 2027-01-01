@@ -37,6 +37,7 @@ from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.materialise.facets.candidates import ElectedDataset
 from dfo_data_tools.materialise.rates.recipes import RoleAxisConflictError
@@ -168,7 +169,7 @@ def test_resolve_definition_members_refuses_spec_not_exportable_for_an_unanchore
 
     with pytest.raises(SpecNotExportable) as exc_info:
         resolve_definition_members(
-            identity,
+            MemberQuery(identity),
             spec_id="spec_test",
             graph=graph,
             enumerator=MemberEnumerator(),
@@ -193,7 +194,7 @@ def test_resolve_definition_members_refuses_loudly_on_a_dcid_prefixed_pin_id():
 
     with pytest.raises(IdentityError) as exc_info:
         resolve_definition_members(
-            identity,
+            MemberQuery(identity),
             spec_id="spec_test",
             graph=graph,
             enumerator=MemberEnumerator(),
@@ -219,7 +220,7 @@ def test_resolve_definition_members_round_trips_the_dcid_prefix_stripped_at_mint
     assert document["shape"]["id"] == "MalariaGrantDisbursements"  # bare, no prefix
 
     resolved_shapes = resolve_definition_members(
-        document,
+        MemberQuery(document),
         spec_id="spec_test",
         graph=graph,
         enumerator=MemberEnumerator(),
@@ -461,7 +462,9 @@ def test_to_materialisation_request_round_trips_entities_facets_and_window():
         "requested_window": {"kind": "range", "start_year": 2015, "end_year": 2020},
     }
 
-    request = to_materialisation_request(identity, shape=_SHAPE, code_index=get_index())
+    request = to_materialisation_request(
+        MemberQuery(identity), shape=_SHAPE, code_index=get_index()
+    )
 
     assert request.stat_var == "dcid:MalariaGrantDisbursements"
     assert request.declared_roles == ("recipient",)
@@ -495,13 +498,15 @@ def test_to_materialisation_request_binds_a_provenance_set_of_one_and_leaves_a_w
         "requested_window": {"kind": "all"},
     }
 
-    request = to_materialisation_request(identity, shape=_SHAPE, code_index=get_index())
+    request = to_materialisation_request(
+        MemberQuery(identity), shape=_SHAPE, code_index=get_index()
+    )
 
     binding = request.facet_bindings.get("provenance")
     assert (None if binding is None else (binding.state, binding.ref)) == (
         None if bound is None else ("bound", bound)
     )
-    assert provenance_pin(identity, code_index=get_index()) == frozenset(refs)
+    assert provenance_pin(MemberQuery(identity), code_index=get_index()) == frozenset(refs)
 
 
 def test_to_materialisation_request_translates_an_axis_alias_entity_role_to_the_declared_role():
@@ -515,7 +520,9 @@ def test_to_materialisation_request_translates_an_axis_alias_entity_role_to_the_
         "requested_window": {"kind": "all"},
     }
 
-    request = to_materialisation_request(identity, shape=_SHAPE, code_index=get_index())
+    request = to_materialisation_request(
+        MemberQuery(identity), shape=_SHAPE, code_index=get_index()
+    )
 
     assert request.role_bindings == {"recipient": ["country/KEN"]}
 
@@ -529,7 +536,9 @@ def test_to_materialisation_request_defaults_to_unbound_entities_and_facets():
         "requested_window": {"kind": "all"},
     }
 
-    request = to_materialisation_request(identity, shape=_SHAPE, code_index=get_index())
+    request = to_materialisation_request(
+        MemberQuery(identity), shape=_SHAPE, code_index=get_index()
+    )
 
     assert request.role_bindings == {}
     assert request.facet_bindings == {}
@@ -551,7 +560,9 @@ def test_to_materialisation_request_maps_an_iso_currency_request_to_a_request_bi
         "requested_window": {"kind": "all"},
     }
 
-    request = to_materialisation_request(identity, shape=_SHAPE, code_index=get_index())
+    request = to_materialisation_request(
+        MemberQuery(identity), shape=_SHAPE, code_index=get_index()
+    )
 
     binding = request.facet_bindings["unit"]
     assert binding.state == "request"
@@ -577,7 +588,9 @@ def test_to_materialisation_request_maps_a_constant_price_request_with_base_year
         "requested_window": {"kind": "all"},
     }
 
-    request = to_materialisation_request(identity, shape=_SHAPE, code_index=get_index())
+    request = to_materialisation_request(
+        MemberQuery(identity), shape=_SHAPE, code_index=get_index()
+    )
 
     binding = request.facet_bindings["unit"]
     assert binding.request.currency == "EUR"
@@ -610,7 +623,9 @@ def test_to_materialisation_request_maps_a_role_shaped_currency_the_shape_declar
         "requested_window": {"kind": "all"},
     }
 
-    request = to_materialisation_request(identity, shape=role_shape, code_index=get_index())
+    request = to_materialisation_request(
+        MemberQuery(identity), shape=role_shape, code_index=get_index()
+    )
 
     assert request.facet_bindings["unit"].request.currency == "origin"
 
@@ -631,7 +646,7 @@ def test_to_materialisation_request_refuses_a_role_shaped_currency_the_shape_lac
     }
 
     with pytest.raises(CurrencyRoleUndeclared) as exc_info:
-        to_materialisation_request(identity, shape=_SHAPE, code_index=get_index())
+        to_materialisation_request(MemberQuery(identity), shape=_SHAPE, code_index=get_index())
 
     # Direct adapter calls leave `pointer` unset; mint doors attach it later.
     assert exc_info.value.pointer is None
@@ -669,7 +684,7 @@ def test_to_materialisation_request_refuses_a_role_shaped_currency_naming_an_amb
     }
 
     with pytest.raises(CurrencyRoleUndeclared) as exc_info:
-        to_materialisation_request(identity, shape=shape, code_index=get_index())
+        to_materialisation_request(MemberQuery(identity), shape=shape, code_index=get_index())
 
     message = str(exc_info.value)
     assert "provider" in message
@@ -703,7 +718,7 @@ def test_to_materialisation_request_refuses_a_facet_carrying_both_ref_and_reques
     }
 
     with pytest.raises(IdentityError) as refused:
-        to_materialisation_request(identity, shape=_SHAPE, code_index=get_index())
+        to_materialisation_request(MemberQuery(identity), shape=_SHAPE, code_index=get_index())
     assert refused.value.category == "invalid_binding_shape"
 
 
@@ -718,7 +733,7 @@ def test_to_materialisation_request_refuses_a_unit_facet_carrying_neither_ref_no
     }
 
     with pytest.raises(IdentityError):
-        to_materialisation_request(identity, shape=_SHAPE, code_index=get_index())
+        to_materialisation_request(MemberQuery(identity), shape=_SHAPE, code_index=get_index())
 
 
 def test_to_materialisation_request_leaves_a_ref_form_unit_facet_unchanged():
@@ -731,7 +746,9 @@ def test_to_materialisation_request_leaves_a_ref_form_unit_facet_unchanged():
         "requested_window": {"kind": "all"},
     }
 
-    request = to_materialisation_request(identity, shape=_SHAPE, code_index=get_index())
+    request = to_materialisation_request(
+        MemberQuery(identity), shape=_SHAPE, code_index=get_index()
+    )
 
     binding = request.facet_bindings["unit"]
     assert binding.state == "bound"
@@ -749,7 +766,9 @@ def test_to_materialisation_request_binds_a_null_ref_to_facets_without_the_axis(
         "requested_window": {"kind": "all"},
     }
 
-    request = to_materialisation_request(identity, shape=_SHAPE, code_index=get_index())
+    request = to_materialisation_request(
+        MemberQuery(identity), shape=_SHAPE, code_index=get_index()
+    )
 
     binding = request.facet_bindings["measurementMethod"]
     assert (binding.state, binding.ref, binding.request) == ("bound", None, None)
@@ -776,7 +795,7 @@ def test_a_scope_window_include_reaches_the_requested_window_and_the_spec_id():
 
     document = apply_scope_surgery(_VECTOR_IDENTITY, scope=scope)
 
-    assert identity_requested_window(document).include == {"partial"}
+    assert identity_requested_window(MemberQuery(document)).include == {"partial"}
     assert recompute_identity(document).spec_id == _INCLUDE_PARTIAL_VECTOR_ID
 
 
@@ -786,7 +805,7 @@ def test_a_scope_window_without_include_mints_no_include_key():
     )
 
     assert document["requested_window"] == {"kind": "range", "end_year": 2010}
-    assert identity_requested_window(document).include == frozenset()
+    assert identity_requested_window(MemberQuery(document)).include == frozenset()
     assert recompute_identity(document).spec_id != _INCLUDE_PARTIAL_VECTOR_ID
 
 
@@ -806,8 +825,8 @@ def test_a_latest_or_every_year_window_include_reaches_the_request(window):
         "kind": window.kind,
         "include": sorted(window.include),
     }
-    assert identity_requested_window(document).include == frozenset(window.include)
-    assert identity_requested_window(document).kind == window.kind
+    assert identity_requested_window(MemberQuery(document)).include == frozenset(window.include)
+    assert identity_requested_window(MemberQuery(document)).kind == window.kind
 
 
 def _parented_index():
@@ -857,7 +876,9 @@ def test_to_materialisation_request_reads_an_origin_party_exactly_as_the_identit
         "requested_window": {"kind": "all"},
     }
 
-    request = to_materialisation_request(identity, shape=shape, code_index=_parented_index())
+    request = to_materialisation_request(
+        MemberQuery(identity), shape=shape, code_index=_parented_index()
+    )
 
     assert request.role_bindings == {
         "financingProvider": ["country/GBR"],
@@ -893,7 +914,9 @@ def test_to_materialisation_request_states_a_unit_from_the_stat_type_of_the_vari
     shape = dataclasses.replace(_SHAPE, stat_var=f"dcid:{stat_var}", stat_type=read_stat_type)
 
     request = to_materialisation_request(
-        identity, shape=shape, code_index=parse_index(json.loads(FIXTURE_PATH.read_text()))
+        MemberQuery(identity),
+        shape=shape,
+        code_index=parse_index(json.loads(FIXTURE_PATH.read_text())),
     )
 
     stated = request.stated_unit
@@ -927,7 +950,9 @@ def test_a_mint_and_a_live_preview_state_one_unit_for_each_recorded_variable() -
                 for prop, values in arcs.items()
             }
         )
-        mint = to_materialisation_request(identity, shape=shape, code_index=code_index).stated_unit
+        mint = to_materialisation_request(
+            MemberQuery(identity), shape=shape, code_index=code_index
+        ).stated_unit
         preview = fetch._stated_unit(dcid, {dcid: facts})
         minted[dcid] = None if mint is None else mint.unit
         previewed[dcid] = None if preview is None else preview.unit

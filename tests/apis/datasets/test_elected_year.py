@@ -50,6 +50,7 @@ from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
@@ -274,7 +275,7 @@ class _Rig:
         stored = self.deps.spec_reader.read_definition(recomputed.spec_id)
         assert stored is not None
         return stored, to_materialisation_request(
-            stored.identity, shape=shape, code_index=self.deps.code_index
+            MemberQuery(stored.identity), shape=shape, code_index=self.deps.code_index
         )
 
     def index(self, held: Mapping[str, Held], **changes: Held) -> None:

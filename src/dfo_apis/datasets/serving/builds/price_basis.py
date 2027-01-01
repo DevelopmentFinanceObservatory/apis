@@ -17,7 +17,6 @@ from typing import cast
 from dfo_frame_grammar import unit_cell_from_json
 
 from dfo_apis.datasets.frames.groupby import bare_dcid
-from dfo_apis.datasets.identities.adapter import shape_measurement_qualifier
 from dfo_apis.datasets.render.bundle import native_price_basis
 from dfo_apis.datasets.render.unit_labels import unit_currency
 from dfo_apis.datasets.serving.builds.native_units import PERSON, NativeBasis, stated_unit
@@ -40,6 +39,7 @@ from dfo_apis.stores.database.v2_versions import Version
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.views.labels import PRICES_BY_QUALIFIER
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (
     RateCurrency,
     SeriesAmount,
@@ -423,7 +423,7 @@ def native_prices(
     of_variable = native_price_basis(
         code_index,
         resolved_stat_var_refs=refs,
-        shape_qualifier=shape_measurement_qualifier(identity),
+        shape_qualifier=MemberQuery(identity).qualifier,
     )
     shared = of_variable(None)
     own = frozenset((ref, prices) for ref in refs if (prices := of_variable(ref)) != shared)

@@ -21,6 +21,7 @@ from dfo_apis.search.models.spec.coverage import CoverageExact
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityShapeSchema
 from dfo_apis.search.render.parts.assumptions import assumptions_for
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.materialise.reads import default_presence
 from search.engine.region.resubmit import (
@@ -372,7 +373,7 @@ def test_a_resubmit_leaving_the_part_open_answers_the_total_its_mint_serves():
     (spec,) = region.specs
     assert spec.spec_id == base_spec_id
     minted = resolve_definition_members(
-        base_identity.model_dump(mode="json", exclude_none=True),
+        MemberQuery(base_identity.model_dump(mode="json", exclude_none=True)),
         spec_id=base_spec_id,
         graph=member_graph,
         enumerator=MemberEnumerator(),
@@ -400,7 +401,7 @@ def test_a_resubmit_the_index_decides_is_scoped_over_the_family_its_mint_serves(
     )
     graph = FakeMintGraphReader(arcs={})
     minted = resolve_definition_members(
-        document,
+        MemberQuery(document),
         spec_id=EDUCATION_AID_SPEC_ID,
         graph=graph,
         enumerator=MemberEnumerator(),

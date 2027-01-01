@@ -144,6 +144,7 @@ from dfo_apis.datasets.wire.records.versions import HeadFence, HeadFenceLost
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 from dfo_apis.stores.artifacts.errors import ArtifactInventoryError, ArtifactWriteError
 from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamVersionChangedError
 from dfo_data_tools.materialise.vocabulary.progress import MaterialisationCancelled, RowProgress
@@ -416,7 +417,9 @@ def run_operation(
                 requests,
                 index=coverage_snapshot.index,
                 member_concurrency=deps.member_concurrency,
-                composite=identity_composite(stored.identity, code_index=deps.code_index),
+                composite=identity_composite(
+                    MemberQuery(stored.identity), code_index=deps.code_index
+                ),
             )
             recorded = operation_store.record_estimate(
                 operation.id, attempt=operation.attempt_count, estimate=estimate

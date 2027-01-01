@@ -45,6 +45,7 @@ from dfo_apis.search.runtime.degraded_reads import fail_open_reads, recording_de
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.indexes.statvar_members.cache import (
@@ -235,7 +236,7 @@ def _resubmit(identity: BaseIdentity, *, member_graph: FakeMintGraphReader):
 def _minted_members(identity: dict) -> list[str]:
     graph = walk_reader(DEBT_NODES)
     resolved = resolve_definition_members(
-        identity,
+        MemberQuery(identity),
         spec_id="spec_membership",
         graph=graph,
         enumerator=MemberEnumerator(),
@@ -889,7 +890,7 @@ def test_a_sampled_claim_the_walked_family_confirms_states_the_members_the_mint_
     assert [sv.ref.ref for sv in spec.resolved.members] == [_POPULATION_FEMALE]
     assert MEMBERSHIP_UNVERIFIED not in _codes(result)
     minted = resolve_definition_members(
-        spec.definition.identity.model_dump(mode="json", exclude_none=True),
+        MemberQuery(spec.definition.identity.model_dump(mode="json", exclude_none=True)),
         spec_id=spec.spec_id,
         graph=member_graph,
         enumerator=MemberEnumerator(),

@@ -15,6 +15,7 @@ from dfo_data_tools.indexes.code_index.model.declarations import (
     DAC2A_INCLUSIVE,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
@@ -67,7 +68,7 @@ def _identity() -> dict:
 def _members() -> dict[str, list[str]]:
     """The fixture index's members of each component, by role, as the mint resolves them."""
     resolved = resolve_definition_members(
-        _identity(),
+        MemberQuery(_identity()),
         spec_id="spec_test",
         graph=FakeMintGraphReader(),
         enumerator=MemberEnumerator(),

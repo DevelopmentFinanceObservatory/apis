@@ -92,7 +92,7 @@ from dfo_apis.search.render.phrases.labels import join_labels
 from dfo_apis.search.scope.edits import follows_latest_year
 from dfo_apis.search.scope.sources import read_provenances
 from dfo_apis.search.scope.tables import ScopeFacts
-from dfo_apis.stores.specs.runtime import legacy_member_document
+from dfo_apis.stores.specs.runtime import member_query
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, pinned_reads, scoped_reads
 from dfo_data_tools.indexes.code_index.model.composites import (
     DECLARED_COMPOSITES,
@@ -289,7 +289,7 @@ def table_document(identity: BaseIdentity, index: CodeIndex) -> dict[str, object
     try:
         return dict(
             table_identity(
-                index, legacy_member_document(identity.model_dump(mode="json", exclude_none=True))
+                index, member_query(identity.model_dump(mode="json", exclude_none=True)).document
             ).identity
         )
     except CompositeNotServable:
@@ -396,7 +396,7 @@ def served_components(
     Raises `dfo_data_tools.indexes.code_index.model.composites.CompositeNotServable` as
     `component_identities` does, and `ValueError` for an identity that binds no
     composite."""
-    identity = legacy_member_document(identity)
+    identity = member_query(identity).document
     components = component_identities(facts.index, identity)
     if components is None:
         raise ValueError("the identity binds no composite provenance")
@@ -1081,7 +1081,7 @@ def composite_components(identity: BaseIdentity, *, facts: ScopeFacts) -> list[C
     role, the table it reads, the years it serves and its identity; None for an identity
     that binds no composite. Raises `dfo_data_tools.indexes.code_index.model.composites.CompositeNotServable` as
     `component_identities` does."""
-    document = legacy_member_document(identity.model_dump(mode="json", exclude_none=True))
+    document = member_query(identity.model_dump(mode="json", exclude_none=True)).document
     if component_identities(facts.index, document) is None:
         return None
     return _components(elected_components(identity, facts=facts))

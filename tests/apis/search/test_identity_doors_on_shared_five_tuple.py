@@ -38,6 +38,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
     IndexStamp,
     StatVarRow,
 )
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.materialise.facets.candidates import ElectedDataset
 from dfo_data_tools.materialise.vocabulary.errors import FacetNotAvailableError
@@ -196,7 +197,7 @@ def _mint(document: dict, index: CodeIndex) -> dict[str, ElectedDataset | None]:
     """Each member the mint resolves for `document`, mapped to the dataset it carries."""
     graph = FakeMintGraphReader(arcs={})
     resolved = resolve_definition_members(
-        document,
+        MemberQuery(document),
         spec_id="spec_test",
         graph=graph,
         enumerator=MemberEnumerator(),

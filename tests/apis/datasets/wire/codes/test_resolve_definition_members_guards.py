@@ -23,6 +23,7 @@ from dfo_apis.datasets.wire.models.mint import StatVarSetInput
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.indexes.statvar_members.cache import (
     MemberEnumerator,
 )
@@ -97,7 +98,7 @@ def _resolve(
 ):
     """Resolve `identity` under `bounds`, a mint's own when `None`."""
     return resolve_definition_members(
-        identity,
+        MemberQuery(identity),
         spec_id=_SPEC_ID,
         graph=graph,
         enumerator=MemberEnumerator(),
@@ -1170,7 +1171,7 @@ def test_role_twins_resolve_by_the_identitys_bound_roles(path, entities, open_ro
     code_index = _ids_twin_index() if path == "index" else get_index()
 
     shapes = resolve_definition_members(
-        _ids_identity(entities, open_roles),
+        MemberQuery(_ids_identity(entities, open_roles)),
         spec_id=_SPEC_ID,
         graph=graph,
         enumerator=MemberEnumerator(),
@@ -1190,5 +1191,5 @@ def test_a_bound_role_no_member_declares_still_refuses_definition_not_reproducib
     shapes = _resolve(identity, graph=graph)
 
     with pytest.raises(DefinitionNotReproducible) as exc_info:
-        check_reproducible(identity, spec_id=_SPEC_ID, shape=shapes[0])
+        check_reproducible(MemberQuery(identity), spec_id=_SPEC_ID, shape=shapes[0])
     assert exc_info.value.undeclared_roles == ("origin",)

@@ -57,7 +57,7 @@ from dfo_apis.search.scope.edits import HEADLINE_PROVENANCE, ScopeTableError, ap
 from dfo_apis.search.scope.state import AxisRecord
 from dfo_apis.search.scope.tables import AxisTable, ScopeFacts, allowed_values
 from dfo_apis.search.scope.vocabulary import measure_basis_option_id
-from dfo_apis.stores.specs.runtime import legacy_member_document
+from dfo_apis.stores.specs.runtime import member_query
 from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.scope_conventions import (
@@ -76,7 +76,7 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import (
 )
 from dfo_data_tools.indexes.code_index.model.shared import per_index
 from dfo_data_tools.indexes.code_index.views.labels import PRICES_BY_QUALIFIER
-from dfo_data_tools.indexes.code_index.views.members import identity_family_query, query_family
+from dfo_data_tools.indexes.code_index.views.members import query_family
 from dfo_data_tools.indexes.unit_words.price_basis import deflation_phrase
 from dfo_data_tools.indexes.unit_words.unit_class import is_per_head_denominator
 
@@ -498,7 +498,7 @@ def basis_dataset(identity: BaseIdentity, index: CodeIndex) -> str | None:
     document = table_document(identity, index)
     if document is None:
         return None
-    family = query_family(index, identity_family_query(index, legacy_member_document(document)))
+    family = query_family(index, member_query(document).family_query(index))
     if family is None:
         return None
     return next((dataset for dataset in family.datasets if dataset in CONVENTION_DATASETS), None)
@@ -765,7 +765,7 @@ def _availability(
     document = table_document(switched, index)
     if document is None:
         return unpublished
-    query = identity_family_query(index, legacy_member_document(document))
+    query = member_query(document).family_query(index)
     family = query_family(index, query)
     if family is None or dataset not in family.datasets:
         return unpublished

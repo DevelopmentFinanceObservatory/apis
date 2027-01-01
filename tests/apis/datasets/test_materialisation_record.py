@@ -34,6 +34,7 @@ from dfo_apis.stores.specs.reader import LiveSpecReader, StoredDefinition
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
@@ -134,7 +135,9 @@ def _registered(deps: DefinitionDeps) -> tuple[StoredDefinition, Materialisation
     )
     stored = deps.spec_reader.read_definition(recomputed.spec_id)
     assert stored is not None
-    request = to_materialisation_request(stored.identity, shape=shape, code_index=deps.code_index)
+    request = to_materialisation_request(
+        MemberQuery(stored.identity), shape=shape, code_index=deps.code_index
+    )
     return stored, request
 
 

@@ -29,6 +29,7 @@ from dfo_apis.datasets.wire.codes.materialise import (
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, IndexStamp, StatVarRow
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.materialise.facets.candidates import ElectedDataset
 from dfo_data_tools.materialise.facets.group_facets import select_group_facets
@@ -143,7 +144,7 @@ def test_a_count_past_the_old_member_cap_resolves_without_refusing():
 
     with _walk_reads(graph) as reads:
         shapes = resolve_definition_members(
-            _over_cap_identity(),
+            MemberQuery(_over_cap_identity()),
             spec_id=_SPEC_ID,
             graph=graph,
             enumerator=MemberEnumerator(),
@@ -247,7 +248,7 @@ def test_under_cap_indexed_spec_derives_members_equal_to_the_walk():
 
     walked_graph = _person_family_graph()
     walked = resolve_definition_members(
-        identity,
+        MemberQuery(identity),
         spec_id=_SPEC_ID,
         graph=walked_graph,
         enumerator=MemberEnumerator(),
@@ -260,7 +261,7 @@ def test_under_cap_indexed_spec_derives_members_equal_to_the_walk():
     indexed_graph = FakeMintGraphReader(arcs={})
     with _walk_reads(indexed_graph) as reads:
         indexed = resolve_definition_members(
-            identity,
+            MemberQuery(identity),
             spec_id=_SPEC_ID,
             graph=indexed_graph,
             enumerator=MemberEnumerator(),
@@ -332,7 +333,7 @@ def test_indexed_spec_refuses_a_row_naming_observation_about_in_observation_prop
 
     with _walk_reads(graph) as reads, pytest.raises(MemberNotResolvable) as excinfo:
         resolve_definition_members(
-            _degenerate_identity(),
+            MemberQuery(_degenerate_identity()),
             spec_id=_SPEC_ID,
             graph=graph,
             enumerator=MemberEnumerator(),
@@ -348,7 +349,7 @@ def test_non_indexed_five_tuple_still_walks():
     graph = _person_family_graph()
 
     shapes = resolve_definition_members(
-        _gender_family_identity(),
+        MemberQuery(_gender_family_identity()),
         spec_id=_SPEC_ID,
         graph=graph,
         enumerator=MemberEnumerator(),
@@ -366,7 +367,7 @@ def test_a_listed_family_resolves_the_walks_members_without_reading_the_graph():
     graph read."""
     identity = _gender_family_identity()
     walked = resolve_definition_members(
-        identity,
+        MemberQuery(identity),
         spec_id=_SPEC_ID,
         graph=_person_family_graph(),
         enumerator=MemberEnumerator(),
@@ -384,7 +385,7 @@ def test_a_listed_family_resolves_the_walks_members_without_reading_the_graph():
 
     with _walk_reads(graph) as reads:
         listed = resolve_definition_members(
-            identity,
+            MemberQuery(identity),
             spec_id=_SPEC_ID,
             graph=graph,
             enumerator=MemberEnumerator(),
@@ -407,7 +408,7 @@ def test_the_mint_style_resolve_then_adapt_chain_sets_index_sourced_on_the_reque
     graph = FakeMintGraphReader(arcs={})
 
     shapes = resolve_definition_members(
-        identity,
+        MemberQuery(identity),
         spec_id=_SPEC_ID,
         graph=graph,
         enumerator=MemberEnumerator(),
@@ -415,7 +416,8 @@ def test_the_mint_style_resolve_then_adapt_chain_sets_index_sourced_on_the_reque
         bounds=mint_bounds(),
     ).shapes
     requests = [
-        to_materialisation_request(identity, shape=shape, code_index=code_index) for shape in shapes
+        to_materialisation_request(MemberQuery(identity), shape=shape, code_index=code_index)
+        for shape in shapes
     ]
 
     assert requests
@@ -432,7 +434,7 @@ def _education_aid_members(identity: dict, code_index: CodeIndex) -> ResolvedMem
     graph = FakeMintGraphReader(arcs={})
     with _walk_reads(graph) as reads:
         resolved = resolve_definition_members(
-            identity,
+            MemberQuery(identity),
             spec_id=EDUCATION_AID_SPEC_ID,
             graph=graph,
             enumerator=MemberEnumerator(),
@@ -573,7 +575,7 @@ def test_an_identity_that_leaves_a_pinned_slot_unbound_resolves_the_bound_identi
 
     with _walk_reads(graph) as reads:
         unbound = resolve_definition_members(
-            identity,
+            MemberQuery(identity),
             spec_id=_SPEC_ID,
             graph=graph,
             enumerator=MemberEnumerator(),
@@ -596,7 +598,7 @@ def test_an_identity_that_omits_a_pinned_slot_refuses():
 
     with _walk_reads(graph) as reads, pytest.raises(SpecNotExportable):
         resolve_definition_members(
-            identity,
+            MemberQuery(identity),
             spec_id=_SPEC_ID,
             graph=graph,
             enumerator=MemberEnumerator(),
@@ -746,9 +748,11 @@ def test_a_pin_on_a_listed_provenance_resolves_the_unpinned_members():
     }
 
     with _walk_reads(graph) as reads:
-        unpinned = resolve_definition_members(_debt_service_identity(), **resolve)
+        unpinned = resolve_definition_members(MemberQuery(_debt_service_identity()), **resolve)
         pinned = resolve_definition_members(
-            _debt_service_identity(provenance={"state": "value", "ref": _IDS_PROVENANCE}),
+            MemberQuery(
+                _debt_service_identity(provenance={"state": "value", "ref": _IDS_PROVENANCE})
+            ),
             **resolve,
         )
 
@@ -779,7 +783,8 @@ def _selected_provenance(
     identity: dict, shapes: tuple[StatVarShape, ...], code_index: CodeIndex
 ) -> str | None:
     requests = [
-        to_materialisation_request(identity, shape=shape, code_index=code_index) for shape in shapes
+        to_materialisation_request(MemberQuery(identity), shape=shape, code_index=code_index)
+        for shape in shapes
     ]
     selections = select_group_facets(
         requests,
@@ -813,7 +818,8 @@ def test_every_request_of_an_index_family_carries_the_elected_dataset(
     shapes = _education_aid_members(identity, code_index).shapes
 
     requests = [
-        to_materialisation_request(identity, shape=shape, code_index=code_index) for shape in shapes
+        to_materialisation_request(MemberQuery(identity), shape=shape, code_index=code_index)
+        for shape in shapes
     ]
 
     assert {request.dataset for request in requests} == {
@@ -831,7 +837,8 @@ def test_a_member_held_by_another_dataset_alone_does_not_refuse_the_plain_family
     identity = education_aid_identity()
     shapes = _education_aid_members(identity, code_index).shapes
     requests = [
-        to_materialisation_request(identity, shape=shape, code_index=code_index) for shape in shapes
+        to_materialisation_request(MemberQuery(identity), shape=shape, code_index=code_index)
+        for shape in shapes
     ]
     requests[0] = dataclasses.replace(
         requests[0],
@@ -868,7 +875,7 @@ def test_group_facet_selection_on_a_family_spanning_both_datasets_names_the_mino
     imputed = _education_aid_members(imputed_education_aid_identity(), code_index).shapes
     spanning = (*plain, *imputed)
     requests = [
-        to_materialisation_request(identity, shape=shape, code_index=code_index)
+        to_materialisation_request(MemberQuery(identity), shape=shape, code_index=code_index)
         for shape in spanning
     ]
 
@@ -950,7 +957,7 @@ def test_a_row_with_no_provenance_is_in_no_family():
     graph = FakeMintGraphReader(arcs={})
 
     resolved = resolve_definition_members(
-        _person_identity(("gender", _UNBOUND)),
+        MemberQuery(_person_identity(("gender", _UNBOUND))),
         spec_id=_SPEC_ID,
         graph=graph,
         enumerator=MemberEnumerator(),
@@ -964,7 +971,7 @@ def test_a_row_with_no_provenance_is_in_no_family():
     only_uncovered = _person_identity(("gender", {"state": "value", "ref": "Female"}))
     with pytest.raises(SpecNotExportable):
         resolve_definition_members(
-            only_uncovered,
+            MemberQuery(only_uncovered),
             spec_id=_SPEC_ID,
             graph=graph,
             enumerator=MemberEnumerator(),
@@ -993,7 +1000,7 @@ def test_an_identity_whose_slot_keys_cover_no_index_row_walks_the_graph():
     identity = _person_identity()
 
     shapes = resolve_definition_members(
-        identity,
+        MemberQuery(identity),
         spec_id=_SPEC_ID,
         graph=graph,
         enumerator=MemberEnumerator(),
@@ -1003,7 +1010,9 @@ def test_an_identity_whose_slot_keys_cover_no_index_row_walks_the_graph():
 
     assert [shape.stat_var for shape in shapes] == ["dcid:Person"]
     assert graph.calls["node_subjects"] > 0
-    request = to_materialisation_request(identity, shape=shapes[0], code_index=code_index)
+    request = to_materialisation_request(
+        MemberQuery(identity), shape=shapes[0], code_index=code_index
+    )
     assert request.index_sourced is False
 
 
@@ -1014,7 +1023,7 @@ def test_an_identity_naming_the_line_resolves_from_the_index():
 
     with _walk_reads(graph) as reads:
         shapes = resolve_definition_members(
-            identity,
+            MemberQuery(identity),
             spec_id=_SPEC_ID,
             graph=graph,
             enumerator=MemberEnumerator(),
@@ -1024,7 +1033,9 @@ def test_an_identity_naming_the_line_resolves_from_the_index():
 
     assert [shape.stat_var for shape in shapes] == ["dcid:Lines_Population"]
     assert reads() == 0
-    request = to_materialisation_request(identity, shape=shapes[0], code_index=code_index)
+    request = to_materialisation_request(
+        MemberQuery(identity), shape=shapes[0], code_index=code_index
+    )
     assert request.index_sourced is True
 
 
@@ -1037,7 +1048,7 @@ def test_a_wrong_value_on_covered_slot_keys_refuses_on_the_index_path():
 
     with _walk_reads(graph) as reads, pytest.raises(SpecNotExportable):
         resolve_definition_members(
-            identity,
+            MemberQuery(identity),
             spec_id=_SPEC_ID,
             graph=graph,
             enumerator=MemberEnumerator(),

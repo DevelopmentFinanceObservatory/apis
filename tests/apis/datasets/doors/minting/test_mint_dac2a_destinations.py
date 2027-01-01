@@ -33,6 +33,7 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     destination_side,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.vocabulary.errors import (
     DestinationUnclassifiedError,
@@ -247,7 +248,7 @@ def test_a_composite_whose_code_index_cannot_place_a_destination_is_a_server_fau
         drifted = parse_index(json.load(handle), source="fixture", composites=COMPOSITES)
 
     with pytest.raises(DestinationUnclassifiedError) as refused:
-        composite_components(_open_destination(provenance), code_index=drifted)
+        composite_components(MemberQuery(_open_destination(provenance)), code_index=drifted)
 
     assert (refused.value.dataset, refused.value.destinations) == (_DAC2A, (_RECIPIENT,))
 
@@ -346,7 +347,9 @@ def test_the_off_side_refusal_points_where_its_fix_is(
     """The total spanning both sides is fixed on the destination role, so its refusal points
     there; an agency or the total of them is fixed on the provenance facet."""
     with pytest.raises(FacetNotAvailableError) as refused:
-        composite_components(_off_side_identity(provenance, destination), code_index=get_index())
+        composite_components(
+            MemberQuery(_off_side_identity(provenance, destination)), code_index=get_index()
+        )
 
     assert refused.value.facet_pointer == (
         "/entities/destination" if axis == "destination" else "/facets/provenance"

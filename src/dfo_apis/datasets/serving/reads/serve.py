@@ -178,7 +178,7 @@ from dfo_data_tools.indexes.code_index.model.composites import (
 )
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration, PartyRow
-from dfo_data_tools.indexes.code_index.views.members import absent_reads_zero_in
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery, absent_reads_zero_in
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.materialise.conversion.series_conversion import SeriesConversion, SeriesKey
 from dfo_data_tools.materialise.facets.candidates import (
@@ -632,7 +632,7 @@ def materialise_components(
         ]
         if not part:
             continue
-        with pinned_provenance_scope(component.identity, code_index=code_index):
+        with pinned_provenance_scope(MemberQuery(component.identity), code_index=code_index):
             result, un_blocked = materialise(part, ceiling=remaining, precomputed_probe=None)
         runs.append(
             _ComponentRun(
@@ -660,7 +660,7 @@ def materialise_components(
         composed = compose_components(
             results,
             composite=composite,
-            window=identity_requested_window(stored.identity),
+            window=identity_requested_window(MemberQuery(stored.identity)),
             role_columns=requests[0].declared_roles,
             parties=code_index.parties,
             digest=composite_digest(composite, index=code_index),
@@ -682,7 +682,7 @@ def component_findings(
     warnings: list[WarningModel] = []
     gaps: list[OriginGap] = []
     for run in runs:
-        with pinned_provenance_scope(run.identity, code_index=code_index):
+        with pinned_provenance_scope(MemberQuery(run.identity), code_index=code_index):
             findings = origin_findings(
                 run.requests,
                 probe_empty=run.probe_empty,
@@ -735,7 +735,7 @@ def materialise_definition(
     (`materialise_scoped`), a composite one per component (`materialise_components`). The build
     stage of `build_version` and the v2 build (`dfo_apis.datasets.serving.builds.build`) both
     start here, and it raises what `build_version` documents for its reads."""
-    components = composite_components(stored.identity, code_index=deps.code_index)
+    components = composite_components(MemberQuery(stored.identity), code_index=deps.code_index)
     materialise = partial(
         materialise_scoped,
         sdmx=deps.sdmx,
@@ -750,7 +750,7 @@ def materialise_definition(
         code_index=deps.code_index,
     )
     if components is None:
-        with pinned_provenance_scope(stored.identity, code_index=deps.code_index):
+        with pinned_provenance_scope(MemberQuery(stored.identity), code_index=deps.code_index):
             result, un_blocked = materialise(
                 requests, ceiling=ceiling, precomputed_probe=precomputed_probe
             )
@@ -973,7 +973,7 @@ def describe_version(
         built, subject_id=stored.spec_id, enrichment=deps.enrichment, deadline=deps.deadline
     )
     with (
-        pinned_provenance_scope(stored.identity, code_index=deps.code_index)
+        pinned_provenance_scope(MemberQuery(stored.identity), code_index=deps.code_index)
         if labelled.component_runs is None
         else nullcontext()
     ):

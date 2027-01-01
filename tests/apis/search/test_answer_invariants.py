@@ -66,6 +66,7 @@ from dfo_apis.search.runtime.errors import GraphDeadlineFailure, GraphInfraError
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.datacommons.sdmx.errors import SdmxTransportError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.run.pipeline import materialise_preview
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
@@ -926,7 +927,7 @@ def _datasets_read(
     if key not in _READS:
         measured_property, purpose = world.stat_vars[stat_var]
         request = to_materialisation_request(
-            identity,
+            MemberQuery(identity),
             shape=StatVarShape(
                 stat_var=f"dcid:{stat_var}",
                 declared_roles=world.declared_roles,

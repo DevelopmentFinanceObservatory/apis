@@ -96,7 +96,7 @@ from dfo_apis.stores.specs.registry import (
 from dfo_data_tools.indexes.code_index.model.composites import binds_composite
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.views.flow_family import flow_family
-from dfo_data_tools.indexes.code_index.views.members import canonical_identity
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery, canonical_identity
 from dfo_data_tools.indexes.series_coverage.schema import YearHorizon
 from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
@@ -167,7 +167,7 @@ def resolve_members(
         identity = apply_scope_surgery(identity, scope=scope)
     try:
         resolved = resolve_definition_members(
-            identity,
+            MemberQuery(identity),
             spec_id=spec_id,
             graph=graph,
             enumerator=enumerator,
@@ -218,7 +218,7 @@ def check_own_roles(
     identity whose roles match `shapes` resolves once. The second resolution runs
     under the same `bounds`."""
     try:
-        check_reproducible(identity, spec_id=spec_id, shape=shapes[0])
+        check_reproducible(MemberQuery(identity), spec_id=spec_id, shape=shapes[0])
     except DefinitionNotReproducible:
         if scope is None or scope.entities is None:
             raise
@@ -237,9 +237,11 @@ def check_own_roles(
     facets_only = scope.model_copy(update={"entities": None, "window": None})
     try:
         own = resolve_definition_members(
-            apply_scope_surgery(identity, scope=facets_only)
-            if scope.facets is not None
-            else identity,
+            MemberQuery(
+                apply_scope_surgery(identity, scope=facets_only)
+                if scope.facets is not None
+                else identity
+            ),
             spec_id=spec_id,
             graph=deps.graph,
             enumerator=deps.enumerator,
@@ -249,7 +251,7 @@ def check_own_roles(
     except MemberNotResolvable as exc:
         exc.issue_pointer = _POINTER
         raise
-    check_reproducible(identity, spec_id=spec_id, shape=own.shapes[0])
+    check_reproducible(MemberQuery(identity), spec_id=spec_id, shape=own.shapes[0])
 
 
 class WindowOverCap(Refusal):
@@ -619,7 +621,9 @@ def mint_spec_id(
         )
         try:
             requests = tuple(
-                to_materialisation_request(stored.identity, shape=shape, code_index=deps.code_index)
+                to_materialisation_request(
+                    MemberQuery(stored.identity), shape=shape, code_index=deps.code_index
+                )
                 for shape in shapes
             )
         except CurrencyRoleUndeclared as exc:
@@ -709,7 +713,9 @@ def serve_mint(
             requests,
             index=coverage_snapshot.index,
             member_concurrency=deps.member_concurrency,
-            composite=identity_composite(stored.identity, code_index=definition_deps.code_index),
+            composite=identity_composite(
+                MemberQuery(stored.identity), code_index=definition_deps.code_index
+            ),
         )
         refuse_excel_over_estimate(
             estimate,

@@ -14,6 +14,7 @@ import pytest
 from dfo_apis.datasets.identities.adapter import pinned_provenance_scope, provenance_pin
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import build_graph_client
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO
 from dfo_data_tools.materialise.facets.candidates import (
@@ -116,7 +117,7 @@ def test_the_materialisation_probe_reads_under_the_pinned_provenances(
         transport=httpx.MockTransport(_three_facets),
     )
 
-    with client, pinned_provenance_scope(identity, code_index=get_index()):
+    with client, pinned_provenance_scope(MemberQuery(identity), code_index=get_index()):
         probe = probe_collection_facets(
             (request,), graph=client, availability=_sdmx_never_read(), settle=True
         )
@@ -144,4 +145,4 @@ def test_the_materialisation_probe_reads_under_the_pinned_provenances(
 def test_a_pin_reads_under_the_member_provenances_it_names(pin, scope):
     identity = {"facets": {"provenance": pin}}
 
-    assert provenance_pin(identity, code_index=ledger_index()) == scope
+    assert provenance_pin(MemberQuery(identity), code_index=ledger_index()) == scope

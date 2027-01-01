@@ -99,7 +99,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
     IndexStamp,
     StatVarRow,
 )
-from dfo_data_tools.indexes.code_index.views.members import DatasetScope
+from dfo_data_tools.indexes.code_index.views.members import DatasetScope, MemberQuery
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
@@ -1503,7 +1503,7 @@ def test_an_open_creditor_identity_states_the_members_the_mint_resolves_for_it()
 
     region = _resubmit(identity, coverage=_twin_coverage())
     (minted,) = resolve_definition_members(
-        identity.model_dump(mode="json", exclude_none=True),
+        MemberQuery(identity.model_dump(mode="json", exclude_none=True)),
         spec_id=first.specs[0].spec_id,
         graph=walk_reader(DEBT_NODES),
         enumerator=MemberEnumerator(),
