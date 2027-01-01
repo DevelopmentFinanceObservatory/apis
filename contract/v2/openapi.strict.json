@@ -14398,6 +14398,7 @@
      "text": {
       "type": "string",
       "minLength": 1,
+      "pattern": "\\S",
       "maxLength": 200,
       "description": "The measure in words. Places, years, units and sources go in their own members."
      },

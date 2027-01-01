@@ -288,6 +288,39 @@ def test_a_content_has_the_same_names_whatever_unit_its_definition_states(
         assert not content_names(other) & content_names(plain)
 
 
+@pytest.mark.parametrize("way", ["spec1", "imported"])
+def test_a_definition_stored_with_graph_role_names_is_the_content_of_its_flow_axes(
+    way: str,
+) -> None:
+    """The Datasets mint takes `financingProvider` for `origin` and stores it under its own id."""
+    (part,) = _recorded("crs-001").parts
+    assert isinstance(part, DefinitePart)
+    identity = part.spec.definition.identity
+    document = _document(identity)
+    entities = {"origin": ["country/DEU"], "destination": ["country/KEN"]}
+    plain = BaseIdentity.model_validate({**document, "entities": entities, "open_roles": None})
+    document = _document(plain)
+    graph = {"financingProvider": ["country/DEU"], "financingRecipient": ["country/KEN"]}
+    document["entities"] = graph
+    version = "spec1"
+    if way == "imported":
+        document, version = public_base(document, rules=runtime.enabled_rules()), "2"
+        assert document["roles"] == graph
+    definition = (version, json.dumps(document).encode())
+    withdrawn = KnownDataset(id="spec_a", ids=frozenset({"spec_a"}), definitions=(definition,))
+
+    names = withdrawn_names((withdrawn,))
+
+    assert names & content_names(plain)
+    assert not shares_no_subject({subject_name(plain)}, names)
+    assert shares_no_subject({subject_name(identity.model_copy(update={"entities": {}}))}, names)
+
+    # An axis cannot tell two roles on it apart, so such a definition stays unread.
+    both = {**_document(plain), "entities": {**graph, "financingExtender": ["country/FRA"]}}
+    with pytest.raises(ValueError, match="unrecognised entity role"):
+        stored_names(json.dumps(both).encode(), "spec1")
+
+
 def _of_a_measure_with_several() -> list[Family]:
     """Each family of the measures that several families publish, and that one version 2 definition
     can state (`Taxonomy.families_for`)."""
