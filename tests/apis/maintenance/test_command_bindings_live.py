@@ -95,6 +95,7 @@ COMMANDS: dict[str, Run | str] = {
         exits=1, because="the graph refuses the names of the kept version, which has none"
     ),
     "admin map-components": Run("--drain", idle="no card or share is saved"),
+    "admin check-cited-files": Run(),
     "admin check-old-shares": Run(
         "gs://working/old-shares.json",
         exits=1,

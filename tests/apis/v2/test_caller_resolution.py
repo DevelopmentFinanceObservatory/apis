@@ -870,6 +870,7 @@ _ROUTES = {
         "/internal/presentation/datasets/{dataset_id}/versions/{version_id}/files/{digest}",
     ): None,
     ("GET", "/internal/presentation/datasets/{dataset_id}/versions/{version_id}/download"): None,
+    ("GET", "/internal/presentation/exports/{export_id}"): None,
     ("GET", "/internal/datasets/records/{dataset_id}/members"): None,
     ("POST", "/internal/datasets/imports"): Site.ROUTE,
     ("GET", "/internal/datasets/records/{dataset_id}/versions/{version_id}/inputs"): None,

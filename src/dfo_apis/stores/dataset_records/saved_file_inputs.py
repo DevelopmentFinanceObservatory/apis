@@ -222,6 +222,14 @@ def _standing(
     return FileRefusal.UNKNOWN if inputs.unknown else None
 
 
+def version_refusal(
+    tx: Transaction, *, dataset_id: str, version_id: str, ids: Sequence[str]
+) -> FileRefusal | saved_frames.SavedFrameRefusal | None:
+    """Why no file of the version may be served, or `None` where its files may."""
+    inputs = _expand_roots(tx, dataset_id=dataset_id, version_id=version_id, ids=ids)
+    return _standing(tx, dataset_id=dataset_id, version_id=version_id, ids=ids, inputs=inputs)
+
+
 class _TransactionReader:
     def __init__(self, tx: Transaction) -> None:
         self.tx = tx
@@ -256,8 +264,7 @@ def read_saved_file(
     select: Callable[[ServableVersion], StoredArtifactLocation | None] | None = None,
 ) -> SavedFile | FileRefusal | saved_frames.SavedFrameRefusal:
     """Return the linked, servable location or its typed refusal, without signing."""
-    inputs = _expand_roots(tx, dataset_id=dataset_id, version_id=version_id, ids=ids)
-    refusal = _standing(tx, dataset_id=dataset_id, version_id=version_id, ids=ids, inputs=inputs)
+    refusal = version_refusal(tx, dataset_id=dataset_id, version_id=version_id, ids=ids)
     if refusal is not None:
         return refusal
     reader = cast(SnapshotReader, _TransactionReader(tx))

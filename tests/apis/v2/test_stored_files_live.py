@@ -13,10 +13,11 @@ from dfo_apis.datasets.admission.principals import Grant
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.stores.database import pinned_map
 from dfo_apis.stores.specs.reader import LiveSpecReader
+from dfo_apis.v2 import stored_files
 from dfo_apis.v2.mount import RequestLine
 from dfo_apis.v2.problems import install_problem_handlers
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
-from dfo_apis.v2.stored_files import STORED_FILE_PATH, stored_files_router
+from dfo_apis.v2.stored_files import STORED_EXPORT_PATH, STORED_FILE_PATH, stored_files_router
 from tests.apis.datasets._snapshot_doubles import version_body
 from tests.apis.stores.database.live_database import live_database  # noqa: F401
 from tests.apis.stores.database.test_saved_frames_live import _put
@@ -212,7 +213,7 @@ def test_stored_download_uses_first_data_file_and_never_frame_or_statistics(stor
             tx.execute(
                 "INSERT INTO datasets.version_artifact "
                 "(subject_id, content_version, artifact_digest, rendering_key, rendering, media_type) "
-                "VALUES (%s, %s, %s, %s, %s, 'application/x-parquet')",
+                "VALUES (%s, %s, %s, %s, %s, 'application/vnd.apache.parquet')",
                 (_DATASET, _VERSION, digest, key, rendering),
             )
     client = _client(store, signer)
@@ -799,3 +800,91 @@ def test_a_replaced_saved_file_names_the_readable_successor(store, cause):  # no
         {"method": "GET", "href": f"/v2/datasets/{_DATASET}/versions/{_cv(4)}"}
     ]
     assert signer.calls == []
+
+
+def _link(tx, digit, key, rendering, *, tier="pinned", subject=_DATASET, version=_VERSION):
+    digest = "sha256:" + digit * 64
+    tx.execute(
+        "INSERT INTO datasets.artifact_inventory (artifact_digest, size_bytes) VALUES (%s, 7)",
+        (digest,),
+    )
+    tx.execute(
+        "INSERT INTO datasets.artifact_location "
+        "(artifact_digest, tier, bucket, object_name, stored_at) "
+        "VALUES (%s, %s, 'example', %s, now())",
+        (digest, tier, digest),
+    )
+    tx.execute(
+        "INSERT INTO datasets.version_artifact "
+        "(subject_id, content_version, artifact_digest, rendering_key, rendering, media_type) "
+        "VALUES (%s, %s, %s, %s, %s, 'application/vnd.apache.parquet')",
+        (subject, version, digest, key, rendering),
+    )
+    return digest
+
+
+def test_a_file_address_gets_the_stored_file_of_its_format(store):  # noqa: F811
+    signer = _Signer()
+    bare = {"format": "parquet", "bundle": False, "layout": 5}
+    with store.transaction() as tx:
+        _seed(tx)
+        _link(tx, "1", "columns", {**bare, "columns": ["value"]})
+        _link(tx, "2", "working", bare, tier="working")
+        pinned = _link(tx, "3", "pinned", bare)
+        frame = _link(tx, "4", "layout", {**bare, "layout": "frame"})
+    client = _client(store, signer)
+    path = f"/internal/presentation/datasets/{_DATASET}/versions/{_VERSION}/download"
+    headers = service_headers("refresh")
+    for query, expected in [
+        ("format=parquet&bundle=false", pinned),
+        ("format=parquet&bundle=false&layout=frame", frame),
+        ("format=csv&bundle=false", _DIGEST),
+    ]:
+        response = client.get(f"{path}?{query}", headers=headers)
+        assert response.status_code == 200, response.text
+        assert signer.calls[-1][0] == expected
+    for query in ["format=parquet", "format=xlsx&bundle=false"]:
+        missing = client.get(f"{path}?{query}", headers=headers)
+        assert (missing.status_code, missing.json()["code"]) == (404, "version_unknown")
+
+
+def test_an_export_answers_its_file_until_its_version_is_withdrawn(store, monkeypatch):  # noqa: F811
+    signer = _Signer()
+    export = "exp_" + "e" * 32
+    body = {
+        "frame": {"spec_id": _DATASET, "content_version": _VERSION},
+        "licences": [{"source": "open", "label": "Open"}],
+        "media_type": "text/csv",
+        "file_name": "aid.csv",
+    }
+    with store.transaction() as tx:
+        _seed(tx)
+        tx.execute(
+            "INSERT INTO datasets.export (export_id, subject_id, content_version, "
+            "artifact_digest, bucket, object_name, body, recorded_at) "
+            "VALUES (%s, %s, %s, %s, 'example', 'exports/aid', %s, now())",
+            (export, _DATASET, _VERSION, _DIGEST, body),
+        )
+    client = _client(store, signer)
+    path = STORED_EXPORT_PATH.format(export_id=export)
+    headers = service_headers("refresh")
+    assert client.get(path).status_code == 401
+    response = client.get(path, headers=headers)
+    assert (response.status_code, response.json()) == (200, {"url": _URL})
+    assert signer.calls[0][1]["object_name"] == "exports/aid"
+    assert "aid.csv" in signer.calls[0][1]["response_disposition"]
+    unknown = client.get(path.replace("e" * 32, "f" * 32), headers=headers)
+    assert (unknown.status_code, unknown.json()["code"]) == (404, "version_unknown")
+    with monkeypatch.context() as patched:
+        patched.setattr(stored_files, "restricted_sources", lambda: {"open": "closed since"})
+        refused = client.get(path, headers=headers)
+    assert (refused.status_code, refused.json()["code"]) == (403, "licence_not_redistributable")
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.version_revocation "
+            "(subject_id, content_version, reason, revoked_at) VALUES (%s, %s, 'removed', now())",
+            (_DATASET, _VERSION),
+        )
+    gone = client.get(path, headers=headers)
+    assert (gone.status_code, gone.json()["code"]) == (410, "version_withdrawn")
+    assert len(signer.calls) == 1

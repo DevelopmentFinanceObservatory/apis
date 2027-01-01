@@ -383,6 +383,7 @@ jobs:
             tests/apis/datasets/serving/builds/test_expiry_live.py \
             tests/apis/maintenance/test_pin_migration_live.py \
             tests/apis/maintenance/test_cited_frames_live.py \
+            tests/apis/maintenance/test_cited_files_live.py \
             tests/apis/maintenance/test_cited_gate_live.py \
             tests/apis/presentation/shares/test_slot_pass_live.py \
             tests/apis/v2/test_derived_build_live.py \

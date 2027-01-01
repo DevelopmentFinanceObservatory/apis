@@ -54,7 +54,7 @@
       ],
       "path": "/api/presentation/components/{id}/revisions/{revision}/data",
       "redirect": false,
-      "detail": "Read the saved revision. Check the shown row selection and requested format before downloading; the version alone can contain additional rows.",
+      "detail": "This revision has no stored data. Read the saved revision for its version and row selection.",
       "next": [
         {
           "method": "GET",
@@ -234,7 +234,7 @@
       ],
       "path": "/api/datasets/derived/{ops}/{ocv}/file",
       "redirect": false,
-      "detail": "Read the mapped dataset. The legacy derived version and its files were retired.",
+      "detail": "This result has no file stored in this format. Read its dataset and request its version in the format you need.",
       "next": [
         {
           "method": "GET",
@@ -249,7 +249,7 @@
       ],
       "path": "/api/datasets/derived/{ops}/{ocv}/files/{digest}",
       "redirect": false,
-      "detail": "Read the mapped dataset. The legacy derived version and its files were retired.",
+      "detail": "This file is not stored. Read the result's dataset and request its version.",
       "next": [
         {
           "method": "GET",
@@ -279,7 +279,7 @@
       ],
       "path": "/api/datasets/exports/{id}",
       "redirect": false,
-      "detail": "Use the dataset and version from the original request to find its bundle. Export ids are not version ids.",
+      "detail": "No file can be served for this export. Use the dataset and version from the original request to find its bundle.",
       "next": [
         {
           "method": "GET",
@@ -566,7 +566,7 @@
       ],
       "path": "/api/datasets/{dataset}/{version}/file",
       "redirect": false,
-      "detail": "Read this version's files. Recreate grouping, columns and format before downloading.",
+      "detail": "No file is stored in this format. Read the version's files at its version 2 address.",
       "next": [
         {
           "method": "GET",
@@ -581,7 +581,7 @@
       ],
       "path": "/api/datasets/{dataset}/{version}/files/{digest}",
       "redirect": false,
-      "detail": "Read this version's files. Recreate grouping, columns and format before downloading.",
+      "detail": "This file is not stored. Read the version's files at its version 2 address.",
       "next": [
         {
           "method": "GET",
@@ -1137,7 +1137,7 @@
       ],
       "path": "/api/presentation/shares/{id}/slots/{id2}/data",
       "redirect": false,
-      "detail": "Open the original share page and find the selected item's saved or live version and row selection. A cleared slot has no current data.",
+      "detail": "This share has no data at this slot. Read its page and items.",
       "next": [
         {
           "method": "GET",
@@ -1173,15 +1173,29 @@
     {
       "group": "share-writes",
       "methods": [
-        "PUT",
+        "PUT"
+      ],
+      "path": "/api/presentation/shares/{id}",
+      "redirect": false,
+      "detail": "The cards of this page cannot be replaced. An account that owns the page edits it at its version 2 address. The holder of its write token can only withdraw it.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/components/{id}"
+        }
+      ]
+    },
+    {
+      "group": "share-writes",
+      "methods": [
         "DELETE"
       ],
       "path": "/api/presentation/shares/{id}",
       "redirect": false,
-      "detail": "Read the mapped page and use its current ETag if you own it.",
+      "detail": "Send the same x-dfo-write-token header to this address.",
       "next": [
         {
-          "method": "GET",
+          "method": "DELETE",
           "href": "/v2/components/{id}"
         }
       ]

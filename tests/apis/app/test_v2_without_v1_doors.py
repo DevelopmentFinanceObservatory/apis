@@ -308,6 +308,7 @@ _NOT_HELD = {
     "/internal/presentation/datasets/{id}/versions/{cv}/recipe",
     "/internal/presentation/datasets/{id}/versions/{cv}/files/{digest}",
     "/internal/presentation/datasets/{id}/versions/{cv}/download",
+    "/internal/presentation/exports/{id}",
     "/v2/graph/node/members",
     "/internal/graph/codes",
     "/internal/graph/schema/terms/un_system",

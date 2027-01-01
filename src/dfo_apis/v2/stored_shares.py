@@ -5,12 +5,13 @@ a snapshot or deletion. Creation uses the caller's existing limit and the
 website's token for idempotent retries, including a retry during rollback.
 """
 
+import asyncio
 import logging
 from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import replace
 from functools import partial
-from typing import Annotated, Literal
+from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, Header, Path, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -24,6 +25,7 @@ from dfo_apis.presentation.shares import operations as shares
 from dfo_apis.presentation.shares.models import CreateAnswerShareBody
 from dfo_apis.presentation.shares.search_parts import DatasetNotCarriedOver
 from dfo_apis.presentation.shares.slots import HISTORY_PAGE_DEFAULT, HISTORY_PAGE_MAX, SlotFormat
+from dfo_apis.presentation.store.ids import SHARE_ID_PATTERN
 from dfo_apis.presentation.store.shares import ShareNotFound
 from dfo_apis.presentation.wire.headers import WRITE_TOKEN_HEADER
 from dfo_apis.presentation.wire.path_params import PathParamInvalid
@@ -34,6 +36,7 @@ from dfo_apis.v2.limits.ledger import READ_HEAVY_CLASS
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.service import first_party_route_class
+from dfo_data_tools.assembler.core.ports import EditConflict
 from dfo_data_tools.assembler.pipeline.export_component import export_component_data
 from dfo_data_tools.platform.wire.problem import log_problem
 
@@ -120,6 +123,50 @@ def _operation(request: Request, runtime: DatasetsRuntime):
             pointer=failure.pointer,
             headers=failure.headers,
         ) from None
+
+
+async def withdraw_with_token(
+    request: Request,
+    *,
+    runtime: DatasetsRuntime,
+    presentation: DatasetStore,
+    component_id: str,
+    token: str,
+) -> tuple[str, ...]:
+    """Take down the version 1 share that `component_id` names, by its id or by its page's,
+    for the holder of its write token. Returns the cache tags of what it withdrew.
+
+    Raises:
+        ProblemError: `404 not_found` where no share has the id, and `403 forbidden` for
+            another token, or where an account owns the page.
+    """
+
+    def read() -> tuple[str, str | None, bool]:
+        with presentation.transaction() as tx:
+            row = tx.fetch_one(
+                "SELECT m.old_id, m.comp_id, c.owner_kind FROM presentation.v2_component_map m "
+                "JOIN presentation.v2_component c ON c.id = m.comp_id "
+                "WHERE m.kind = 'share' AND (m.old_id = %s OR m.comp_id = %s) LIMIT 1",
+                (component_id, component_id),
+            )
+        if row is None:
+            return component_id, None, False
+        return cast(str, row["old_id"]), cast(str, row["comp_id"]), row["owner_kind"] is not None
+
+    share_id, page_id, owned = await asyncio.to_thread(read)
+    if page_id is None and not SHARE_ID_PATTERN.fullmatch(share_id):
+        raise ProblemError("not_found")
+    with _operation(request, runtime) as deps:
+        try:
+            if owned:
+                raise EditConflict(share_id)
+            await shares.delete_share(share_id, deps, token)
+        except EditConflict:
+            raise ProblemError(
+                "forbidden",
+                detail="An account owns this page. Withdraw it with a token of that account.",
+            ) from None
+    return (share_id, page_id) if page_id else (share_id,)
 
 
 def stored_shares_router(

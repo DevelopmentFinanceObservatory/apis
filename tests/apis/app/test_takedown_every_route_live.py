@@ -123,7 +123,9 @@ _CALLS = {
     "POST /internal/presentation/shares/{id}/snapshot": _Call(410, reads=False),
     "GET /internal/presentation/datasets/{id}/versions/{cv}/reference": _Call(410),
     "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing": _Call(410),
-    # The version has no v1 recipe, stored file of a digest, or calculation to read.
+    # The version has no v1 recipe, stored file of a digest, or calculation to read. Its export is
+    # in `test_stored_files_live.py`.
+    "GET /internal/presentation/exports/{id}": _Call(404, reads=False),
     "GET /internal/presentation/datasets/{id}/versions/{cv}/recipe": _Call(404, reads=False),
     "GET /internal/presentation/datasets/{id}/versions/{cv}/files/{digest}": _Call(
         410, reads=False

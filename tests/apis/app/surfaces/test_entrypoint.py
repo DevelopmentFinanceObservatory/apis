@@ -170,6 +170,8 @@ def test_a_preflight_allows_every_header_the_contract_documents(monkeypatch, ser
                 for p in operation.get("parameters", [])
             ]
             headers = [p["name"] for p in named if p.get("in") == "header"]
+            if any("writeToken" in scheme for scheme in operation.get("security", [])):
+                headers.append("x-dfo-write-token")
             asked.update(headers)
             response = client.options(
                 path,
@@ -180,7 +182,7 @@ def test_a_preflight_allows_every_header_the_contract_documents(monkeypatch, ser
                 },
             )
             assert response.status_code == 200, (method, path, headers, response.text)
-    assert {"Prefer", "If-None-Match", "If-Match", "Idempotency-Key"} <= asked
+    assert {"Prefer", "If-None-Match", "If-Match", "Idempotency-Key", "x-dfo-write-token"} <= asked
 
 
 def test_deployed_app_preflight_carries_trace_id_header(monkeypatch):

@@ -3968,26 +3968,37 @@
      "components"
     ],
     "summary": "Withdraw",
-    "description": "The owner withdraws a component with If-Match, which is compared by its stored-state part only, so a takedown never draws the component and never waits for the graph. A component whose drawing is unavailable is withdrawn with the validator its read's problem returns. Withdrawing a page also withdraws the components that the request which made the page made for its items, inline or as a copy. One that another owner has, or that another page still shows, in any revision, stays, and so does a component that the page names by its id. Withdrawing a citation leaves its version permanent. The answer is the component as stored, with withdrawn true. The same request sent again within 24 hours, with the same If-Match, answers it again, and any other DELETE of a withdrawn component answers 410 component_withdrawn. A 503 withdraws nothing, except where the outcome of the commit is unknown. The request deadline can cut the commit, or a connection can be lost before it is confirmed. Such a request answers an error, and the component may be withdrawn. Either way the same request is safe to send again.",
+    "description": "The owner withdraws a component with If-Match, which is compared by its stored-state part only, so a takedown never draws the component and never waits for the graph. A component whose drawing is unavailable is withdrawn with the validator its read's problem returns. Withdrawing a page also withdraws the components that the request which made the page made for its items, inline or as a copy. One that another owner has, or that another page still shows, in any revision, stays, and so does a component that the page names by its id. Withdrawing a citation leaves its version permanent. The answer is the component as stored, with withdrawn true. The same request sent again within 24 hours, with the same If-Match, answers it again, and any other DELETE of a withdrawn component answers 410 component_withdrawn. A 503 withdraws nothing, except where the outcome of the commit is unknown. The request deadline can cut the commit, or a connection can be lost before it is confirmed. Such a request answers an error, and the component may be withdrawn. Either way the same request is safe to send again. A page made from a version 1 share is also withdrawn with the write token that the share's create returned, in x-dfo-write-token, with no account and no If-Match. The id is then the share's own or its page's, and the answer is 204, also when the request is sent again. The token allows nothing but this. Another token, or one of a page that an account owns, answers 403 forbidden.",
     "x-route": 20,
     "x-cache-class": "no-store",
-    "x-caller": "owner",
+    "x-caller": "owner, or the holder of a version 1 share's write token",
     "x-metered": "write by minute",
     "x-reads-headers": [
      "Authorization",
      "If-Match",
-     "Origin"
+     "Origin",
+     "x-dfo-write-token"
     ],
     "security": [
      {
       "bearerAuth": [
        "components"
       ]
+     },
+     {
+      "writeToken": []
      }
     ],
     "parameters": [
      {
-      "$ref": "#/components/parameters/ComponentIdPath"
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "description": "A component's id. With x-dfo-write-token, also the id of a version 1 share.",
+      "schema": {
+       "type": "string",
+       "pattern": "^(comp_[0-9A-HJKMNP-TV-Z]{26}|[A-Za-z0-9]{8})$"
+      }
      },
      {
       "$ref": "#/components/parameters/IfMatch"
@@ -4042,6 +4053,32 @@
         "schema": {
          "$ref": "#/components/schemas/ComponentStored"
         }
+       }
+      }
+     },
+     "204": {
+      "description": "Withdrawn with a version 1 share's write token, or withdrawn before.",
+      "headers": {
+       "Cache-Control": {
+        "$ref": "#/components/headers/CacheNoStore"
+       },
+       "x-dfo-commit": {
+        "$ref": "#/components/headers/DfoCommit"
+       },
+       "x-dfo-trace-id": {
+        "$ref": "#/components/headers/DfoTraceId"
+       },
+       "Server-Timing": {
+        "$ref": "#/components/headers/ServerTiming"
+       },
+       "X-RateLimit-Limit": {
+        "$ref": "#/components/headers/RateLimitLimit"
+       },
+       "X-RateLimit-Remaining": {
+        "$ref": "#/components/headers/RateLimitRemaining"
+       },
+       "X-RateLimit-Reset": {
+        "$ref": "#/components/headers/RateLimitReset"
        }
       }
      },
@@ -6938,7 +6975,7 @@
      "internal"
     ],
     "summary": "Read the preferred download for a saved version",
-    "description": "Select the listed bundle or first downloadable data file of the exact stored version. Never renders a replacement.",
+    "description": "Select the listed bundle or first downloadable data file of the exact stored version, or with format the file stored in that format, a pinned one first. Never renders a replacement. A format that is not stored answers 404 version_unknown.",
     "x-internal": true,
     "x-called-by": [
      "website"
@@ -6951,6 +6988,38 @@
      },
      {
       "$ref": "#/components/parameters/VersionIdPath"
+     },
+     {
+      "name": "format",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "csv",
+        "xlsx",
+        "parquet"
+       ]
+      }
+     },
+     {
+      "name": "bundle",
+      "in": "query",
+      "description": "With format, whether the file is the zip bundle.",
+      "schema": {
+       "type": "boolean",
+       "default": true
+      }
+     },
+     {
+      "name": "layout",
+      "in": "query",
+      "description": "With format, asks for the frame layout.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "frame"
+       ]
+      }
      }
     ],
     "x-problem-codes": [
@@ -6970,6 +7039,103 @@
     "responses": {
      "200": {
       "description": "Read the preferred download for a saved version.",
+      "headers": {
+       "Cache-Control": {
+        "$ref": "#/components/headers/CacheNoStore"
+       },
+       "x-dfo-commit": {
+        "$ref": "#/components/headers/DfoCommit"
+       },
+       "x-dfo-trace-id": {
+        "$ref": "#/components/headers/DfoTraceId"
+       },
+       "Server-Timing": {
+        "$ref": "#/components/headers/ServerTiming"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StoredArtifact"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
+      "$ref": "#/components/responses/ProblemUnauthenticated"
+     },
+     "403": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "404": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "409": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "410": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "500": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "default": {
+      "$ref": "#/components/responses/Problem"
+     }
+    }
+   }
+  },
+  "/internal/presentation/exports/{id}": {
+   "get": {
+    "operationId": "getStoredExport",
+    "tags": [
+     "internal"
+    ],
+    "summary": "Read the file of a version 1 export",
+    "description": "The file that a version 1 export stored, while its version can be served.",
+    "x-internal": true,
+    "x-called-by": [
+     "website"
+    ],
+    "x-cache-class": "no-store",
+    "x-caller": "first-party principal proof with the refresh grant",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^exp_[0-9a-f]{32}$"
+      }
+     }
+    ],
+    "x-problem-codes": [
+     "capacity_exhausted",
+     "request_invalid",
+     "unauthenticated",
+     "forbidden",
+     "not_found",
+     "version_unknown",
+     "version_replaced",
+     "version_withdrawn",
+     "identity_quarantined",
+     "licence_not_redistributable",
+     "internal_error",
+     "service_unavailable"
+    ],
+    "responses": {
+     "200": {
+      "description": "Read the file of a version 1 export.",
       "headers": {
        "Cache-Control": {
         "$ref": "#/components/headers/CacheNoStore"
@@ -8363,6 +8529,12 @@
     "scheme": "bearer",
     "bearerFormat": "JWT",
     "description": "Authorization Bearer holds a website-issued JWT or an API key (dfo_k_ and 46 characters). A JWT is ES256 only, 10 minutes with at most 60 s of clock skew, audience api.developmentfinance.org, and an iss naming the environment (dev and prod sign with separate keys). A token that fails a check answers 401 unauthenticated. The scope claim holds components and/or builds. A guest token has the tier claim guest and the scope components alone, and counts as anonymous. Verification uses this environment's pinned public keys. A first-party visitor token can also grant listed. A key in Authorization acts as a user token of its account, with the scopes builds and components, on the signed-in tier. X-API-Key takes a key too. A key that is malformed, unknown or revoked answers 401 invalid_api_key, and a revoked key stops working within 60 seconds. A key whose issuer cannot answer keeps working for up to 10 minutes after its last check, and otherwise answers 503 upstream_unavailable. An X-API-Key header beside a different credential in Authorization, or either header repeated, answers 400 request_invalid. Scope names in security requirements use OpenAPI 3.1 roles."
+   },
+   "writeToken": {
+    "type": "apiKey",
+    "in": "header",
+    "name": "x-dfo-write-token",
+    "description": "The write token that the create of a version 1 share returned (shw_ and its secret). It withdraws that share's page and allows nothing else."
    }
   },
   "parameters": {

@@ -445,8 +445,10 @@ def create_app(*, task_client: TaskClient | None = None) -> FastAPI:
         # An owner's reads name the visitor by token from any origin.
         read_headers = request_headers(v2, methods=("GET",))
         if "components" in groups:
+            from dfo_apis.presentation.wire.headers import WRITE_TOKEN_HEADER
+
             cors_methods = (*cors_methods, "PATCH", "DELETE")
-            cors_headers = (*cors_headers, "Authorization")
+            cors_headers = (*cors_headers, "Authorization", WRITE_TOKEN_HEADER)
             read_headers = ("Authorization", *read_headers)
         cors_headers = (*cors_headers, *request_headers(v2, methods=cors_methods))
         if "components" in groups:

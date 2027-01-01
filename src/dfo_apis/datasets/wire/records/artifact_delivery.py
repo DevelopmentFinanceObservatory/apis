@@ -47,6 +47,14 @@ FRAME_FILE_KIND = "frame"
 """The file-name kind of a version's canonical frame."""
 
 
+def file_extension(media_type: str) -> str:
+    """Raises `ValueError` for an unknown media type."""
+    extension = _EXTENSION_BY_MEDIA_TYPE.get(media_type)
+    if extension is None:
+        raise ValueError(f"no known file extension for media_type {media_type!r}")
+    return extension
+
+
 def artifact_download_path(*, subject_id: str, content_version: str, artifact_digest: str) -> str:
     """The path that names one artefact of a version in its manifest, by id, version and digest.
 
@@ -76,9 +84,7 @@ def artifact_file_name(
 
     Raises `ValueError` for an unknown media type.
     """
-    extension = _EXTENSION_BY_MEDIA_TYPE.get(media_type)
-    if extension is None:
-        raise ValueError(f"no known file extension for media_type {media_type!r}")
+    extension = file_extension(media_type)
     slug = sources_slug(source_names)
     prepared = prepared_at.astimezone(UTC).date()
     tag = version_tag(content_version)
