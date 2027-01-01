@@ -537,16 +537,17 @@ def test_chunks_share_one_deadline_and_count_against_the_semaphore(jev: _Jev) ->
     arrived = 0
     in_flight = 0
     peak = 0
+    loop = None
 
     async def slow(request: httpx2.Request) -> httpx2.Response:
-        nonlocal arrived, in_flight, peak
+        nonlocal arrived, in_flight, peak, loop
         arrived += 1
         in_flight += 1
         peak = max(peak, in_flight)
+        loop = cast(_FrozenLoop, asyncio.get_running_loop())
         if arrived in (2, 3):
             # The first two chunks answer at 0.6 s. The ceiling cuts the third, which sent after
             # waiting for its slot, so the call fails as a queued timeout.
-            loop = cast(_FrozenLoop, asyncio.get_running_loop())
             loop.call_soon(loop.advance, 0.6 if arrived == 2 else 0.4)
         try:
             await asyncio.sleep(0.6)
@@ -558,6 +559,8 @@ def test_chunks_share_one_deadline_and_count_against_the_semaphore(jev: _Jev) ->
     with pytest.raises(JevError) as raised:
         jev.ask(_large_questions(), loop_factory=_FrozenLoop)
     assert raised.value.kind == "queued_timeout"
+    # A third chunk with a ceiling of its own would outlast the clock.
+    assert loop is not None and loop.time() == 1.0
     assert peak == 2
 
 
