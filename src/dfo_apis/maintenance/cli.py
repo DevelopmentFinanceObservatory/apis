@@ -1572,6 +1572,11 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="PATH_OR_GS_URI",
         help="a JSON object mapping share ids to their website owners, in a file or a gs:// object",
     )
+    mapper.add_argument(
+        "--follow",
+        metavar="PATH_OR_GS_URI",
+        help="a JSON object mapping slots of live shares (SHARE:SLOT) to the /v2 datasets they follow",
+    )
     mapper.add_argument("--drain", action="store_true", help="visit all remaining batches")
     mapper.add_argument(
         "--dry-run",
