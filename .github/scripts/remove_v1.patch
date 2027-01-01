@@ -2301,23 +2301,20 @@
          tx.execute(
 --- a/tests/apis/v2/test_dataset_delivery.py
 +++ b/tests/apis/v2/test_dataset_delivery.py
-@@ -41,5 +41,5 @@
-
-
--def _mounted_app(monkeypatch, *, with_doors: bool, admission: str):
-+def _mounted_app(monkeypatch, *, admission: str):
-     for flag in (
-         "DFO_WORKER_SURFACE",
-@@ -171,13 +171,10 @@
+@@ -59,5 +59,4 @@
+     monkeypatch,
+     *,
+-    with_doors: bool,
+     admission: str,
+     stored_csv: bytes = _CSV,
+@@ -202,13 +201,10 @@
      monkeypatch.setattr(datasets, "read_traces", lambda tx, version: {})
      monkeypatch.setattr(datasets, "_frame_view", lambda runtime, version, **_: {})
 -    return entrypoint.create_app(with_doors=with_doors), reads, fail_file, counted
--
--
--@pytest.mark.parametrize("with_doors", (True, False), ids=("combined", "v2-only"))
 +    return entrypoint.create_app(), reads, fail_file, counted
-+
-+
+ 
+ 
+-@pytest.mark.parametrize("with_doors", (True, False), ids=("combined", "v2-only"))
  @pytest.mark.parametrize("admission", ("modules", "classes"))
 -def test_public_delivery_counts_and_caller(monkeypatch, caplog, with_doors, admission):
 -    app, reads, fail_file, counted = _mounted_app(
@@ -2327,6 +2324,28 @@
 +    app, reads, fail_file, counted = _mounted_app(monkeypatch, admission=admission)
      caplog.set_level("INFO", logger=logger.name)
      definition = f"/v2/datasets/{_DATASET}"
+@@ -287,5 +283,5 @@
+ @pytest.mark.parametrize("admission", ("modules", "classes"))
+ def test_chosen_columns_are_a_view_of_the_stored_csv(monkeypatch, caplog, admission):
+-    app, _, fail_file, counted = _mounted_app(monkeypatch, with_doors=False, admission=admission)
++    app, _, fail_file, counted = _mounted_app(monkeypatch, admission=admission)
+     caplog.set_level("INFO", logger=logger.name)
+     versions = f"/v2/datasets/{_DATASET}/versions"
+@@ -373,5 +369,4 @@
+     app, *_ = _mounted_app(
+         monkeypatch,
+-        with_doors=False,
+         admission="modules",
+         stored_csv=stored,
+@@ -411,7 +406,5 @@
+ def test_a_stream_that_is_never_sent_or_waits_for_its_turn_frees_its_slot(monkeypatch, caplog):
+     streams, turn = OpenWaits(1, 2), asyncio.Lock()
+-    app, *_ = _mounted_app(
+-        monkeypatch, with_doors=False, admission="modules", streams=streams, turn=turn
+-    )
++    app, *_ = _mounted_app(monkeypatch, admission="modules", streams=streams, turn=turn)
+     path = f"/v2/datasets/{_DATASET}/versions/{_CV}/data?columns=value"
+ 
 --- a/tests/apis/v2/test_graph_routes.py
 +++ b/tests/apis/v2/test_graph_routes.py
 @@ -209,5 +209,4 @@
