@@ -20,20 +20,36 @@ The media type check runs on every route. The `Origin` check guards against a po
 another site. Route 5 builds its dependency with `check_origin=False` and stays open to any
 origin.
 
-`refuse_zero_character` checks the path and query of every `/v2` request, as a dependency of the
-app (`mount.build_v2_app`).
+`refuse_zero_character` checks the path and query of every `/v2` request, and
+`refuse_undeclared_query` the names in its query, as dependencies of the app
+(`mount.build_v2_app`).
 """
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Collection
+import re
+from collections import Counter
+from collections.abc import Awaitable, Callable, Collection, Iterator
+from difflib import get_close_matches
+from inspect import isclass
+from typing import get_args, get_origin
 
 from fastapi import Request
+from fastapi.dependencies.models import Dependant
+from fastapi.routing import APIRoute
+from pydantic import BaseModel
 
 from dfo_apis.contract import input_bounds
 from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.platform.wire import json_text
 
+CITATION_PREFIX = "/v/"
+_TRACKING = re.compile(
+    r"utm_\w+|fbclid|igshid|gclid|dclid|gbraid|wbraid|gad_\w+|srsltid|_ga|_gl|msclkid|mc_[ce]id"
+)
+"""The parameters that social networks and mailing tools add to a link they carry."""
+_NAMED_AT_MOST = 5
+"""The unknown names one refusal states, so a long query costs no more than a short one."""
 _OPEN = frozenset(b"[{")
 _CLOSE = frozenset(b"]}")
 _QUOTE = ord('"')
@@ -116,6 +132,68 @@ async def refuse_zero_character(request: Request) -> None:
             raise ProblemError(
                 "request_invalid",
                 detail="A parameter holds the zero character U+0000.",
+                parameter=name,
+            )
+
+
+def _takes_many(annotation: object) -> bool:
+    return get_origin(annotation) is list or any(map(_takes_many, get_args(annotation)))
+
+
+def _declared(dependant: Dependant) -> Iterator[tuple[str, bool]]:
+    for field in dependant.query_params:
+        annotation = field.field_info.annotation
+        if isclass(annotation) and issubclass(annotation, BaseModel):
+            for name, member in annotation.model_fields.items():
+                yield member.alias or name, _takes_many(member.annotation)
+        else:
+            yield field.alias, _takes_many(annotation)
+    for dependency in dependant.dependencies:
+        yield from _declared(dependency)
+
+
+def query_parameters(route: APIRoute) -> dict[str, bool]:
+    """Each query parameter `route` declares, and whether a request may repeat it."""
+    return dict(_declared(route.dependant))
+
+
+def _listed(names: Collection[str]) -> str:
+    *most, last = names
+    return f"{', '.join(most)} and {last}" if most else last
+
+
+async def refuse_undeclared_query(request: Request) -> None:
+    """Refuse a query parameter the matched route does not declare, and one stated twice that
+    takes one value. A tracking parameter is ignored, and so is every parameter of a citation link
+    (`CITATION_PREFIX`), which is printed for readers.
+
+    Raises:
+        ProblemError: `400 request_invalid` naming the first parameter at fault.
+    """
+    route = request.scope["route"]
+    if not request.query_params or route.path.startswith(CITATION_PREFIX):
+        return
+    declared = query_parameters(route)
+    stated = Counter(
+        name for name, _ in request.query_params.multi_items() if not _TRACKING.fullmatch(name)
+    )
+    operation = f"{request.method} {route.path}"
+    if unknown := [name for name in stated if name not in declared]:
+        named = unknown[:_NAMED_AT_MOST]
+        more = f" and {len(unknown) - len(named)} more" if len(unknown) > len(named) else ""
+        detail = f"{operation} does not take {', '.join(map(repr, named))}{more}."
+        for name in named:
+            if near := get_close_matches(name.lower(), declared, n=1):
+                detail += f" For {name!r}, did you mean {near[0]}?"
+        taken = _listed(declared) if declared else "no query parameter"
+        raise ProblemError(
+            "request_invalid", detail=f"{detail} It takes {taken}.", parameter=unknown[0]
+        )
+    for name, times in stated.items():
+        if times > 1 and not declared[name]:
+            raise ProblemError(
+                "request_invalid",
+                detail=f"{operation} takes one {name}, and the request states {times}.",
                 parameter=name,
             )
 

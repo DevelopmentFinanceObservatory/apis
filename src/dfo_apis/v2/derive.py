@@ -64,7 +64,8 @@ in this order:
    - an `aggregate` by or a `filter` on a column its input lacks (an `aggregate` directly over a
      base dataset may name a code column the dataset leaves out, or binds to one code, whose codes
      add up to its total,
-     `lines.Lines.codes`), a `join` or `compare` by a
+     `lines.Lines.codes`, and either may name the class or type of a party or place the input has,
+     `lines.Lines.attributes`), a `join` or `compare` by a
      column a side lacks, a `compare` that states no `by` whose sides have different key
      columns, and one whose `by` leaves out a key column of a side: cause `role_ambiguous`.
    - an `aggregate` whose `leave_out` names a column that it does not read by its members:
@@ -98,7 +99,8 @@ in this order:
    the engine's refusal as its `/v2` code at the step's member: arguments past the engine's
    bounds, a `filter` comparing `period` with a fraction, and a `join` of a step with itself
    (`400 request_invalid`), and a `filter` comparison on a role column or of `value` with text,
-   or a `place_level` of a column that is no party or place (`422 filter_predicate_type_mismatch`). A request the compiled steps make that the analysis
+   or a `place_level` of a column that is no party or place (`422 filter_predicate_type_mismatch`),
+   as is a `filter` on a class of party there is none of. A type that no row has is the build's. A request the compiled steps make that the analysis
    request schema refuses answers `400 request_invalid` at the steps. A refusal that depends on the data,
    such as a `join` whose sides are keyed by a column beyond `by`, which the engine refuses
    only where that column holds two members in one period, is the build's. So is a sum, a share
@@ -138,6 +140,11 @@ from dfo_analysis_engine.definition.periods import PERIOD, bound_offset, years_o
 from dfo_analysis_engine.definition.values import Use
 from dfo_analysis_engine.kernel.common import member_columns
 from dfo_analysis_engine.refusal import RefusalCode
+from dfo_analysis_engine.vocabulary.place_type import (
+    ATTRIBUTE_WORDS,
+    CLASS_WORDS,
+    PARTY_CLASSES,
+)
 from dfo_apis.contract import input_bounds
 from dfo_apis.datasets.analysis.builds import base_definitions
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable, StoredInputs
@@ -743,8 +750,9 @@ def _check_steps(
                 _check_pairs(step, lines, at=at)
             case "filter":
                 column = step["where"]["column"]
-                if column not in (PERIOD, VALUE):
+                if column not in {PERIOD, VALUE, *source.attributes}:
                     _check_column(column, source, name=step["input"], pointer=f"{at}/where/column")
+                _check_classes(step["where"], pointer=f"{at}/where/in")
         _check_ratios(step, lines, document, at=at, at_one_date=at_one_date)
         if not restored:
             _check_two_amounts(step, source, document, at=at)
@@ -835,6 +843,22 @@ def _check_partition(step: Mapping[str, Any], source: Lines, *, at: str) -> None
             f"partition_by names every key column of {step['input']}, {_listed(source.keys)}, so "
             "each group has one line and nothing to rank. Leave out the column to rank.",
             pointer=f"{at}/partition_by",
+        )
+
+
+def _check_classes(where: Mapping[str, Any], *, pointer: str) -> None:
+    """Refuse a `filter` that keeps a class of party there is none of."""
+    if where["column"] not in CLASS_WORDS:
+        return
+    if unknown := [value for value in where.get("in", ()) if value not in PARTY_CLASSES]:
+        raise ProblemError(
+            "derive_step_invalid",
+            cause=RefusalCode.FILTER_PREDICATE_TYPE_MISMATCH.value,
+            detail=(
+                f"{where['column']} has no class {', '.join(unknown[:_NAMED_CODES])}. Its classes: "
+                f"{', '.join(PARTY_CLASSES)}."
+            ),
+            pointer=pointer,
         )
 
 
@@ -1216,8 +1240,9 @@ class _PartyUnstated(ProblemError):
 
 
 def _check_column(word: str, lines: Lines, *, name: str, pointer: str) -> None:
-    if word in lines.unstated:
-        raise _PartyUnstated(word, name=name, pointer=pointer)
+    party = ATTRIBUTE_WORDS.get(word, word)
+    if party in lines.unstated:
+        raise _PartyUnstated(party, name=name, pointer=pointer)
     if word not in lines.names:
         raise ProblemError(
             "derive_step_invalid",
@@ -1232,8 +1257,14 @@ def _check_column(word: str, lines: Lines, *, name: str, pointer: str) -> None:
 
 def _edit_for(words: Collection[str], lines: Lines, *, name: str) -> str:
     """The edit that gives `name` a line for each code of the first of `words` that is a code column
-    the base dataset under it leaves out or binds, empty where none is."""
+    the base dataset under it leaves out or binds, or for each class or type of its parties or
+    places, empty where none is."""
     for word in sorted(words):
+        if word in lines.attributes:
+            return (
+                f" An aggregate step over {name} by {word} and each other column to keep gives it "
+                "one, and a filter step can keep its members by it. Read that step here."
+            )
         held = " and ".join(sorted(lines.bound.get(word, ())))
         states = f" The dataset under {name} " + (
             f"binds {word} to {held}" if held else f"leaves {word} out"

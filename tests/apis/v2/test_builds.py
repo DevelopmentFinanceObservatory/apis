@@ -15,7 +15,7 @@ from typing import Any, cast
 
 import pytest
 
-from dfo_apis.contract import document, largest_build
+from dfo_apis.contract import document, largest_build, minute_rates
 from dfo_apis.datasets.admission import classes
 from dfo_apis.datasets.admission.classes import (
     AdmissionSettings,
@@ -42,7 +42,7 @@ from dfo_apis.v2.builds import admit
 from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.limits.ledger import BUILD_CLASS, CountExhausted, Window
-from dfo_apis.v2.limits.minute import MinuteBuckets, RateLimited, minute_limit
+from dfo_apis.v2.limits.minute import MinuteBuckets, RateLimited
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import InlineSlots, OpenWaits
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
@@ -156,7 +156,7 @@ def test_only_a_request_that_inserts_a_job_uses_the_build_limits(
     monkeypatch.setattr(builds, "_input_needs", lambda *_: ())
     monkeypatch.setattr(builds, "_dispatched", lambda _runtime, job, *, written: job)
     buckets, daily = MinuteBuckets(clock=lambda: 0), _DailyBuilds(full=daily_full)
-    for _ in range(minute_limit(_ACCOUNT, BUILD_CLASS) - tokens):
+    for _ in range(minute_rates()["signed-in"][BUILD_CLASS] - tokens):
         buckets.take(_ACCOUNT, BUILD_CLASS)
 
     def create_or_join(**_):

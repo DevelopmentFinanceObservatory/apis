@@ -132,7 +132,7 @@ from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.head import read_method
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import SIGNED_URL_TTL
-from dfo_apis.v2.service import first_party_route_class, refuse_view
+from dfo_apis.v2.service import first_party_route_class
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.datacommons.graph.transport import FrontDoorRefused
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, recording_un_blocked_places
@@ -1128,7 +1128,6 @@ def graph_router(
         page_size: PageSize = 50,
         page_token: str | None = None,
     ) -> Response:
-        refuse_view(request)
         if sum(mode is not None for mode in (id, name, kind)) != 1:
             raise _invalid("kind", "Choose one of id, name or kind.")
         if format is not None and kind != "indicator":
@@ -1155,7 +1154,6 @@ def graph_router(
         id: str,
         place: str | None = None,
     ) -> Response:
-        refuse_view(request)
         _node_id(id, "id")
         if place is not None:
             _node_id(place, "place")
@@ -1299,8 +1297,6 @@ def internal_graph_router(
         code_system: Annotated[str, Query(min_length=1, max_length=RESOLVE_TEXT_MAX_LENGTH)],
         name: Annotated[list[str], Query()],
     ) -> Response:
-        if len(request.query_params.getlist("code_system")) != 1:
-            raise _invalid("code_system", "Send exactly one code system.")
         _node_id(code_system, "code_system")
         return await _lookup_response(request, cell, name, typed=True, code_system=code_system)
 

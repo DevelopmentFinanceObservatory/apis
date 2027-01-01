@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import copy
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -11,6 +12,7 @@ from typing import Any
 
 import httpx
 import pytest
+import yaml
 from dfo_evals.langfuse_sink import DatasetItemRef, PushIncompleteError, PushTimeoutError
 from dfo_evals.records import FaultClass, read_run
 from dfo_evals.report import input_digest
@@ -22,6 +24,7 @@ import dfo_data_tools.release.serving.service as release_service
 import search.eval.sync as m
 from dfo_apis.search.models.response import RESOLVE_RESPONSE_ADAPTER
 from dfo_apis.search.runtime.errors import GraphReadFailure
+from dfo_apis.v2.limits.ledger import tier_limits
 from dfo_data_tools.indexes.binding.release import URI_ENV_VAR, current_release
 from dfo_data_tools.platform.runtime.singleton import RefCountedSingleton
 from dfo_data_tools.platform.web.app import COMMIT_HEADER
@@ -233,6 +236,14 @@ def score_context(graph) -> ScoreContext:
 @pytest.fixture
 def ctx() -> ScoreContext:
     return score_context(AllExist())
+
+
+_FIRST_PARTY_RATE = tier_limits()["first-party"]["answer"]["minute"]
+
+
+def _answered(body, *, rate_limit: int | None = _FIRST_PARTY_RATE) -> Sample:
+    """An answer the app counted at `rate_limit` a minute."""
+    return Sample(body, 200, False, False, 1, 0.1, rate_limit=rate_limit)
 
 
 async def _ethiopia_run_cases(cases, **_):
@@ -1054,10 +1065,43 @@ def test_a_plain_sync_whose_langfuse_does_not_answer_is_infrastructure(
 
 @pytest.mark.parametrize("release", [None, "", "different"])
 def test_a_native_sample_from_an_unknown_or_different_release_is_not_scored(release):
-    sample = Sample({"release": release}, 200, False, False, 1, 0.1)
+    sample = _answered({"release": release})
     with pytest.raises(m._InfraError, match="release"):
-        m._check_native_samples([sample], "expected")
-    m._check_native_samples([Sample({}, 422, False, False, 1, 0.1)], "expected")
+        m._check_native_run(CaseRun("c", {}, (sample,), sample, 1, None), "expected")
+    refusal = Sample({}, 422, False, False, 1, 0.1)
+    m._check_native_run(CaseRun("c", {}, (refusal,), refusal, 1, None), "expected")
+
+
+@pytest.mark.parametrize(
+    ("text", "tier", "metered", "stops"),
+    [
+        (ETHIOPIA, "first-party", "answer", False),
+        (RESUBMIT, "first-party", "read-heavy", False),
+        (RESUBMIT, "anonymous", "read-heavy", True),
+    ],
+    ids=["question", "resubmit", "resubmit-as-a-guest"],
+)
+def test_each_case_is_checked_at_the_first_party_rate_of_what_it_posts(
+    tmp_path, text, tier, metered, stops
+):
+    """The app states the rate of the class it meters the posted body in."""
+    ((case,),) = _write(tmp_path / "corpus", {"main": text}).values()
+    release = current_release().release_id
+    limit = str(tier_limits()[tier][metered]["minute"])
+
+    def answer(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"release": release}, headers={"X-RateLimit-Limit": limit})
+
+    async def ask() -> CaseRun:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as client:
+            runs = await m.run_v2_cases(
+                [case], url="http://app", samples=1, concurrency=1, client=client
+            )
+        return runs[case.id]
+
+    run = asyncio.run(ask())
+    with pytest.raises(m._InfraError) if stops else nullcontext():
+        m._check_native_run(run, release)
 
 
 def test_the_native_nightly_checks_the_served_release_and_required_operations(monkeypatch):
@@ -1070,16 +1114,46 @@ def test_the_native_nightly_checks_the_served_release_and_required_operations(mo
 
     monkeypatch.setattr(m.httpx, "get", get)
     monkeypatch.setenv("RECORDS_PRINCIPAL", "test-only")
+    monkeypatch.setenv("DATASETS_FIRST_PARTY_PRINCIPAL", "test-only")
     m._check_native_target("http://app", schema, "r1")
     assert seen == ["http://app/v2"]
     with pytest.raises(m._InfraError, match="release"):
         m._check_native_target("http://app", schema, "r2")
     with pytest.raises(m._InfraError, match="POST /v2/search/resolve"):
         m._check_native_target("http://app", {"paths": {}}, "r1")
-    monkeypatch.delenv("RECORDS_PRINCIPAL")
-    with pytest.raises(m._InfraError, match="RECORDS_PRINCIPAL"):
-        m._check_native_target("http://app", schema, "r1")
+    for proof in ("RECORDS_PRINCIPAL", "DATASETS_FIRST_PARTY_PRINCIPAL"):
+        with monkeypatch.context() as without:
+            without.setenv(proof, "")
+            with pytest.raises(m._InfraError, match=proof):
+                m._check_native_target("http://app", schema, "r1")
     assert seen == ["http://app/v2", "http://app/v2"]
+
+
+@pytest.mark.parametrize("rate_limit", [20, 60, None], ids=["guest", "account", "unstated"])
+def test_the_native_nightly_stops_at_an_answer_not_counted_as_first_party(
+    tmp_path, monkeypatch, rate_limit
+):
+    by_file = _write(tmp_path / "corpus", {"eth": ETHIOPIA})
+    sent: list[str] = []
+
+    async def run_v2_cases(cases, *, principal, **_):
+        (case,) = cases
+        sent.append(principal)
+        sample = _answered({"release": current_release().release_id}, rate_limit=rate_limit)
+        return {case.id: CaseRun(case.id, {}, (sample,), sample, 1, None)}
+
+    monkeypatch.setattr(m, "run_v2_cases", run_v2_cases)
+    monkeypatch.setenv("RECORDS_PRINCIPAL", "records-only")
+    monkeypatch.setenv("DATASETS_FIRST_PARTY_PRINCIPAL", "test-only")
+    monkeypatch.setattr(
+        "dfo_data_tools.indexes.origin_catalogue.serving.service.get_catalogue_service",
+        fake_catalogue_service,
+    )
+    monkeypatch.setattr("search.eval.live_clients.score_clients", _fake_score_clients)
+    schema = yaml.safe_load(Path("contract/v2/openapi.yaml").read_text())
+    with pytest.raises(m._InfraError, match="first-party"):
+        m._run_nightly(by_file, "http://app", schema, current_release(), api_version=2)
+    assert sent == ["test-only"]
 
 
 @pytest.mark.parametrize(
@@ -1138,6 +1212,7 @@ def test_nightly_checks_selected_native_resubmits_before_sync_and_scoring(
         return _empty_run()
 
     monkeypatch.setenv("RECORDS_PRINCIPAL", "test-only")
+    monkeypatch.setenv("DATASETS_FIRST_PARTY_PRINCIPAL", "test-only")
     monkeypatch.setattr(m.httpx, "get", get)
     monkeypatch.setattr(m, "_open_release", lambda: release)
     monkeypatch.setattr(m, "_connect", lambda project: FakeLangfuse())

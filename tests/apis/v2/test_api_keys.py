@@ -444,7 +444,7 @@ def _app(issuer: Issuer) -> TestClient:
     def shown(caller) -> dict[str, object]:
         return {
             "tier": caller.tier,
-            "keys": caller.count_keys,
+            "keys": [caller.key, caller.address],
             "subject": caller.subject,
             "scopes": sorted(caller.scopes),
             "token": caller.token,

@@ -401,7 +401,7 @@ def _filter(op_spec: FilterOpSpec, result: FilterResult, *, trace: _CallTrace, r
         inputs={"input": op_spec.frame_ref},
         params=params,
         kept={"entity_periods": result.kept_row_count},
-        left_out=[],
+        left_out=left_out_from_exclusions(result.exclusions),
         unit=step_unit(result.units[0], ratio=ratio) if len(result.units) == 1 else MISSING,
     )
 

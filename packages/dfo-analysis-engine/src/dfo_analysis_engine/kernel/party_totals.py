@@ -52,6 +52,7 @@ from dfo_analysis_engine.vocabulary.place_type import (
     TOTAL_KIND,
     WHOLE_CELL,
     PartyClass,
+    attribute_columns,
     class_column,
     enrichment_columns,
     kind_column,
@@ -235,10 +236,12 @@ def totals_left_out(
     role: str,
     members: PartyMembers,
     keyed_by: Sequence[str] | None = None,
+    told_apart: bool = False,
 ) -> pa.Array:
     """Which rows of `table` are totals of `role` that a verb over it leaves out: a sum, or with
-    `keyed_by` a verb that groups its rows by those columns, `role` among them. `table` has
-    `role`'s kind column."""
+    `keyed_by` a verb that groups its rows by those columns, `role` among them. A sum of parties
+    `told_apart` by their class or type leaves out each total that parties of its cell may overlap,
+    since the total can be on another line than they are. `table` has `role`'s kind column."""
     members = cache(members)
     dropped = [False] * table.num_rows
     for rows in _cells_with_totals(table, role):
@@ -252,7 +255,7 @@ def totals_left_out(
             continue
         left_out = _left_out_of(
             [_together(same) for same in merged.values()],
-            keyed=keyed_by is not None,
+            keyed=told_apart or keyed_by is not None,
         )
         for position, party in zip(rows.to_pylist(), cell, strict=True):
             dropped[cast("int", position)] = party.ref in left_out
@@ -285,7 +288,9 @@ def _cells_with_totals(table: pa.Table, role: str) -> Iterable[pa.Array]:
         if column in table.column_names
         and len(array_kernel("drop_null", table.column(column).unique())) < 2
     }
-    left = _NOT_IN_CELL.union((role,), one_stated, enrichment_columns(role))
+    left = _NOT_IN_CELL.union(
+        (role,), one_stated, enrichment_columns(role), attribute_columns(role)
+    )
     groups: Groups = group_rows(
         table, [column for column in table.column_names if column not in left]
     )

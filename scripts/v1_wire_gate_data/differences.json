@@ -762,7 +762,10 @@
    "head": {
     "anonymous_hourly_fraction": "0.1666666666666666666666666667",
     "anonymous_share": "0.4",
-    "ceiling_usd": "10"
+    "caller_fraction": "0.1",
+    "caller_hourly_fraction": "0.5",
+    "ceiling_usd": "10",
+    "mcp_address_fraction": "0.5"
    },
    "why": "`SpendSettings` is a settings model new in the head, read here at its defaults; every replay leg answers as the base with it at those defaults."
   },

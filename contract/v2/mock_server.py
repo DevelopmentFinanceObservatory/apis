@@ -1676,9 +1676,6 @@ def post_versions(ctx: Ctx, id: str) -> Response:
         return bad
     if (pointer := schema_errors(data, "VersionRequest")) is not None:
         return ctx.problem("request_invalid", "Send the JSON body {}.", pointer=pointer)
-    for name in ("rebuild", "priority"):
-        if name in ctx.query:
-            return ctx.problem("request_invalid", f"Send {name} in the JSON body.", parameter=name)
     if bad := check_spec(ctx, id):
         return bad
     fmt = ctx.query.get("format")
@@ -1784,12 +1781,6 @@ def post_versions(ctx: Ctx, id: str) -> Response:
 
 
 def list_versions(ctx: Ctx, id: str) -> Response:
-    if "version" in ctx.query:
-        return ctx.problem(
-            "request_invalid",
-            "One version's facts are at /v2/datasets/{id}/versions/{cv}.",
-            parameter="version",
-        )
     if bad := check_spec(ctx, id):
         return bad
     ds = ctx.world.dataset(id)
@@ -3017,7 +3008,7 @@ ROUTES: list[tuple[str, re.Pattern, Any]] = [
 
 
 # x-request-checks: the routes that refuse a foreign Origin, the media type each body route
-# takes, and the routes that refuse view=.
+# takes, and the query parameters each operation lists.
 FIRST_PARTY_ORIGINS = frozenset({"https://developmentfinance.org"})
 ORIGIN_CHECKED = frozenset(
     {"post_answers", "post_versions", "post_components", "patch_component", "delete_component"}
@@ -3041,15 +3032,47 @@ READS_CREDENTIAL = frozenset(
     for verb, pattern, handler in ROUTES
     if verb == method.upper() and pattern.fullmatch(re.sub(r"\{\w+\}", "x", path).lstrip("/"))
 )
-VIEW_REFUSED = frozenset(
-    {"get_service", "get_version", "get_nodes", "get_node_detail", "get_component"}
-)
+
+
+def listed_query(verb: str, pattern: re.Pattern) -> dict[str, bool]:
+    """Each query parameter the operation at `pattern` lists, and whether it is an array."""
+    shared = SPEC["components"]["parameters"]
+    for path, item in SPEC["paths"].items():
+        plain = re.sub(r"\{\w+\}", "1", path).lstrip("/")
+        if verb.lower() in item and pattern.fullmatch(plain):
+            listed = item[verb.lower()].get("parameters", ())
+            stated = [shared[p["$ref"].rpartition("/")[2]] if "$ref" in p else p for p in listed]
+            return {
+                p["name"]: p["schema"].get("type") == "array" for p in stated if p["in"] == "query"
+            }
+    raise LookupError(f"the contract has no {verb} {pattern.pattern}")
+
+
+# The citation links ignore a parameter they do not list.
+QUERY_TAKEN = {
+    (verb, pattern): listed_query(verb, pattern)
+    for verb, pattern, _ in ROUTES
+    if not pattern.pattern.startswith("v/")
+}
 BODY_KIB = SPEC["x-input-bounds"]["body_kib"]
 
 
+def query_check(ctx: Ctx, taken: dict[str, bool] | None) -> Response | None:
+    if taken is None:
+        return None
+    for name in ctx.query:
+        if name not in taken:
+            accepted = ", ".join(taken) or "no query parameter"
+            detail = f"This operation does not take {name!r}. It takes {accepted}."
+            return ctx.problem("request_invalid", detail, parameter=name)
+        if not taken[name] and len(ctx.request.query_params.getlist(name)) > 1:
+            return ctx.problem("request_invalid", f"State {name} once.", parameter=name)
+    return None
+
+
 def request_checks(ctx: Ctx, handler: Any) -> Response | None:
-    """The checks a request meets before its route reads it, in the service's order: Origin,
-    the credential header, view=, then Content-Type, then the body's size."""
+    """The checks a request meets before its route reads it: Origin, the credential header,
+    then Content-Type, then the body's size."""
     headers, name = ctx.request.headers, handler.__name__
     origin = headers.get("origin")
     if name in ORIGIN_CHECKED and origin is not None and origin not in FIRST_PARTY_ORIGINS:
@@ -3074,8 +3097,6 @@ def request_checks(ctx: Ctx, handler: Any) -> Response | None:
         return ctx.problem(
             "request_invalid", "Send one Authorization header.", parameter="Authorization"
         )
-    if name in VIEW_REFUSED and "view" in ctx.query:
-        return ctx.problem("request_invalid", "This route takes no view.", parameter="view")
     media = BODY_MEDIA.get(name)
     sent = headers.get("content-type", "").split(";", 1)[0].strip().lower()
     if media is not None and sent != media:
@@ -3102,7 +3123,8 @@ def dispatch(ctx: Ctx, method: str, rest: str) -> Response:
         hit = pattern.fullmatch(rest)
         if hit:
             if m == method:
-                return request_checks(ctx, handler) or handler(ctx, **hit.groupdict())
+                refused = query_check(ctx, QUERY_TAKEN.get((m, pattern)))
+                return refused or request_checks(ctx, handler) or handler(ctx, **hit.groupdict())
             allowed.append(m)
     if allowed:
         response = ctx.problem(

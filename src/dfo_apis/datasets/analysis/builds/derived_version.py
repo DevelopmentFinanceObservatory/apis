@@ -9,7 +9,7 @@ them. The version of a share states the two amounts of each row too (`share_amou
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
@@ -21,6 +21,12 @@ from pydantic import ValidationError
 from dfo_analysis_engine.paired_verbs.share_of import (
     DividedAmounts,
 )
+from dfo_analysis_engine.vocabulary.place_type import (
+    ATTRIBUTE_WORDS,
+    CLASS_WORDS,
+    PARTY_CLASSES,
+    UNTYPED,
+)
 from dfo_apis.datasets.analysis.builds.calculation_facts import (
     CalculationSentence,
     citation_under,
@@ -28,10 +34,12 @@ from dfo_apis.datasets.analysis.builds.calculation_facts import (
 )
 from dfo_apis.datasets.analysis.builds.frame_facts import FrameFacts
 from dfo_apis.datasets.analysis.builds.share_amounts import ShareAmounts, share_amounts
+from dfo_apis.datasets.analysis.builds.variable_measures import distinct_cells
 from dfo_apis.datasets.analysis.builds.variable_names import (
     CalculationWords,
     LabelsRead,
     ReadLineage,
+    as_label,
     calculation_words,
     frame_codes,
     frame_variables,
@@ -76,6 +84,7 @@ from dfo_data_tools.materialise.output.projection import PriceBasis
 from dfo_data_tools.materialise.vocabulary.continued_series import (
     ContinuedSeries,
 )
+from dfo_data_tools.platform.vocabulary.roles import FlowFamily, attribute_members, party_noun
 
 logger = logging.getLogger(__name__)
 
@@ -124,12 +133,13 @@ def named_version(
     *,
     divided: DividedAmounts | None,
     named: Iterable[str],
+    attributes: Collection[str],
     lineage: ReadLineage,
     labels: LabelsRead,
     deps: DefinitionDeps,
 ) -> NamedVersion:
     """The names of what `made` mentions in its rows and sentences. `named` are the nodes the
-    sentences name. `divided` has the two amounts of each row of a share. `labels` are those of
+    sentences name, and `attributes` the columns of `ATTRIBUTE_WORDS` its steps do. `divided` has the two amounts of each row of a share. `labels` are those of
     the calculations and datasets of its `lineage`."""
     units = frame_refs(made.chunks)
     refs = [
@@ -147,6 +157,14 @@ def named_version(
             enrichment=labels,
             deadline=deps.deadline,
         )
+    fields = {
+        **fields,
+        **_attribute_labels(
+            made.frame,
+            named=attributes,
+            families=() if words is None else {*words.families.values()},
+        ),
+    }
     variables = dict.fromkeys(frame_variables(made.frame.table))
     names = written_labels(
         {ref: fields.get(ref, {}).get("label") for ref in variables},
@@ -175,6 +193,30 @@ def named_version(
         prices=with_written(made.known.stored_prices, amounts),
         share=share,
     )
+
+
+def _attribute_labels(
+    frame: Frame, *, named: Collection[str], families: Collection[FlowFamily]
+) -> dict[str, dict[str, str]]:
+    """The labels of the classes and types of a party or place that `frame` has or its steps name,
+    `named`, which are no nodes of the graph: "Official donors". A class that parties of two sides
+    have is called by itself."""
+    [family] = {*families} if len({*families}) == 1 else [None]
+    found: dict[str, set[str]] = {}
+    for column in {*named, *ATTRIBUTE_WORDS.keys() & {*frame.columns}}:
+        party = party_noun(ATTRIBUTE_WORDS[column], family)
+        held = distinct_cells(frame.table, column) if column in frame.columns else ()
+        for cell in {*held, UNTYPED, *(PARTY_CLASSES if column in CLASS_WORDS else ())}:
+            label = (
+                attribute_members(column, cell, party)
+                if column in CLASS_WORDS or cell == UNTYPED
+                else cell.replace(",", ", ")
+            )
+            found.setdefault(cell, set()).add(as_label(label))
+    return {
+        cell: {"label": labels.pop() if len(labels) == 1 else as_label(cell)}
+        for cell, labels in found.items()
+    }
 
 
 type SentenceOf = Callable[

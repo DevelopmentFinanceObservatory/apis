@@ -65,14 +65,18 @@ from dfo_apis.stores.specs.issued import IdentityAdmission
 from dfo_apis.v2.access import INVALID_TOKEN_CHALLENGE, token_verifier
 from dfo_apis.v2.api_keys import ApiKeyVerifier, VerifyApiKey, api_key_verifier
 from dfo_apis.v2.callers import resolved_caller
-from dfo_apis.v2.checks import refuse_zero_character
+from dfo_apis.v2.checks import (
+    CITATION_PREFIX,
+    refuse_undeclared_query,
+    refuse_zero_character,
+)
 from dfo_apis.v2.datasets import datasets_router
 from dfo_apis.v2.definitions import definitions_router, imports_router, stored_edit_checks
 from dfo_apis.v2.edit_checks import EditChecks
 from dfo_apis.v2.head import HeadAsGet
 from dfo_apis.v2.jobs import jobs_router
 from dfo_apis.v2.known import install_moved_handler
-from dfo_apis.v2.limits.prices import check_priced
+from dfo_apis.v2.limits.prices import SpendSettings, check_priced
 from dfo_apis.v2.limits.spend import close_live_ledger
 from dfo_apis.v2.problems import (
     PROBLEM_JSON,
@@ -105,7 +109,6 @@ GRAPH_PREFIX = "/internal/graph/"
 RECORDS_PREFIX = "/internal/datasets/records/"
 IMPORTS_PREFIX = "/internal/datasets/imports"
 SEARCH_PREFIX = "/internal/search/"
-CITATION_PREFIX = "/v/"
 
 logger = logging.getLogger(__name__)
 
@@ -407,6 +410,9 @@ def build_v2_app(
                     settings.move_decision_model,
                 ]
             )
+            # The ledger reads its settings at the first question. A value outside its bounds
+            # raises here, so the service does not start with it.
+            SpendSettings()
         async with AsyncExitStack() as stack:
             if verifier is not None:
                 stack.callback(verifier.close)
@@ -451,7 +457,7 @@ def build_v2_app(
         # A path with a slash too many answers the contract's 404 problem.
         redirect_slashes=False,
         lifespan=lifespan,
-        dependencies=[Depends(refuse_zero_character)],
+        dependencies=[Depends(refuse_zero_character), Depends(refuse_undeclared_query)],
     )
     app.state.offered_routes = ()
     app.add_middleware(IdentityAdmission, version=2)

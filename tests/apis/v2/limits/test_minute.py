@@ -12,14 +12,22 @@ from dfo_apis.v2.limits.ledger import (
     READ_HEAVY_CLASS,
     WRITE_CLASS,
     Window,
+    caller_limits,
 )
-from dfo_apis.v2.limits.minute import MinuteBuckets, RateLimited, minute_limit
+from dfo_apis.v2.limits.minute import MinuteBuckets, RateLimited
 
 _ANONYMOUS = V2Caller(tier=Tier.ANONYMOUS, key="ip:" + "a" * 32)
 _SIGNED_IN = V2Caller(tier=Tier.SIGNED_IN, key="user:" + "b" * 32)
 
 
 _SECOND = 10**9
+
+
+def _rate(caller: V2Caller, metered_class: str) -> int:
+    """The limit of each of the caller's buckets of a class whose buckets have one limit."""
+    (limit,) = {limit for _, limit in caller_limits(caller, metered_class, "minute")}
+    assert limit is not None
+    return limit
 
 
 class _Clock:
@@ -66,7 +74,7 @@ def test_a_subject_in_two_tiers_has_the_allowance_of_each(metered_class: str) ->
     clock = _Clock(origin=30 * 86_400 * _SECOND)
     buckets = MinuteBuckets(clock=clock)
     callers = [V2Caller(tier=tier, key="admin") for tier in (Tier.FIRST_PARTY, Tier.SIGNED_IN)]
-    limits = [minute_limit(caller, metered_class) for caller in callers]
+    limits = [_rate(caller, metered_class) for caller in callers]
     assert limits[0] != limits[1]
 
     for caller, limit in zip(callers, limits, strict=True):
@@ -112,7 +120,7 @@ def test_a_full_bucket_admits_exactly_its_rate_at_any_clock_origin(
     tier: Tier, metered_class: str, origin: int
 ) -> None:
     caller = V2Caller(tier=tier, key="k")
-    limit = minute_limit(caller, metered_class)
+    limit = _rate(caller, metered_class)
     clock = _Clock(origin)
     buckets = MinuteBuckets(clock=clock)
 
@@ -151,7 +159,7 @@ def test_a_window_gives_the_limit_the_tokens_left_and_the_seconds_to_full() -> N
 
 def test_a_check_refuses_as_a_take_would_and_takes_no_token() -> None:
     buckets = MinuteBuckets(clock=_Clock())
-    for _ in range(minute_limit(_ANONYMOUS, BUILD_CLASS) - 1):
+    for _ in range(_rate(_ANONYMOUS, BUILD_CLASS) - 1):
         buckets.take(_ANONYMOUS, BUILD_CLASS)
     for _ in range(3):
         assert buckets.check(_ANONYMOUS, BUILD_CLASS).remaining == 1
@@ -165,7 +173,7 @@ def test_a_token_given_back_is_free_again_and_never_fills_a_bucket_past_its_limi
     clock = _Clock()
     buckets = MinuteBuckets(clock=clock)
     guest = V2Caller(Tier.ANONYMOUS, "guest_" + "a" * 26, address_key="ip:" + "a" * 32, token=True)
-    limit = minute_limit(guest, BUILD_CLASS)
+    limit = _rate(guest, BUILD_CLASS)
     for _ in range(limit):
         buckets.take(guest, BUILD_CLASS)
 
@@ -193,8 +201,8 @@ def test_an_accounts_own_rate_replaces_the_call_limit_and_only_raises_the_others
     limits: dict[str, int], calls: int, writes: int
 ) -> None:
     caller = _keyed(**limits)
-    assert minute_limit(caller, CALL_CLASS) == calls
-    assert minute_limit(caller, WRITE_CLASS) == writes
+    assert _rate(caller, CALL_CLASS) == calls
+    assert _rate(caller, WRITE_CLASS) == writes
 
 
 def test_a_changed_rate_starts_a_bucket_of_its_own() -> None:

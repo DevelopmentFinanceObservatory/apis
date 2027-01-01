@@ -10,6 +10,8 @@ from dfo_apis.contract import code_rules
 from dfo_apis.datasets.admission.oidc import OidcRejected
 from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.datasets.runtime.config import PrincipalSource
+from dfo_apis.v2.access import API_KEY_STATE
+from dfo_apis.v2.api_keys import KeyedAccount
 from dfo_apis.v2.callers import (
     Tier,
     admit_operation,
@@ -90,7 +92,40 @@ def test_a_studio_conversation_counts_under_the_caller_it_serves(
     the visitor's, never one keyed by the conversation."""
     request = _request({**_STUDIO, "x-dfo-end-caller": end_caller})
     caller = v2_caller(request, principals=_PRINCIPALS, caller=_SETTINGS)
-    assert (caller.tier, caller.key) == (tier, end_caller)
+    assert (caller.tier, caller.key, caller.spend_keys) == (tier, end_caller, (end_caller,))
+
+
+def test_studio_conversations_that_name_nobody_share_one_spend_key() -> None:
+    def named(conversation: str):
+        request = _request({**_STUDIO, "x-dfo-caller": "conversation:" + conversation * 32})
+        return v2_caller(request, principals=_PRINCIPALS, caller=_SETTINGS)
+
+    one, other = named("b"), named("c")
+    assert one.spend_keys == other.spend_keys
+    assert one.key != other.key
+
+
+def test_an_account_spends_under_one_key_however_it_asks(tmp_path, monkeypatch) -> None:
+    """`relayed` is what the website's `resolveAccountCaller` names the account `account-1` when
+    its `CALLER_HMAC_KEY` is `test-hmac-key`."""
+    relayed = "user:fbcea8aed2fc31359e8b8097557a9739"
+    settings = _SETTINGS.model_copy(update={"caller_hmac_key": SecretStr("test-hmac-key")})
+    token = install_signer(tmp_path, monkeypatch)(sub="account-1")
+    keyed = _request({})
+    keyed.scope["state"] = {
+        API_KEY_STATE: KeyedAccount(account="account-1", key_id="k1", daily_limit=10)
+    }
+    relay = {"x-dfo-caller-principal": "caller-secret", "x-dfo-caller": relayed}
+
+    def caller(request: Request, settings: CallerSettings = settings):
+        return v2_caller(request, principals=_PRINCIPALS, caller=settings)
+
+    for request in (_request(token), keyed, _request(relay)):
+        assert caller(request).spend_keys == (relayed,)
+    # The other counts keep the account's id, and so does the spend when no key is set.
+    assert caller(_request(token)).key == "account-1"
+    unset = settings.model_copy(update={"caller_hmac_key": SecretStr("")})
+    assert caller(_request(token), unset).spend_keys == ("account-1",)
 
 
 @pytest.mark.parametrize(
@@ -136,10 +171,11 @@ def test_a_guest_token_beats_a_datasets_grant_and_uses_its_relayed_address(tmp_p
     token = headers(tier="guest", sub=GUEST, scope="components", adr=ADDRESS)
     request = _request({**token, "x-dfo-principal": "first-party"})
     caller = v2_caller(request, principals=_PRINCIPALS, caller=_SETTINGS)
-    assert (caller.tier, caller.subject, caller.count_keys) == (
+    assert (caller.tier, caller.subject, caller.key, caller.address) == (
         Tier.ANONYMOUS,
         GUEST,
-        (GUEST, ADDRESS),
+        GUEST,
+        ADDRESS,
     )
     assert caller.may("components") and not caller.may("listed")
 
@@ -156,7 +192,7 @@ def test_a_guest_token_beats_a_datasets_grant_and_uses_its_relayed_address(tmp_p
     )
     caller = v2_caller(direct, principals=_PRINCIPALS, caller=_SETTINGS)
     expected = address_key("203.0.113.9", hmac_key="k", ipv6_prefix=56)
-    assert caller.count_keys == (GUEST, expected)
+    assert (caller.key, caller.address) == (GUEST, expected)
 
 
 def test_only_a_first_party_visitor_with_the_listed_scope_can_list(tmp_path, monkeypatch):
@@ -182,9 +218,10 @@ def test_only_a_first_party_visitor_with_the_listed_scope_can_list(tmp_path, mon
 def test_a_tokenless_component_write_uses_its_end_address_even_with_a_grant():
     relay = {**_STUDIO, "x-dfo-principal": "first-party", "x-dfo-end-caller": ADDRESS}
     writer = component_caller(_request(relay), principals=_PRINCIPALS, caller=_SETTINGS)
-    assert (writer.tier, writer.count_keys, writer.subject, writer.token) == (
+    assert (writer.tier, writer.key, writer.address, writer.subject, writer.token) == (
         Tier.ANONYMOUS,
-        (ADDRESS,),
+        ADDRESS,
+        ADDRESS,
         None,
         False,
     )

@@ -14,6 +14,10 @@ from dfo_apis.maintenance import upkeep
 from dfo_apis.presentation.components import accounts, withdraw, write
 from dfo_apis.presentation.store.v2_components import Owner, SubjectInactive, fence_subject
 from dfo_apis.stores.database import v2_versions
+from dfo_apis.v2.callers import Tier, V2Caller
+from dfo_apis.v2.limits.ledger import SpendLedger
+from dfo_apis.v2.limits.prices import SpendSettings
+from dfo_data_tools.platform.wire.caller import account_key
 from tests.apis.datasets import test_component_retention_live as dataset_fixtures
 from tests.apis.datasets.test_component_retention_live import (
     _DERIVED,
@@ -56,8 +60,16 @@ _UNHELD = _GUEST.model_copy(update={"editing_state": {"kind": "citation", "publi
 
 
 def test_account_deletion_withdraws_all_501_components_and_leaves_the_cite(
-    presentation, store, copies
+    presentation, store, copies, monkeypatch
 ):
+    monkeypatch.setenv("DFO_CALLER_HMAC_KEY", "test-key")
+    asked, other = (
+        V2Caller(Tier.SIGNED_IN, user, spend_key=account_key(user, hmac_key="test-key"))
+        for user in ("account", "another")
+    )
+    ledger = SpendLedger(store=store, settings=SpendSettings())
+    for caller in (asked, other):
+        ledger.settle(ledger.reserve(caller, 5_000), 1_000)
     _write(presentation, store, copies, _SOURCE)
     with presentation.transaction() as tx:
         rows = tx.fetch_all(
@@ -88,7 +100,9 @@ def test_account_deletion_withdraws_all_501_components_and_leaves_the_cite(
     assert accounts.delete_account(
         presentation=presentation, datasets=store, user="account"
     ) == accounts.AccountDeletion(withdrawn=0, cancelled=0)
-    assert _counts(store) == {}
+    with store.transaction() as tx:
+        rows = tx.fetch_all("SELECT caller_key FROM datasets.daily_count ORDER BY caller_key")
+    assert [row["caller_key"] for row in rows] == ["tier:other", "tier:total", other.spend_key]
     for version_id in (_DERIVED, _INPUT):
         assert _holders(store, version_id) == set()
         with store.transaction() as tx:

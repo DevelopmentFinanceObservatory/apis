@@ -1196,6 +1196,19 @@ class Refusal:
         )
 
     @classmethod
+    def filter_values_absent(
+        cls, *, column: str, values: Sequence[str], held: Sequence[str]
+    ) -> Self:
+        return cls(
+            code=RefusalCode.FILTER_PREDICATE_TYPE_MISMATCH,
+            message=(
+                f"No row has {' or '.join(map(repr, values))} in {column!r}. The rows have "
+                f"{', '.join(map(repr, held)) or 'none that is known'}. Retry with those alone."
+            ),
+            fix={"column": column, "values": list(values), "held": list(held)},
+        )
+
+    @classmethod
     def filter_unit_conversion_unsupported(
         cls, *, column: str, predicate_kind: str, actual_type: str
     ) -> Self:

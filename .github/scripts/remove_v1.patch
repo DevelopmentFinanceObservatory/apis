@@ -3024,13 +3024,16 @@
      permissions:
        contents: read
        id-token: write
-@@ -273,8 +262,7 @@
+@@ -273,10 +262,9 @@
          id: eval
          if: ${{ steps.decide.outputs.skip != 'true' }}
          env:
 -          # Only a v2 run reads dataset members as this principal.
 -          RECORDS_PRINCIPAL: ${{ env.EVAL_API_VERSION == '2' && secrets.RECORDS_PRINCIPAL || '' }}
 +          RECORDS_PRINCIPAL: ${{ secrets.RECORDS_PRINCIPAL }}
+           # A v2 run asks as a first-party caller, which has no cap on model spend.
+-          DATASETS_FIRST_PARTY_PRINCIPAL: ${{ env.EVAL_API_VERSION == '2' && secrets.DATASETS_FIRST_PARTY_PRINCIPAL || '' }}
++          DATASETS_FIRST_PARTY_PRINCIPAL: ${{ secrets.DATASETS_FIRST_PARTY_PRINCIPAL }}
            LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
            LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
            LANGFUSE_BASE_URL: ${{ secrets.LANGFUSE_BASE_URL }}
@@ -3242,7 +3245,7 @@
  curl() { [[ "$4" = */v2 ]]; }
 --- a/tests/ci/test_eval_nightly_workflow.py
 +++ b/tests/ci/test_eval_nightly_workflow.py
-@@ -40,15 +40,12 @@
+@@ -40,18 +40,15 @@
      assert run["env"]["LANGFUSE_PROJECT_ID"] == "${{ vars.LANGFUSE_PROJECT_ID }}"
 
 
@@ -3256,6 +3259,10 @@
 -        "${{ env.EVAL_API_VERSION == '2' && secrets.RECORDS_PRINCIPAL || '' }}"
 -    )
 +    assert run["env"]["RECORDS_PRINCIPAL"] == "${{ secrets.RECORDS_PRINCIPAL }}"
+     assert run["env"]["DATASETS_FIRST_PARTY_PRINCIPAL"] == (
+-        "${{ env.EVAL_API_VERSION == '2' && secrets.DATASETS_FIRST_PARTY_PRINCIPAL || '' }}"
++        "${{ secrets.DATASETS_FIRST_PARTY_PRINCIPAL }}"
+     )
      job = _WORKFLOW["jobs"]["nightly"]
 -    assert job["env"]["EVAL_API_VERSION"] == "${{ inputs.native_v2 && '2' || '1' }}"
 +    assert job["env"]["EVAL_API_VERSION"] == "2"

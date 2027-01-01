@@ -395,6 +395,15 @@ def address_key(address: str, *, hmac_key: str, ipv6_prefix: int = 64) -> str:
     return ADDRESS_KEY_PREFIX + digest[:_DIGEST_LENGTH]
 
 
+def account_key(account: str, *, hmac_key: str) -> str:
+    """The `kind="account"` caller key for the account id `account`, as the website computes it
+    (its `resolveAccountCaller`), so an account this service knows by id has the key a relay
+    names it by."""
+    text = USER_KEY_PREFIX + account
+    digest = hmac.new(hmac_key.encode(), text.encode(), hashlib.sha256).hexdigest()
+    return USER_KEY_PREFIX + digest[:_DIGEST_LENGTH]
+
+
 def _single(request: Request, header: str) -> str | None:
     values = request.headers.getlist(header)
     return values[0] if len(values) == 1 else None
@@ -566,7 +575,8 @@ UNRESOLVED_IDENTITY = DeliveryIdentity(
 """The identity of a delivery made outside a request `dfo_data_tools.platform.web.app` resolved."""
 
 
-def _named_surface(request: Request) -> DeliverySurface:
+def named_surface(request: Request) -> DeliverySurface:
+    """The surface `request` names. It is a claim until the caller principal beside it is checked."""
     named = (_single(request, SURFACE_HEADER) or "").strip().lower()
     return DeliverySurface(named) if named in _NAMEABLE_SURFACES else DeliverySurface.unknown
 
@@ -631,7 +641,7 @@ def delivery_identity(request: Request, settings: CallerSettings) -> DeliveryIde
         elif conversation:
             surface = DeliverySurface.studio
         else:
-            surface = _named_surface(request)
+            surface = named_surface(request)
         turn = _single(request, TURN_HEADER)
         # `conversation` is true only for a vouched caller, so it includes the vouch.
         turn_id = turn if conversation and turn and _TURN_ID.fullmatch(turn) else None

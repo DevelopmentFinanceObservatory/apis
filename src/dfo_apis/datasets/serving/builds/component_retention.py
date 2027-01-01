@@ -318,10 +318,12 @@ def release_withdrawn(
         _release_unneeded(tx, component_id, holds)
 
 
-def forget_caller(store: DatasetStore, caller_key: str) -> None:
+def forget_caller(store: DatasetStore, caller_key: str, *, spend_key: str | None = None) -> None:
     """Remove a deleted caller's daily counts and stored charge keys, those of its API keys'
-    requests (`keyed_count_key`) included."""
+    requests (`keyed_count_key`) and its model spend, counted by `spend_key`, included."""
     keys = [caller_key, keyed_count_key(caller_key)]
+    if spend_key is not None:
+        keys.append(spend_key)
     with store.transaction(deadline=bounded_deadline(None)) as tx:
         tx.execute(
             """

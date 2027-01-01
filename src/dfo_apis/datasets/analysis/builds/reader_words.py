@@ -283,6 +283,9 @@ def _why(
         case "level_unknown":
             whose = "its" if one else "their"
             return f"{whose} level of place, such as country or state, is not known"
+        case "class_unknown":
+            whose, are = ("its", "is") if one else ("their", "are")
+            return f"{whose} class or type {are} not known"
     raise ValueError(f"no words for the kind {kind}")
 
 

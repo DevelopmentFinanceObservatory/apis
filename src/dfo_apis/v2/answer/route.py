@@ -125,6 +125,7 @@ from dfo_apis.v2.answer.projection import (
 from dfo_apis.v2.answer.request_map import (
     BaseRequest,
     RequestInvalid,
+    metered_class,
     over_part_cap,
     question_text,
     to_resolve_request,
@@ -722,6 +723,7 @@ class _Run:
                     problem = problem_of(exc)
                     _log_failure(exc, problem, self.record)
                     self.record.error_code = problem.code
+                    self.record.spend_refused_by = getattr(problem, "refused_by", None)
                     self._note_metrics()
                     self._queue.put_nowait(_Failed(problem))
                     raise
@@ -1061,6 +1063,7 @@ def _problem(problem: ProblemError, headers: Mapping[str, str]) -> Response:
         retry_after=problem.retry_after,
         pointer=problem.pointer,
         cause=problem.cause,
+        params=problem.params,
         next_requests=problem.next_requests,
         headers=merged,
     )
@@ -1073,6 +1076,7 @@ def _error_frame(problem: ProblemError) -> str:
         retry_after=problem.retry_after,
         pointer=problem.pointer,
         cause=problem.cause,
+        params=problem.params,
         next_requests=problem.next_requests,
     )
     return f"event: error\ndata: {dumps(body)}\n\n"
@@ -1201,8 +1205,8 @@ def answer_router(
         return await serve(request, body, restoring=False)
 
     async def serve(request: Request, body: object, *, restoring: bool) -> Response:
-        reads = not restoring and isinstance(body, Mapping) and "base" in body
-        metered = READ_HEAVY_CLASS if reads else ANSWER_CLASS
+        metered = ANSWER_CLASS if restoring else metered_class(body)
+        reads = metered == READ_HEAVY_CLASS
         streamed = _accepts_sse(request)
         # A caller that fails its check, or whose bucket is empty, is refused first, and
         # capacity next, before the token is taken, so a refusal at capacity charges nothing.

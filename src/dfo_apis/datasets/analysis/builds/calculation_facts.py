@@ -46,6 +46,9 @@ from dfo_data_tools.platform.vocabulary.roles import (
     GENERIC_ROLE_WORDING,
     PLACE_NOUN,
     RoleNoun,
+    attribute_noun,
+    described_party,
+    party_noun,
     role_key_axis,
 )
 
@@ -97,6 +100,8 @@ def calculation_sentence(
     columns = {word for step in steps for word in named_columns(step)}
 
     def noun(word: str) -> RoleNoun | None:
+        if (party := described_party(word)) is not None:
+            return attribute_noun(word, noun(party) or party_noun(party, None))
         given = [each for held in parties.values() if (each := held.get(word))]
         if given and all(each == given[0] for each in given):
             return given[0]
@@ -234,15 +239,22 @@ def row_dimensions(
     if not preview or not bases:
         return None
     given: dict[str, list[dict[str, object]]] = {}
+    nouns: dict[str, RoleNoun] = {}
     for base in bases:
         for each in _dimensions(base):
             said = {key: each[key] for key in ("axis", "noun") if key in each}
             given.setdefault(str(each["name"]), []).append(said)
-    return [
-        {"name": name} | _agreed(given.get(name, ()))
-        for name in preview[0]
-        if name not in _NOT_COLUMNS
-    ]
+    for role, held in given.items():
+        if (stated := _noun(_agreed(held).get("noun"))) is not None:
+            nouns[party_word(role)] = stated
+
+    def described(name: str) -> dict[str, object]:
+        if (party := described_party(name)) is None:
+            return _agreed(given.get(name, ()))
+        noun = attribute_noun(name, nouns.get(party) or party_noun(party, None))
+        return {"noun": {"singular": noun.singular, "plural": noun.plural}}
+
+    return [{"name": name} | described(name) for name in preview[0] if name not in _NOT_COLUMNS]
 
 
 def _dimensions(base: Version) -> _Stated:

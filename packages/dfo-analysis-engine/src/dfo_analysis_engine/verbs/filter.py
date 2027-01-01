@@ -11,12 +11,17 @@ follow IEEE 754 for floats and compare strings by UTF-8 bytes, which is the
 code-point order of Python's `str`. Neither column has a null, and the
 op-spec and frame grammar keep every number finite. A `category_match` is
 `is_in`, under which a null cell matches none of the predicate's strings,
-as `None in values` does. A `place_level` reads each distinct cell of a
+as `None in values` does. On the type of a party or place it matches each cell that lists one of
+them (`_type_mask`). A `place_level` reads each distinct cell of a
 place-type column with `dfo_analysis_engine.vocabulary.place_type.levels_of` and keeps the rows
 whose place sits at its level. A strict one refuses a place with no known
 level among the rows every other predicate keeps (`_keep_mask`).
 
-Filter inspects rows independently and preserves their values, so it skips the
+A `category_match` on the class or type of a party (`ATTRIBUTE_WORDS`) tells the parties of a cell
+apart as an `aggregate` by it does, so with the `members` of each total it leaves out the same
+totals (`_totals_beside`), and a sum of the rows kept equals that aggregate's line.
+
+Apart from those totals, filter inspects rows independently. It preserves their values, so it skips the
 unit and facet checks reducing verbs enforce in `narrow_and_resolve`. Use a
 `CategoryMatchPredicate` on `unit` to narrow a frame with mixed units to one unit.
 
@@ -73,7 +78,7 @@ before any row is inspected, the same as a swapped column or kind does.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, cast
 
@@ -102,12 +107,22 @@ from dfo_analysis_engine.kernel.common import (
     Exclusions,
     KeyPairs,
     Units,
+    record_counted_exclusion,
     record_exclusion,
     role_columns,
     smallest_distinct,
 )
+from dfo_analysis_engine.kernel.party_totals import PartyMembers, totals_left_out
 from dfo_analysis_engine.verbs.side_read import SideRead, same_names
-from dfo_analysis_engine.vocabulary.place_type import TYPED_ROLES, enrichment_role, levels_of
+from dfo_analysis_engine.vocabulary.place_type import (
+    ATTRIBUTE_WORDS,
+    TYPE_WORDS,
+    UNTYPED,
+    described_role,
+    kind_column,
+    levels_of,
+    types_in,
+)
 from dfo_analysis_engine.vocabulary.time_grain import is_interval
 
 if TYPE_CHECKING:
@@ -194,6 +209,17 @@ class FilterPlaceLevelUnknownError(Exception):
         )
 
 
+class FilterValuesAbsentError(Exception):
+    """A `category_match` names classes or types of a party or place, `values`, that no row of the
+    frame has. `held` are those that rows have."""
+
+    def __init__(self, *, column: str, values: Sequence[str], held: Sequence[str]) -> None:
+        self.column = column
+        self.values = tuple(values)
+        self.held = tuple(held)
+        super().__init__(f"no row of {column!r} has any of {self.values!r}")
+
+
 class FilterUnitConversionUnsupportedError(Exception):
     """A `category_match` predicate targets `unit`, and this particular
     frame's `unit` cells include a `grammar.UnitRequest` or
@@ -243,7 +269,9 @@ class FilterResult:
     is one (`FACT_WHEN_SET`). `reporter_cells` contains one reporter cell per row of `frame`, which names
     the overlapping reporters its value reads (`columnar.reported`) for a next verb.
     None when no cell names any beside the member it shows. `keys_of_unknown_level` names each place
-    that a `place_level` predicate alone dropped because its type cell names no level."""
+    that a `place_level` predicate alone dropped because its type cell names no level, and
+    `keys_of_unknown_class` each party or place that one on its class or type alone dropped because
+    it is not known, or the line of them where the frame has no column of the parties."""
 
     frame: Frame
     total_row_count: int
@@ -257,6 +285,9 @@ class FilterResult:
     )
     reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
     keys_of_unknown_level: tuple[KeyPairs, ...] = field(
+        default=(), repr=False, metadata={NOT_A_FACT: True}
+    )
+    keys_of_unknown_class: tuple[KeyPairs, ...] = field(
         default=(), repr=False, metadata={NOT_A_FACT: True}
     )
     reads: tuple[SideRead, ...] = field(repr=False, metadata={NOT_A_FACT: True})
@@ -440,9 +471,27 @@ def _predicate_mask(table: pa.Table, predicate: Predicate) -> pa.Array:
         )
     if predicate.kind == "place_level":
         return _level_mask(column, predicate.level)
+    if predicate.column in TYPE_WORDS:
+        return _type_mask(column, predicate.values)
     if predicate.column == UNIT_COLUMN:
         column = array_kernel("struct_field", column, "ref")
     return array_kernel("is_in", column, value_set=pa.array(predicate.values, type=pa.string()))
+
+
+def _mask_by_cell(column: pa.Array, matches: Callable[[str], bool]) -> pa.Array:
+    """Whether each cell of `column` `matches`, decided once per distinct cell."""
+    encoded = array_kernel("dictionary_encode", column)
+    assert isinstance(encoded, pa.DictionaryArray)
+    cells = cast("list[str]", encoded.dictionary.to_pylist())
+    return array_kernel(
+        "take", pa.array([matches(cell) for cell in cells], type=pa.bool_()), encoded.indices
+    )
+
+
+def _type_mask(column: pa.Array, values: Sequence[str]) -> pa.Array:
+    return _mask_by_cell(
+        column, lambda cell: cell in values or not types_in(cell).isdisjoint(values)
+    )
 
 
 def _level_mask(column: pa.Array, level: str | None) -> pa.Array:
@@ -450,14 +499,9 @@ def _level_mask(column: pa.Array, level: str | None) -> pa.Array:
     (`dfo_analysis_engine.vocabulary.place_type.levels_of`), decided once per distinct cell. A cell
     with no known level matches no level, and `level=None` asks instead
     whether a cell has no known level."""
-    encoded = array_kernel("dictionary_encode", column)
-    assert isinstance(encoded, pa.DictionaryArray)
-    cells = cast("list[str]", encoded.dictionary.to_pylist())
-    matches = pa.array(
-        [not levels_of(cell) if level is None else level in levels_of(cell) for cell in cells],
-        type=pa.bool_(),
+    return _mask_by_cell(
+        column, lambda cell: not levels_of(cell) if level is None else level in levels_of(cell)
     )
-    return array_kernel("take", matches, encoded.indices)
 
 
 def _keep_mask(table: pa.Table, predicates: Sequence[Predicate]) -> pa.Array:
@@ -490,23 +534,98 @@ def _keep_mask(table: pa.Table, predicates: Sequence[Predicate]) -> pa.Array:
     return keep
 
 
-def _keys_of_unknown_level(
-    table: pa.Table, predicates: Sequence[Predicate]
+def _unknown_keys(
+    table: pa.Table, predicates: Sequence[Predicate], *, kind: str
 ) -> tuple[KeyPairs, ...]:
-    """The places whose type cell names no level, in the rows of `table` that every predicate but
-    the `place_level` one on that cell keeps."""
+    """The members that a predicate of `kind`, a `place_level` or a `category_match` on a class or
+    type, leaves out because their cell states none, in the rows of `table` that every other
+    predicate keeps."""
     found: dict[KeyPairs, None] = {}
     for index, predicate in enumerate(predicates):
-        role = enrichment_role(predicate.column, roles=TYPED_ROLES)
-        if predicate.kind != "place_level" or role not in table.column_names:
+        if predicate.kind != kind:
             continue
-        unknown = _level_mask(table.column(predicate.column).combine_chunks(), None)
+        role = described_role(predicate.column, columns=table.column_names)
+        if role is None and kind == "category_match":
+            role = predicate.column
+        if role not in table.column_names:
+            continue
+        cells = table.column(predicate.column).combine_chunks()
+        if kind == "place_level":
+            unknown = _level_mask(cells, None)
+        elif predicate.column in ATTRIBUTE_WORDS:
+            unknown = array_kernel("and_not", _untyped(cells), _predicate_mask(table, predicate))
+        else:
+            continue
         for other in (*predicates[:index], *predicates[index + 1 :]):
             unknown = array_kernel("and", unknown, _predicate_mask(table, other))
         # A role column has no null.
         places = cast("list[str]", table.column(role).filter(unknown).unique().to_pylist())
         found.update({((role, place),): None for place in sorted(places)})
     return tuple(found)
+
+
+def _untyped(cells: pa.Array) -> pa.Array:
+    return array_kernel("equal", cells, pa.scalar(UNTYPED, pa.string()))
+
+
+def _totals_beside(
+    table: pa.Table, predicates: Sequence[Predicate], *, members: PartyMembers | None
+) -> tuple[pa.Array, Exclusions]:
+    """Which rows of `table` are totals that an `aggregate` by the class or type a `category_match`
+    reads leaves out (`party_totals.totals_left_out`), of the rows that the predicates on other
+    columns keep. The record counts those of a class or type asked for, or of none known."""
+    beside = pa.repeat(pa.scalar(False), table.num_rows)
+    exclusions = Exclusions()
+    by_role: dict[str, list[Predicate]] = {}
+    for predicate in predicates:
+        role = described_role(predicate.column, columns=table.column_names)
+        if predicate.column in ATTRIBUTE_WORDS and role is not None:
+            by_role.setdefault(role, []).append(predicate)
+    for role, apart in by_role.items():
+        if members is None or kind_column(role) not in table.column_names:
+            continue
+        read = array_kernel("invert", beside)
+        for predicate in predicates:
+            if predicate not in apart:
+                read = array_kernel("and", read, _predicate_mask(table, predicate))
+        rows = pa.array(range(table.num_rows), type=pa.int64()).filter(read)
+        left_out = totals_left_out(table.take(rows), role=role, members=members, told_apart=True)
+        found = array_kernel(
+            "is_in",
+            pa.array(range(table.num_rows), type=pa.int64()),
+            value_set=rows.filter(left_out),
+        )
+        asked = found
+        for predicate in apart:
+            cells = table.column(predicate.column).combine_chunks()
+            matched = array_kernel("or", _predicate_mask(table, predicate), _untyped(cells))
+            asked = array_kernel("and", asked, matched)
+        parties = distinct(table.filter(asked), role)
+        exclusions = record_counted_exclusion(
+            exclusions,
+            reason="party_total",
+            row_count=table.filter(asked).num_rows,
+            entities={role: parties},
+            parties=tuple(parties),
+        )
+        beside = array_kernel("or", beside, found)
+    return beside, exclusions
+
+
+def _refuse_absent_values(predicates: Sequence[Predicate], frame: Frame) -> None:
+    for predicate in predicates:
+        if predicate.kind != "category_match" or predicate.column not in ATTRIBUTE_WORDS:
+            continue
+        cells = distinct(frame.table, predicate.column)
+        if not cells:
+            continue
+        held = (
+            {each for cell in cells for each in types_in(cell)}
+            if predicate.column in TYPE_WORDS
+            else {*cells} - {UNTYPED}
+        )
+        if absent := [value for value in predicate.values if value not in held.union(cells)]:
+            raise FilterValuesAbsentError(column=predicate.column, values=absent, held=sorted(held))
 
 
 def _key_pairs(table: pa.Table, column: str) -> list[tuple[str, str]]:
@@ -539,12 +658,17 @@ def _kept_row_summaries(
 
 
 def run_filter(
-    frame: Frame, *, predicates: Sequence[Predicate], span: str | None = None
+    frame: Frame,
+    *,
+    predicates: Sequence[Predicate],
+    span: str | None = None,
+    members: PartyMembers | None = None,
 ) -> FilterResult:
     """Keep only the rows of `frame` satisfying every predicate in
     `predicates` (conjunction. An empty `predicates` keeps every row). `span`
     is the one span `frame`'s periods form (`AdmittedFrame.span`), or `None` for
-    points, and makes an `ordered_threshold` on `time_period` refuse. See
+    points, and makes an `ordered_threshold` on `time_period` refuse. `members` are those of each
+    party total, without which no total is left out (`_totals_beside`). See
     the module docstring for why this engine resolves no unit/facet and
     refuses on no empty-result condition; see `FilterUnknownColumnError`'s,
     `FilterPredicateTypeMismatchError`'s, `FilterPredicateValueTypeMismatchError`'s,
@@ -559,17 +683,21 @@ def run_filter(
     # their reporter cells.
     shown, _ = reported(frame)
     _validate_predicate_types(predicates, shown, span=span)
+    _refuse_absent_values(predicates, shown)
     unmatched = unmatched_breakdown_values(predicates, shown)
 
     table = shown.table
-    keep = _keep_mask(table, predicates)
+    beside, exclusions = _totals_beside(table, predicates, members=members)
+    asked = _keep_mask(table, predicates)
+    keep = array_kernel("and_not", asked, beside)
     kept = frame.table.filter(keep)
     exclusions = record_exclusion(
-        Exclusions(),
+        exclusions,
         frame=frame,
         reason="predicate",
-        dropped=table.filter(array_kernel("invert", keep)),
+        dropped=table.filter(array_kernel("invert", asked)),
     )
+    apart = table.filter(array_kernel("invert", beside))
 
     roles = role_columns(frame)
     output_frame, reporter_cells = reported(
@@ -590,6 +718,7 @@ def run_filter(
         units=tuple(units.cells),
         unmatched_breakdown_values=unmatched,
         reporter_cells=reporter_cells,
-        keys_of_unknown_level=_keys_of_unknown_level(table, predicates),
+        keys_of_unknown_level=_unknown_keys(apart, predicates, kind="place_level"),
+        keys_of_unknown_class=_unknown_keys(apart, predicates, kind="category_match"),
         reads=(SideRead(slot="frame_ref", rows=output_frame.table, names=same_names(roles)),),
     )

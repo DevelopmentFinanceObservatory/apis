@@ -28,6 +28,7 @@ from dfo_apis.v2.answer.described import PARTS
 from dfo_apis.v2.answer.identity_entry import base_definition
 from dfo_apis.v2.answer.projection import Projected
 from dfo_apis.v2.edits import edited_definition
+from dfo_apis.v2.limits.ledger import CallerSpendExhausted, Share
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.naming import write_named
 from tests.apis.search import test_whole_total_bind_e2e as whole_totals
@@ -83,7 +84,11 @@ def _base(dataset_id: str) -> dict[str, Any]:
 
 
 def test_a_base_alone_is_its_described_part_on_both_transports(rig: Rig):
-    definitions, ledger = Definitions(), Ledger()
+    """It needs no model, so it is answered with the caller's model spend used."""
+    definitions = Definitions()
+    ledger = Ledger(
+        refusal=CallerSpendExhausted(share=Share.ANONYMOUS, reset_seconds=60, in_flight=False)
+    )
     buffered, streamed = _both(_app(rig, definitions, ledger), _base(GERMANY_TO_GUATEMALA.spec_id))
 
     assert (buffered.status, streamed.status) == (200, 200)
