@@ -1,32 +1,29 @@
-"""Route 5's derive checks answer a compiled analysis request its schema refuses
-(`derive._check_steps`) as `400 request_invalid` at the steps. The test raises the refusal
-from the compiler itself."""
+"""Route 5's derive checks answer a sum that its read's schema refuses (`derive._check_steps`) as
+`400 request_invalid` at the steps."""
 
 from __future__ import annotations
 
 from types import SimpleNamespace
 
 import pytest
-from pydantic import TypeAdapter
 
+from dfo_analysis_engine.definition.lines import Lines
+from dfo_apis.datasets.models.options import MAX_GROUPBY_LEVEL_DEPTH
 from dfo_apis.v2 import derive
 from dfo_apis.v2.problems import ProblemError
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 
 
-def test_a_compiled_request_its_schema_refuses_answers_400_at_the_steps(monkeypatch):
-    def refuse(document, *, lines):
-        TypeAdapter(int).validate_python("not a number")
-
+def test_a_sum_at_a_level_no_read_takes_answers_400_at_the_steps(monkeypatch):
     monkeypatch.setattr(derive, "enabled_rules", lambda: SimpleNamespace(aliases={}))
-    monkeypatch.setattr(derive, "check_steps", refuse)
-    monkeypatch.setattr(derive, "_check_tree", lambda steps, *, pointer: None)
+    by = [{"role": "crsPurpose", "level": MAX_GROUPBY_LEVEL_DEPTH + 1}, "period"]
+    step = {"as": "s", "op": "aggregate", "input": "a", "by": by, "operation": "sum"}
 
     with pytest.raises(ProblemError) as refused:
         derive._check_steps(
-            {"steps": []},
-            {},
-            posted=[],
+            {"inputs": {"a": "spec_" + "a" * 32}, "steps": [step]},
+            {"a": Lines(keys=frozenset({"provider"}), base=True)},
+            posted=[step],
             pointer="/derive",
             restored=False,
             code_index=lambda: load_index(INDEX_FIXTURE),

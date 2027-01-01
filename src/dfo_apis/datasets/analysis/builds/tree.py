@@ -100,6 +100,7 @@ from dfo_analysis_engine.spec.op_spec import OpSpecRequestAdapter, Verb
 from dfo_analysis_engine.vocabulary.place_type import ATTRIBUTE_WORDS, type_column
 from dfo_apis.datasets.analysis.builds.plan import CalculationPlan, Call, Read
 from dfo_apis.datasets.analysis.runner.requests import SLOTS, LatestAsked
+from dfo_apis.datasets.models.options import GroupbyOptions
 from dfo_apis.stores.specs.definition import ROLES
 
 _THRESHOLDS = {">": "gt", ">=": "gte", "<": "lt", "<=": "lte", "=": "eq", "!=": "ne"}
@@ -363,6 +364,7 @@ class _Builder:
             groupby = {"by": sorted({TIME_PERIOD_COLUMN, *kept}), "op": "sum"}
             if levels:
                 groupby["levels"] = dict(levels)
+            groupby = GroupbyOptions.model_validate(groupby).model_dump(exclude_none=True)
         return Read(
             version.dataset_id,
             version.version_id,
