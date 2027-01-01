@@ -226,11 +226,12 @@ def test_slot_schedule(world: World, b: str, expected: Switch):
 
 
 def before_the_settle_fence(env: SlotEnv, steps: list[Step]) -> bool:
-    """The open of the settle's fenced transaction: its keep and the transaction that reads
-    the slot's other holds (`_settle_holds`) have committed. In the unsettled state the
-    keep finds the slot's hold and commits twice, and the holds read once."""
+    """The open of the settle's fenced transaction (`_check_current`): its keep, the transaction
+    that reads the slot's other holds (`_settle_holds`) and the one that reads the head have
+    committed. In the unsettled state the keep finds the slot's hold and commits twice, and the
+    other two once each."""
     commits = [s for s in steps if s.kind == "commit"]
-    return steps[-1].kind == "open" and len(commits) == 3
+    return steps[-1].kind == "open" and len(commits) == 4
 
 
 def test_settle_paused_before_its_check_write_then_takedown(world: World):
@@ -249,7 +250,7 @@ def test_settle_paused_before_its_check_write_then_takedown(world: World):
 
     assert outcome.parked is not None, outcome.trace()
     commits = [s for s in outcome.steps if s.actor == "settle" and s.kind == "commit"]
-    assert "retention" in commits[3].detail, outcome.trace()
+    assert "retention" in commits[4].detail, outcome.trace()
     assert not outcome.violations, outcome.trace()
     assert world.checks()[holder] is None, outcome.trace()
     assert world.holds()[holder] == [_O], outcome.trace()

@@ -99,6 +99,7 @@ from dfo_apis.presentation.components.mapped_card import LiveCardCheck
 from dfo_apis.presentation.components.mapping import (
     Mapped,
     Outcome,
+    check_follow,
     layout_counts,
     map_components,
     map_scheduled_components,
@@ -814,6 +815,20 @@ def share_owners(source: str) -> dict[str, str | None]:
         raise JobRefusal(f"{source} is no JSON object of share ids and their owners") from None
 
 
+def _followed(source: str) -> dict[str, str]:
+    """The `/v2` dataset of each slot of a live share, from the JSON object of `SHARE:SLOT` names at
+    `source`. The names open the shares, so a refusal quotes none of them.
+
+    Raises:
+        JobRefusal: The text is no such object.
+        ExportRefused: The `gs://` object cannot be read.
+    """
+    try:
+        return TypeAdapter(dict[str, str]).validate_json(_private_object(source))
+    except ValidationError:
+        raise JobRefusal(f"{source} is no JSON object of share slots and their datasets") from None
+
+
 def check_old_shares(listing: str) -> int:
     """Compare the website's old `share` rows with the shares held here. `listing` is a JSON
     object of each row's id and `created_at`. A share taken down here counts as copied.
@@ -864,7 +879,13 @@ def check_old_shares(listing: str) -> int:
 
 
 def map_components_command(
-    *, after: str, limit: int, owner_export: str | None, drain: bool, dry_run: bool = False
+    *,
+    after: str,
+    limit: int,
+    owner_export: str | None,
+    drain: bool,
+    dry_run: bool = False,
+    follow: str | None = None,
 ) -> int:
     """Map old components manually and optionally drain every remaining batch. Exits 1 when a
     component is deferred, or when one batch without `drain` leaves ids, which its
@@ -880,13 +901,16 @@ def map_components_command(
     `dry_run` the lines and the exit code are those of a real run, and nothing is written, the
     owner export included. A real run queues the build due of each dataset that a
     live card on a calculation waits for (`build_calculations`) and counts the builds on a
-    `legacy_calculation_builds` line."""
+    `legacy_calculation_builds` line. `follow` names the datasets of share slots that no proof covers
+    (`map_components`)."""
 
     def run(*, store: DatasetStore, artifact_store: ArtifactStore) -> int:
         assert isinstance(artifact_store, LiveArtifactStore)
         owners = {} if owner_export is None else share_owners(owner_export)
+        followed = {} if follow is None else _followed(follow)
         presentation = LiveDatasetStore(connections=presentation_shared_pool())
         try:
+            check_follow(presentation, store, followed)
             reconciled = 0
             if owners and not dry_run:
                 named = reconcile_owners(presentation, owners)
@@ -907,6 +931,7 @@ def map_components_command(
                         limit=limit,
                         after=cursor,
                         dry_run=dry_run,
+                        follow=followed,
                     )
                     outcomes.extend(result.outcomes)
                     awaited |= result.awaited

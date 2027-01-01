@@ -365,6 +365,49 @@ def test_a_settled_slot_keeps_its_cards_version_and_checks_it_current(world):
     _all_on(world, _O)
 
 
+@pytest.mark.parametrize("freshness", ["stale", "pending"])
+def test_settling_a_slot_on_the_head_checks_it_current_whatever_a_read_found(world, freshness):
+    """A read-time check that failed before the setting went on left its word on the slot."""
+    (holder,) = world.live_slots(1)
+    share_id, _, slot = holder.rpartition(":")
+    card = world.shares.read_share(share_id=share_id).slots[0].card
+    left = world.check(holder)
+    assert card is not None and left is not None
+    assert world.shares.set_slot_check(
+        share_id=share_id,
+        slot=int(slot),
+        card=card,
+        check=replace(left, freshness=freshness),
+        read=left.frame,
+    )
+
+    assert settle_slot(share_id, int(slot), world.deps.slots) is None
+
+    _all_on(world, _O)
+
+
+def test_a_batch_past_its_time_ends_early_and_the_next_visits_the_rest(world, monkeypatch):
+    world.live_slots(3)
+    world.deps = replace(world.deps, batch=3)
+    clock = iter(range(0, 10_000, 40))
+    monkeypatch.setattr(slot_pass, "time", SimpleNamespace(monotonic=lambda: next(clock)))
+    advanced: list[int] = []
+    real = slot_pass.advance_pass
+
+    def advance(*args, **kwargs):
+        advanced.append(kwargs["cursor"])
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(slot_pass, "advance_pass", advance)
+    job = world.publish(_A, minutes=1).pass_job
+    assert job is not None
+
+    assert world.run(job).completed
+
+    assert len(set(advanced)) == 3
+    _all_on(world, _A)
+
+
 @pytest.mark.parametrize("b_first", [True, False], ids=["pass-b-first", "pass-a-first"])
 def test_b_then_a_again_ends_every_slot_on_a_with_one_hold(world, monkeypatch, b_first):
     world.live_slots(3)
