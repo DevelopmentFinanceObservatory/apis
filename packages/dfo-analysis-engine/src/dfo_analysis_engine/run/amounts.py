@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import functools
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any, cast
 
 import pyarrow as pa
@@ -57,6 +57,8 @@ from dfo_analysis_engine.kernel.memberships import (
     PlaceOverlap,
     PlacesNotTold,
     ReadFailed,
+    SeriesFacts,
+    SeriesRelation,
     surer_cut,
 )
 from dfo_analysis_engine.kernel.row_codes import (
@@ -107,7 +109,8 @@ class Feed:
     column of `rows` that each column of the result in `on` was read from. `in_part`, `taken`,
     `chosen` and `in_doubt` say how the step counts them (`CountedRows`), and `averages` that it
     takes the mean of several periods. `whole` says that the rows are the whole the values are a
-    share of (`Divisors.whole`). `adds` says that the step
+    share of (`Divisors.whole`), and `outside` which rows of the result are none
+    (`Divisors.outside`). `adds` says that the step
     adds them to those of the feed before, which may be the same (`CountedRows.again`).
     `totals_beside` says that a group total may be among them beside parties inside it: each cell
     leaves its own out (`kernel.party_totals`), and two that differ by another party too are in two
@@ -123,6 +126,7 @@ class Feed:
     in_doubt: bool = False
     averages: bool = False
     whole: bool = False
+    outside: Mapping[int, PartOfNoWhole] = field(default_factory=dict)
     adds: bool = False
     totals_beside: bool = False
 
@@ -182,6 +186,7 @@ def fed(
                 counted=(),
                 quotients=values,
                 whole=divisor.whole,
+                outside=divisor.outside,
             )
         )
         for each in summed.divisors:
@@ -676,6 +681,16 @@ def part_of_no_whole(
     return _outcome(functools.partial(_part_of_no_whole, amounts), memberships=memberships)
 
 
+def _surely_inside(series: tuple[str, str], facts: SeriesFacts) -> bool:
+    """Whether the first of two `series` has nothing that the second lacks, for one party. Of two
+    others, such as commitments over disbursements, a figure above 100% can be right."""
+    one, other = series
+    if one == other:
+        return True
+    related = facts.relate(one, other)
+    return related.refuses and related.relation in (SeriesRelation.EQUAL, SeriesRelation.INSIDE)
+
+
 def _part_of_no_whole(amounts: Amounts | None, memberships: Memberships) -> Checked[PartOfNoWhole]:
     if amounts is None or memberships.series is None:
         return Checked()
@@ -686,6 +701,11 @@ def _part_of_no_whole(amounts: Amounts | None, memberships: Memberships) -> Chec
     for each in amounts.divisors:
         if not each.whole:
             continue
+        quotients = cast("list[int]", each.quotients.to_pylist() if each.outside else [])
+        for quotient in quotients:
+            outside = each.outside.get(quotient)
+            if outside is not None and _surely_inside(outside.series, memberships.series):
+                return Checked(outside)
         read = array_kernel("is_valid", each.sums)
         pairs = pa.table({"share": each.quotients.filter(read), "sum": each.sums.filter(read)})
         pairs = pairs.group_by(["share", "sum"]).aggregate([])

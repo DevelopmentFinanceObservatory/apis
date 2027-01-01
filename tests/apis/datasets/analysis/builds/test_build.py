@@ -1938,6 +1938,55 @@ def test_a_step_states_the_largest_gap_to_a_total_it_leaves_out_of_a_sum(
     assert re.findall(r"US\$(\d+)", gap.partition(". ")[2]) == amounts, gap
 
 
+@pytest.mark.parametrize(
+    ("left_out", "counted"),
+    [(["country/FRA"], 0.0), (["DACCountriesTotal"], None)],
+    ids=["the-only-member", "the-total-too"],
+)
+def test_a_sum_without_the_only_member_of_a_total_counts_none_of_it(left_out, counted):
+    flows: list[_Row] = [
+        ("DACCountriesTotal", "country/KEN", "2020", 60.0),
+        ("country/FRA", "country/KEN", "2020", 3.0),
+        ("country/SAU", "country/NGA", "2020", 5.0),
+    ]
+    step = _sum() | {"leave_out": [{"column": "provider", "values": left_out}]}
+    evaluation, _ = _evaluated(_FLOW, flows, step)
+    gaps = [each.gap and each.gap.counted for each in parties_left_out(evaluation.steps)]
+
+    assert evaluation.frame.table.column("value").to_pylist() == [5.0]
+    assert gaps == [counted]
+
+
+@pytest.mark.parametrize("first", ["country/KEN", "country/NGA"])
+@pytest.mark.parametrize("in_nigeria", [9.0, 10.0], ids=["short", "equal"])
+def test_of_two_sums_that_leave_out_a_total_the_largest_gap_is_stated(first, in_nigeria):
+    flows: list[_Row] = [
+        ("DACCountriesTotal", "country/KEN", "2020", 60.0),
+        ("country/DEU", "country/KEN", "2020", 3.0),
+        ("DACCountriesTotal", "country/NGA", "2020", 10.0),
+        ("country/DEU", "country/NGA", "2020", in_nigeria),
+    ]
+    recipients = sorted(["country/KEN", "country/NGA"], key=lambda each: each != first)
+    steps = [
+        step
+        for name, recipient in zip(("one", "two"), recipients, strict=True)
+        for step in (
+            {
+                "as": f"{name}_rows",
+                "op": "filter",
+                "input": "a",
+                "where": {"column": "recipient", "in": [recipient]},
+            },
+            _sum(source=f"{name}_rows", name=name),
+        )
+    ]
+    both = {"as": "both", "op": "compare", "input": "one", "of": "two", "operation": "sum"}
+    [left_out] = parties_left_out(_evaluated(_FLOW, flows, *steps, both)[0].steps)
+
+    assert left_out.gap is not None
+    assert (left_out.gap.value, left_out.gap.counted) == (60.0, 3.0)
+
+
 def test_every_country_a_dac_table_publishes_is_in_a_total_that_can_count_it():
     index = current_release().views.code_index
     tables = {f"provenance/OECDDAC{table}" for table in ("1", "2A", "2B")}

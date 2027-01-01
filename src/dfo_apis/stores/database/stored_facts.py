@@ -45,6 +45,12 @@ CALCULATION_RULES = 2
 the check for a double count, which change no rows, have a number of their own
 (`memberships.SHARED_AMOUNTS_RULES`)."""
 
+
+def build_rules(inputs: Mapping[str, object] | None) -> int:
+    """The number of the rules of today by which a version over `inputs` is made."""
+    return CALCULATION_RULES if inputs else BUILD_RULES
+
+
 AMOUNT_COLUMNS = ("part_value", "whole_value")
 """The names under which a version whose rows are shares holds the two amounts of each share, in its
 preview and in the files that a reader gets. They are not dimensions of the rows."""
@@ -574,6 +580,7 @@ __all__ = [
     "ZeroFacts",
     "bound_facts",
     "build_facts",
+    "build_rules",
     "cautions_digest",
     "cautions_of",
     "findings_of",

@@ -35,6 +35,7 @@ _REFUSAL = Refusal(
     inputs={"aid": _OF_INPUT},
     activation=1,
     read_at=_READ,
+    build_rules=CALCULATION_RULES,
 )
 
 

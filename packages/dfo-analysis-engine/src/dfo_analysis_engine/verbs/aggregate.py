@@ -639,7 +639,10 @@ def checked_aggregate_input(
     exclusions = combine_exclusions(
         with_gaps(
             party_exclusions,
-            left_out,
+            {
+                role: rows.filter(array_kernel("invert", rows_covered(rows, named)))
+                for role, rows in left_out.items()
+            },
             table,
             members=parties_of(memberships),
             stays=array_kernel("invert", rows_covered(table, named)),

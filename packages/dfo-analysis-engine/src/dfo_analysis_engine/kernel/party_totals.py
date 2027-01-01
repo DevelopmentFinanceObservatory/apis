@@ -22,7 +22,7 @@ members of two totals differ throughout. Two totals are known to overlap where t
 member in common, where the one is a declared member of the other, or where one is whole and the
 other is of its class.
 
-A line that a verb keys by a total adds that total's own rows, such as DAC countries to Nigeria and
+A line that a verb keys by a total adds that total's rows, such as DAC countries to Nigeria and
 to Kenya, so it keeps all of them where the rule keeps any. A share of a whole that leaves any of
 them out has no such line (`dfo_analysis_engine.paired_verbs.two_sided.sum_side`).
 
@@ -88,7 +88,7 @@ class PartyCells:
 # the total and the sum of their sizes. Published totals equal the sum of their published
 # members or miss it by a member: over DAC1 and DAC2A net ODA, 2020 to 2023, the gaps are zero
 # or above 2e-5.
-_SAME_TOTAL = 1e-6
+SAME_TOTAL = 1e-6
 
 _CLASSES: frozenset[str | None] = frozenset(get_args(PartyClass))
 
@@ -149,7 +149,8 @@ class TotalGap:
     """The cell where a sum falls furthest short of a total it leaves out: the `value` of `total`,
     what the parties `counted` in its place add up to, `None` where its members are not declared,
     and the `unit`, variable (`series`) and `period` of the cell, with what its other parties and
-    codes are (`beside`), the variable among them where the sum has several."""
+    codes are (`beside`), the variable among them where the sum has several. `lacking` is the share
+    of the total that the parties it may include fall short by."""
 
     total: str
     value: float
@@ -158,6 +159,17 @@ class TotalGap:
     series: str
     period: str
     beside: tuple[str, ...]
+    lacking: float
+
+
+def widest_gap(gaps: Iterable[TotalGap | None]) -> TotalGap | None:
+    """The one of `gaps` to state: a total with declared members first, and then the one that lacks
+    the largest share of its total. `None` where there is none."""
+    return max(
+        (gap for gap in gaps if gap is not None),
+        key=lambda gap: (gap.counted is not None, gap.lacking),
+        default=None,
+    )
 
 
 def party_overlaps(
@@ -220,7 +232,7 @@ def _described(ref: str, cells: PartyCells, members: PartyMembers) -> _Party:
 def _adds_up(parties: Iterable[_Party], total: _Party) -> bool:
     values = [party.value for party in parties]
     size = max(fsum(abs(value) for value in values), abs(total.value))
-    return bool(values) and abs(fsum(values) - total.value) <= _SAME_TOTAL * size
+    return bool(values) and abs(fsum(values) - total.value) <= SAME_TOTAL * size
 
 
 def _left_out_of(cell: Sequence[_Party]) -> set[str]:
@@ -298,9 +310,9 @@ def largest_gap(
     """Where a sum of the rows `added` falls furthest short of a total of `role` whose rows it
     `left_out`, `None` where no such total exceeds what is added of the parties it may include. A
     total with declared members comes first, and then the largest gap of one unit and variable. Of
-    those, the largest share of its total. `stays` tells the rows that a sum which leaves named
-    members out adds of `added`, by which the gap is stated. It is judged with those members,
-    since a sum lacks them by choice."""
+    those, the largest share of its total (`widest_gap`). `stays` tells the rows
+    that a sum which leaves named members out adds of `added`, by which the gap is stated. It is
+    judged with those members, since a sum lacks them by choice."""
     if not left_out.num_rows:
         return None
     table = pa.concat_tables([left_out, added.select(left_out.column_names)])
@@ -314,7 +326,7 @@ def largest_gap(
     units = unit_codes(table.column(UNIT_COLUMN))
     codes = cast("list[int]", units.codes.to_pylist())
     series = cast("list[str]", table.column(STAT_VAR_COLUMN).to_pylist())
-    found: dict[tuple[bool, int, str], tuple[float, float, int, _Party, float]] = {}
+    found: dict[tuple[bool, int, str], tuple[float, int, _Party, float]] = {}
     for rows in _cells_with_totals(table, role):
         beside = _merged(parties[row] for row in rows if row >= first)
         counted = {party.ref for party in beside}
@@ -323,38 +335,38 @@ def largest_gap(
             inside = [party for party in beside if total.can_overlap(party)]
             short = abs(total.value) - abs(fsum(party.value for party in inside))
             stated = [party.value for party in inside if party.ref not in named]
-            if total.ref in counted or not stated or short <= 0 or _adds_up(inside, total):
+            if total.ref in counted or not inside or short <= 0 or _adds_up(inside, total):
                 continue
             key = (total.members is not None, codes[rows[0]], series[rows[0]])
-            gap = (short, short / abs(total.value), rows[0], total, fsum(stated))
+            gap = (short, rows[0], total, fsum(stated))
             found[key] = max(found.get(key, gap), gap, key=lambda each: each[0])
-    if not found:
-        return None
-    (declared, _, _), (_, _, row, total, counted_value) = max(
-        found.items(), key=lambda each: (each[0][0], each[1][1])
-    )
     others = {PLACE_ROLE, *PARTY_ROLES} - {role}
-    one = table.slice(row, 1)
-    cells: dict[str, Any] = one.drop_columns([UNIT_COLUMN]).to_pylist()[0]
     several = len(added.column(STAT_VAR_COLUMN).unique()) > 1
-    return TotalGap(
-        total=total.ref,
-        value=total.value,
-        counted=counted_value if declared else None,
-        unit=unit_cells(one.column(UNIT_COLUMN), unit_codes(one.column(UNIT_COLUMN)))[0],
-        series=cells[STAT_VAR_COLUMN],
-        period=cells[TIME_PERIOD_COLUMN],
-        beside=tuple(
-            ref
-            for name, ref in cells.items()
-            if ref
-            and (
-                name in others
-                or name.startswith(f"{STAT_VAR_COLUMN}_")
-                or (several and name == STAT_VAR_COLUMN)
-            )
-        ),
-    )
+
+    def stated_gap(declared: bool, short: float, row: int, total: _Party, value: float) -> TotalGap:
+        one = table.slice(row, 1)
+        cells: dict[str, Any] = one.drop_columns([UNIT_COLUMN]).to_pylist()[0]
+        return TotalGap(
+            total=total.ref,
+            value=total.value,
+            counted=value if declared else None,
+            unit=unit_cells(one.column(UNIT_COLUMN), unit_codes(one.column(UNIT_COLUMN)))[0],
+            series=cells[STAT_VAR_COLUMN],
+            period=cells[TIME_PERIOD_COLUMN],
+            beside=tuple(
+                ref
+                for name, ref in cells.items()
+                if ref
+                and (
+                    name in others
+                    or name.startswith(f"{STAT_VAR_COLUMN}_")
+                    or (several and name == STAT_VAR_COLUMN)
+                )
+            ),
+            lacking=short / abs(total.value),
+        )
+
+    return widest_gap(stated_gap(key[0], *gap) for key, gap in found.items())
 
 
 def _figures(table: pa.Table, by: Sequence[str]) -> Iterable[list[int]]:
@@ -445,6 +457,7 @@ def _together(rows: Sequence[_Party]) -> _Party:
 
 
 __all__ = [
+    "SAME_TOTAL",
     "PartOf",
     "PartyCells",
     "PartyMembers",
@@ -453,4 +466,5 @@ __all__ = [
     "party_overlaps",
     "totals_left_out",
     "totals_over",
+    "widest_gap",
 ]

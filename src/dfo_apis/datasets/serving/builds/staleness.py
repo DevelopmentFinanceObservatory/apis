@@ -155,12 +155,11 @@ from dfo_apis.datasets.versions.manifests.excluded_series import serves_excluded
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.stored_facts import (
-    BUILD_RULES,
-    CALCULATION_RULES,
     ONE_YEAR_MEMBERS,
     LeftOutFacts,
     TriedFacts,
     build_facts,
+    build_rules,
 )
 from dfo_apis.stores.database.v2_versions import Dataset, Head, Version, VersionSource
 from dfo_apis.stores.dataset_records.trace_sources import trace_datasets
@@ -854,8 +853,7 @@ class VersionReads:
         tables for the series it read."""
         made = build_facts(version.facts)
         declared = declared_digest(names_under([version], self.many))
-        rules = CALCULATION_RULES if version.inputs else BUILD_RULES
-        return made.rules < rules or made.declared != declared
+        return made.rules < build_rules(version.inputs) or made.declared != declared
 
     def declared_under(self, read: Sequence[Version]) -> str:
         """The digest of what the declared tables have for the series under the versions `read`."""

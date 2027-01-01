@@ -1121,6 +1121,7 @@ def test_a_refusal_stands_while_the_inputs_state_what_the_refused_build_read():
         inputs={"a": "cv_0"},
         activation=1,
         read_at=_READ,
+        build_rules=CALCULATION_RULES,
         input_cautions=cautions_read([read]),
     )
     stored = Refusal.of(replace(_dataset(), head_refused=refusal.document))
@@ -1134,3 +1135,19 @@ def test_a_refusal_stands_while_the_inputs_state_what_the_refused_build_read():
 
     assert stands(read) and stands()
     assert not stands(replace(read, facts=_cautioned()))
+
+
+@pytest.mark.parametrize(
+    ("inputs", "rules", "stands"),
+    [
+        ({}, BUILD_RULES, True),
+        ({}, BUILD_RULES - 1, False),
+        ({"a": "cv_0"}, CALCULATION_RULES, True),
+        ({"a": None}, CALCULATION_RULES, True),
+        ({"a": "cv_0"}, CALCULATION_RULES - 1, False),
+    ],
+)
+def test_a_refusal_stands_under_the_rules_of_its_kind_of_build(inputs, rules, stands):
+    refusal = Refusal(problem={}, inputs=inputs, activation=1, read_at=_READ, build_rules=rules)
+
+    assert refusal.stands(_dataset(), activation=1, declared="", read=()) is stands

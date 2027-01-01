@@ -448,7 +448,7 @@ def split_party_totals(
 
     Given the `members` of each total, a role outside `ranked` follows the rule of
     `dfo_analysis_engine.kernel.party_totals` in place of the paragraphs above that read whole
-    and class columns: each cell keeps its totals or leaves them out by what its own parties
+    and class columns: each cell keeps its totals or leaves them out by what its parties
     may overlap, and `keyed` are all the columns the verb groups by. `told_apart` are the roles it
     groups by a class or type of.
     """
@@ -618,7 +618,7 @@ def _party_rows_kept(
     """The positions of `table`, rows of `frame`, that `split_party_totals`
     keeps, `None` when it keeps all of them, its exclusions, and the totals left out of each
     role. The totals of each role `told_apart` are judged first, on all of `table`, since a row
-    another role's rule leaves out can be the one that shows which line holds the same amounts."""
+    another role's rule leaves out can be the one that shows which line has the same amounts."""
     positions = pa.array(range(table.num_rows), type=pa.int64())
     exclusions = Exclusions()
     totals: dict[str, pa.Table] = {}

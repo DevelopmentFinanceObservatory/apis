@@ -197,15 +197,26 @@ _NOUN_OF_ROLE = {"financingProvider": "donor", "financingRecipient": "recipient"
 
 
 def share_part_outside(
-    part: str, whole: str, *, whole_inside_part: bool = False, coded_under_whole: bool = False
+    part: str,
+    whole: str,
+    *,
+    whole_inside_part: bool = False,
+    larger_total: bool = False,
+    coded_under_whole: bool = False,
 ) -> SharedAmountsRefusal:
     """The refusal of a share whose `whole` has nothing of its `part`, or with `whole_inside_part`
-    one whose two sides are the wrong way round. `coded_under_whole` says that the code of the part
-    is under that of the whole, whose rows are those coded to it alone."""
+    one whose two sides are the wrong way round. With `larger_total` the part is of a group total
+    that the whole leaves out, and is larger than the whole. `coded_under_whole` says that the code
+    of the part is under that of the whole, whose rows are those coded to it alone."""
     edit = _AS_A_RATIO
     if whole_inside_part:
         fault = f"{_opening(part)} includes {whole}, so the total of this share is inside its part."
         edit = f"Swap the two to get the share. {edit}"
+    elif larger_total:
+        fault = (
+            f"{_opening(part)} is larger than {whole}, which leaves that group total out, so it "
+            "cannot be a share of it."
+        )
     elif coded_under_whole:
         fault = (
             f"{_opening(whole)} has only the amounts coded to it directly, which leave out those of {part}, "

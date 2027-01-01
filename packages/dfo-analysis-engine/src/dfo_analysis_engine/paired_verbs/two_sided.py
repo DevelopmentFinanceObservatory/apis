@@ -72,7 +72,7 @@ from dfo_analysis_engine.verbs.aggregate import (
     refuse_untyped_code_matches,
 )
 from dfo_analysis_engine.verbs.side_read import SideRead, described
-from dfo_analysis_engine.vocabulary.place_type import told_apart_by
+from dfo_analysis_engine.vocabulary.place_type import PARTY_ROLES, PLACE_ROLE, told_apart_by
 from dfo_analysis_engine.vocabulary.sums import summed_total
 
 type Side = Literal["numerator", "denominator"]
@@ -420,6 +420,21 @@ def _of_slice(rows: pa.Table, entity: Mapping[str, str], unit: UnitCell | None) 
     for column, value in entity.items():
         rows = rows.filter(array_kernel("equal", rows.column(column), value))
     return rows.filter(Units.of(rows).mask(unit)) if rows.num_rows else rows
+
+
+def rows_of_totals(table: pa.Table, left_out: pa.Table, *, role: str) -> pa.Array:
+    """Whether each row of `table` is of a total of `role`, a period and the other places and parties
+    that a row of `left_out` is of."""
+    columns = [
+        name
+        for name in (role, TIME_PERIOD_COLUMN, *sorted({*PARTY_ROLES, PLACE_ROLE} - {role}))
+        if name in table.column_names and name in left_out.column_names
+    ]
+    mine, theirs = row_codes(
+        [(table.column(name), left_out.column(name)) for name in columns],
+        counts=(table.num_rows, left_out.num_rows),
+    )
+    return array_kernel("is_in", mine, value_set=theirs)
 
 
 def _without_figures(

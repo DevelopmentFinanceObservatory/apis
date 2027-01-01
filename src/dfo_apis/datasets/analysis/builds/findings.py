@@ -25,7 +25,7 @@ from dfo_analysis_engine.definition import lines as line_rules
 from dfo_analysis_engine.definition.lines import Lines
 from dfo_analysis_engine.definition.periods import PERIOD, years_operation
 from dfo_analysis_engine.kernel.memberships import CountedTwice, CoveringAmount
-from dfo_analysis_engine.kernel.party_totals import TotalGap
+from dfo_analysis_engine.kernel.party_totals import TotalGap, widest_gap
 from dfo_analysis_engine.run.amounts import covering_amount
 from dfo_analysis_engine.run.evaluate import DropReason, EvaluatedStep, Evaluation, KeyPairs
 from dfo_analysis_engine.run.one_year import OneYearGroup, OneYearMembers
@@ -382,12 +382,12 @@ def parties_left_out(
     basis_of: Callable[[object], NativeBasis | None] = lambda _series: None,
 ) -> list[PartiesLeftOut]:
     """What each of `steps` left out of its flow roles (`EvaluatedStep.exclusions`), each once: a
-    step two others read is computed twice, and both sides of a share can leave out the same, of
-    which only a side that sums has a gap."""
-    found: dict[PartiesLeftOut, TotalGap | None] = {}
+    step two others read is computed twice, and both sides of a share can leave out the same. Of
+    their gaps, the one to state is kept (`widest_gap`)."""
+    found: dict[PartiesLeftOut, list[TotalGap | None]] = {}
     for step in steps:
         rows: dict[PartiesLeftOut, int] = {}
-        gaps: dict[PartiesLeftOut, TotalGap | None] = {}
+        gaps: dict[PartiesLeftOut, list[TotalGap | None]] = {}
         for record in step.exclusions.records:
             if (kind := _LEFT_OUT_KINDS.get(record.reason)) is None or record.parties is None:
                 continue
@@ -396,12 +396,13 @@ def parties_left_out(
                 verb=step.verb, left_out=kind, role=role, rows=0, parties=record.parties
             )
             rows[entry] = max(rows.get(entry, 0), record.row_count)
-            gaps[entry] = gaps.get(entry) or record.gap
+            gaps.setdefault(entry, []).append(record.gap)
         for entry, count in rows.items():
-            found[replace(entry, rows=count)] = gaps[entry]
+            found.setdefault(replace(entry, rows=count), []).extend(gaps[entry])
+    stated = {entry: widest_gap(gaps) for entry, gaps in found.items()}
     return [
         replace(entry, gap=gap, basis=None if gap is None else basis_of(gap.series))
-        for entry, gap in found.items()
+        for entry, gap in stated.items()
     ]
 
 

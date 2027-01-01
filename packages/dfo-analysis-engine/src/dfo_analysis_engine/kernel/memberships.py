@@ -313,7 +313,9 @@ class Divisors:
 
     `counted` is what each quotient divides, a sum of its own. Its `values` number the quotients, and
     `quotients`, beside each of `values`, is the one a value of the frame reads. `whole` says that
-    the step gave shares, so that each sum is a whole that has what is divided."""
+    the step gave shares, so that each sum is a whole that has what is divided. `outside` has the
+    quotients that their size alone shows to be no share
+    (`dfo_analysis_engine.paired_verbs.share_of.ShareOfResult.outside`)."""
 
     parts: tuple[CountedRows, ...]
     sums: pa.Array
@@ -321,6 +323,7 @@ class Divisors:
     counted: tuple[CountedRows, ...]
     quotients: pa.Array
     whole: bool = False
+    outside: Mapping[int, PartOfNoWhole] = field(default_factory=dict)
 
     def read_by(self, rows: pa.Array, values: pa.Array) -> Divisors:
         """The quotients of the numbered `rows` of these, read by the `values` of a frame."""
@@ -489,6 +492,8 @@ class ShareFault(StrEnum):
 
     OUTSIDE = "outside"
     """The whole has nothing of the part."""
+    LARGER = "larger"
+    """The part has a group total that the whole leaves out, and is larger than the whole."""
     REVERSED = "reversed"
     """The part has all of the whole, and more."""
     PARTLY = "partly"
@@ -520,7 +525,7 @@ class PartOfNoWhole:
     @property
     def certain(self) -> bool:
         """Whether the figure is surely no share, on a fact that may refuse it."""
-        return self.fault in (ShareFault.OUTSIDE, ShareFault.REVERSED)
+        return self.fault in (ShareFault.OUTSIDE, ShareFault.LARGER, ShareFault.REVERSED)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

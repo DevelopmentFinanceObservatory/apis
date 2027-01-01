@@ -110,6 +110,13 @@ REFUSALS: list[tuple[SharedAmountsRefusal, str, str, tuple[str, ...]]] = [
         ("Grants", "Loans"),
     ),
     (
+        share_part_outside("Aid from the DAC", "Aid", larger_total=True),
+        "share_part_outside",
+        "Aid from the DAC is larger than Aid, which leaves that group total out, so it cannot be a "
+        'share of it. To divide one by the other as a ratio, send operation "quotient".',
+        ("Aid from the DAC", "Aid"),
+    ),
+    (
         share_part_outside("Total aid", "Aid to health", whole_inside_part=True),
         "share_part_outside",
         "Total aid includes Aid to health, so the total of this share is inside its part. Swap the "
@@ -460,6 +467,7 @@ def test_a_sentence_starts_with_a_capital_and_an_id_stays_as_it_is(
         stock_added_over_years(label).detail,
         share_part_outside(label, "grants").detail,
         share_part_outside(label, "grants", whole_inside_part=True).detail,
+        share_part_outside(label, "grants", larger_total=True).detail,
         share_part_outside("grants", label, coded_under_whole=True).detail,
         *(
             message.partition(". ")[2]

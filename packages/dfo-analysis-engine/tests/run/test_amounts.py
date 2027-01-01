@@ -570,6 +570,7 @@ def test_a_total_beside_its_members_is_left_out_with_what_the_sum_then_lacks(
         series="dcid:Aid",
         period="2021",
         beside=(_K,),
+        lacking=(total - 7.0) / total,
     )
     assert record.gap == (gap if short else None)
 
@@ -2530,6 +2531,77 @@ def test_a_member_that_joined_later_is_not_known_to_be_in_the_whole():
     assert (found.fault, found.refs, found.dimension) == (_UNKNOWN, (_F, _DAC), _DONORS)
 
 
+def _shared_aid(**aid: Mapping[str, Sequence[float]]) -> Frame:
+    """The aid of donors to each recipient."""
+    tables = [
+        _flows(
+            *((donor, value) for donor, values in given.items() for value in values),
+            financingRecipient=recipient,
+            financingRecipient_party_kind="party",
+        ).table
+        for recipient, given in aid.items()
+    ]
+    return _built(pa.concat_tables(tables))
+
+
+_TO = "financingRecipient"
+_KEYED, _POOLED = {"numerator_by": [_TO], "denominator_by": {_TO: _TO}}, {"numerator_by": [_TO]}
+
+
+@pytest.mark.parametrize("by", [_KEYED, _POOLED, {}], ids=["keyed", "pooled", "one-figure"])
+@pytest.mark.parametrize(
+    ("others", "outside"),
+    [
+        ({_GERMANY: [3.0]}, True),
+        ({_GERMANY: [3.0], _BANK: [200.0]}, False),
+        # The bank takes back more than it gives, so that a member can be more than the whole.
+        ({_GERMANY: [30.0], _BANK: [-20.0]}, False),
+        ({_GERMANY: [3.0], _BANK: [-1.0]}, True),
+        ({_GERMANY: [-3.0]}, False),
+    ],
+    ids=["larger", "smaller", "less-than-the-gifts", "more-than-the-gifts", "other-sign"],
+)
+def test_a_total_larger_than_the_whole_that_left_it_out_is_no_share_of_it(by, others, outside):
+    data = _shared_aid(KEN={_DAC: [30.0], **others}, NGA={_DAC: [30.0], **others})
+    share = _step("share_of", _kept(_ROOT, _DONORS, _DAC), _ROOT, **by)
+    found = _run(share, data, by_members=True, **_SINGLE, relate=_same).part_of_no_whole.found
+
+    assert found is not None
+    told = (found.fault, found.refs, found.dimension, found.period, found.node)
+    assert (told == (ShareFault.LARGER, (_DAC,), _DONORS, "2021", 0)) is outside
+    assert found.certain is outside
+
+
+@pytest.mark.parametrize(
+    ("relation", "refuses", "certain"),
+    [
+        (SeriesRelation.INSIDE, True, True),
+        (SeriesRelation.INSIDE, False, False),
+        (SeriesRelation.INCLUDES, False, False),
+        (SeriesRelation.NOT_KNOWN, False, False),
+    ],
+)
+def test_a_total_of_another_series_may_be_larger_than_the_whole(relation, refuses, certain):
+    part = _aid_from(("Grants",), _GERMANY, _BANK, _DAC)
+    whole = _aid_from(("Outflows",), _GERMANY, _DAC)
+    share = _step("share_of", _kept(_ROOT, _DONORS, _DAC), _SECOND)
+    known = {**_SINGLE, "relate": lambda one, other: SeriesRelated(relation, refuses)}
+    found = _run(share, part, whole, by_members=True, **known)
+
+    assert _values(found) == [300.0]
+    assert found.part_of_no_whole.certain is certain
+
+
+def test_a_figure_that_a_later_step_leaves_out_refuses_no_share():
+    data = _shared_aid(
+        KEN={_DAC: [30.0], _GERMANY: [3.0]}, NGA={_DAC: [30.0], _GERMANY: [3.0], _BANK: [200.0]}
+    )
+    share = _step("share_of", _kept(_ROOT, _DONORS, _DAC), _ROOT, **_KEYED)
+    for recipient, certain in ((_K, True), (_N, False)):
+        kept = _run(_kept(share, _TO, recipient), data, by_members=True, **_SINGLE, relate=_same)
+        assert kept.part_of_no_whole.certain is certain
+
+
 @pytest.mark.parametrize(("inside", "fault"), [(True, None), (False, _UNKNOWN)])
 def test_a_total_may_have_a_party_though_its_members_are_not_declared(inside, fault):
     asked = []
@@ -2872,7 +2944,8 @@ def _random_share_faults(
 @pytest.mark.parametrize(
     ("of_changes", "seen"),
     [
-        (False, {"sound", Cut.LASTING, *ShareFault}),
+        # No tree has a group total that its whole leaves out.
+        (False, {"sound", Cut.LASTING, *ShareFault} - {ShareFault.LARGER}),
         (True, {"sound", _OUTSIDE, _PARTLY, _UNKNOWN}),
     ],
     ids=["amounts", "changes"],
