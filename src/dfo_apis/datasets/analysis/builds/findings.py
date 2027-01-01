@@ -392,6 +392,7 @@ _KINDS: Mapping[DropReason, str] = {
     "no_figure_in_period": "no_figure_in_period",
     "unit_unbound": "unit_missing",
     "level_unknown": "level_unknown",
+    "class_unknown": "class_unknown",
 }
 
 

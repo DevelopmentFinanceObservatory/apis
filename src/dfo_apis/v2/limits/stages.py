@@ -9,6 +9,7 @@ the primary route for the parts the body asks (`answer_stages`):
 | :------------- | :--------------------------------- | :--------------------------- | :------------- |
 | `query_read`   | no parser service is configured    | `parser_fallback_model`      | 1 an answer    |
 | `bind`, Jev    | `binder` is `jev`                  | `jev_model`                  | 3 a part       |
+| `answer_check` | `binder` is `jev`                  | `jev_model`                  | 1 an answer    |
 | `bind`, Gemini | `binder` is `gemini` or `shadow`   | `engine_model`               | 1 a part       |
 | `move`, Gemini | `binder` is `gemini` or `shadow`   | `move_decision_model`        | 1 a part       |
 | `stated_words` | `binder` is `gemini` or `shadow`   | `engine_model`               | 1 a part       |
@@ -16,7 +17,8 @@ the primary route for the parts the body asks (`answer_stages`):
 The parser service reads the query without a model call, so only its Gemini fallback
 (`clients.parser_fallback.read_with_gemini`) is a stage. On the Jev route a part sends Jev
 three requests (`binders.jev.binder.JevBinder`): it binds (`elect`), rates the words stated
-(`restated`) and judges the house move (`judge`). On the Gemini route it binds with
+(`restated`) and judges the house move (`judge`), and the answer sends one more
+(`search.engine.answer_check`). On the Gemini route it binds with
 `binding.bind`, rates the words stated with `stated_words_read.read_stated_words` and asks
 the decision model the move (`binders.gemini.decision.decide`). Under `binder = "jev"` with
 `jev_traffic_pct` below 100 a query may take either route, so the answer reserves for the
@@ -30,9 +32,8 @@ parser service's Gemini fallback; and the Jev binder's Gemini fallback for a par
 the top-up at warning, so frequent top-ups show an outage of the parser or of Jev. A top-up
 the ceiling refuses stops its call before it is sent. The ledger's refusal is kept on the
 scope (`RequestSpend.refusal`), every later call of the answer raises it before it is sent,
-and the route ends the answer with it: `503
-model_unavailable`, cause `spend_in_flight` or `spend_share_spent`, or `429
-allowance_exhausted` for a caller at its own cap. Every reservation already
+and the route ends the answer with it: `503 model_unavailable`, cause `spend_in_flight`, or
+`429 allowance_exhausted`, cause `spend_share_spent` or `spend_caller_spent`. Every reservation already
 written settles at the answer's close, so nothing charged is lost from the ledger.
 
 Each Gemini stage is priced at its stage's output-token cap (`clients.llm_clients.
@@ -149,6 +150,22 @@ def _micros(stages: tuple[StageCalls, ...]) -> int:
     return sum(stage.micros for stage in stages)
 
 
+def _answer_check(
+    settings: SearchSettings, *, bound: tuple[StageCalls, ...]
+) -> tuple[StageCalls, ...]:
+    """The check of an answer whose parts take the stages `bound`, which only Jev's route runs."""
+    if all(stage.model != settings.jev_model for stage in bound):
+        return ()
+    return (
+        StageCalls(
+            stage="answer_check",
+            model=settings.jev_model,
+            calls=1,
+            input_tokens=JEV_REQUEST_TOKENS,
+        ),
+    )
+
+
 def part_stages(settings: SearchSettings, *, parts: int = 1) -> tuple[StageCalls, ...]:
     """The primary route's calls for `parts` parts under `settings` (module docstring)."""
     jev, gemini = _jev_part(settings, parts=parts), _gemini_part(settings, parts=parts)
@@ -161,10 +178,11 @@ def part_stages(settings: SearchSettings, *, parts: int = 1) -> tuple[StageCalls
 
 def answer_stages(settings: SearchSettings, *, parts: int) -> tuple[StageCalls, ...]:
     """The stage calls admission reserves for an answer of `parts` parts under `settings`, one
-    part at the least: the query read when no parser service is configured, and the primary
-    route for every part."""
+    part at the least: the query read when no parser service is configured, the primary
+    route for every part, and the check of the answer."""
     read = () if settings.parser_service_url else (_query_read(settings),)
-    return (*read, *part_stages(settings, parts=max(1, parts)))
+    bound = part_stages(settings, parts=max(1, parts))
+    return (*read, *bound, *_answer_check(settings, bound=bound))
 
 
 def answer_reserve_micros(settings: SearchSettings, *, parts: int) -> int:

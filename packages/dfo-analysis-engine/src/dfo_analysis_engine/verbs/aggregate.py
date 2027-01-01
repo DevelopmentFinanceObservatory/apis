@@ -126,7 +126,12 @@ from dfo_analysis_engine.verbs.leave_out import (
     without_members,
 )
 from dfo_analysis_engine.verbs.side_read import SideRead, same_names
-from dfo_analysis_engine.vocabulary.place_type import UNTYPED
+from dfo_analysis_engine.vocabulary.place_type import (
+    ATTRIBUTE_WORDS,
+    UNTYPED,
+    described_role,
+    told_apart_by,
+)
 from dfo_analysis_engine.vocabulary.sums import summed_total
 from dfo_analysis_engine.vocabulary.time_grain import span_label
 
@@ -513,8 +518,18 @@ class AggregateResult:
 
 
 def _grid_size(table: pa.Table, columns: Sequence[str]) -> int:
-    """The cells of the grid of `columns`: the product of their distinct counts in `table`."""
-    return math.prod(len(array_kernel("unique", table.column(column))) for column in columns)
+    """The cells of the grid of `columns`: the product of their distinct counts in `table`. The
+    class and type of one party or place (`ATTRIBUTE_WORDS`) count together, as the pairs that
+    `table` has, and beside the party or place itself they add no cell."""
+    attributes: dict[str, list[str]] = {}
+    for column in columns:
+        if column in ATTRIBUTE_WORDS and described_role(column, columns=columns) is None:
+            attributes.setdefault(ATTRIBUTE_WORDS[column], []).append(column)
+    return math.prod(
+        len(array_kernel("unique", table.column(column)))
+        for column in columns
+        if column not in ATTRIBUTE_WORDS
+    ) * math.prod(group_rows(table, each).count for each in attributes.values())
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -592,7 +607,12 @@ def checked_aggregate_input(
     )
     if memberships is None:
         require_one_place_level(frame, pooled)
-    frame, party_exclusions = without_party_totals(frame, pooled, members=parties_of(memberships))
+    frame, party_exclusions = without_party_totals(
+        frame,
+        pooled,
+        told_apart=told_apart_by(group_by, roles=pooled),
+        members=parties_of(memberships),
+    )
 
     distinct_stat_vars = distinct(frame.table, STAT_VAR_COLUMN)
     if len(distinct_stat_vars) > 1 and STAT_VAR_COLUMN not in group_by:

@@ -401,7 +401,7 @@ class RequestSpend:
                 amount,
                 parts=parts,
                 spent=not self._answer,
-                held_micros=sum(held.amount_micros for held in self._reservations),
+                held=tuple(self._reservations),
             )
         )
         try:

@@ -56,7 +56,7 @@ from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
-from search.engine.conjoin import BINDING_FOLDED, combine_regions
+from search.engine.conjoin import BINDING_FOLDED
 from search.engine.entry.multi import combined_answer_events
 from search.engine.entry.params import EntryParams
 from search.engine.envelope import now_ms
@@ -72,7 +72,7 @@ from search.engine.spec_build import NamedGroup, build_spec
 from tests.apis.search.support._builders import conjoin_spec as _spec
 from tests.apis.search.support._builders import constraint_value_slot as _value_slot
 from tests.apis.search.support._builders import gref as _gr
-from tests.apis.search.support._conjoin_fixtures import PERSON_SHAPE, region_result
+from tests.apis.search.support._conjoin_fixtures import PERSON_SHAPE, combine_regions, region_result
 from tests.apis.search.support._fake_coverage import build_coverage_index, empty_coverage_snapshot
 from tests.fixtures import FakeGraph
 

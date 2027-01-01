@@ -101,7 +101,7 @@ def test_studio_conversations_that_name_nobody_share_one_spend_key() -> None:
 
     one, other = named("b"), named("c")
     assert one.spend_keys == other.spend_keys
-    assert one.count_keys != other.count_keys
+    assert one.key != other.key
 
 
 def test_an_account_spends_under_one_key_however_it_asks(tmp_path, monkeypatch) -> None:
@@ -122,7 +122,7 @@ def test_an_account_spends_under_one_key_however_it_asks(tmp_path, monkeypatch) 
     for request in (_request(token), keyed, _request(relay)):
         assert caller(request).spend_keys == (relayed,)
     # The other counts keep the account's id, and so does the spend when no key is set.
-    assert caller(_request(token)).count_keys == ("account-1",)
+    assert caller(_request(token)).key == "account-1"
     unset = settings.model_copy(update={"caller_hmac_key": SecretStr("")})
     assert caller(_request(token), unset).spend_keys == ("account-1",)
 
@@ -170,10 +170,11 @@ def test_a_guest_token_beats_a_datasets_grant_and_uses_its_relayed_address(tmp_p
     token = headers(tier="guest", sub=GUEST, scope="components", adr=ADDRESS)
     request = _request({**token, **service_headers("first-party")})
     caller = v2_caller(request, principals=_PRINCIPALS, caller=_SETTINGS)
-    assert (caller.tier, caller.subject, caller.count_keys) == (
+    assert (caller.tier, caller.subject, caller.key, caller.address) == (
         Tier.ANONYMOUS,
         GUEST,
-        (GUEST, ADDRESS),
+        GUEST,
+        ADDRESS,
     )
     assert caller.may("components") and not caller.may("listed")
 
@@ -190,7 +191,7 @@ def test_a_guest_token_beats_a_datasets_grant_and_uses_its_relayed_address(tmp_p
     )
     caller = v2_caller(direct, principals=_PRINCIPALS, caller=_SETTINGS)
     expected = address_key("203.0.113.9", hmac_key="k", ipv6_prefix=56)
-    assert caller.count_keys == (GUEST, expected)
+    assert (caller.key, caller.address) == (GUEST, expected)
 
 
 def test_only_a_first_party_visitor_with_the_listed_scope_can_list(tmp_path, monkeypatch):
@@ -216,9 +217,10 @@ def test_only_a_first_party_visitor_with_the_listed_scope_can_list(tmp_path, mon
 def test_a_tokenless_component_write_uses_its_end_address_even_with_a_grant():
     relay = {**_STUDIO, **service_headers("first-party"), "x-dfo-end-caller": ADDRESS}
     writer = component_caller(_request(relay), principals=_PRINCIPALS, caller=_SETTINGS)
-    assert (writer.tier, writer.count_keys, writer.subject, writer.token) == (
+    assert (writer.tier, writer.key, writer.address, writer.subject, writer.token) == (
         Tier.ANONYMOUS,
-        (ADDRESS,),
+        ADDRESS,
+        ADDRESS,
         None,
         False,
     )

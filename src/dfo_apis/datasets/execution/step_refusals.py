@@ -355,6 +355,12 @@ def _step_detail(
             f"{step} keeps the places of one level, and the level of one it reads is not known. "
             "Leave strict out to drop such a place, or name the places to keep with in."
         )
+    if "held" in refusal.fix:
+        held = ", ".join(map(repr, refusal.fix["held"])) or "none that is known"
+        return _sentence(
+            f"{step} keeps {refusal.fix['column']} by {_absent(refusal, name, definition)} that no "
+            f"row it reads has. The rows have {held}."
+        )
     if totals := refusal.fix.get("totals_left_out"):
         return _sentence(_total_not_divided_by(totals, step=step))
     if _deflated_apart(refusal):
@@ -473,6 +479,17 @@ def _placed(member: str, column: str, name: str | None, definition: Mapping[str,
     if (place := _place_of(member, column, name, definition)) is None:
         return member
     return f"{member}{_STATED_PLACE}{place.column} {place.value + 1} in the stored leave_out"
+
+
+def _absent(refusal: Refusal, name: str | None, definition: Mapping[str, Any]) -> str:
+    """The values of a `filter` that no row has, by their place in its stored `in`. A caller can
+    write any text there, so none is quoted."""
+    step = next((each for each in definition["steps"] if each["as"] == name), {})
+    stated = step.get("where", {}).get("in", ())
+    places = [str(at) for at, value in enumerate(stated, 1) if value in refusal.fix["values"]]
+    if not places:
+        return "a value"
+    return f"value{'s' * (len(places) > 1)} {_listed(places)} of the stored in"
 
 
 def _stated(refs: Sequence[str]) -> str:

@@ -343,17 +343,6 @@ def _facts_body(
     )
 
 
-def _refuse_parameters(request: Request, names: tuple[str, ...], *, detail: str) -> None:
-    """Refuse the first query parameter of `names` the request states.
-
-    Raises:
-        ProblemError: `400 request_invalid` naming the parameter.
-    """
-    for name in names:
-        if name in request.query_params:
-            raise ProblemError("request_invalid", detail=detail, parameter=name)
-
-
 def version_request(body: object) -> tuple[str | None, bool]:
     """The `rebuild` version and whether `priority` is `background` of a `VersionRequest`
     body: `{}`, or an object of `rebuild`, a `cv_` id, and `priority`, `background`.
@@ -431,11 +420,6 @@ def datasets_router(
         body: object = Depends(checked_body),
     ) -> Response:
         runtime = cell.get()
-        _refuse_parameters(
-            request,
-            ("rebuild", "priority"),
-            detail="rebuild and priority are members of the version request body.",
-        )
         rebuild, background = version_request(body)
         # An `ops_` id reads the id map, and the id map comes before admission, so a mapped old
         # id answers 308 without a token: off the event loop, as every store read here. A
@@ -544,11 +528,6 @@ def datasets_router(
         page_size: Annotated[int, Query(ge=1, le=PAGE_SIZE_MAX)] = PAGE_SIZE_DEFAULT,
         page_token: Annotated[str | None, Query()] = None,
     ) -> Response:
-        _refuse_parameters(
-            request,
-            ("version",),
-            detail="Read one version at /v2/datasets/{id}/versions/{cv}.",
-        )
         runtime = cell.get()
         _check_dataset_id(runtime, dataset_id)
         after: VersionCursor | None = None
@@ -610,11 +589,6 @@ def datasets_router(
         request: Request,
         page_token: Annotated[str | None, Query()] = None,
     ) -> Response:
-        _refuse_parameters(
-            request,
-            ("view", "dimension", "q"),
-            detail="Route 10 serves the version facts alone and takes no view.",
-        )
         runtime = cell.get()
         _check_dataset_id(runtime, dataset_id, version_id=version_id)
         _check_version_id(dataset_id, version_id)
@@ -992,7 +966,11 @@ def _frame_view(
     runtime: DatasetsRuntime, version: Version, *, dimension: str | None, query: str | None
 ) -> Mapping[str, object]:
     from dfo_apis.presentation.components.chart import frame_view
-    from dfo_apis.presentation.components.selection import SelectionRejected
+    from dfo_apis.presentation.components.selection import (
+        FrameDiffers,
+        FrameUnread,
+        SelectionRejected,
+    )
 
     if "parquet" not in version.files:
         raise _cannot_make(version, "frame")
@@ -1015,6 +993,8 @@ def _frame_view(
         raise ProblemError(
             "service_unavailable", detail="Component frame readers are busy."
         ) from None
+    except (FrameUnread, FrameDiffers) as exc:
+        raise ProblemError("service_unavailable", detail=str(exc)) from exc
     except SelectionRejected as exc:
         # `frame_view` names its arguments by pointer; here they are the query's `dimension`
         # and `q`.

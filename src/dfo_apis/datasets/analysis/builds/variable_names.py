@@ -62,6 +62,7 @@ from dfo_apis.stores.database.v2_versions import (
     covered_years,
     get_namings,
     version_title,
+    version_with_variable,
 )
 from dfo_apis.stores.specs.definition import public_definition
 from dfo_apis.stores.specs.errors import SpecRegistryError
@@ -753,6 +754,41 @@ def naming_of(version: Version) -> Naming:
     )
 
 
+def variables_here(tx: Transaction, refs: Collection[str], *, version: Version) -> dict[str, str]:
+    """The id in `version` of each of `refs`, bare ids that a step wrote in another version of its
+    dataset. A step writes each version under another id, and the definition of the dataset is the
+    same for them all, so the id here is the one that the same step wrote. One that no step or more
+    than one id here answers to is left out."""
+    here = naming_of(version)
+    written: dict[tuple[str, str], list[str]] = {}
+    for ref in build_facts(version.facts).variables:
+        if (step := _step_that_wrote(tx, ref, version=here)) is not None:
+            written.setdefault(step, []).append(ref)
+    found: dict[str, str] = {}
+    for ref in refs:
+        other = version_with_variable(tx, dataset_id=version.dataset_id, ref=ref)
+        if other is None:
+            continue
+        step = _step_that_wrote(tx, ref, version=get_namings(tx, [other])[other])
+        if step is not None and len(same := written.get(step, [])) == 1:
+            found[ref] = same[0]
+    return found
+
+
+def _step_that_wrote(tx: Transaction, ref: str, *, version: Naming) -> tuple[str, str] | None:
+    """The dataset and the step of its definition that wrote the variable `ref` of `version`, which
+    can be a calculation under it."""
+    level = [version]
+    while level:
+        for each in level:
+            if (step := each.written_by.get(ref)) is not None:
+                return each.dataset_id, step
+        level = [
+            *get_namings(tx, sorted({v for each in level for v in each.inputs.values()})).values()
+        ]
+    return None
+
+
 class ReadLineage(Protocol):
     """Gives `version` and every version under it by id, and their definitions and those of the
     datasets `also` by dataset id, as `_read_lineage` does."""
@@ -820,6 +856,7 @@ __all__ = [
     "stored_lineage",
     "variable_count",
     "variable_labels",
+    "variables_here",
     "with_names",
     "written_labels",
 ]

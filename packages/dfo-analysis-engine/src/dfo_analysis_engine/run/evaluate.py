@@ -275,6 +275,7 @@ type DropReason = (
         "some_zero_denominators",
         "unit_unbound",
         "level_unknown",
+        "class_unknown",
     ]
 )
 """Why a step leaves out a key or some rows of it. A verb over one input gives a `GapReason` for a
@@ -283,7 +284,8 @@ every period (`unmatched_key`), has in other periods only (`period_unmatched`), 
 every period both have (`zero_denominator`). A key the step keeps loses the periods one input alone
 has (`some_periods_unmatched`) and those with a zero denominator (`some_zero_denominators`).
 `unit_unbound` is rows with no unit beside rows that have one. A `filter` on a level of place
-leaves out a place whose level is not known (`level_unknown`)."""
+leaves out a place whose level is not known (`level_unknown`), and one on the class or type of a
+party or place a member with none (`class_unknown`)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -311,8 +313,8 @@ def dropped_keys(
     denominator that no numerator asks for is left out of nothing. It also has nothing of a group
     total that its call left out of the denominator. `sides` maps `data` and `other` to the engine
     sides, `None` for a verb whose `data` is its left side. The rows a predicate or a period leaves
-    out, and those past a limit, were asked for and are no part of this, save the places whose level
-    a `place_level` predicate cannot tell."""
+    out, and those past a limit, were asked for and are no part of this, save the members whose
+    level, class or type a predicate cannot tell."""
     found: list[_Dropped] = []
     named = sides or {"data": "left", "other": "right"}
     totals: frozenset[KeyPairs] = frozenset()
@@ -321,6 +323,7 @@ def dropped_keys(
             found += [("data", reason, keys, None) for reason, keys in result.keys_left_out.items()]
         case FilterResult():
             found.append(("data", "level_unknown", result.keys_of_unknown_level, None))
+            found.append(("data", "class_unknown", result.keys_of_unknown_class, None))
         case ShareOfResult() | QuotientOfResult():
             totals = frozenset(result.keys_of_totals_left_out)
             found += _ratio_drops(result)

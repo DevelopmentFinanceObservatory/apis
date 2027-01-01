@@ -4,6 +4,7 @@ migrated Postgres clone."""
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import threading
 import time
@@ -62,7 +63,8 @@ _SIGNED_IN = V2Caller(tier=Tier.SIGNED_IN, key="user:" + "b" * 32)
 # US$1 a day: 600,000 micro-USD for signed-in and first-party callers, 400,000 for anonymous
 # ones and 66,666 of that in one clock hour. A fraction of 1 sets no cap on one caller, so a
 # single caller can fill a share.
-_SETTINGS = SpendSettings(ceiling_usd=Decimal(1), caller_fraction=Decimal(1))
+_UNCAPPED = {"caller_fraction": Decimal(1), "caller_hourly_fraction": Decimal(1)}
+_SETTINGS = SpendSettings(ceiling_usd=Decimal(1), **_UNCAPPED)
 _NOON = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
 
 
@@ -118,7 +120,7 @@ def test_a_split_changed_during_the_day_still_holds_the_day_to_the_ceiling(store
     split = {
         "ceiling_usd": Decimal(10),
         "anonymous_hourly_fraction": Decimal(1),
-        "caller_fraction": Decimal(1),
+        **_UNCAPPED,
     }
     forty = SpendLedger(store=store, settings=SpendSettings(**split))
     fifty = SpendLedger(
@@ -389,45 +391,59 @@ def test_the_daily_sweep_deletes_rows_older_than_the_retention(ledger, store):
         ledger.reserve(_ANONYMOUS, 1_000, parts=1, now=_NOON.replace(day=day))
 
     # Three days before the 14th is the 11th: the rows of the 10th go, those of the 11th stay.
-    # Each day has a count, an anonymous day and hour, and a total.
-    assert delete_aged_daily_counts(store=store, now=lambda: _NOON) == 4
+    # Each day has a count of the visitor and of its address, an anonymous day and hour, and a total.
+    assert delete_aged_daily_counts(store=store, now=lambda: _NOON) == 5
     with store.transaction() as tx:
         days = {str(row["day"]) for row in tx.fetch_all("SELECT day FROM datasets.daily_count")}
     assert days == {"2026-12-11", "2026-12-14"}
+
+
+def _guest(letter: str) -> V2Caller:
+    key = "guest_" + letter * 26
+    return V2Caller(Tier.ANONYMOUS, key, address_key=_ANONYMOUS.key, token=True)
 
 
 def test_guest_reserves_counts_and_releases_both_subject_and_address_in_one_transaction(
     ledger, store
 ):
     address = _ANONYMOUS.key
-    first = V2Caller(Tier.ANONYMOUS, "guest_" + "a" * 26, address_key=address, token=True)
-    second = V2Caller(Tier.ANONYMOUS, "guest_" + "b" * 26, address_key=address, token=True)
-    ledger.take(first, 998, now=_NOON)
+    guests = [_guest(letter) for letter in "abcde"]
+    for guest in guests[:4]:
+        ledger.take(guest, 1_000, now=_NOON)
+    with pytest.raises(CountExhausted) as own:
+        ledger.take(guests[0], 1, now=_NOON)
+    assert own.value.window.limit == 1_000
+    ledger.take(guests[4], 900, now=_NOON)
 
+    # The address has 100 left, for guests and callers without a token alike.
+    last = _guest("f")
     with pytest.raises(CountExhausted) as refused:
-        ledger.reserve(second, 1_000, parts=3, now=_NOON)
-    assert refused.value.window.remaining == 2
-    assert _count(store, second.key) is None
-    assert _count(store, address) == _count(store, first.key) == 998
+        ledger.reserve(last, 1_000, parts=101, now=_NOON)
+    assert (refused.value.window.limit, refused.value.window.remaining) == (5_000, 100)
+    assert _count(store, last.key) is None
+    assert _count(store, address) == 4_900
     assert _spend(store, "anonymous", "2026-12-14") is None
 
-    reservation = ledger.reserve(second, 1_000, parts=2, now=_NOON)
-    assert _count(store, second.key) == 2
-    assert _count(store, address) == 1_000
+    reservation = ledger.reserve(last, 1_000, parts=60, now=_NOON)
+    ledger.take(_ANONYMOUS, 40, now=_NOON)
+    assert _count(store, last.key) == 60
+    assert _count(store, f"visitor {address}") == 40
+    assert _count(store, address) == 5_000
     with pytest.raises(CountExhausted):
         ledger.take(_ANONYMOUS, 1, now=_NOON)
-    assert ledger.give_back(second, 1, day=reservation.day)
-    assert _count(store, second.key) == 1
-    assert _count(store, address) == 999
-    ledger.take(first, 1, now=_NOON)
-    assert _count(store, first.key) == 999
-    assert _count(store, address) == 1_000
-    # Both rows refuse this request. The address has no parts left.
+    assert ledger.give_back(last, 1, day=reservation.day)
+    assert _count(store, last.key) == 59
+    assert _count(store, address) == 4_999
+    # Both rows refuse this request. The visitor has none left.
     with pytest.raises(CountExhausted) as both:
-        ledger.take(first, 2, now=_NOON)
-    assert both.value.window.remaining == 0
-    assert _count(store, first.key) == 999
-    assert _count(store, address) == 1_000
+        ledger.take(guests[0], 2, now=_NOON)
+    assert (both.value.window.limit, both.value.window.remaining) == (1_000, 0)
+    assert _count(store, address) == 4_999
+
+    mcp = V2Caller(Tier.ANONYMOUS, address, credential=Credential.MCP_ADDRESS)
+    ledger.take(mcp, 5_000, now=_NOON)
+    with pytest.raises(CountExhausted):
+        ledger.take(mcp, 1, now=_NOON)
 
 
 # ---------------------------------------------------------------- open reservations
@@ -435,7 +451,7 @@ def test_guest_reserves_counts_and_releases_both_subject_and_address_in_one_tran
 
 # The US$10 default: US$4 a day for anonymous callers and 666,666 micro-USD of it an hour. One
 # caller has no cap.
-_DEFAULTS = SpendSettings(caller_fraction=Decimal(1))
+_DEFAULTS = SpendSettings(**_UNCAPPED)
 _CALL = 41_000
 
 
@@ -480,7 +496,7 @@ def test_a_spent_hour_refuses_with_the_window_end_as_before(store):
     problem = refused.value
     assert (problem.hourly, problem.in_flight) == (True, False)
     assert (problem.code, problem.cause, problem.retry_after) == (
-        "model_unavailable",
+        "allowance_exhausted",
         "spend_share_spent",
         15 * 60,
     )
@@ -500,7 +516,7 @@ def test_a_spent_hour_is_reported_over_a_day_held_by_open_reservations(ledger):
     problem = refused.value
     assert (problem.hourly, problem.in_flight) == (True, False)
     assert (problem.code, problem.cause, problem.retry_after) == (
-        "model_unavailable",
+        "allowance_exhausted",
         "spend_share_spent",
         60 * 60,
     )
@@ -791,8 +807,9 @@ def test_a_reset_clears_an_accounts_counts_of_every_class_and_keeps_spend(ledger
 # ---------------------------------------------------------------- the cap of one caller
 
 
-# The defaults: 400,000 micro-USD a day for one anonymous caller, 600,000 for one account.
-_CAPPED = SpendSettings()
+# The default day: 400,000 micro-USD for one anonymous caller, 600,000 for one account. The
+# hourly cap has its own tests.
+_CAPPED = SpendSettings(caller_hourly_fraction=Decimal(1))
 _ADDRESS = "ip:" + "c" * 32
 
 
@@ -907,11 +924,11 @@ def test_an_answers_own_reservation_is_not_another_in_progress(store, settled, c
     """An answer that holds 50,000 tops up by 57,000 while the caller's other spend is below
     400,000. At 400,000 it is refused for the day, not for the seconds its own is open."""
     ledger = SpendLedger(store=store, settings=_CAPPED)
-    ledger.reserve(_ANONYMOUS, 50_000, now=_NOON)
+    own = ledger.reserve(_ANONYMOUS, 50_000, now=_NOON)
     ledger.settle(ledger.reserve(_ANONYMOUS, settled, now=_NOON), settled)
 
     def top_up() -> None:
-        ledger.reserve(_ANONYMOUS, 57_000, held_micros=50_000, now=_NOON)
+        ledger.reserve(_ANONYMOUS, 57_000, held=[own], now=_NOON)
 
     if cause is None:
         top_up()
@@ -919,6 +936,21 @@ def test_an_answers_own_reservation_is_not_another_in_progress(store, settled, c
     with pytest.raises(CallerSpendExhausted) as refused:
         top_up()
     assert refused.value.code == cause
+
+
+def test_an_answer_that_crosses_an_hour_has_no_extra_room_in_the_next(store):
+    """Its first 50,000 are in the hour it began in, so the next hour's part of 333,333, spent,
+    refuses its top-up. While that part has 1 micro-USD left, the top-up is admitted."""
+    ledger = SpendLedger(store=store, settings=SpendSettings())
+    one_oclock = _NOON + timedelta(hours=1)
+    own = ledger.reserve(_ANONYMOUS, 50_000, now=one_oclock - timedelta(seconds=1))
+    ledger.settle(ledger.reserve(_ANONYMOUS, 333_332, now=one_oclock), 333_332)
+    topped_up = ledger.reserve(_ANONYMOUS, 1_000, held=[own], now=one_oclock)
+    ledger.settle(topped_up, 1)
+
+    with pytest.raises(CallerSpendExhausted) as refused:
+        ledger.reserve(_ANONYMOUS, 1_000, held=[own], now=one_oclock)
+    assert (refused.value.code, refused.value.hourly) == ("allowance_exhausted", True)
 
 
 def test_reservations_racing_at_the_cap_admit_one_past_it(store, monkeypatch):
@@ -1049,6 +1081,112 @@ def test_one_answers_simultaneous_top_ups_are_all_admitted(store):
         return only.ledger_reservations
 
     assert asyncio.run(run()) == 3
+
+
+_MCP = V2Caller(Tier.ANONYMOUS, _ANONYMOUS.key, credential=Credential.MCP_ADDRESS)
+
+
+def test_no_address_takes_the_anonymous_hour_from_the_others(store):
+    """Of 666,666 an hour one address has 333,333, which new guest tokens there share."""
+    ledger = SpendLedger(store=store, settings=SpendSettings())
+    guests = [
+        V2Caller(Tier.ANONYMOUS, f"guest_{i:026}", address_key=_ANONYMOUS.key, token=True)
+        for i in range(40)
+    ]
+    admitted = 0
+    with pytest.raises(CallerSpendExhausted) as refused:
+        for guest in guests:
+            ledger.settle(ledger.reserve(guest, 10_000, now=_NOON), 10_000)
+            admitted += 10_000
+    assert admitted == 340_000
+    problem = refused.value
+    assert (problem.cause, problem.retry_after, problem.hourly) == (
+        "spend_caller_spent",
+        3600,
+        True,
+    )
+    ledger.reserve(V2Caller(Tier.ANONYMOUS, _ADDRESS), 10_000, now=_NOON)
+    # The rest of the day's 400,000 is there in the next hour.
+    ledger.settle(ledger.reserve(guests[0], 60_000, now=_NOON + timedelta(hours=1)), 60_000)
+    with pytest.raises(CallerSpendExhausted) as day:
+        ledger.reserve(guests[0], 10_000, now=_NOON + timedelta(hours=1))
+    assert (day.value.hourly, day.value.retry_after) == (False, 11 * 3600)
+
+
+@pytest.mark.parametrize("first", [_ANONYMOUS, _MCP], ids=["itself-first", "mcp-first"])
+def test_an_address_has_one_part_of_the_hour_by_both_ways_of_asking(store, first):
+    """Each way keeps a part of the day of its own."""
+    ledger = SpendLedger(store=store, settings=SpendSettings())
+    second = _MCP if first is _ANONYMOUS else _ANONYMOUS
+    ledger.settle(ledger.reserve(first, 333_333, now=_NOON), 333_333)
+    with pytest.raises(CallerSpendExhausted) as refused:
+        ledger.reserve(second, 1_000, now=_NOON)
+    assert (refused.value.cause, refused.value.hourly) == ("spend_caller_spent", True)
+
+    # The address's own day of 400,000 is untouched by what the public MCP server asked there.
+    later = _NOON + timedelta(hours=1)
+    ledger.settle(ledger.reserve(_ANONYMOUS, 66_667, now=later), 66_667)
+    if first is _ANONYMOUS:
+        with pytest.raises(CallerSpendExhausted) as day:
+            ledger.reserve(_ANONYMOUS, 1_000, now=later)
+        assert not day.value.hourly
+    else:
+        ledger.reserve(_ANONYMOUS, 1_000, now=later)
+    ledger.reserve(_MCP, 1_000, now=later)
+
+
+def test_an_address_of_the_public_mcp_server_has_half_the_anonymous_day(store):
+    ledger = SpendLedger(store=store, settings=SpendSettings())
+    hours = 0
+    with pytest.raises(CallerSpendExhausted) as refused:
+        for hours in range(12):
+            at = _NOON + timedelta(hours=hours)
+            ledger.settle(ledger.reserve(_MCP, 333_333, now=at), 333_333)
+    # Six hours leave 2 micro-USD of 2,000,000, which admit one more answer.
+    assert (hours, refused.value.hourly) == (7, False)
+
+
+def test_a_spent_share_is_reported_before_the_callers_own_part(store):
+    """Both refuse until the same midnight, and only the share's cause says that others are
+    refused too."""
+    settings = SpendSettings(
+        ceiling_usd=Decimal(1),
+        anonymous_hourly_fraction=Decimal(1),
+        caller_fraction=Decimal("0.5"),
+        caller_hourly_fraction=Decimal(1),
+    )
+    ledger = SpendLedger(store=store, settings=settings)
+    ledger.settle(ledger.reserve(_ANONYMOUS, 400_000, now=_NOON), 400_000)
+    with pytest.raises(SpendExhausted) as refused:
+        ledger.reserve(_ANONYMOUS, 1_000, now=_NOON)
+    assert (refused.value.code, refused.value.cause) == ("allowance_exhausted", "spend_share_spent")
+
+
+@pytest.mark.parametrize("spent", [False, True], ids=["answer", "service-call"])
+def test_a_shared_row_logs_once_that_four_fifths_of_it_is_spent(store, caplog, spent):
+    """A caller's own row logs nothing, and no line names a caller."""
+    ledger = SpendLedger(store=store, settings=_SETTINGS)
+    caller = SERVICE_CALLER if spent else _ANONYMOUS
+    limit = 600_000 if spent else 66_666
+    step = limit // 10
+    with caplog.at_level(logging.WARNING):
+        for _ in range(9):
+            ledger.settle(ledger.reserve(caller, step, spent=spent, now=_NOON), step)
+    lines = [
+        record.json_fields
+        for record in caplog.records
+        if record.getMessage() == "spend_share_nearly_spent"
+    ]
+    share, window = ("other", "day") if spent else ("anonymous", "hour")
+    assert lines == [
+        {
+            "event": "spend_share_nearly_spent",
+            "share": share,
+            "window": window,
+            "spent_micros": step * 9 if step * 8 * 100 < limit * 80 else step * 8,
+            "limit_micros": limit,
+        }
+    ]
 
 
 def test_a_fraction_of_one_lets_one_caller_fill_its_share(store):

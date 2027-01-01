@@ -105,13 +105,8 @@ MARKED_REQUESTS = {
     "question": ("POST", "/v2/search/resolve", {}, {"question": f"{_MARK} rate in Kenya"}, 200),
     "invalid": ("POST", "/v2/search/resolve", {}, {"question": 7, "note": _MARK}, 400),
     "not-json": ("POST", "/v2/search/resolve", {"content-type": _MARK}, {"question": _MARK}, 415),
-    "option-text": (
-        "GET",
-        f"/v2/datasets/spec2_none/options?axis={_MARK}&q={_MARK}",
-        {},
-        None,
-        404,
-    ),
+    "option-text": ("GET", f"/v2/datasets/spec2_none/options?axis={_MARK}", {}, None, 404),
+    "undeclared": ("GET", f"/v2/datasets/spec2_none?{_MARK}={_MARK}", {}, None, 400),
     "query": ("GET", f"/v2/unknown?question={_MARK}", {}, None, 404),
 }
 """Requests that hold the marked word, as method, path, headers, body and the status each answers."""

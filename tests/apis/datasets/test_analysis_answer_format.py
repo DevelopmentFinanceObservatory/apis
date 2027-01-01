@@ -36,7 +36,7 @@ from tests.apis.datasets.analysis.runner.test_analysis_reporters_summed import (
 # The member paths of stored answer bodies and of the move facts records of their frames, over the
 # analyses below, for the format named beside them. Re-pin them together when either gains or
 # loses a member.
-_PINNED_FORMAT = "analysis_answer/17"
+_PINNED_FORMAT = "analysis_answer/18"
 _PINNED_MEMBERS = {
     "/derived_roots",
     "/derived_roots/[]/base_content_version",

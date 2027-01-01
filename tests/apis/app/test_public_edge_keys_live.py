@@ -177,7 +177,7 @@ def test_a_stranger_cannot_name_a_caller_with_a_leaked_relay_secret(client, stor
     asked = client.post(_RESOLVE, json=question, headers=_OUTSIDE | _FORGED)
     assert asked.status_code == 200, asked.text
     callers = {key: metered for key, metered in _counts(store) if metered != "spend"}
-    assert callers.keys() == {public_edge._CLIENT}
+    assert callers.keys() == {public_edge._CLIENT, f"visitor {public_edge._CLIENT}"}
     refused = client.post(KEY_USAGE, json={"accounts": [_ACCOUNT.account]}, headers=_FORGED)
     assert (refused.status_code, refused.json()["code"]) == (404, "not_found")
 

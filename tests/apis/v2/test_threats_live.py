@@ -128,9 +128,10 @@ def test_a_caller_that_spends_its_share_leaves_the_other_share(
     monkeypatch.setenv("DFO_SPEND_ANONYMOUS_HOURLY_FRACTION", "1")
     answers = [_ask(client, question, spender) for question in _QUESTIONS]
     assert answers[0].status_code == 200, answers[0].text
-    assert answers[-1].json()["code"] == "model_unavailable"
-    refused = _ask(client, _QUESTIONS[-1], stopped)
-    assert (refused.status_code, refused.json()["code"]) == (503, "model_unavailable")
+    for refused in (answers[-1], _ask(client, _QUESTIONS[-1], stopped)):
+        problem = refused.json()
+        assert (refused.status_code, problem["code"]) == (429, "allowance_exhausted")
+        assert problem["cause"] == "spend_share_spent"
     answered = _ask(client, _QUESTIONS[-1], served[0])
     assert answered.status_code == 200, answered.text
     for headers in served[1:]:

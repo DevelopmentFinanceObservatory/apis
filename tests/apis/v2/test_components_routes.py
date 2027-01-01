@@ -458,13 +458,6 @@ def test_the_old_component_id_redirects_to_the_visible_canonical_id():
     assert drawing.headers["location"] == _drawing(NOTE)
 
 
-@pytest.mark.parametrize("view", ["presentation", "legacy"])
-def test_the_component_read_refuses_a_view_naming_the_parameter(view):
-    refused = _client(Store()).get(f"/v2/components/{NOTE}", params={"view": view})
-    assert refused.status_code == 400
-    assert (refused.json()["code"], refused.json()["parameter"]) == ("request_invalid", "view")
-
-
 @pytest.mark.parametrize(("page_size", "status"), [(500, 200), (501, 400), (0, 400)])
 def test_the_listing_takes_the_contracts_page_size(page_size, status):
     response = _client(Store()).get(
@@ -1112,7 +1105,9 @@ def test_key_number_selects_the_latest_valued_period_from_parquet(monkeypatch):
 
     runtime = SimpleNamespace(page_reads=PageReads(), files=SimpleNamespace(open=open_file))
     version = SimpleNamespace(files={"parquet": SimpleNamespace(bytes=123)})
-    payload = component_render.stored_payload(runtime, version, kind="key_number", state={})
+    payload = component_render.stored_payload(
+        runtime, version, kind="key_number", state={"select": {}}
+    )
     assert payload == {"rows": [latest]}
     # The recorded size, by which a small file is read in one request.
     assert opened == [("working", "example", 123)]

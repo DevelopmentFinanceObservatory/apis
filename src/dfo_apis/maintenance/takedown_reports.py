@@ -23,7 +23,7 @@ from dfo_apis.presentation.shares.withdrawn_cards import (
 )
 from dfo_apis.presentation.store.provider import close_shared_pool as close_presentation_pool
 from dfo_apis.presentation.store.provider import shared_pool as presentation_shared_pool
-from dfo_apis.presentation.store.v2_components import LEGACY_LIVE_SLOT, STILL_DRAWS
+from dfo_apis.presentation.store.v2_components import SHOWS_LIVE, STILL_DRAWS
 from dfo_apis.stores.database import ops_proofs, pinned_map, withdrawals
 from dfo_apis.stores.database.pinned_map import VersionReference
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
@@ -103,7 +103,7 @@ def _require_presentation_user() -> None:
 
 def drawn_components(store: DatasetStore, versions: Sequence[str]) -> int:
     """How many components and pages not yet withdrawn draw on `versions`, read from
-    Presentation's database, without the live slots a queued pass will move (`drawn_on`). With no
+    Presentation's database, without the live charts a queued pass will move (`drawn_on`). With no
     v2 component table in it, none can exist and the count is 0.
 
     Raises:
@@ -119,7 +119,7 @@ def drawn_components(store: DatasetStore, versions: Sequence[str]) -> int:
 
 def drawn_on(store: DatasetStore, versions: Sequence[str]) -> list[Mapping[str, object]]:
     """The `id`, `kind` and `version_id` of each component and page not yet withdrawn that draws
-    on one of `versions`, as `withdraw_drawn_on` finds them, without the live slots a queued
+    on one of `versions`, as `withdraw_drawn_on` finds them, without the live charts a queued
     component pass will move (`component_retention.moving_components`)."""
     rows = _drawn_rows(versions)
     moving = _moving_slots(store, rows, versions, job="live")
@@ -133,7 +133,7 @@ def _moving_slots(
     *,
     job: Literal["plan", "live"],
 ) -> frozenset[str]:
-    slots = {cast(str, row["id"]) for row in rows if row["live_slot"]}
+    slots = {cast(str, row["id"]) for row in rows if row["live"]}
     if not slots:
         return frozenset()
     with store.transaction() as tx:
@@ -141,34 +141,34 @@ def _moving_slots(
 
 
 SLOTS_UNREAD = (
-    "the live share slots this takedown would withdraw for good could not be counted: correct the "
+    "the live charts this takedown would withdraw for good could not be counted: correct the "
     "cause and repeat the dry run"
 )
 
 
-# What an operator can do about live slots a takedown withdraws for good.
+# What an operator can do about live charts a takedown withdraws for good.
 _LOST_NEXT = (
-    "a takedown withdraws these live share slots for good, since their dataset has no clean newer "
+    "a takedown withdraws these live charts for good, since their dataset has no clean newer "
     "version they can move to: publish the correction first, if the incident allows the wait, and "
     "repeat the dry run"
 )
 
 
 def planned_slots(store: DatasetStore, versions: Sequence[str]) -> dict[str, object]:
-    """The count of the live slots that a takedown of `versions` would withdraw for good
+    """The count of the live charts that a takedown of `versions` would withdraw for good
     (`live_slots_lost`), with what to do about them when there are any. It is for a takedown that
     has not withdrawn components."""
     _require_presentation_user()
     rows = _drawn_rows(versions)
     moving = _moving_slots(store, rows, versions, job="plan")
-    lost = {row["id"] for row in rows if row["live_slot"]} - moving
+    lost = {row["id"] for row in rows if row["live"]} - moving
     fields: dict[str, object] = {"live_slots_lost": len(lost)}
     return fields | ({"live_slots_lost_next": _LOST_NEXT} if lost else {})
 
 
 # What an operator does about slots that waited for a version this takedown withdraws.
 _WAITING_NEXT = (
-    "an earlier takedown left these live share slots to move to a version this one withdraws: "
+    "an earlier takedown left these live charts to move to a version this one withdraws: "
     "correct the source, lift the dataset's block with `admin lift-block`, and let the dataset "
     "build again, which moves them, before you repeat the earlier takedown that `recover` names, "
     "since that repeat can withdraw them for good"
@@ -176,7 +176,7 @@ _WAITING_NEXT = (
 
 
 def waiting_fields(store: DatasetStore, versions: Sequence[str]) -> dict[str, object]:
-    """The ids of the live slots an earlier takedown left to move to one of `versions`
+    """The ids of the live charts an earlier takedown left to move to one of `versions`
     (`component_retention.waiting_components`), with what to do about them when there are any."""
     try:
         with store.transaction() as tx:
@@ -193,7 +193,7 @@ def unread_slots(exc: Exception) -> dict[str, object]:
 
 
 def _drawn_rows(versions: Sequence[str]) -> list[Mapping[str, object]]:
-    """The rows `drawn_on` filters, with whether each is a `live_slot`."""
+    """The rows `drawn_on` filters, with whether each is a `live` chart."""
     presentation = LiveDatasetStore(connections=presentation_shared_pool())
     try:
         with presentation.transaction() as tx:
@@ -203,7 +203,7 @@ def _drawn_rows(versions: Sequence[str]) -> list[Mapping[str, object]]:
             if present is None:
                 return []
             return tx.fetch_all(
-                f"SELECT DISTINCT c.id, c.kind, v.version_id, {LEGACY_LIVE_SLOT} AS live_slot "
+                f"SELECT DISTINCT c.id, c.kind, v.version_id, {SHOWS_LIVE} AS live "
                 "FROM presentation.v2_component_version v "
                 "JOIN presentation.v2_component c ON c.id = v.comp_id "
                 f"WHERE v.version_id = ANY(%s) AND c.withdrawn_at IS NULL AND {STILL_DRAWS}",

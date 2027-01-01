@@ -18,6 +18,10 @@
           "channel": "problem_details",
           "http_status": 429
         }
+      ],
+      "causes": [
+        "spend_caller_spent",
+        "spend_share_spent"
       ]
     },
     {

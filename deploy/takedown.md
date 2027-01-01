@@ -328,14 +328,14 @@ REASON='The 2021 figure for Kenya is wrong at the source'
 datasets-maintenance admin takedown "$VERSION" "--rows=$ROWS" --by "$OPERATOR" --reason "$REASON" --serving "${SERVING:?}" --dry-run
 ```
 
-A good answer has the line `== datasets_takedown_planned` and ends with `exit 0` or `exit 4`. Exit 4 is common: the run found other versions with the rows, or something in `not_done` will be left after the run. Exit 1 with `live share slots` in `not_done` means that the run could not count [the live charts it withdraws](#live-charts-that-a-takedown-withdraws). For any other exit, go to [its section](#what-each-exit-status-means).
+A good answer has the line `== datasets_takedown_planned` and ends with `exit 0` or `exit 4`. Exit 4 is common: the run found other versions with the rows, or something in `not_done` will be left after the run. Exit 1 with `live charts` in `not_done` means that the run could not count [the live charts it withdraws](#live-charts-that-a-takedown-withdraws). For any other exit, go to [its section](#what-each-exit-status-means).
 
 The run compares the rows of every stored version that can have the variable, so it can take minutes. It holds up nothing, stops after 45 minutes with exit 1, and starts again on a repeat. Read these fields of `datasets_takedown_planned`, in this order:
 
 1. What goes with the version you named. For a `cv_...`, `versions` lists it and each version made from it. For a `spec_...@cv_...`, `would_revoke` lists them, and a sum closes with the version it was made from. `blocked_datasets` names the datasets that cannot be rebuilt until you [lift the block](#correct-the-source-and-lift-the-block). If something there must stay public, stop and settle that first.
 2. `matches`, the number of other versions that have one of the rows. Each has a `datasets_takedown_match` line, with the version in `match` and the first row that it has in `rows`. `versions_with_matches` adds what is made from them. A long list is normal, since the same figure is in tables for more places and years. If a version is there that should stay, the rows you named are too wide: narrow the places, the period, or the source, and do the dry run again. If an earlier run already put wider rows in force, add `--again`, since rows without it are added to the earlier ones. A line with `left_public` is for the version of `--replaced-by`, or for one that it is made from. The run does not close it, and `--matches` does not count it: [check what stays public](#versions-that-can-show-these-rows-stay-public-for-the-replacement). `matches_revoked_before` lists `/api` versions with the rows that an earlier takedown closed. They stay closed, and need nothing from you.
 3. `versions_unread`, the number of versions that could not be compared. [Settle them](#6-settle-the-versions-that-could-not-be-compared) in step 6.
-4. `live_slots_lost`. It counts [live charts in shares](#live-charts-that-a-takedown-withdraws) that the takedown withdraws for good. To keep them, a corrected version has to be public first. When the figure must go now, accept the loss and go on.
+4. `live_slots_lost`. It counts [live charts](#live-charts-that-a-takedown-withdraws) that the takedown withdraws for good. To keep them, a corrected version has to be public first. When the figure must go now, accept the loss and go on.
 5. `old_cards`. When it is above 0, old charts (`cmp_...`) draw on the versions. Run this now, so that the takedown withdraws them and you need no extra repeat. Then do the dry run again, since its lists can change:
 
    ```sh
@@ -496,7 +496,7 @@ Without either line, read `error` on the `datasets_maintenance_failed` line:
 | `the block of ... was lifted, so its rows are in force no more` | If the rows are wrong again, add `--again` |
 | `... was taken down before and issued again after a lift`, or `a lift freed ...` | Nothing was written, and the version is public or can be soon. Read it with `rows`. If it has the wrong figure, add `--again` to the dry run, and then to the run. If it is sound, do nothing |
 | `the takedown of ... took more than ...`, with `waited_on` | Nothing was written. Repeat. If it fails again, add `--time-limit 60`. While it runs, new versions of every dataset wait, and some requests answer 503 until it ends |
-| `the live share slots this takedown would withdraw for good could not be counted ...` | [Read the error and repeat the dry run](#live-charts-that-a-takedown-withdraws) |
+| `the live charts this takedown would withdraw for good could not be counted ...` | [Read the error and repeat the dry run](#live-charts-that-a-takedown-withdraws) |
 | `... was withdrawn with replaced_by=...` | Repeat with the `--replaced-by` that the message names, or without the option if it says `None` |
 | `replacement cv_... has no version row`, `is withdrawn`, or `is derived from` | Give another replacement, or none |
 | `the replacement cv_... has a row that this takedown withdraws, with the same value` | Nothing was written. The message names the figure. If it is wrong, take that version down first, by its name and with the same rows. Then repeat this command without `--replaced-by`, or with another version that has the right figure. If it is right, the rows you named are too wide: name the wrong ones alone. If this version was closed before, keep the option as it is |
@@ -576,7 +576,7 @@ The run has no better advice. Read `not_done`, and use the second table under [E
 
 ### Live charts that a takedown withdraws
 
-A live chart in a share moves to new data by itself. `live_slots_lost` counts those that cannot, since no version that stands has the figures they need, and the takedown withdraws them for good. When the count could not be read, `live_slots_lost` is empty and `live_slots_unread` names the error. Correct the cause and repeat the dry run.
+A live chart moves to new data by itself, and one that already shows a corrected version stays as it is. Its earlier drawings on the withdrawn version answer 410. A title or text that its author wrote stays too, so read it if it can state the figure. `live_slots_lost` counts those that cannot, since no version that stands has the figures they need, and the takedown withdraws them for good. When the count could not be read, `live_slots_lost` is empty and `live_slots_unread` names the error. Correct the cause and repeat the dry run.
 
 `live_slots_waiting` names charts that an earlier takedown left waiting for a version that this one withdraws. [Lift the block](#correct-the-source-and-lift-the-block) and let the dataset build before you repeat that earlier takedown, or it withdraws them for good.
 

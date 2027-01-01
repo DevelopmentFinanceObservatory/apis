@@ -6,6 +6,8 @@ cache hit are answered."""
 from __future__ import annotations
 
 import asyncio
+import json
+import logging
 from datetime import date
 
 import pytest
@@ -76,25 +78,25 @@ _SPENT = Window(limit=1, used=1, reset_seconds=60)
 
 
 @pytest.mark.parametrize(
-    ("refusal", "status", "code", "params"),
+    ("refusal", "cause", "refused_by"),
     [
         (
             SpendExhausted(share=Share.ANONYMOUS, hourly=False, window=_SPENT),
-            503,
-            "model_unavailable",
-            None,
+            "spend_share_spent",
+            "share",
         ),
         (
-            CallerSpendExhausted(reset_seconds=60, in_flight=False),
-            429,
-            "allowance_exhausted",
-            {"allowance": "model_spend"},
+            CallerSpendExhausted(
+                share=Share.ANONYMOUS, hourly=True, reset_seconds=60, in_flight=False
+            ),
+            "spend_caller_spent",
+            "caller",
         ),
     ],
     ids=["share", "caller"],
 )
-def test_spent_model_spend_refuses_anonymous_questions_that_need_the_model(
-    refusal, status, code, params
+def test_spent_model_spend_refuses_only_anonymous_questions_that_need_the_model(
+    refusal, cause, refused_by, caplog
 ):
     """A signed-in question is answered and stored in the response cache; the same question asked
     anonymously is a cache hit and is answered; another anonymous question needs the model
@@ -113,7 +115,7 @@ def test_spent_model_spend_refuses_anonymous_questions_that_need_the_model(
     llm = PinnedReader()
     app = _app(services, _cell(llm=SpendingLLM(llm), cache=cache))
 
-    async def run() -> tuple[Reply, Reply, Reply, Reply]:
+    async def run() -> tuple[Reply, ...]:
         signed_in = await call(app, {"question": QUERY_A}, headers=_SIGNED_IN)
         await _drained()
         hit = await call(app, {"question": QUERY_A})
@@ -122,7 +124,7 @@ def test_spent_model_spend_refuses_anonymous_questions_that_need_the_model(
         await _drained()
         return signed_in, hit, miss, streamed
 
-    with _pinned_date():
+    with _pinned_date(), caplog.at_level(logging.INFO):
         signed_in, hit, miss, streamed = asyncio.run(run())
     assert signed_in.status == 200
     assert ledger.granted
@@ -130,9 +132,17 @@ def test_spent_model_spend_refuses_anonymous_questions_that_need_the_model(
     assert cache.stats().entries
     assert hit.status == 200
     assert hit.json()["parts"] == signed_in.json()["parts"]
-    assert (miss.status, miss.json()["code"], miss.json()["retry_after"]) == (status, code, 60)
-    assert miss.json().get("params") == params
+    assert (miss.status, miss.headers["retry-after"]) == (429, "60")
     (error,) = [data for kind, data in streamed.events() if kind == "error"]
-    assert (error["code"], error.get("params")) == (code, params)
+    for problem in (miss.json(), error):
+        assert (problem["code"], problem["cause"]) == ("allowance_exhausted", cause)
+        assert problem["params"] == {"allowance": "model_spend"}
+        assert (problem["action"], problem["retry_after"]) == ("retry", 60)
+    lines = [
+        json.loads(record.getMessage().removeprefix("resolve "))
+        for record in caplog.records
+        if record.getMessage().startswith("resolve {")
+    ]
+    assert [line["spend_refused_by"] for line in lines if line["error_code"]] == [refused_by] * 2
     assert ledger.refused
     assert all(caller.anonymous for caller in ledger.refused)

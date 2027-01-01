@@ -491,8 +491,9 @@ def rebuild_changes(
     `requested`, or nothing when it returned the same `cv_`. `rows_changed` is left out when
     either digest is unknown. `changed` names `source_revision` when the two versions recorded
     another revision for any source, and `build_rule` when they were made under other build rules
-    or declared tables (`stored_facts.BuildFacts`). No version records its code index, so it is
-    never named."""
+    or declared tables (`stored_facts.BuildFacts`). It is left out when the rows differ and neither
+    moved: a source without a revision of its own (`VersionSource.known_by`) can change unseen, and
+    no version records its code index."""
     if requested is None or requested.version_id == built.version_id:
         return {}
     out: dict[str, Any] = {"requested": requested.version_id}
@@ -506,7 +507,9 @@ def rebuild_changes(
         "source_revision": before != after,
         "build_rule": (old.rules, old.declared) != (new.rules, new.declared),
     }
-    out["changed"] = [name for name, differs in moved.items() if differs]
+    changed = [name for name, differs in moved.items() if differs]
+    if changed or not out.get("rows_changed"):
+        out["changed"] = changed
     return out
 
 

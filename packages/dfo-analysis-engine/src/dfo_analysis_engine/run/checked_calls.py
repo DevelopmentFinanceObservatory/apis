@@ -27,7 +27,7 @@ from dfo_analysis_engine.identity.identity import (
 from dfo_analysis_engine.kernel.columnar import distinct, no_sets, with_reporter_cells
 from dfo_analysis_engine.kernel.common import Exclusions, ExclusionSide, FloorGrid, entity_roles
 from dfo_analysis_engine.kernel.compared_units import ReadsUnit, SideUnits
-from dfo_analysis_engine.kernel.memberships import Amounts, Memberships
+from dfo_analysis_engine.kernel.memberships import Amounts, Memberships, parties_of
 from dfo_analysis_engine.paired_verbs.paired import (
     DATA_SIDE,
     PairedResult,
@@ -306,7 +306,7 @@ def _outcome(
                 zeros=zeros,
             )
         case FilterOpSpec():
-            outcome = _filter(op_spec, first)
+            outcome = _filter(op_spec, first, memberships=memberships)
         case CompareOpSpec() | SumOfOpSpec():
             outcome = _slice_pair(
                 op_spec,
@@ -1352,11 +1352,16 @@ def _reduced_additive(aggregation: str | None, carried: CarriedFacts) -> bool | 
     return carried.additive_across_entities
 
 
-def _filter(op_spec: FilterOpSpec, frame: Input) -> Outcome:
+def _filter(op_spec: FilterOpSpec, frame: Input, *, memberships: Memberships | None) -> Outcome:
     predicates = canonical_predicates(op_spec.predicates)
     result = run_with_refusals(
         "filter",
-        lambda: run_filter(frame.frame, predicates=predicates, span=frame.span),
+        lambda: run_filter(
+            frame.frame,
+            predicates=predicates,
+            span=frame.span,
+            members=parties_of(memberships),
+        ),
         [frame],
     )
     return Outcome(

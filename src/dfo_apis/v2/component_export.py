@@ -91,13 +91,15 @@ _ACCENT = "#156866"
 _GRID = "#acb8c5"
 _COLOURS = (_ACCENT, "#2858ab", "#a8402d", "#68509c", "#875c16", "#576e26")
 _PLOT = (82, 102, 766, 314)
+_NAMED_PLOT = (290, 102, 766, 350)
 _TABLE_ROWS = 8
 _TABLE_COLUMNS = 6
 _BAR_MAX = 16
 _CELL_TEXT = 14
 _TICK_TEXT = 22
+_BAR_TEXT = 32
 _LEGEND_TEXT = 28
-"""The most characters a table cell, an axis tick and a legend entry print."""
+"""The most characters a table cell, an axis tick, a bar's name and a legend entry print."""
 _FONT_FILE = Path(__file__).with_name("fonts") / "DejaVuSans.ttf"
 
 type _Font = ImageFont.FreeTypeFont | ImageFont.ImageFont
@@ -451,12 +453,13 @@ def _value_axis(chart: Mapping[str, Any]) -> _ValueAxis:
     )
 
 
-def _axes(
-    draw: ImageDraw.ImageDraw, values: list[float], font: _Font, *, axis: _ValueAxis
-) -> Callable[[float], float]:
+def _value_scale(
+    values: Sequence[float], *, axis: _ValueAxis
+) -> tuple[Callable[[float], float], list[float]]:
+    """Where a value lies along `axis`, 0 at its low end and 1 at its high end, and the values of
+    its grid lines. An end that follows the data has every one of `values` and zero inside it."""
     if axis.log:
-        return _log_axis(draw, values, font, axis=axis)
-    left, top, right, bottom = _PLOT
+        return _log_scale(values, axis=axis)
     ends = [
         min(0.0, *values) if axis.low is None else axis.low,
         max(0.0, *values) if axis.high is None else axis.high,
@@ -464,45 +467,45 @@ def _axes(
     scale = max(map(abs, ends)) or 1.0
     low, high = (end / scale for end in ends)
     span = high - low or 1.0
-    for number in range(5):
-        fraction = number / 4
-        y = bottom - (bottom - top) * fraction
-        draw.line((left, y, right, y), fill=_GRID)
-        draw.text(
-            (left - 7, y),
-            _axis_number((low + span * fraction) * scale),
-            fill=_DARK,
-            font=font,
-            anchor="rm",
-        )
-    zero = bottom + (bottom - top) * low / span
-    if low < 0 <= high:
-        draw.line((left, zero, right, zero), fill=_DARK)
-    draw.line((left, top, left, bottom, right, bottom), fill=_DARK)
-    return lambda value: bottom - (bottom - top) * (value / scale - low) / span
+    grid = [(low + span * number / 4) * scale for number in range(5)]
+    return lambda value: (value / scale - low) / span, grid
 
 
-def _log_axis(
-    draw: ImageDraw.ImageDraw, values: list[float], font: _Font, *, axis: _ValueAxis
-) -> Callable[[float], float]:
-    """The logarithmic value axis of `values`, which are all positive, as the drawing requires. A
-    bound that follows the data is the power of ten beyond it."""
-    left, top, right, bottom = _PLOT
+def _log_scale(
+    values: Sequence[float], *, axis: _ValueAxis
+) -> tuple[Callable[[float], float], list[float]]:
+    """`_value_scale` for a logarithmic axis of `values`, which are all positive, as the drawing
+    requires. An end that follows the data is the power of ten beyond it, and zero lies below every
+    one."""
     low = math.log10(axis.low) if axis.low else math.floor(math.log10(min(values)))
     high = math.log10(axis.high) if axis.high else math.ceil(math.log10(max(values)))
     if high <= low:
         low, high = low - 1, high + 1
+    powers = range(math.ceil(low), math.floor(high) + 1)
+    grid = [10.0**power for power in powers[:: math.ceil(len(powers) / 6) or 1]]
+    if len(grid) < 3:
+        grid = [10 ** (low + (high - low) * number / 4) for number in range(5)]
+
+    def place(value: float) -> float:
+        return (math.log10(value) - low) / (high - low) if value > 0 else -math.inf
+
+    return place, grid
+
+
+def _axes(
+    draw: ImageDraw.ImageDraw, values: Sequence[float], font: _Font, *, axis: _ValueAxis
+) -> Callable[[float], float]:
+    left, top, right, bottom = _PLOT
+    place, grid = _value_scale(values, axis=axis)
 
     def y(value: float) -> float:
-        return bottom - (bottom - top) * (math.log10(value) - low) / (high - low)
+        return bottom - (bottom - top) * place(value)
 
-    powers = range(math.ceil(low), math.floor(high) + 1)
-    marks = [10.0**power for power in powers[:: math.ceil(len(powers) / 6) or 1]]
-    if len(marks) < 3:
-        marks = [10 ** (low + (high - low) * number / 4) for number in range(5)]
-    for mark in marks:
-        draw.line((left, y(mark), right, y(mark)), fill=_GRID)
-        draw.text((left - 7, y(mark)), _axis_number(mark), fill=_DARK, font=font, anchor="rm")
+    for value in grid:
+        draw.line((left, y(value), right, y(value)), fill=_GRID)
+        draw.text((left - 7, y(value)), _axis_number(value), fill=_DARK, font=font, anchor="rm")
+    if 0 < place(0.0) <= 1:
+        draw.line((left, y(0.0), right, y(0.0)), fill=_DARK)
     draw.line((left, top, left, bottom, right, bottom), fill=_DARK)
     return y
 
@@ -618,34 +621,73 @@ def _bars(
     shown = values[:_BAR_MAX]
     if not shown:
         return "No values to plot."
-    y = _axes(draw, [value for _, value in shown], font, axis=axis)
-    left, top, right, bottom = _PLOT
-    # A range with one stated bound can leave zero out, and the bars then start at its edge.
-    baseline = min(max(y(0.0), top), bottom)
-    step = (right - left) / len(shown)
-    centers: list[float] = []
-    labels: list[str] = []
     roles = _roles(columns=tuple(rows[0]))
     dimensions = (selected,) if selected is not None else (_SERIES_COLUMN, *roles, STAT_VAR_COLUMN)
     varying = _varying_columns(rows, (*dimensions, TIME_PERIOD_COLUMN))
-    for index, (row, value) in enumerate(shown):
-        center = left + step * (index + 0.5)
-        tip = y(value)
-        draw.rectangle(
-            (center - step * 0.3, min(tip, baseline), center + step * 0.3, max(tip, baseline)),
-            fill=_ACCENT,
-        )
-        centers.append(center)
-        labels.append(
-            " · ".join(text for key in varying if (text := _cell_text(row, key)))
-            or _cell_text(row, selected or _SERIES_COLUMN)
-            or _cell_text(row, TIME_PERIOD_COLUMN)
-            or str(index + 1)
-        )
-    _ticks(draw, list(zip(centers, _short_labels(labels, size=_TICK_TEXT), strict=True)), font)
+    dated = varying == [TIME_PERIOD_COLUMN]
+    labels = [
+        " · ".join(text for key in varying if (text := _cell_text(row, key)))
+        or _cell_text(row, selected or _SERIES_COLUMN)
+        or _cell_text(row, TIME_PERIOD_COLUMN)
+        or str(number)
+        for number, (row, _) in enumerate(shown, start=1)
+    ]
+    names = _short_labels(labels, size=_TICK_TEXT if dated else _BAR_TEXT)
+    bars = [(name, value) for name, (_, value) in zip(names, shown, strict=True)]
+    (_dated_bars if dated else _named_bars)(draw, bars, font, axis=axis)
     return (
         f"Showing {len(shown)} of {len(values)} observations." if len(shown) < len(values) else ""
     )
+
+
+def _dated_bars(
+    draw: ImageDraw.ImageDraw,
+    bars: Sequence[tuple[str, float]],
+    font: _Font,
+    *,
+    axis: _ValueAxis,
+) -> None:
+    """Draw one bar per period, over a time axis. Bars start at zero, or at the end of the value
+    axis nearest to it where a stated range leaves zero out."""
+    y = _axes(draw, [value for _, value in bars], font, axis=axis)
+    left, top, right, bottom = _PLOT
+    start = min(max(y(0.0), top), bottom)
+    step = (right - left) / len(bars)
+    ticks: list[tuple[float, str]] = []
+    for index, (period, value) in enumerate(bars):
+        center = left + step * (index + 0.5)
+        near, far = sorted((start, y(value)))
+        draw.rectangle((center - step * 0.3, near, center + step * 0.3, far), fill=_ACCENT)
+        ticks.append((center, period))
+    _ticks(draw, ticks, font)
+
+
+def _named_bars(
+    draw: ImageDraw.ImageDraw,
+    bars: Sequence[tuple[str, float]],
+    font: _Font,
+    *,
+    axis: _ValueAxis,
+) -> None:
+    """Draw one bar per line, with its name beside it, from where `_dated_bars` starts them."""
+    left, top, right, bottom = _NAMED_PLOT
+    place, grid = _value_scale([value for _, value in bars], axis=axis)
+
+    def x(value: float) -> float:
+        return left + (right - left) * place(value)
+
+    for value in grid:
+        draw.line((x(value), top, x(value), bottom), fill=_GRID)
+        draw.text((x(value), bottom + 7), _axis_number(value), fill=_DARK, font=font, anchor="mt")
+    start = min(max(x(0.0), left), right)
+    step = (bottom - top) / len(bars)
+    half = min(step * 0.3, 18)
+    for index, (name, value) in enumerate(bars):
+        center = top + step * (index + 0.5)
+        near, far = sorted((start, x(value)))
+        draw.rectangle((near, center - half, far, center + half), fill=_ACCENT)
+        draw.text((left - 7, center), name, fill=_DARK, font=font, anchor="rm")
+    draw.line((start, top, start, bottom), fill=_DARK)
 
 
 def _resolved_chart_rows(chart: Mapping[str, Any]) -> list[dict[str, Any]]:

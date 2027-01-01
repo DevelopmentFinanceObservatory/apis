@@ -76,6 +76,22 @@ _IDENTITY_KEY_AXES: dict[str, IdentityAxis] = {
 }
 IDENTITY_KEY_AXES: Mapping[str, IdentityAxis] = MappingProxyType(_IDENTITY_KEY_AXES)
 
+# The word a definition names the column on each axis by.
+AXIS_WORDS: Mapping[IdentityAxis, str] = MappingProxyType(
+    {"origin": "provider", "destination": "recipient", "place": "place"}
+)
+_CLASS_SUFFIX = "_party_class"
+_FLOW_WORDS = frozenset({AXIS_WORDS["origin"], AXIS_WORDS["destination"]})
+# The words a definition names the class of a party and the type of a party or place by, each with
+# the word of the party or place it describes.
+CLASS_WORDS: Mapping[str, str] = MappingProxyType(
+    {f"{word}{_CLASS_SUFFIX}": word for word in sorted(_FLOW_WORDS)}
+)
+TYPE_WORDS: Mapping[str, str] = MappingProxyType(
+    {f"{word}_type": word for word in sorted(AXIS_WORDS.values())}
+)
+ATTRIBUTE_WORDS: Mapping[str, str] = MappingProxyType({**CLASS_WORDS, **TYPE_WORDS})
+
 # The population a search names for the total across each flow party role's whole side.
 WHOLE_SIDE_POPULATIONS: Mapping[str, str] = MappingProxyType(
     {
@@ -122,12 +138,14 @@ TOTAL_KIND: PartyKind = "total"
 PartyClass = Literal["official", "private", "residual"]
 PRIVATE_CLASS: PartyClass = "private"
 
+PARTY_CLASSES: tuple[str, ...] = get_args(PartyClass)
+
 # The `{role}_party_whole` cell of a total with a whole population. Every other row's is
 # `false`.
 WHOLE_CELL = "true"
 
 _TYPE_SUFFIX = "_type"
-_ENRICHMENT_SUFFIXES = (_TYPE_SUFFIX, "_party_kind", "_party_class", "_party_whole")
+_ENRICHMENT_SUFFIXES = (_TYPE_SUFFIX, "_party_kind", _CLASS_SUFFIX, "_party_whole")
 
 
 def party_roles_on(axis: str) -> tuple[str, ...]:
@@ -153,7 +171,7 @@ def kind_column(role: str) -> str:
 
 def class_column(role: str) -> str:
     """The enrichment column naming each `role` party's class: `financingProvider_party_class`."""
-    return f"{role}_party_class"
+    return f"{role}{_CLASS_SUFFIX}"
 
 
 def whole_column(role: str) -> str:
@@ -177,6 +195,38 @@ def enrichment_role(column: str, *, roles: Collection[str]) -> str | None:
     return None
 
 
+def attribute_columns(role: str) -> tuple[str, ...]:
+    """The columns of `ATTRIBUTE_WORDS` that describe the party or place in the column `role`."""
+    axis = IDENTITY_KEY_AXES.get(role)
+    word = None if axis is None else AXIS_WORDS[axis]
+    return tuple(name for name, described in ATTRIBUTE_WORDS.items() if described == word)
+
+
+def told_apart_by(columns: Collection[str], *, roles: Collection[str]) -> tuple[str, ...]:
+    """Those of `roles` whose class or type (`ATTRIBUTE_WORDS`) is one of `columns`."""
+    return tuple(role for role in roles if not set(attribute_columns(role)).isdisjoint(columns))
+
+
+def described_role(column: str, *, columns: Collection[str]) -> str | None:
+    """The role that `column` of a frame of `columns` describes, or None where it describes none of
+    them. A column of `ATTRIBUTE_WORDS` names the lines itself once a step has dropped its role."""
+    if (role := enrichment_role(column, roles=TYPED_ROLES)) is not None:
+        return role
+    if column not in ATTRIBUTE_WORDS:
+        return None
+    return next((each for each in columns if column in attribute_columns(each)), None)
+
+
+ATTRIBUTE_HEADERS: Mapping[str, str] = MappingProxyType(
+    {
+        header: f"{AXIS_WORDS[IDENTITY_KEY_AXES[role]]}{header.removeprefix(role)}"
+        for role in TYPED_ROLES
+        for header in (type_column(role), *([class_column(role)] if role in PARTY_ROLES else []))
+    }
+)
+"""The word of `ATTRIBUTE_WORDS` for each class and type column of a dataset's file."""
+
+
 def names_a_country(cell: str) -> bool:
     """Whether the place one `{role}_type` cell describes is a country, those of a Eurostat NUTS
     type among them."""
@@ -190,6 +240,11 @@ def levels_of(cell: str) -> frozenset[str]:
         return frozenset()
     types = frozenset(part for part in cell.split(_SEPARATOR) if part)
     return types - {COUNTRY_LEVEL} if types & _NUTS else types
+
+
+def types_in(cell: str) -> frozenset[str]:
+    """The types that one `{role}_type` cell lists, `UNTYPED` among them."""
+    return frozenset(part for part in cell.split(_SEPARATOR) if part)
 
 
 def at_one_level(cells: Collection[str], *, place_count: Callable[[], int]) -> bool:

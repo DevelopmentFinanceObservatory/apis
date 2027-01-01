@@ -73,6 +73,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     CALLER_QUEUED_TOTAL_MAX,
     JOB_KINDS,
     JOB_MAX_ATTEMPTS,
+    UPKEEP_SHARE,
     LiveJobStore,
     insert_file_job,
     rebuild_mode,
@@ -113,6 +114,7 @@ from dfo_apis.v2.component_render import (
     version_payload,
 )
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.versions import wire_time
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
@@ -1750,8 +1752,37 @@ def _recipients(
     `types`."""
     donor = "country/DEU"
     given = {recipient: (years or {}).get(recipient, 2016) for recipient in values}
-    amounts = [(recipient, given[recipient], value) for recipient, value in values.items()]
-    amounts += [(each, given[each] + 1, value) for each, value in (next_year or {}).items()]
+    amounts = [(donor, each, given[each], value) for each, value in values.items()]
+    amounts += [(donor, each, given[each] + 1, value) for each, value in (next_year or {}).items()]
+    return _flows(rig, amounts, donors=[donor], recipients=list(named or values), types=types)
+
+
+def _donors(
+    rig,
+    values: Mapping[str, Mapping[int, float]],
+    *,
+    types: Mapping[str, tuple[str, ...]] | None = None,
+) -> str:
+    """The version 2 dataset (`_flows`) of what each donor of `values` gave Kenya in each year."""
+    amounts = [
+        (donor, "country/KEN", year, value)
+        for donor, given in values.items()
+        for year, value in given.items()
+    ]
+    return _flows(rig, amounts, donors=list(values), recipients=["country/KEN"], types=types)[1]
+
+
+def _flows(
+    rig,
+    amounts: Sequence[tuple[str, str, int, float]],
+    *,
+    donors: list[str],
+    recipients: list[str],
+    types: Mapping[str, tuple[str, ...]] | None,
+) -> tuple[str, str]:
+    """Register the version 1 dataset of `amounts`, each what a donor gave a recipient in a year,
+    and its version 2 equivalent, as `_recipients` describes them."""
+    pairs = dict.fromkeys((donor, recipient) for donor, recipient, *_ in amounts)
     graph = FakeMintGraphReader(
         arcs={
             _STAT_VAR: {
@@ -1764,7 +1795,7 @@ def _recipients(
             "GrantEquivalent": {"typeOf": ("MeasurementMethod",)},
             **{place: {"typeOf": of} for place, of in (types or {}).items()},
         },
-        facets={(_STAT_VAR, recipient): [_FACET] for recipient in values},
+        facets={(_STAT_VAR, recipient): [_FACET] for _, recipient in pairs},
     )
     # The fake's reverse subject pages have a different type, but this test only uses forward reads.
     reader = cast("GraphReader", graph)
@@ -1775,9 +1806,9 @@ def _recipients(
                 "facet1",
                 donor,
                 recipient,
-                [year for each, year, _ in amounts if each == recipient],
+                [year for *pair, year, _ in amounts if pair == [donor, recipient]],
             )
-            for recipient in values
+            for donor, recipient in pairs
         ],
         role_names={
             _STAT_VAR: RoleNames(donor="financingProvider", recipient="financingRecipient")
@@ -1794,7 +1825,7 @@ def _recipients(
             year=str(year),
             value=str(value),
         )
-        for recipient, year, value in amounts
+        for donor, recipient, year, value in amounts
     )
     sdmx = SdmxClient(
         base_url="https://datacommons.one.org/core/api",
@@ -1819,7 +1850,7 @@ def _recipients(
     )
     scope = Scope.model_validate(
         {
-            "entities": {"financingProvider": [donor], "financingRecipient": list(named or values)},
+            "entities": {"financingProvider": donors, "financingRecipient": recipients},
             "facets": {
                 "provenance": {"ref": "OECD_DAC2A"},
                 "measurementMethod": {"ref": "GrantEquivalent"},
@@ -1833,7 +1864,7 @@ def _recipients(
         identity_definition=base.identity, schema_version=1, supplied_spec_id=base.spec_id
     )
     public = public_definition(dict(base.identity))
-    public["roles"] = {"provider": [donor], "recipient": list(named or values)}
+    public["roles"] = {"provider": donors, "recipient": recipients}
     peer, canonical = prepare_definition(public, rules=enabled_rules())
     assert peer != base.spec_id
     # A definition row holds the canonical public definition its id hashes.
@@ -2733,7 +2764,7 @@ def test_a_refused_next_version_is_answered_without_a_build_until_what_it_reads_
 
     builds = _builds_of(faulty)
     again = _build(rig, faulty)
-    due = upkeep.stale_live_datasets(rig.store, lambda _tx: [faulty])
+    due = upkeep.stale_live_datasets(rig.store, lambda _tx: [faulty], serving=None)
 
     first, second = ({**each.json(), "trace_id": None} for each in (refused, again))
     assert (again.status_code, second) == (422, first)
@@ -2754,7 +2785,7 @@ def test_a_refused_next_version_is_answered_without_a_build_until_what_it_reads_
                 json.dumps(document),
                 faulty,
             )
-            due = upkeep.stale_live_datasets(rig.store, lambda _tx: [faulty])
+            due = upkeep.stale_live_datasets(rig.store, lambda _tx: [faulty], serving=None)
             assert [mode for _dataset, mode in due] == builds_due, member
     assert len(emitted) == 6
     assert _build(rig, faulty).status_code == 422
@@ -3250,6 +3281,25 @@ def test_a_pass_queues_the_oldest_checks_up_to_its_limit_and_a_full_backlog_fail
     full = LiveJobStore(store=rig.store, backlog_max=0, deadline_seconds=60)
     tasks = FakeTaskClient()
     assert upkeep.enqueue_pinned_checks(rig.store, jobs=full, task_client=tasks) == (0, 0)
+
+
+def test_recover_queues_a_check_in_the_place_that_live_builds_leave_for_it(rig, monkeypatch):
+    """The share has two places. Live builds find one of them, and a check the other."""
+    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
+    checked, version = _due_check(rig)
+    _sql(
+        "UPDATE datasets.v2_version SET cited_at = now(), expires_at = NULL WHERE id = %s", version
+    )
+    jobs = LiveJobStore(store=rig.store, backlog_max=2 * UPKEEP_SHARE, deadline_seconds=60)
+    monkeypatch.setattr(upkeep, "LiveJobStore", lambda *, store: jobs)
+    tasks = FakeTaskClient()
+    live = [(f"spec_{number:032x}", "latest") for number in range(3)]
+
+    assert upkeep.enqueue_live_refresh(live, jobs=jobs, task_client=tasks) == (1, 0)
+    assert jobs.upkeep_waits()
+    assert upkeep.queue_pinned_checks(rig.store, task_client=tasks) == (1, 0)
+    assert len(_pending(checked)) == 1
+    assert jobs.upkeep_waits(check=True)
 
 
 def _due_check(rig) -> tuple[str, str]:
@@ -3945,6 +3995,331 @@ def test_a_place_of_unknown_level_is_left_out_unless_the_filter_is_strict(rig, s
     assert not schema_errors("Warning", warning)
     assert (warning["params"]["kind"], warning["params"]["count"]) == ("level_unknown", 1)
     assert [node["id"] for node in warning["params"]["members"]] == ["country/ZZZ"]
+
+
+# Two official and two private donors, with two totals of the official ones. Who is in the second
+# total is not known, so a sum of donors keeps it beside them.
+_GIVEN = {
+    "country/DEU": {2019: 10, 2020: 100},
+    "country/FRA": {2019: 20, 2020: 200},
+    "Arcadia": {2019: 5, 2020: 50},
+    "ComicRelief": {2019: 1, 2020: 7},
+    "DACCountriesTotal": {2019: 30, 2020: 300},
+    "DACOfficialDonors": {2019: 30, 2020: 300},
+}
+_CLASS = "provider_party_class"
+_BY_CLASS = {"as": "each", "op": "aggregate", "input": "aid", "by": _CLASS}
+_BY_DONOR = {**_BY_CLASS, "by": ["provider", _CLASS]}
+_OFFICIAL = {"column": _CLASS, "in": ["official"]}
+
+
+@pytest.mark.parametrize(
+    ("steps", "expected"),
+    [
+        ([_BY_CLASS], {("official", "2020"): 300, ("private", "2020"): 57}),
+        (
+            [{**_BY_CLASS, "period": "all"}],
+            {("official", "2019/2020"): 330, ("private", "2019/2020"): 63},
+        ),
+        (
+            [_BY_CLASS, {"as": "g", "op": "growth", "input": "each", "operation": "relative"}],
+            {("official", "2019/2020"): 9, ("private", "2019/2020"): 8.5},
+        ),
+        ([_BY_CLASS, _rank("each")], {("official", "2020"): 300, ("private", "2020"): 57}),
+        (
+            [_BY_DONOR, {**_rank("each"), "limit": 1, "partition_by": _CLASS}],
+            {("official", "2020"): 200, ("private", "2020"): 50},
+        ),
+        (
+            [
+                _BY_DONOR,
+                {"as": "s", "op": "share", "input": "each", "of": "each", "by": _CLASS}
+                | {"match": "pooled"},
+            ],
+            {("official", "2020"): 300 / 3.57, ("private", "2020"): 57 / 3.57},
+        ),
+        (
+            [
+                _BY_CLASS,
+                {"as": "o", "op": "filter", "input": "each", "where": _OFFICIAL},
+                {"as": "c", "op": "compare", "input": "each", "of": "o"},
+            ],
+            {("official", "2020"): 0},
+        ),
+    ],
+    ids=["sum", "all-years", "growth", "rank", "rank-within", "share", "compare"],
+)
+def test_a_calculation_by_the_class_of_donor_counts_no_group_total(rig, steps, expected):
+    aid = _donors(rig, _GIVEN)
+
+    created = _build(rig, _derived(rig, {"inputs": {"aid": aid}, "steps": steps}))
+
+    assert created.status_code == 201, created.text
+    facts = created.json()
+    assert not schema_errors("VersionFacts", facts)
+    latest = max(year for _, year in expected)
+    rows = _rows_of(rig, facts["id"])
+    found = {(r[_CLASS], r["time_period"]): r["value"] for r in rows if r["time_period"] == latest}
+    assert found == {line: pytest.approx(value) for line, value in expected.items()}
+    left_out = [
+        each["params"] for each in facts["warnings"] if each["params"].get("kind") == "total"
+    ]
+    assert {party["id"] for each in left_out for party in each["members"]} == {
+        "DACCountriesTotal",
+        "DACOfficialDonors",
+    }
+    assert "places_or_donors_overlap" not in {each["code"] for each in facts["warnings"]}
+
+
+@pytest.mark.parametrize("apart", [True, False], ids=["two-classes", "a-class-and-all"])
+def test_adding_the_sums_of_two_classes_is_told_from_adding_one_twice(rig, apart):
+    given = {donor: _GIVEN[donor] for donor in _GIVEN if not donor.startswith("DAC")}
+    aid = _donors(rig, given)
+    total = {"op": "aggregate", "by": "period"}
+    steps = [
+        {"as": "o", "op": "filter", "input": "aid", "where": _OFFICIAL},
+        {"as": "p", "op": "filter", "input": "aid", "where": {**_OFFICIAL, "in": ["private"]}},
+        {"as": "official", "input": "o", **total},
+        {"as": "other", "input": "p" if apart else "aid", **total},
+        {"as": "c", "op": "compare", "input": "official", "of": "other", "operation": "sum"},
+    ]
+    derive = {"inputs": {"aid": aid}, "steps": [s for s in steps if apart or s["as"] != "p"]}
+
+    created = _build(rig, _derived(rig, derive))
+
+    if not apart:
+        assert created.json()["cause"] == "series_counted_twice"
+        return
+    assert created.status_code == 201, created.text
+    assert _values_of(rig, created.json()["id"]) == [36, 357]
+    assert "warnings" not in created.json()
+
+
+def test_a_calculation_by_the_class_of_donor_says_what_each_line_is(rig):
+    aid = _donors(rig, _GIVEN)
+    first = _derived(rig, {"inputs": {"aid": aid}, "steps": [_BY_CLASS]})
+    headed = {**_BY_CLASS, "by": "financingProvider_party_class"}
+    assert _derived(rig, {"inputs": {"aid": aid}, "steps": [headed]}) == first
+
+    facts = _build(rig, first).json()
+
+    assert [each["label"] for each in facts["series"]] == [
+        "Official providers",
+        "Private providers",
+    ]
+    assert "One figure for each class of provider and year." in facts["sentence"]
+    [dimension] = facts["dimensions"]
+    assert (dimension["name"], dimension["noun"]["plural"]) == (_CLASS, "classes of provider")
+    rows = rig.client.get(f"/v2/datasets/{first}/versions/{facts['id']}/data?format=json").json()
+    described = {key: value for key, value in rows["items"][0].items() if key.startswith(_CLASS)}
+    assert described == {_CLASS: "official", f"{_CLASS}_label": "Official providers"}
+
+    kept = {"as": "o", "op": "filter", "input": "each", "where": _OFFICIAL}
+    over = _build(rig, _derived(rig, {"inputs": {"each": first}, "steps": [kept]})).json()
+    assert over["title"].endswith("for official providers.")
+    assert {row[_CLASS]: row["value"] for row in _rows_of(rig, over["id"])} == {"official": 300}
+
+
+def test_a_donor_of_unknown_type_has_a_line_of_its_own_and_is_named_by_a_filter(rig):
+    types = dict.fromkeys(("country/DEU", "country/FRA"), ("Country",))
+    aid = _donors(
+        rig,
+        {donor: _GIVEN[donor] for donor in ("country/DEU", "country/FRA", "Arcadia")},
+        types={**types, "Arcadia": ()},
+    )
+    by_type = {**_BY_CLASS, "by": "provider_type"}
+    kept = {"as": "k", "op": "filter", "input": "aid"}
+
+    def built(step: dict, where: dict | None = None):
+        steps = [step if where is None else {**step, "where": where}]
+        dataset = _derived(rig, {"inputs": {"aid": aid}, "steps": steps})
+        return dataset, _build(rig, dataset)
+
+    dataset, created = built(by_type)
+    rows = _rows_of(rig, created.json()["id"])
+    assert {row["provider_type"]: row["value"] for row in rows if row["time_period"] == "2020"} == {
+        "Country": 300,
+        "untyped": 50,
+    }
+    again = _build(rig, dataset, rebuild=created.json()["id"])
+    assert again.json()["id"] == created.json()["id"]
+
+    _, countries = built(kept, {"column": "provider_type", "in": ["Country"]})
+    assert _values_of(rig, countries.json()["id"]) == [10, 20, 100, 200]
+    [warning] = countries.json()["warnings"]
+    assert not schema_errors("Warning", warning)
+    assert warning["params"]["kind"] == "class_unknown"
+    assert [member["id"] for member in warning["params"]["members"]] == ["Arcadia"]
+
+    _, refused = built(kept, {"column": "provider_type", "in": ["Country", "Ministry"]})
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["cause"] == "filter_predicate_type_mismatch"
+    detail = refused.json()["detail"]
+    assert "value 2 of the stored in" in detail and "Ministry" not in detail
+    assert "The rows have 'Country', 'untyped'." in detail
+
+
+def _left_out(facts: dict, kind: str) -> set[str]:
+    return {
+        member["id"]
+        for each in facts.get("warnings", ())
+        if each["params"].get("kind") == kind
+        for member in each["params"]["members"]
+    }
+
+
+def test_a_class_of_donor_has_one_figure_by_every_route(rig):
+    """The total of 3000 holds donors that are not declared, so it can hold the two beside it."""
+    given = {donor: {2020: _GIVEN[donor][2020]} for donor in ("country/DEU", "country/FRA")}
+    aid = _donors(
+        rig,
+        {**given, "DACOfficialDonors": {2020: 3000}, "Arcadia": {2020: 5}},
+    )
+    kept = {"as": "k", "op": "filter", "input": "aid", "where": _OFFICIAL}
+    total = {"as": "t", "op": "aggregate", "by": "period"}
+    routes = {
+        "by": [_BY_CLASS, {**kept, "input": "each"}],
+        "filter": [kept, {**total, "input": "k"}],
+        "listed": [kept],
+    }
+
+    facts = {
+        name: _build(rig, _derived(rig, {"inputs": {"aid": aid}, "steps": steps})).json()
+        for name, steps in routes.items()
+    }
+
+    assert {name: _values_of(rig, each["id"]) for name, each in facts.items()} == {
+        "by": [300],
+        "filter": [300],
+        "listed": [100, 200],
+    }
+    for each in facts.values():
+        assert _left_out(each, "total") == {"DACOfficialDonors"}
+        assert "places_or_donors_overlap" not in {one["code"] for one in each["warnings"]}
+
+
+def test_a_total_of_recipients_is_left_out_by_its_type_though_a_total_of_donors_goes_too(rig):
+    """The one figure of Kenya from the donors together shows that their 5000 to Africa has it."""
+    dac, africa, kenya = "DACCountriesTotal", "DACAfrica", "country/KEN"
+    germany = "country/DEU"
+    amounts = [
+        (germany, kenya, 2020, 100),
+        (germany, africa, 2020, 400),
+        (dac, kenya, 2020, 100),
+        (dac, africa, 2020, 5000),
+    ]
+    _, aid = _flows(
+        rig,
+        amounts,
+        donors=[germany, dac],
+        recipients=[kenya, africa],
+        types={kenya: ("Country",), africa: ("DACGroup",)},
+    )
+    step = {**_BY_CLASS, "by": "recipient_type"}
+
+    facts = _build(rig, _derived(rig, {"inputs": {"aid": aid}, "steps": [step]})).json()
+
+    rows = _rows_of(rig, facts["id"])
+    assert {row["recipient_type"]: row["value"] for row in rows} == {"Country": 100}
+    assert _left_out(facts, "total") == {dac, africa}
+
+
+def test_a_filter_on_a_class_names_a_total_of_none_that_is_a_years_only_figure(rig):
+    aid = _donors(rig, {"country/DEU": {2020: 100}, "DACCountriesTotal": {2019: 90, 2020: 100}})
+    steps = [{"as": "k", "op": "filter", "input": "aid", "where": _OFFICIAL}]
+
+    facts = _build(rig, _derived(rig, {"inputs": {"aid": aid}, "steps": steps})).json()
+
+    assert _values_of(rig, facts["id"]) == [100]
+    assert _left_out(facts, "class_unknown") == {"DACCountriesTotal"}
+    assert _left_out(facts, "total") == {"DACCountriesTotal"}
+
+
+def _typed_donors(rig) -> str:
+    return _donors(
+        rig,
+        {donor: _GIVEN[donor] for donor in ("country/DEU", "country/FRA", "Arcadia")},
+        types={
+            "country/DEU": ("Country",),
+            "country/FRA": ("AdministrativeArea1", "Country"),
+            "Arcadia": (),
+        },
+    )
+
+
+@pytest.mark.parametrize("stored", [False, True], ids=["in-one-step", "over-a-stored-sum"])
+def test_a_filter_names_the_line_of_unknown_type_it_drops(rig, stored):
+    by_type = {**_BY_CLASS, "by": "provider_type"}
+    where = {"column": "provider_type", "in": ["Country"]}
+    kept = {"as": "k", "op": "filter", "input": "each", "where": where}
+    derive = {"inputs": {"aid": _typed_donors(rig)}, "steps": [by_type, kept]}
+    if stored:
+        each = _derived(rig, {**derive, "steps": [by_type]})
+        derive = {"inputs": {"each": each}, "steps": [kept]}
+
+    facts = _build(rig, _derived(rig, derive)).json()
+
+    assert not schema_errors("VersionFacts", facts)
+    assert _values_of(rig, facts["id"]) == [10, 20, 100, 200]
+    [warning] = facts["warnings"]
+    assert warning["params"]["kind"] == "class_unknown"
+    assert warning["params"]["members"] == [
+        {"id": "untyped", "label": "Providers of no known type"}
+    ]
+
+
+@pytest.mark.parametrize(
+    ("where", "expected"),
+    [
+        ({"column": "provider_type", "in": ["Country"]}, [10, 20, 100, 200]),
+        ({"column": "provider_type", "in": ["AdministrativeArea1"]}, [20, 200]),
+        ({"column": "provider_type", "in": ["untyped"]}, [5, 50]),
+        ({"column": "provider_type", "in": ["Country", "Ministry"]}, "'Country', 'untyped'"),
+        ({"column": _CLASS, "in": ["official", "residual"]}, "'official', 'private'"),
+        ({"column": _CLASS, "in": ["residual"]}, "'official', 'private'"),
+    ],
+    ids=["listed", "one-of-two", "untyped", "one-absent", "class-absent", "class-alone"],
+)
+def test_a_filter_keeps_each_donor_whose_cell_lists_a_value_and_refuses_one_no_row_has(
+    rig, where, expected
+):
+    steps = [{"as": "k", "op": "filter", "input": "aid", "where": where}]
+
+    created = _build(rig, _derived(rig, {"inputs": {"aid": _typed_donors(rig)}, "steps": steps}))
+
+    if isinstance(expected, str):
+        problem = created.json()
+        assert problem["cause"] == "filter_predicate_type_mismatch"
+        assert expected in problem["detail"]
+        return
+    assert _values_of(rig, created.json()["id"]) == expected
+    unknown = set() if "untyped" in where["in"] else {"Arcadia"}
+    assert _left_out(created.json(), "class_unknown") == unknown
+
+
+def test_the_class_and_type_of_donor_count_only_the_pairs_there_are(rig):
+    """A type and a class each make nine pairs, of which the donors have three."""
+    aid = _donors(
+        rig,
+        {"country/DEU": {2020: 10}, "Arcadia": {2020: 20}, "DACOtherMultilaterals": {2020: 40}},
+        types={
+            "country/DEU": ("Country",),
+            "Arcadia": ("Foundation",),
+            "DACOtherMultilaterals": ("Group",),
+        },
+    )
+    step = {**_BY_CLASS, "by": ["provider_type", _CLASS]}
+
+    created = _build(rig, _derived(rig, {"inputs": {"aid": aid}, "steps": [step]}))
+
+    assert created.status_code == 201, created.text
+    rows = _rows_of(rig, created.json()["id"])
+    assert {(row["provider_type"], row[_CLASS]): row["value"] for row in rows} == {
+        ("Country", "official"): 10,
+        ("Foundation", "private"): 20,
+        ("Group", "residual"): 40,
+    }
+    assert "warnings" not in created.json()
 
 
 @pytest.mark.parametrize("stored", [False, True], ids=["in-one-step", "over-a-stored-filter"])
@@ -5333,6 +5708,31 @@ def _wait_until(check, seconds: float = 10.0) -> None:
         time.sleep(0.05)
 
 
+@pytest.mark.parametrize("moved", [False, True], ids=["unchanged", "moved"])
+def test_a_calculation_is_recorded_under_a_later_release_that_moves_none_of_its_inputs(
+    rig, monkeypatch: pytest.MonkeyPatch, moved
+):
+    _known_by_release(monkeypatch)
+    base = _base(rig)
+    assert _build(rig, base).status_code == 201
+    following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    assert _build(rig, following).status_code == 201
+    built_under = current_release().activation
+    later = ServingRelease.of(_later_release())
+    assert built_under is not None and later.activation == built_under + 1
+    if not moved:
+        later = dataclasses.replace(later, revision=current_release().source_revision)
+
+    due = upkeep.stale_live_datasets(rig.store, lambda _: [following], serving=later)
+
+    assert due == ([(following, "latest")] if moved else [])
+    [(recorded,)] = _sql(
+        "SELECT head_activation FROM datasets.v2_dataset WHERE dataset_id = %s", following
+    )
+    assert recorded == (built_under if moved else later.activation)
+    assert _stale(rig, following) is False
+
+
 def test_a_release_flip_during_a_derived_build_publishes_it_stale_and_the_next_request_rebuilds(
     rig, monkeypatch: pytest.MonkeyPatch
 ):
@@ -6714,6 +7114,45 @@ def test_a_component_names_each_variable_that_a_calculation_wrote(rig, monkeypat
         drawn = version_payload(runtime, version, kind="bar", state=state, revision=revision)
     assert {row["stat_var_label"] for row in drawn["rows"]} == {first}
     assert "names" not in drawn
+
+
+def test_a_selection_of_a_calculated_variable_draws_it_on_a_later_version(rig):
+    """Each version writes a step's rows under another id. A `join` has the rows of two steps, and a
+    calculation over a stored one has the ids that the stored one wrote."""
+    given = {"country/GHA": 1000, "country/KEN": 3000, "country/NGA": 2000}
+    base, _ = _recipients(rig, given)
+    ratio = {"as": "ratio", "op": "share", "input": "aid", "of": "total", "by": "recipient"}
+    both = {"as": "both", "op": "join", "input": "part", "of": "ratio", "by": "recipient"}
+    steps = [_SUM, _EACH_SHARE, {**ratio, "operation": "quotient"}, both]
+    joined = _derived(rig, {"inputs": {"aid": base}, "steps": steps})
+    kept = {"as": "kept", "op": "filter", "input": "stored"}
+    kept |= {"where": {"column": "recipient", "in": ["country/GHA", "country/KEN"]}}
+    over = _derived(rig, {"inputs": {"stored": joined}, "steps": [kept]})
+
+    def drawn(version_id, variable):
+        state = {"select": {"intent": {"select": {"stat_var": f"dcid:{variable}"}}}}
+        with rig.store.transaction() as tx:
+            version = v2_versions.get_version(tx, version_id)
+        revision = SimpleNamespace(id="comp_" + "0" * 26, revision=1, editing_state=state)
+        with rig.runtime.request_scope():
+            payload = version_payload(
+                rig.runtime, version, kind="bar", state=state, revision=revision
+            )
+        return {(row["stat_var"], row["value"]) for row in payload["rows"]}
+
+    first = {dataset: _build(rig, dataset).json() for dataset in (joined, over)}
+    _recipients(rig, {**given, "country/GHA": 5000})
+    _sql("UPDATE datasets.v2_dataset SET stale_at = now(), head_kept_at = NULL")
+    for dataset, before in first.items():
+        after = _build(rig, dataset).json()
+        ids = {name: ref for ref, name in _csv_names(rig, after).items()}
+        old = _csv_names(rig, before)
+        assert len(old) == 2 and not old.keys() & set(ids.values())
+        for ref, name in old.items():
+            own = drawn(after["id"], ids[name])
+            assert drawn(after["id"], ref) == own and max(value for _, value in own) in (50, 0.5)
+    with pytest.raises(ProblemError, match="binding_invalid"):
+        drawn(after["id"], "ops_" + "0" * 32)
 
 
 def test_a_card_of_ranks_says_so(rig):

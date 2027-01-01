@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import functools
 import logging
 from collections.abc import AsyncGenerator, Collection, Mapping, Sequence
 from contextlib import aclosing
@@ -119,6 +120,7 @@ from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
 from dfo_data_tools.platform.vocabulary.whole_sets import class_noun_axis
+from search.engine.answer_check import unconfirmed_facts
 from search.engine.conjoin import assemble_region
 from search.engine.entry.correction_tally import note_corrected
 from search.engine.entry.corrections import normalise_read, read_parser_query
@@ -1387,8 +1389,8 @@ async def _answer(
         return
     if not several:
         (region,) = out.regions
-        response = assemble_region(
-            region,
+        assemble = functools.partial(
+            assemble_region,
             query="",
             extra_warnings=_read_warnings(params),
             start_ms=start_ms,
@@ -1400,6 +1402,16 @@ async def _answer(
             llm_usage=sum_usage(_read_usage(params), region.llm_usage),
             echo=echo,
         )
+        response = assemble(region)
+        if reader is not None and (
+            unconfirmed := await unconfirmed_facts(
+                reader.query, response, binder=params.binder, deadline=params.deadline
+            )
+        ):
+            region = dataclasses.replace(
+                region, inferred_facts=(*region.inferred_facts, *unconfirmed)
+            )
+            response = assemble(region)
         response = await listed_sources(
             response,
             [region],
@@ -1439,6 +1451,7 @@ async def _answer(
                 catalogue=current_catalogue(),
             ),
             scope=scope,
+            asked=reader.query if reader is not None else None,
         )
     ) as events:
         async for ev in events:

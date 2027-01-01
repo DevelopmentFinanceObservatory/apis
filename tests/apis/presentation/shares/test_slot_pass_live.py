@@ -27,7 +27,12 @@ from dfo_apis.datasets.serving.builds.keeping import Holder, KeepingDeps
 from dfo_apis.datasets.serving.builds.publication import Published
 from dfo_apis.datasets.serving.builds.share_holds import answer_holder, slot_holder
 from dfo_apis.datasets.serving.operations.dispatch import claim_and_dispatch_job
-from dfo_apis.datasets.serving.operations.jobs import Job, LiveJobStore, insert_pass_job
+from dfo_apis.datasets.serving.operations.jobs import (
+    UPKEEP_SHARE,
+    Job,
+    LiveJobStore,
+    insert_pass_job,
+)
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.maintenance import slot_holds, upkeep
 from dfo_apis.maintenance.slot_holds import run_reconcile_slot_holds
@@ -1267,13 +1272,12 @@ def test_reconcile_builds_the_oldest_stale_heads_first_and_dispatches_each_as_it
     _stale_share_only_datasets(world, heads)
     # The slots settle elsewhere; these holds have no share behind them.
     monkeypatch.setattr(slot_holds, "_slots", lambda store, presentation: [])
-    with world.store.transaction() as tx:
-        row = tx.fetch_one(
-            "SELECT count(*) AS n FROM datasets.operation "
-            "WHERE state IN ('pending', 'running') AND (kind IS NULL OR kind = 'build')"
-        )
-    assert row is not None
-    jobs = LiveJobStore(store=world.store, backlog_max=row["n"] + capacity, deadline_seconds=3_600)
+    jobs = LiveJobStore(
+        store=world.store,
+        # One place of the share is kept for the checks of stored versions.
+        backlog_max=UPKEEP_SHARE * (capacity + 1),
+        deadline_seconds=3_600,
+    )
     built_at_dispatch: list[list[str]] = []
 
     def on_enqueue(operation_id: str, submission_count: int) -> None:
@@ -1295,7 +1299,7 @@ def test_reconcile_builds_the_oldest_stale_heads_first_and_dispatches_each_as_it
 
     oldest_first = ["spec_c", "spec_b", "spec_a"][:capacity]
     assert built_at_dispatch == [oldest_first[: index + 1] for index in range(capacity)]
-    assert (done.builds, done.failed) == (capacity, 0 if capacity == len(heads) else 1)
+    assert (done.builds, done.failed) == (capacity, 0)
 
 
 def test_a_share_write_settles_its_slots_holds(reads):

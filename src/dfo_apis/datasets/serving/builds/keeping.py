@@ -1,29 +1,28 @@
 """Keeping a v2 version: one function for every holder.
 
 `keep` runs in three steps. A first transaction locks the version row, refuses a withdrawn or
-replaced version (`VersionWithdrawn`) and a version past its `expires_at` (`VersionExpired`),
-and inserts the holder's `hold` row. Then the names the version's `files` record are
-registered in the pinned tier (`write_grants.register`), under the advisory locks of the
-version and its inputs, and every object is copied from the working bucket to the pinned bucket
-under the same name, create-only (`NamedCopies.copy`), so a repeat finds each copy and moves no
-bytes. Up to `_COPIES_AT_ONCE` objects are copied side by side, and every copy ends before the keep
-goes on or raises (`_copy_files`). A registration that meets a withdrawal of the version or an
-input, or a copy whose name a takedown's tombstone took, ends the version's unkept `hold` rows and
-raises `VersionWithdrawn`. A last
-transaction sets `kept_at`, clears `delete_marked_at`, so a keep placed between the two passes
-of the pinned delete wins (`expiry`), and, while a `hold` row is live, clears `expires_at` and
-`released_at` (`v2_versions.mark_kept`). The keep is acknowledged only when `keep` returns, after the objects
-are in the pinned bucket and `kept_at` is set. A version kept before skips the copy.
-The first transaction pays for the keep through its caller's `spend` (the pin budgets, through
-`retention_admission.spend_keep_units`) when it inserts the holder's `hold` row on a version with
-no `kept_at`, and records what it spent on that row as its charge (`v2_versions.charge_hold`).
-The `hold_live` unique index admits one live row per holder and version, so one call pays and
-the charge commits with the row: a retry by the same holder, and a keep of a version kept
-already, pay nothing. The charge stands once the version is kept. Every transaction that ends a
-`hold` row on a version still unkept refunds the row's charge as it ends it
-(`v2_versions.release_unkept_holds`, `v2_versions.release_hold`): a copy that finds the version
-gone or withdrawn, the `recover` task, takedown and a holder's `release`. A refund so depends on
-no process staying alive between the spend and the outcome, and a `hold` row ends once, so its units
+replaced version (`VersionWithdrawn`) and a version past its `expires_at` (`VersionExpired`), and
+inserts the holder's `hold` row. Then the names the version's `files` record are registered in the
+pinned tier (`write_grants.register`), under the advisory locks of the version and its inputs, and
+every object is copied from the working bucket to the pinned bucket under the same name, create-only
+(`NamedCopies.copy`), so a repeat finds each copy and moves no bytes. Up to `_COPIES_AT_ONCE`
+objects are copied side by side, and every copy ends before the keep goes on or raises
+(`_copy_files`). A registration that meets a withdrawal of the version or an input, or a copy whose
+name a takedown's tombstone took, ends the version's unkept `hold` rows and raises
+`VersionWithdrawn`. A last transaction sets `kept_at`, clears `delete_marked_at`, so a keep placed
+between the two passes of the pinned delete wins (`expiry`), and, while a `hold` row is live, clears
+`expires_at` and `released_at` (`v2_versions.mark_kept`). The keep is acknowledged only when `keep`
+returns, after the objects are in the pinned bucket and `kept_at` is set. A version kept before
+skips the copy. The first transaction pays for the keep through its caller's `spend` (the pin
+budgets, through `retention_admission.spend_keep_units`) when it inserts the holder's `hold` row on
+a version with no `kept_at`, and records what it spent on that row as its charge
+(`v2_versions.charge_hold`). The `hold_live` unique index admits one live row per holder and
+version, so one call pays and the charge commits with the row: a retry by the same holder, and a
+keep of a version kept already, pay nothing. The charge stands once the version is kept. Every
+transaction that ends a `hold` row on a version still unkept refunds the row's charge as it ends it
+(`v2_versions.release_unkept_holds`, `v2_versions.release_hold`): a copy that finds the version gone
+or withdrawn, the `recover` task, takedown and a holder's `release`. A refund so depends on no
+process staying alive between the spend and the outcome, and a `hold` row ends once, so its units
 come back once.
 
 Each transaction reads the version's withdrawal under its row lock (`v2_versions.lock_version`),
@@ -41,10 +40,8 @@ xlsx or bundle whose source has gone is the exception: a read of the frame needs
 keep drops it from `files` and writes its file job again. Any other copy
 failure leaves the `hold` row for the `recover` task (`KeepUnfinished`). The `recover` task leaves
 a withdrawn version alone, so it copies nothing of it. Both outcomes of the copy take the row
-only while its `files` are the ones the keep read. A build or `admin write-names` that gave the row
-other files during the copy, and a file job that recorded one, answer `KeepUnfinished` and end no
-`hold` row, whether the copy finished or found an object gone, and the `recover` task copies the
-row's files. A keep whose holder released it during the copy leaves the version kept with no live
+only while its `files` are the ones the keep read. When a build, `admin write-names` or a file job
+gave the row other files during the copy, the keep copies those too before it goes on. A keep whose holder released it during the copy leaves the version kept with no live
 `hold` row, so the same transaction starts its expiry as `release` does. That release refunded the
 holder's charge, so the copy stands unpaid.
 
@@ -754,8 +751,8 @@ def _finish(
     (`later_files.record_later_file`). Any other missing source, or an object whose bytes differ
     from `files`, ends the version's live `hold` rows and raises `VersionExpired`. A withdrawal
     found under the last lock ends the version's unkept `hold` rows and raises `VersionWithdrawn`. A
-    row whose `files` changed during the copy ends nothing and raises `KeepUnfinished`, as does any
-    other failure. With no live `hold` row left, the version's expiry starts
+    row whose `files` changed during the copy is copied again as it stands. Any other failure raises
+    `KeepUnfinished`. With no live `hold` row left, the version's expiry starts
     (`v2_versions.end_keep`). The names are registered in the pinned tier first: a withdrawal of the
     version or an input, met there or as a tombstone under a name, ends the version's unkept `hold`
     rows and raises `VersionWithdrawn`."""
@@ -784,11 +781,14 @@ def _finish(
             moved = row is not None and row.files != version.files
             if withdrawal is None and not moved:
                 withdrawal = next(iter(v2_versions.withdrawals_of(tx, inputs)), None)
-            unfinished = withdrawal is None and (moved or isinstance(exc, ObjectNameTaken))
-            if not unfinished:
+            unfinished = withdrawal is None and isinstance(exc, ObjectNameTaken)
+            again = row if moved and withdrawal is None else None
+            if again is None and not unfinished:
                 v2_versions.release_unkept_holds(tx, version.version_id)
         if withdrawal is not None:
             raise _withdrawn(version.version_id, withdrawal) from exc
+        if again is not None:
+            return _finish(store, copies, again)
         if unfinished:
             raise KeepUnfinished(version.version_id) from exc
         if isinstance(exc, CopyDiffers):
@@ -825,8 +825,10 @@ def _finish(
             return copied, tuple(file_jobs)
     if withdrawal is not None:
         raise VersionWithdrawn(version.version_id, withdrawal.replaced_by, reason=withdrawal.reason)
-    # The row's files changed during the copy.
-    raise KeepUnfinished(version.version_id)
+    if row is None:
+        raise KeepUnfinished(version.version_id)
+    more, file_jobs_again = _finish(store, copies, row)
+    return copied + more, file_jobs_again
 
 
 def _copy_files(

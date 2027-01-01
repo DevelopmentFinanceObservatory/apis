@@ -1055,11 +1055,12 @@ def compute_analysis[Known](
 # On dev, the build at 64c4ca3 also stored format 14
 # answers that state them, which a build older than it would serve on a rollback. Format 16
 # states `one_year_members` for a change over a sum (`dfo_analysis_engine.run.one_year`).
-# Format 17 states neither the `summary` nor the `exclusions`. The format is a member of every
+# Format 17 leaves out a dimension that follows from another, as a recipient's type does.
+# Format 18 states neither the `summary` nor the `exclusions`. The format is a member of every
 # request key and of the derived facts stamp (`derived_facts_stamp`), so every stored answer,
 # of every verb, misses once and is computed again, and every derived frame's move facts record
 # is written again under the new stamp.
-ANSWER_FORMAT = "analysis_answer/17"
+ANSWER_FORMAT = "analysis_answer/18"
 
 OVERLAP_CHECK_FORMAT = 2
 """The format of what an answer states of the amounts its sums count twice

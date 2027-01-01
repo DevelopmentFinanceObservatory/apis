@@ -32,8 +32,10 @@ from dfo_analysis_engine.definition.lines import STAT_VAR_PREFIX
 from dfo_apis.datasets.analysis.builds.variable_names import (
     frame_codes,
     frame_variables,
+    is_calculated,
     plain_labels,
     variable_labels,
+    variables_here,
 )
 from dfo_apis.datasets.analysis.published import PUBLISH_MAX_ROWS
 from dfo_apis.datasets.render.unit_labels import UNNAMED_UNIT_LABELS
@@ -46,9 +48,11 @@ from dfo_apis.presentation.components.saved_on import (
 from dfo_apis.presentation.components.selection import (
     CHART_PAYLOAD_BYTES,
     ROW_ENVELOPE_BYTES,
+    FrameDiffers,
     SelectionRejected,
     bounded_rows,
     encoded,
+    frame_stream,
 )
 from dfo_apis.presentation.store.v2_component_reads import COMPONENT_ID
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry, CatalogueRelease
@@ -246,6 +250,8 @@ def draw_chart(
             load_original = functools.cache(
                 functools.partial(_original_frame, saved_on, drawn=frame, enrichment=enrichment)
             )
+        elif datasets is not None:
+            intent = _in_version(intent, frame=frame, version=version, datasets=datasets)
         patch = _patch(frame, member=member, intent=intent, mapped=saved_on is not None)
         candidate = build_candidate(
             patch=patch,
@@ -420,7 +426,7 @@ def _read_original(
             found = exc.why
         except MemoryError:
             raise
-        except (SelectionRejected, *STORED_FRAME_DECODE_ERRORS):
+        except (SelectionRejected, FrameDiffers, *STORED_FRAME_DECODE_ERRORS):
             found = "has a file that cannot be read"
         originals[version.version_id] = found
     if isinstance(found, str):
@@ -440,6 +446,7 @@ def _read_frame(
     file = version.files.get("parquet")
     if file is None or file.bytes <= 0:
         raise SelectionRejected("version_incompatible", "The source version has no Parquet frame.")
+    stream = frame_stream(stream)
     if pq.ParquetFile(stream).metadata.num_rows > PUBLISH_MAX_ROWS:
         raise SelectionRejected(
             "limit_exceeded", f"A chart can read a frame with at most {PUBLISH_MAX_ROWS} rows."
@@ -447,9 +454,7 @@ def _read_frame(
     stream.seek(0)
     data = stream.read(file.bytes + 1)
     if len(data) != file.bytes or hashlib.sha256(data).hexdigest() != file.sha256:
-        raise SelectionRejected(
-            "version_incompatible", "The Parquet frame does not match the recorded version."
-        )
+        raise FrameDiffers("The Parquet frame does not match the recorded version.")
     table = read_canonical_frame_table(data)
     document = canonical_frame_document(table)
     # The lineage read keeps the bound request deadline, as the label read below does.
@@ -648,6 +653,43 @@ def _under(version: Version, *, sources: Callable[[Sequence[str]], Sources]) -> 
                 *stated.values(),
                 *(each for ref, each in citations.items() if ref not in stated),
             ]
+        },
+    }
+
+
+def _in_version(
+    intent: Mapping[str, object],
+    *,
+    frame: ResolvedFrame,
+    version: Version,
+    datasets: DatasetStore,
+) -> Mapping[str, object]:
+    """`intent` with each calculated variable that it selects under the id the variable has in
+    `version`. A selection is written with the ids of the version it was made on, and a calculation
+    has others in each version (`variable_names.variables_here`). One with none here stays as it is,
+    which the binding refuses."""
+    selection = intent.get("select")
+    if not isinstance(selection, Mapping):
+        return intent
+    stated = selection.get(STAT_VAR_COLUMN)
+    named = stated if isinstance(stated, list) else [stated]
+    calculated = [each for each in named if isinstance(each, str) and is_calculated(each)]
+    if not calculated:
+        return intent
+    column = cast("Sequence[str]", frame.frame["columns"]).index(STAT_VAR_COLUMN)
+    held = {row[column] for row in cast("Sequence[Sequence[object]]", frame.frame["rows"])}
+    absent = [each.removeprefix("dcid:") for each in calculated if each not in held]
+    if not absent:
+        return intent
+    with datasets.transaction(deadline=bounded_deadline(None)) as tx:
+        found = variables_here(tx, absent, version=version)
+    here = {f"dcid:{ref}": f"dcid:{own}" for ref, own in found.items()}
+    renamed = [here.get(each, each) if isinstance(each, str) else each for each in named]
+    return {
+        **intent,
+        "select": {
+            **selection,
+            STAT_VAR_COLUMN: renamed if isinstance(stated, list) else renamed[0],
         },
     }
 

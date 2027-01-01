@@ -1,6 +1,7 @@
 """The v2 contract leaves response schemas open, keeps request schemas closed, and publishes
 the closed form of its responses as `contract/v2/openapi.strict.json`."""
 
+import copy
 import importlib.util
 import json
 from collections.abc import Iterator
@@ -604,3 +605,25 @@ def test_a_vary_header_names_accept_among_others(vary: str, valid: bool) -> None
     """A deployment's CORS layer adds `Origin` to the `Vary` a citation link sends."""
     schema = DOCUMENT["components"]["headers"]["VaryAccept"]["schema"]
     assert Draft202012Validator(schema).is_valid(vary) is valid
+
+
+@pytest.mark.parametrize(
+    "example",
+    ["AnswerDefiniteWithAlternatives", "AnswerMixed", "AnswerDeclined", "AnswerCandidates"],
+)
+def test_an_answer_takes_how_the_question_was_read(example: str) -> None:
+    """An answer can say which words of the question each part read, the measure it chose and
+    the ones it passed over, by added members and codes alone."""
+    answer = copy.deepcopy(DOCUMENT["components"]["examples"][example]["value"])
+    measure = {"id": "measure/population", "name": "Population"}
+    read = [{"text": "people", "as": "measure"}]
+    answer["reading"] = {"catalogue": "2027-01", "unread": ["roughly"]}
+    for part in answer.get("parts") or []:
+        part |= {"measure": measure, "read": read, "other_measures": [measure]}
+        for departure in part.get("departures") or []:
+            departure |= {"code": "another_measure", "read": read}
+    registry = Registry().with_resource("urn:contract", Resource.opaque(DOCUMENT))
+    validator = Draft202012Validator(
+        {"$ref": "urn:contract#/components/schemas/Answer"}, registry=registry
+    )
+    assert [error.message for error in validator.iter_errors(answer)] == []

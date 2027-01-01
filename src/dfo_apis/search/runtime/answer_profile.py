@@ -49,6 +49,8 @@ class AnswerProfile:
     counts_recent_parties: bool = False
     """The headline counts the members with data in the years beside its own
     (`Headline.recent_parties`), which only `/v2` states."""
+    checks_answer: bool = False
+    """An answer to a question is checked against it (`search.engine.answer_check`)."""
 
     @property
     def lists_no_slot_menu(self) -> bool:
@@ -62,6 +64,7 @@ V2 = AnswerProfile(
     unshown_left_out=True,
     base_years_settled=True,
     counts_recent_parties=True,
+    checks_answer=True,
 )
 """The profile `/v2` resolves a question or parts under."""
 

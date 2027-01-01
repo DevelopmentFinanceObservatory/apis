@@ -1526,7 +1526,7 @@ def _settle_components(
     done.append(f"{components} components that draw on these versions are withdrawn")
     if impact.moving:
         done.append(
-            f"{len(impact.moving)} live share slots have a job that moves them to newer data, "
+            f"{len(impact.moving)} live charts have a job that moves them to newer data, "
             "and answer 410 until it runs"
         )
     if impact.failed:

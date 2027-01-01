@@ -1849,7 +1849,7 @@ def _read_merged_previews(pending: Sequence[RegionResult]) -> list[RegionResult]
     (`dispatch._attach_observations`).
 
     The reads run together on an event loop in the calling thread, a worker
-    thread off the request's loop (`combine_regions`), without taking a permit from the request
+    thread off the request's loop (`combine_collapsed`), without taking a permit from the request
     semaphore, which belongs to the request's loop. The loop's tasks copy the thread's
     context, so the request deadline, the catalogue and the bound below reach every read.
     A merged preview is its answer's preview, a full observation read, so like a single

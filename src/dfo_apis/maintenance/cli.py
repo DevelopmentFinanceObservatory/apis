@@ -100,9 +100,9 @@ stays on record with each version closed, and a refusal of the version can quote
 
 Every run and dry run counts the v1 cards (`cmp_`) that draw on the versions and are not withdrawn as
 `old_cards`, names them on `datasets_takedown_old_cards` lines, and exits 1 with `old_cards_unread`
-when they cannot be read. A live share slot that showed a version before and shows a clean one now is
+when they cannot be read. A live chart that showed a version before and shows a clean one now is
 not withdrawn. One that a component pass can still move to newer, clean data stays up as well
-(`components_moving`). `live_slots_lost` on the dry run counts the slots that no pass
+(`components_moving`). `live_slots_lost` on the dry run counts the charts that no pass
 can move, since their dataset has no clean newer version. A takedown withdraws those for good. The dry
 run exits 1 with `live_slots_unread` when it cannot count them.
 

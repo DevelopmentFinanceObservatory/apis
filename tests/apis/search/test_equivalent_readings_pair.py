@@ -9,10 +9,10 @@ import dataclasses
 
 import pytest
 
-from search.engine.conjoin import combine_regions
 from search.engine.envelope import now_ms
 from search.engine.region.result import RegionResult
 from tests.apis.search.support._builders import conjoin_spec, shape_five_tuple
+from tests.apis.search.support._conjoin_fixtures import combine_regions
 from tests.apis.search.test_equivalent_readings_divert import ELEC_SDG, ELEC_WB, facet, run, sv_refs
 
 pytestmark = pytest.mark.usefixtures(
