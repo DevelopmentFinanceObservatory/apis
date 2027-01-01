@@ -26,6 +26,7 @@ from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.specs.definition_plan import DefinitionPlan
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
 from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import WalkPages
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
@@ -372,7 +373,7 @@ def test_plans_differing_only_in_party_totals_derive_one_population():
     query = _identity().model_dump(mode="json", exclude_none=True)
     kept, left_out = (
         DefinitionPlan(
-            query=query,
+            query=MemberQuery(query),
             family=None,
             composite_datasets=frozenset(),
             party_totals_left_out=left,
@@ -382,9 +383,9 @@ def test_plans_differing_only_in_party_totals_derive_one_population():
     memo = OptionsPopulationMemo(enabled=True, max_entries=10)
     graph = kenya_reader()
 
-    first = memo.get_or_derive(BaseIdentity.model_validate(kept.query), graph)
+    first = memo.get_or_derive(BaseIdentity.model_validate(kept.query.document), graph)
     calls_after_first = _graph_calls(graph)
-    second = memo.get_or_derive(BaseIdentity.model_validate(left_out.query), graph)
+    second = memo.get_or_derive(BaseIdentity.model_validate(left_out.query.document), graph)
 
     assert second == first
     assert _graph_calls(graph) == calls_after_first

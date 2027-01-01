@@ -30,7 +30,7 @@ from dfo_apis.datasets.serving.builds.price_basis import divided_by_word
 from dfo_apis.datasets.versions.manifests.description_facts import variable_facts
 from dfo_apis.datasets.versions.manifests.version_descriptions import release_vocabulary
 from dfo_apis.stores.database.v2_versions import Naming, Version
-from dfo_apis.stores.specs.runtime import legacy_member_document, registry_projection
+from dfo_apis.stores.specs.runtime import member_query, registry_projection
 from dfo_data_tools.description.records.facts import DescriptionRecord
 from dfo_data_tools.description.text.compose import version_title
 from dfo_data_tools.indexes.binding.release import current_release
@@ -206,7 +206,7 @@ def _words(dataset: RealDataset) -> Any:
         ]
     }
     variables = variable_facts(
-        definition={"identity": legacy_member_document(projection)},
+        definition={"identity": member_query(projection).document},
         trace=trace,
         code_index=index,
         roles=None,

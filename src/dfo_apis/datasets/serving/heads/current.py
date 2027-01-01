@@ -74,6 +74,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
     select_servable_locations,
 )
 from dfo_apis.stores.specs.reader import StoredDefinition
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.facets.candidates import bound_variable_breadth
@@ -766,7 +767,7 @@ def _admitted_ceiling(
         requests,
         index=coverage_snapshot.index,
         member_concurrency=deps.member_concurrency,
-        composite=identity_composite(stored.identity, code_index=deps.code_index),
+        composite=identity_composite(MemberQuery(stored.identity), code_index=deps.code_index),
     )
     if options is None:
         refuse_inline_over_ceiling(estimate, ceiling=deps.ceiling)

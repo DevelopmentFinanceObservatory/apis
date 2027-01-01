@@ -70,7 +70,11 @@ from dfo_data_tools.indexes.code_index.model.five_tuples import row_five_tuple
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration
-from dfo_data_tools.indexes.code_index.views.members import canonical_identity, elected_pins
+from dfo_data_tools.indexes.code_index.views.members import (
+    MemberQuery,
+    canonical_identity,
+    elected_pins,
+)
 from dfo_data_tools.indexes.entity_resolution.group_wordings import EntityResolutionError
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
@@ -338,7 +342,7 @@ def _mint_family(spec: Spec) -> set[str]:
     """The members the Datasets mint resolves for the spec's identity, as bare dcids."""
     graph = FakeMintGraphReader(arcs={})
     resolved = resolve_definition_members(
-        spec.definition.identity.model_dump(mode="json", exclude_none=True),
+        MemberQuery(spec.definition.identity.model_dump(mode="json", exclude_none=True)),
         spec_id=spec.spec_id,
         graph=graph,
         enumerator=MemberEnumerator(),

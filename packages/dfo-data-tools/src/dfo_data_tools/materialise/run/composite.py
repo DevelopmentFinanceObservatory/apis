@@ -76,8 +76,8 @@ from dfo_data_tools.indexes.code_index.model.types import (
     PartyRow,
 )
 from dfo_data_tools.indexes.code_index.views.members import (
+    MemberQuery,
     SourceNotInFamily,
-    identity_family_query,
     index_family,
     pinned_refs,
 )
@@ -197,7 +197,7 @@ def family_variables(index: CodeIndex, identity: Mapping[str, object]) -> list[s
     Empty for a family the index does not decide, or one its named dataset does not
     publish."""
     try:
-        family = index_family(index, identity_family_query(index, identity))
+        family = index_family(index, MemberQuery(identity).family_query(index))
     except SourceNotInFamily:
         return []
     if family is None:

@@ -91,7 +91,7 @@ from dfo_apis.datasets.models.manifest import PartyTotalsLeftOutModel
 from dfo_apis.datasets.runtime.config import container_memory_limit
 from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.serving.builds.dataset_sentence import definition_refs
-from dfo_apis.datasets.serving.builds.engine_query import legacy_build_definition
+from dfo_apis.datasets.serving.builds.engine_query import definition_to_build
 from dfo_apis.datasets.serving.builds.facts import (
     Described,
     describe_build,
@@ -163,6 +163,7 @@ from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, current_catalogue
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
@@ -335,7 +336,7 @@ def build_and_publish(
     `job`'s claimed attempt, and publish it (`publication.publish_version`), replacing the files of
     a row that lost one (`keeping.lost_files`). `stored` is the job's dataset's definition, served
     at version 1 and registered at version 2, whose id the `cv_` hashes. The build core reads its
-    query (`engine_query.legacy_build_definition`), and the v1 manifest facts record that query
+    query (`engine_query.definition_to_build`), and the v1 manifest facts record that query
     under `stored`'s id, the form v1 readers parse. A definition stating `party_totals: left_out`
     builds the frame `leave_party_totals_out` cuts.
 
@@ -346,12 +347,12 @@ def build_and_publish(
     release = current_release()
     read_at = began_reading_at(services.store, job)
     snapshot = deps.coverage.snapshot()
-    query = legacy_build_definition(stored)
+    query = definition_to_build(stored)
     estimate = sync_estimate(
         requests,
         index=snapshot.index,
         member_concurrency=deps.member_concurrency,
-        composite=identity_composite(query.identity, code_index=deps.code_index),
+        composite=identity_composite(MemberQuery(query.identity), code_index=deps.code_index),
     )
     if progress is not None:
         progress.estimate(estimate.rows)

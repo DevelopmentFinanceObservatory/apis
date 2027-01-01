@@ -40,7 +40,7 @@ from dfo_apis.datasets.serving.builds import build, later_files
 from dfo_apis.datasets.serving.builds.build import BuildServices, release_read_time
 from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,
-    legacy_build_definition,
+    definition_to_build,
 )
 from dfo_apis.datasets.serving.heads.kinds import spec_id
 from dfo_apis.datasets.serving.heads.kinds.spec_id import WindowOverCap
@@ -791,9 +791,9 @@ def _imported(rig: _Rig) -> tuple[str, str, dict]:
     id and canonical definition the importer gives it."""
     rules = identity_runtime.enabled_rules()
     _, canonical = prepare_definition(_V2_DEFINITION, rules=rules)
-    query = identity_runtime.legacy_member_document(
+    query = identity_runtime.member_query(
         identity_runtime.registry_projection(json.loads(canonical), "2")
-    )
+    ).document
     source = recompute_identity(query)
     rig.deps.registry.register_definition(
         identity_definition=source.identity, schema_version=1, supplied_spec_id=source.spec_id
@@ -835,7 +835,7 @@ def test_a_stored_definition_row_is_promoted_and_built_like_its_version_1_source
     assert recorded["spec_id"] == dataset_id
     stored = rig.deps.spec_reader.read_definition(dataset_id)
     assert stored is not None
-    assert recorded["identity"] == legacy_build_definition(stored).identity
+    assert recorded["identity"] == definition_to_build(stored).identity
     assert _sql("SELECT 1 FROM datasets.spec_alias WHERE posted_spec_id = %s", dataset_id) == []
     # The v1 doors still refuse the version 2 id.
     with pytest.raises(SpecNotExportable, match="v2 data path"):
@@ -846,9 +846,9 @@ def _rows_search_writes(definition: Mapping[str, object]) -> dict[str, Definitio
     """The rows `definitions_first` writes for the Spec Search mints from the version 1 query of
     `definition`."""
     _, canonical = prepare_definition(definition, rules=identity_runtime.enabled_rules())
-    query = identity_runtime.legacy_member_document(
+    query = identity_runtime.member_query(
         identity_runtime.registry_projection(json.loads(canonical), "2")
-    )
+    ).document
     written: dict[str, DefinitionRow] = {}
 
     class _Recorder:
@@ -1107,9 +1107,9 @@ def test_a_spec1_definition_row_is_promoted_and_built(store, tmp_path, v2_identi
     v2_identity()
     rules = identity_runtime.enabled_rules()
     _, canonical = prepare_definition(_V2_DEFINITION, rules=rules)
-    query = identity_runtime.legacy_member_document(
+    query = identity_runtime.member_query(
         identity_runtime.registry_projection(json.loads(canonical), "2")
-    )
+    ).document
     source = recompute_identity(query)
     _store_definition(store, source.spec_id, dict(source.identity))
 

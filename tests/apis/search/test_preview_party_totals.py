@@ -31,6 +31,7 @@ from dfo_apis.stores.specs.definition_plan import DefinitionPlan
 from dfo_data_tools.datacommons.sdmx.results import VARIABLE_COLUMN as SDMX_VARIABLE_COLUMN
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.code_index.model.types import PartyRow, WholeMarker
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.indexes.series_coverage.schema import (
     ABSENT_ENTITY,
     DONOR_COLUMN,
@@ -305,7 +306,7 @@ def test_a_resubmit_cuts_as_its_definition_plan_states(left_out, expected):
     """A resubmitted version 2 definition cuts on the axes its member query binds no entity
     on where its plan leaves party totals out, and keeps the totals where it keeps them."""
     plan = DefinitionPlan(
-        query={"entities": {"destination": [_KENYA]}, "open_roles": ["origin"]},
+        query=MemberQuery({"entities": {"destination": [_KENYA]}, "open_roles": ["origin"]}),
         family=None,
         composite_datasets=frozenset(),
         party_totals_left_out=left_out,

@@ -88,8 +88,8 @@ from dfo_data_tools.indexes.code_index.model.composites import (
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.members import (
+    MemberQuery,
     SourceNotInFamily,
-    identity_family_query,
     index_family,
 )
 from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles, SeriesSelection
@@ -600,7 +600,7 @@ def _counted_reads(
     reads = []
     for component in components:
         try:
-            family = index_family(index, identity_family_query(index, component.identity))
+            family = index_family(index, MemberQuery(component.identity).family_query(index))
         except SourceNotInFamily:
             family = None
         if family is None or not family.rows:

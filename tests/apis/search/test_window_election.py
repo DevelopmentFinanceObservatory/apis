@@ -28,6 +28,7 @@ from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.read_plan import facets_served, plan_standard
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.run.pipeline import materialise_preview
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
@@ -186,13 +187,15 @@ def test_a_datasets_read_with_a_range_elects_as_the_answer_does() -> None:
 
     def elected(requested_window: dict) -> str | None:
         request = to_materialisation_request(
-            {
-                "identity_version": "spec1",
-                "shape": {"kind": "stat_var", "id": _PERSON},
-                "slots": [],
-                "entities": {"observationAbout": [_ZETA]},
-                "requested_window": requested_window,
-            },
+            MemberQuery(
+                {
+                    "identity_version": "spec1",
+                    "shape": {"kind": "stat_var", "id": _PERSON},
+                    "slots": [],
+                    "entities": {"observationAbout": [_ZETA]},
+                    "requested_window": requested_window,
+                }
+            ),
             shape=shape,
             code_index=get_index(),
         )
@@ -350,13 +353,15 @@ def test_at_two_places_every_election_names_the_answers_one_group(
     )
     _unused_graph, materialise_sdmx = materialise_double_from_obs({})
     request = to_materialisation_request(
-        {
-            "identity_version": "spec1",
-            "shape": {"kind": "stat_var", "id": _AMOUNT},
-            "slots": [],
-            "entities": {"observationAbout": sorted(held)},
-            "requested_window": requested_window,
-        },
+        MemberQuery(
+            {
+                "identity_version": "spec1",
+                "shape": {"kind": "stat_var", "id": _AMOUNT},
+                "slots": [],
+                "entities": {"observationAbout": sorted(held)},
+                "requested_window": requested_window,
+            }
+        ),
         shape=StatVarShape(
             stat_var=f"dcid:{_AMOUNT}",
             declared_roles=("observationAbout",),

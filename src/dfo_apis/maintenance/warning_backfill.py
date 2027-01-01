@@ -141,7 +141,7 @@ from dfo_data_tools.datacommons.sdmx.hedge import TRANSIENT_CLIENT_ERRORS
 from dfo_data_tools.indexes.binding.catalogue import recording_un_blocked_places
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.views.additivity import stat_var_five_tuples
-from dfo_data_tools.indexes.code_index.views.members import absent_reads_zero_in
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery, absent_reads_zero_in
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.materialise.facets.candidates import (
     ElectedDataset,
@@ -950,7 +950,7 @@ def _split(
             "follow the last named one",
             reason="too_few_members",
         )
-    window = identity_requested_window(identity, clock_year=row.recorded_at.year)
+    window = identity_requested_window(MemberQuery(identity), clock_year=row.recorded_at.year)
     selections = _selections(trace)
     probed = _probed(row, identity, resolved, window=window, selections=selections, readers=readers)
     members = probed.members
@@ -1157,7 +1157,7 @@ def _probe(
     the candidates each one's elected dataset publishes."""
     readers.probe_calls += 1
     try:
-        if composite_components(identity, code_index=readers.code_index) is not None:
+        if composite_components(MemberQuery(identity), code_index=readers.code_index) is not None:
             raise _Refused(
                 "a composite's members are probed under its component identities",
                 reason="composite",
@@ -1183,7 +1183,7 @@ def _probe(
         ) from exc
     try:
         with (
-            definition_read_scope(identity, code_index=readers.code_index),
+            definition_read_scope(MemberQuery(identity), code_index=readers.code_index),
             recording_un_blocked_places() as un_record,
         ):
             probes = probe_collection_candidates(
@@ -1294,7 +1294,7 @@ def _request(
         readers.code_index, (stat_var,), identity=identity, stated=stated_five_tuples((entry,))
     )
     request = to_materialisation_request(
-        identity,
+        MemberQuery(identity),
         shape=StatVarShape(
             stat_var=stat_var,
             declared_roles=tuple(cast("list[str]", entry["roles"])),

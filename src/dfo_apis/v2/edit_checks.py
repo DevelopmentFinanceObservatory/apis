@@ -253,7 +253,7 @@ def prime(dcids: Iterable[str], *, aliases: Mapping[str, str]) -> None:
 
 def check_buildable(canonical: bytes, *, pointer: Callable[[str], str]) -> None:
     """Refuse the canonical public base definition `canonical` where no version of it can build
-    (`runtime.unread_members`, the members `engine_query.legacy_build_definition` refuses).
+    (`runtime.unread_members`, the members `engine_query.definition_to_build` refuses).
     `pointer` gives the JSON pointer of the posted member behind a member of the definition.
 
     `open_roles: ["place"]` is refused with them. A definition that names no place reads every

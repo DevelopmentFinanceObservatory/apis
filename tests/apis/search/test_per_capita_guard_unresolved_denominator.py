@@ -39,6 +39,7 @@ from dfo_apis.v2.answer.projection import project_named
 from dfo_apis.v2.edit_checks import unchecked
 from dfo_apis.v2.naming import Named
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
@@ -1077,14 +1078,14 @@ def test_an_offered_level_answers_when_a_client_posts_it_back(words, side, monke
     assert projected["refusal"]["next"] == [{"method": "GET", "href": link["href"]}]
     definition = named.unwritten(projected)[link["id"]].definition
     shapes = resolve_definition_members(
-        definition,
+        MemberQuery(definition),
         spec_id=link["id"],
         graph=reader,
         enumerator=MemberEnumerator(),
         code_index=get_index(),
         bounds=MemberReadBounds(subject_ceiling=20_000, deadline=time.monotonic() + 60),
     ).shapes
-    check_reproducible(definition, spec_id=link["id"], shape=shapes[0])
+    check_reproducible(MemberQuery(definition), spec_id=link["id"], shape=shapes[0])
     assert [shape.stat_var for shape in shapes] == [f"dcid:{_IDS_STOCK}"]
 
 

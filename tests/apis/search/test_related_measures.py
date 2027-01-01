@@ -61,6 +61,7 @@ from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import EngineInputError, GraphInfraError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from search.engine.core import resolve_async
 from search.engine.region import related_read
@@ -519,7 +520,7 @@ def test_every_inflation_in_pakistan_member_resubmits_to_a_definite_answer_elect
         assert {sv.ref.ref for sv in spec.resolved.members} <= set(member.dcids)
         # A Datasets mint of the definition reads them.
         family = resolve_definition_members(
-            measure.definition.identity.model_dump(exclude_none=True),
+            MemberQuery(measure.definition.identity.model_dump(exclude_none=True)),
             spec_id=measure.definition.spec_id,
             graph=mint_graph,
             enumerator=MemberEnumerator(),

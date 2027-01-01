@@ -34,6 +34,7 @@ from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.members import (
     FamilyQuery,
+    MemberQuery,
     canonical_identity,
     elected_pins,
 )
@@ -100,7 +101,7 @@ _ROLE_NAMES = RoleNames(donor=ROLES[0], recipient=ROLES[1])
 def _mint_family(identity: dict, spec_id: str = "spec_test") -> frozenset[str]:
     graph = FakeMintGraphReader(arcs={})
     return resolve_definition_members(
-        identity,
+        MemberQuery(identity),
         spec_id=spec_id,
         graph=graph,
         enumerator=MemberEnumerator(),

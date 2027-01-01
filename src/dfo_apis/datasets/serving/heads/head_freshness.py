@@ -34,6 +34,7 @@ from dfo_apis.stores.dataset_records.snapshot import BuildBlocked
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.indexes.binding.release import bound_release_or_none
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.reads.graph import GraphReader
@@ -341,7 +342,7 @@ def source_change(
     import now (`_catalogue_unkeys`), or a member of its dependency fingerprint changed. One
     graph read, under the definition's pinned provenances (`adapter.definition_read_scope`)."""
     with (
-        definition_read_scope(stored.identity, code_index=deps.code_index),
+        definition_read_scope(MemberQuery(stored.identity), code_index=deps.code_index),
         phase("fingerprint"),
     ):
         resolved = requests()

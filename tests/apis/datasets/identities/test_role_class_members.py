@@ -27,6 +27,7 @@ from dfo_apis.datasets.wire.codes.materialise import (
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, IndexStamp, StatVarRow
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader, FirstPageWithholdingGraphReader
@@ -93,7 +94,7 @@ def _resolve(identity: Mapping[str, object], arcs=_DEBT, **kwargs: object):
     kwargs.setdefault("bounds", _bounds())
     graph = FakeMintGraphReader(arcs=arcs)
     return resolve_definition_members(
-        identity,
+        MemberQuery(identity),
         spec_id=_SPEC_ID,
         graph=graph,
         enumerator=MemberEnumerator(),
@@ -229,9 +230,9 @@ def test_an_open_role_the_member_does_not_declare_is_not_reproducible():
         for roles in ((), ("origin",))
     )
 
-    check_reproducible(identity, spec_id=_SPEC_ID, shape=by_creditor)
+    check_reproducible(MemberQuery(identity), spec_id=_SPEC_ID, shape=by_creditor)
     with pytest.raises(DefinitionNotReproducible) as exc_info:
-        check_reproducible(identity, spec_id=_SPEC_ID, shape=total)
+        check_reproducible(MemberQuery(identity), spec_id=_SPEC_ID, shape=total)
     assert exc_info.value.undeclared_roles == ("origin",)
 
 
@@ -246,7 +247,7 @@ def test_one_enumerator_keeps_an_open_role_resolution_apart_from_the_total():
 
     def served(open_roles: tuple[str, ...]):
         (shape,) = resolve_definition_members(
-            _identity({"destination": ["country/NGA"]}, open_roles=open_roles),
+            MemberQuery(_identity({"destination": ["country/NGA"]}, open_roles=open_roles)),
             spec_id=_SPEC_ID,
             graph=graph,
             enumerator=enumerator,
@@ -399,7 +400,7 @@ def _debt_index(*rows: StatVarRow) -> CodeIndex:
 def _resolve_index(identity: Mapping[str, object], index: CodeIndex):
     graph = FakeMintGraphReader(arcs={})
     return resolve_definition_members(
-        identity,
+        MemberQuery(identity),
         spec_id=_SPEC_ID,
         graph=graph,
         enumerator=MemberEnumerator(),

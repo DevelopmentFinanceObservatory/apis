@@ -70,6 +70,7 @@ from dfo_apis.search.retrieval.materialise.role_resolve import (
     graph_confirm_resolve,
 )
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
 from dfo_data_tools.indexes.statvar_members.cache import (
     MemberEnumerator,
@@ -815,7 +816,7 @@ def test_a_donor_only_dac1_question_answers_the_donor_totals_the_mint_serves(
     assert identity.open_roles is None
     assert [item.ref.ref for item in spec.resolved.members] == [_DAC1_NET_TOTAL]
     minted = resolve_definition_members(
-        identity.model_dump(mode="json", exclude_none=True),
+        MemberQuery(identity.model_dump(mode="json", exclude_none=True)),
         spec_id=spec.spec_id,
         graph=cast("GraphReader", FakeMintGraphReader(arcs={})),
         enumerator=MemberEnumerator(),
@@ -891,7 +892,7 @@ def test_a_question_opening_both_axes_over_two_datasets_mints_what_the_mint_serv
     assert identity.entities == {}
     assert identity.open_roles == [ORIGIN]
     minted = resolve_definition_members(
-        identity.model_dump(mode="json", exclude_none=True),
+        MemberQuery(identity.model_dump(mode="json", exclude_none=True)),
         spec_id=spec.spec_id,
         graph=cast("GraphReader", FakeMintGraphReader(arcs={})),
         enumerator=MemberEnumerator(),

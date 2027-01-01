@@ -26,7 +26,7 @@ from dfo_apis.datasets.execution.verify import (
 from dfo_apis.datasets.identities.adapter import member_read_bounds, resolve_definition_members
 from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,
-    legacy_build_definition,
+    definition_to_build,
 )
 from dfo_apis.datasets.versions.storage.description_store import read_description
 from dfo_apis.datasets.wire.codes.materialise import MemberNotResolvable, SpecNotExportable
@@ -43,6 +43,7 @@ from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
 from dfo_apis.v2.service import first_party_route_class
 from dfo_apis.v2.versions import available_version, version_unknown, withdrawal_problem
 from dfo_apis.v2.work import blocking
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 _RECORD = "/internal/datasets/records/{dataset_id}"
@@ -58,7 +59,7 @@ def _members(runtime: DatasetsRuntime, dataset_id: str) -> dict[str, Any]:
             if "steps" in stored.identity:
                 raise ProblemError("derived_membership_requires_version")
             resolved = resolve_definition_members(
-                legacy_build_definition(stored).identity,
+                MemberQuery(definition_to_build(stored).identity),
                 spec_id=stored.spec_id,
                 graph=deps.graph,
                 enumerator=deps.enumerator,

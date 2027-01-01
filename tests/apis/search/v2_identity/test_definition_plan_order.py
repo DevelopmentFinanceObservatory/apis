@@ -25,6 +25,7 @@ from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.definition_plan import DefinitionPlan, definition_plan
 from dfo_apis.stores.specs.v2 import Taxonomy, canonical_projection
 from dfo_data_tools.indexes.binding.read_identity import ReadIdentity
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from search.engine import role_options as app
 from search.engine.options import surface
@@ -213,7 +214,7 @@ def test_a_plan_s_read_key_digests_every_field_or_names_why_not():
     a field added to the plan cannot change a read without changing the keys built on it."""
     plan = definition_plan(_stored())
     varied = {
-        "query": {**plan.query, "extra": 1},
+        "query": MemberQuery({**plan.query.document, "extra": 1}),
         "family": None,
         "composite_datasets": frozenset({"provenance/Other"}),
         "party_totals_left_out": not plan.party_totals_left_out,

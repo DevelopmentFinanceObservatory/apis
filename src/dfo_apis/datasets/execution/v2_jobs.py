@@ -16,7 +16,7 @@ It then resolves the job's dataset to its definition and requests
 (`resolve_build_requests`), then builds and publishes its version. A version 1 dataset resolves
 to its served definition as a retrieval does (`heads.served_spec`). A version 2 dataset
 resolves to its registered definition, whose members the build core reads through the
-translated query (`builds.engine_query.legacy_build_definition`) and scopes to its family
+translated query (`builds.engine_query.definition_to_build`) and scopes to its family
 (`builds.engine_query.scope_to_family`). It registers no served definition. A `rebuild:cv_...` job
 reads under the window end and the `latest` years the named version recorded
 (`build.under_recorded_window`, `build.under_recorded_periods`), so unchanged upstream data
@@ -185,7 +185,7 @@ from dfo_apis.datasets.serving.builds.build import (
 )
 from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,
-    legacy_build_definition,
+    definition_to_build,
     scope_to_family,
     sharing_years,
 )
@@ -250,6 +250,7 @@ from dfo_apis.stores.specs.inputs import resolved_inputs
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.binding.release import bound_release_or_none, current_release
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.rates.recipes import RecipeNotDeclaredError
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
@@ -534,7 +535,7 @@ def resolve_build_requests(
 
     Raises:
         SpecNotFound: `dataset_id` is not registered.
-        DefinitionNotBuildable: as `legacy_build_definition` and `scope_to_family`.
+        DefinitionNotBuildable: as `definition_to_build` and `scope_to_family`.
         RecipeNotDeclaredError: as `refuse_relabelled`.
     """
     with phase("resolve"):
@@ -548,7 +549,7 @@ def resolve_build_requests(
             requests = rehydrate_stored(served, deps=deps)
             _refuse_relabelled(served, requests, store=store)
             return served, requests
-        requests = rehydrate_stored(legacy_build_definition(stored), deps=deps)
+        requests = rehydrate_stored(definition_to_build(stored), deps=deps)
     _refuse_relabelled(stored, requests, store=store)
     return stored, sharing_years(stored, scope_to_family(stored, requests))
 
@@ -1742,13 +1743,15 @@ def tree_estimate(
     derived = _build_definition(dataset_id, deps=deps, store=store)
     if derived is None:
         stored, requests = resolve_build_requests(dataset_id=dataset_id, deps=deps, store=store)
-        query = legacy_build_definition(stored)
+        query = definition_to_build(stored)
         return TreeEstimate(
             sync_estimate(
                 requests,
                 index=deps.coverage.snapshot().index,
                 member_concurrency=deps.member_concurrency,
-                composite=identity_composite(query.identity, code_index=deps.code_index),
+                composite=identity_composite(
+                    MemberQuery(query.identity), code_index=deps.code_index
+                ),
             )
         )
     return _inputs_estimate(_estimated_inputs(derived, recorded), deps=deps, store=store)

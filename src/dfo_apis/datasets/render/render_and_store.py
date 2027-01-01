@@ -33,7 +33,6 @@ from dfo_apis.datasets.frames.party_totals import (
 from dfo_apis.datasets.frames.reporter_checks import (
     MemberCoverage,
 )
-from dfo_apis.datasets.identities.adapter import shape_measurement_qualifier
 from dfo_apis.datasets.models.manifest import (
     ArtifactEntryModel,
     CitationSource,
@@ -107,6 +106,7 @@ from dfo_apis.stores.artifacts.store import ArtifactStore, Tier
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
 from dfo_data_tools.indexes.code_index.views.labels import family_label
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from dfo_data_tools.materialise.download.bundle import ReproducingCall, assemble_bundle
 from dfo_data_tools.materialise.download.bundle_sources import composite_notes
@@ -608,7 +608,7 @@ def render_and_store(
             provenance_refs=provenance_refs,
             subject_id=subject_id,
             shape_qualifier=(
-                shape_measurement_qualifier(cast("Mapping[str, object]", identity))
+                MemberQuery(cast("Mapping[str, object]", identity)).qualifier
                 if isinstance(identity, Mapping)
                 else None
             ),

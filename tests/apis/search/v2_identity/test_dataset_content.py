@@ -371,7 +371,7 @@ def test_a_definition_of_a_measure_with_several_sources_meets_those_of_its_famil
     for family in families:
         stored = json.loads(runtime.registry_bytes(_stating(family, stated)))
         identity = BaseIdentity.model_validate(runtime.registry_projection(stored, "2"))
-        document = runtime.legacy_member_document(_document(identity))
+        document = runtime.member_query(_document(identity)).document
         if stated == "absent":
             # Version 1 drops an absent slot, so its definition says which source it is.
             refs = sorted(family.datasets)

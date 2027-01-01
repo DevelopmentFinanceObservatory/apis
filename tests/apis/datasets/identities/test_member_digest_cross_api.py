@@ -27,7 +27,7 @@ from dfo_apis.search.families.values.walked_members import (
     stated_members,
 )
 from dfo_apis.search.models.terms.identity import BaseIdentity
-from dfo_data_tools.indexes.code_index.views.members import FamilyQuery
+from dfo_data_tools.indexes.code_index.views.members import FamilyQuery, MemberQuery
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from dfo_data_tools.indexes.statvar_members.member_groups import MemberGroup
@@ -59,7 +59,7 @@ def test_a_family_with_a_dominated_member_has_one_digest_and_a_reduced_served_se
 
     stated = stated_members(BaseIdentity.model_validate(identity), None)
     resolved = resolve_definition_members(
-        identity,
+        MemberQuery(identity),
         spec_id="spec_person",
         graph=FakeMintGraphReader(arcs={}),
         enumerator=MemberEnumerator(),
@@ -67,7 +67,7 @@ def test_a_family_with_a_dominated_member_has_one_digest_and_a_reduced_served_se
         bounds=mint_bounds(),
     )
     (served,) = resolved.shapes
-    request = to_materialisation_request(identity, shape=served, code_index=index)
+    request = to_materialisation_request(MemberQuery(identity), shape=served, code_index=index)
 
     assert served.stat_var == "dcid:Person"
     assert request.family is not None
@@ -96,7 +96,7 @@ def test_a_graph_walk_that_reads_every_candidate_states_the_same_family():
     enumerator = _RecordingEnumerator()
 
     resolved = resolve_definition_members(
-        identity,
+        MemberQuery(identity),
         spec_id="spec_person",
         graph=graph,
         enumerator=enumerator,
@@ -125,7 +125,7 @@ def test_a_pinned_identity_admits_its_one_stat_var(stat_var: str):
     }
     graph = _person_family_graph()
     (shape,) = resolve_definition_members(
-        identity,
+        MemberQuery(identity),
         spec_id="spec_pinned",
         graph=graph,
         enumerator=MemberEnumerator(),
@@ -133,7 +133,9 @@ def test_a_pinned_identity_admits_its_one_stat_var(stat_var: str):
         bounds=mint_bounds(),
     ).shapes
 
-    request = to_materialisation_request(identity, shape=shape, code_index=_empty_code_index())
+    request = to_materialisation_request(
+        MemberQuery(identity), shape=shape, code_index=_empty_code_index()
+    )
 
     assert request.family is not None
     assert request.family.digest == member_digest([stat_var])

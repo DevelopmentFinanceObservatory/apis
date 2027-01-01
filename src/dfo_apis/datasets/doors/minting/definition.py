@@ -162,6 +162,7 @@ from dfo_apis.stores.specs.errors import (
     SpecIdMismatch,
 )
 from dfo_apis.stores.specs.reader import StoredDefinition
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.materialise.run.request import (
     MaterialisationRequest,
 )
@@ -214,7 +215,9 @@ def _register_posted_definition(
         registered, code_index=deps.code_index, registry=deps.registry, trace_id=trace_id
     )
     requests = tuple(
-        to_materialisation_request(stored.identity, shape=shape, code_index=deps.code_index)
+        to_materialisation_request(
+            MemberQuery(stored.identity), shape=shape, code_index=deps.code_index
+        )
         for shape in shapes
     )
     return stored, requests
@@ -322,7 +325,7 @@ def _serve_spec_members(
         labels = deps.graph.node_labels_batch(
             [shape.stat_var.removeprefix(_STAT_VAR_PREFIX) for shape in shapes]
         )
-    family = admitted_family(identity, shapes[0])
+    family = admitted_family(MemberQuery(identity), shapes[0])
     return MembersEnvelope(
         spec_id=served_id,
         members=[

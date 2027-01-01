@@ -23,6 +23,7 @@ from dfo_apis.stores.database.version_facts import VERSION_FACT_COLUMNS
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from tests.apis.datasets._canonical_identity_doubles import (
     _identity,
@@ -54,7 +55,7 @@ _CSV_HEADER = (
 def _populated() -> tuple[str, ...]:
     graph = FakeMintGraphReader()
     resolved = resolve_definition_members(
-        _identity(pins_bound=True),
+        MemberQuery(_identity(pins_bound=True)),
         spec_id="spec_test",
         graph=graph,
         enumerator=MemberEnumerator(),

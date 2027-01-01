@@ -29,7 +29,7 @@ from dfo_apis.stores.specs.issued import admits_version_2
 from dfo_apis.stores.specs.runtime import (
     engine_bytes,
     input_projection,
-    legacy_member_document,
+    member_query,
 )
 from dfo_data_tools.platform.vocabulary.roles import IDENTITY_ENTITY_ROLE_KEYS
 from dfo_data_tools.platform.wire.named import named_capped
@@ -776,5 +776,5 @@ def legacy_read_identity(identity: BaseIdentity) -> BaseIdentity:
     if identity.identity_version != 2:
         return identity
     return BaseIdentity.model_validate(
-        legacy_member_document(identity.model_dump(mode="json", exclude_none=True))
+        member_query(identity.model_dump(mode="json", exclude_none=True)).document
     )

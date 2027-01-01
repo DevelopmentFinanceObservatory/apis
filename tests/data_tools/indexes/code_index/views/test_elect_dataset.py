@@ -24,6 +24,7 @@ from dfo_data_tools.indexes.code_index.views import members as members_module
 from dfo_data_tools.indexes.code_index.views.members import (
     DatasetScope,
     FamilyQuery,
+    MemberQuery,
     SourceNotInFamily,
     absent_member_reads_zero,
     antichain_minimal_rows,
@@ -38,11 +39,9 @@ from dfo_data_tools.indexes.code_index.views.members import (
     family_among,
     family_declares_roles,
     family_for_five_tuple,
-    identity_family_query,
     index_covers_slot_keys,
     index_family,
     invariant_bindings,
-    named_dataset,
     option_families,
     query_family,
 )
@@ -212,7 +211,7 @@ def test_the_provenance_facet_names_a_dataset_when_it_binds_one_ref_the_index_ho
     index = code_index_of(*_PLAIN_ROWS, *_LINE_ROWS, datasets=_PLAIN_AND_LINES)
     facets = {} if binding is None else {"provenance": binding}
 
-    assert named_dataset(index, facets) == named
+    assert MemberQuery({"facets": facets}).named_dataset(index) == named
 
 
 def test_a_one_ref_set_and_a_value_ask_the_index_one_query():
@@ -232,14 +231,12 @@ def test_a_one_ref_set_and_a_value_ask_the_index_one_query():
             "facets": {"provenance": facet},
         }
 
-    as_value = identity_family_query(
-        index,
-        identity({"state": "value", "ref": _LINES}, {"state": "value", "ref": "L1"}),
-    )
-    as_set = identity_family_query(
-        index,
-        identity({"state": "set", "refs": [_LINES]}, {"state": "set", "refs": ["L1"]}),
-    )
+    as_value = MemberQuery(
+        identity({"state": "value", "ref": _LINES}, {"state": "value", "ref": "L1"})
+    ).family_query(index)
+    as_set = MemberQuery(
+        identity({"state": "set", "refs": [_LINES]}, {"state": "set", "refs": ["L1"]})
+    ).family_query(index)
 
     assert as_value.source == _LINES
     assert as_set == as_value
@@ -262,10 +259,10 @@ def test_a_provenance_set_pin_elects_among_its_refs():
             "facets": facets,
         }
 
-    pinned = identity_family_query(
-        index, identity({"provenance": {"state": "set", "refs": [TABLES, _LINES]}})
-    )
-    unpinned = identity_family_query(index, identity({}))
+    pinned = MemberQuery(
+        identity({"provenance": {"state": "set", "refs": [TABLES, _LINES]}})
+    ).family_query(index)
+    unpinned = MemberQuery(identity({})).family_query(index)
 
     assert pinned.source is None
     # No row of this index records `_LINES`, so the scope holds `_TABLES` alone.
@@ -274,7 +271,7 @@ def test_a_provenance_set_pin_elects_among_its_refs():
     undeclared = identity(
         {"provenance": {"state": "set", "refs": [_UNDECLARED, _UNDECLARED + "2"]}}
     )
-    assert identity_family_query(index, undeclared) == unpinned
+    assert MemberQuery(undeclared).family_query(index) == unpinned
     assert elect_dataset(index, index.statvars, unpinned).provenance == PLAIN
     assert elect_dataset(index, index.statvars, pinned).provenance == TABLES
 
@@ -614,7 +611,7 @@ def test_a_named_identity_keeps_its_dataset_when_a_sparse_property_splits_the_fa
     identity = _health_identity(source)
     if unbound is not None:
         identity["slots"].append({"property": unbound, "binding": {"state": "unbound"}})
-    query = identity_family_query(index, identity)
+    query = MemberQuery(identity).family_query(index)
 
     family = index_family(index, query)
 
@@ -634,7 +631,7 @@ def test_a_named_identity_declaring_fewer_slots_than_any_row_is_left_to_the_grap
     identity = _health_identity(PLAIN)
     identity["slots"] = []
 
-    assert index_family(index, identity_family_query(index, identity)) is None
+    assert index_family(index, MemberQuery(identity).family_query(index)) is None
 
 
 def test_a_named_identity_binding_a_property_its_dataset_lacks_refuses():
@@ -645,7 +642,7 @@ def test_a_named_identity_binding_a_property_its_dataset_lacks_refuses():
     identity["slots"].insert(0, {"property": CHANNEL, "binding": {"state": "value", "ref": "NGO"}})
 
     with pytest.raises(SourceNotInFamily) as refusal:
-        index_family(index, identity_family_query(index, identity))
+        index_family(index, MemberQuery(identity).family_query(index))
 
     assert refusal.value.candidates == (PLAIN,)
 
@@ -670,7 +667,7 @@ def test_an_unnamed_identity_keeps_its_dataset_when_a_sparse_property_splits_the
 ):
     index = split_index(sparse=sparse)
 
-    family = index_family(index, identity_family_query(index, _health_identity(None)))
+    family = index_family(index, MemberQuery(_health_identity(None)).family_query(index))
 
     assert family is not None
     assert (family.provenance, _dcids(family.rows)) == (PLAIN, {"plain_health"})
@@ -1294,7 +1291,7 @@ def test_an_invariant_keeps_its_rows_when_a_later_export_adds_a_lower_ranked_pub
     for posted, p_binding, rows in cases:
         for index, expected in zip(versions, rows, strict=True):
             canonical = canonical_identity(index, posted)
-            family = family_for_five_tuple(index, identity_family_query(index, canonical))
+            family = family_for_five_tuple(index, MemberQuery(canonical).family_query(index))
 
             assert (canonical is posted) is (posted is not open_named)
             assert canonical["slots"][0]["binding"] == p_binding
@@ -1334,7 +1331,7 @@ def test_an_explicit_binding_of_an_undeclared_constant_keeps_its_rows_on_a_later
 
     for index in (_sector_index("A"), _sector_index("A", "B")):
         canonical = canonical_identity(index, identity)
-        family = family_for_five_tuple(index, identity_family_query(index, canonical))
+        family = family_for_five_tuple(index, MemberQuery(canonical).family_query(index))
 
         assert canonical["slots"] == [
             {"property": "sector", "binding": {"state": "value", "ref": "A"}},
