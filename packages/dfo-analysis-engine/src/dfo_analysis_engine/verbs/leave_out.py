@@ -47,8 +47,8 @@ it to both (`Covered.classes`): a total stays only where its class differs.
 
 Given `Memberships`, totals are settled cell by cell (`dfo_analysis_engine.kernel.party_totals`),
 so a total stays in a year that lists no party that may be inside it. Every total that stays in any
-cell is then judged against all that the name covers, by the members of each, and so is every group of places. A total that goes is judged against the parties
-that stay in the same way.
+cell is then judged against all that the name covers, by the members of each, and so is every
+group of places. A total that goes is judged against the parties that stay in the same way.
 
 Which rows are totals comes from the party's kind column, so a sum across a party column of a
 frame without one is refused by `LeaveOutRuleError`.

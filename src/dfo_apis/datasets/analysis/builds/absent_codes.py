@@ -100,7 +100,8 @@ class AbsentCodes:
 class LeftOut:
     """The group totals that the steps of a calculation left out: the `parties` of each role they
     left out somewhere, and the rows its result counts (`counted`), as `Amounts` states them. A sum
-    leaves a total out of the cells where it may include another party, so the rows tell which it was."""
+    leaves a total out of the cells where it may include another party, so the rows tell which
+    it was."""
 
     parties: Mapping[str, frozenset[str]]
     counted: Sequence[CountedRows]

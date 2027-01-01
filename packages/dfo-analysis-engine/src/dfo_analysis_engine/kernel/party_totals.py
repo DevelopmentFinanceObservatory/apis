@@ -9,8 +9,8 @@ party, one period, one variable and one unit.
 - A total is left out where a party of its cell may be inside it (`_Party.can_overlap`), however
   near the two amounts are. `TotalGap` states what a sum then lacks.
 - The other totals are read widest first: whole totals, then those with the most declared members,
-  then those with none declared, the larger amount first. Each counts unless it may overlap one that counts already, so a
-  cell of totals alone counts its widest.
+  then those with none declared, the larger amount first. Each counts unless it may overlap one
+  that counts already, so a cell of totals alone counts its widest.
 
 Parties that add up to a whole total are that total's whole population. They stand for every
 total inside it, whether or not the members of those are known.
