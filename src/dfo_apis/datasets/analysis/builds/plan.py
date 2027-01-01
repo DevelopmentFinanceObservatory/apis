@@ -124,6 +124,11 @@ def named(
     def column(word: str, parameter: str, side: Sequence[str] = columns) -> str:
         return column_for(word, side, parameter=parameter)
 
+    if (words := out.get("join_keys")) and "right_keys" not in out:
+        # One word can name two columns, as the recipient of aid and the debtor of a loan.
+        pairs = {word: word for word in words}
+        if any(column(word, "join_keys") != column(word, "join_keys", other) for word in pairs):
+            out["right_keys"] = pairs
     for name in _LISTS:
         if name in out:
             out[name] = [column(word, name) for word in out[name]]

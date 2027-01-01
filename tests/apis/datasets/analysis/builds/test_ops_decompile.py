@@ -947,6 +947,45 @@ def test_a_compare_on_two_columns_of_one_role_proves():
     )
 
 
+def test_a_join_by_one_word_matches_the_two_columns_its_sides_name_it_by():
+    """What a country received beside what it owes."""
+    canonical = _canonical(_JOIN)
+    frames = {
+        dataset: frame_of_rows(
+            ("stat_var", column, "time_period", "value", "unit"),
+            [(variable, "country/KEN", "2020", value, "USD")],
+        )
+        for dataset, column, variable, value in (
+            (A, "financingRecipient", "dcid:Aid", 4.0),
+            (B, "debtor", "dcid:Debt", 9.0),
+        )
+    }
+
+    joined = compute_plan(
+        calculation_plan(
+            canonical,
+            versions={
+                name: InputVersion(dataset_id=dataset, version_id="cv_" + "1" * 32)
+                for name, dataset in canonical["inputs"].items()
+            },
+            lines=dict.fromkeys(_TWO, _BY_RECIPIENT),
+        ),
+        source=_Frames(frames),
+    )
+
+    rows = joined.evaluation.frame.table.to_pylist()
+    assert [(row["financingRecipient"], row["value"]) for row in rows] == [
+        ("country/KEN", 4.0),
+        ("country/KEN", 9.0),
+    ]
+    recipe = recipe_body(joined.evaluation, joined.roots)
+    root_map = {
+        A: MappedRoot(dataset_id=A2, lines=_BY_RECIPIENT, columns=("financingRecipient",)),
+        B: MappedRoot(dataset_id=B2, lines=_BY_RECIPIENT, columns=("debtor",)),
+    }
+    assert isinstance(structural_proof(recipe, root_map, rules=RULES), Proven)
+
+
 def test_classify_counts_referenced_replayable_and_decompiling_recipes():
     proven = _compiled(_canonical(_AGGREGATE))
     held = copy.deepcopy(proven)
