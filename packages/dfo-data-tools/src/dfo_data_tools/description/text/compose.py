@@ -758,8 +758,8 @@ def _opening(warnings: Sequence[Wire], facts: CardFacts | None) -> list[Wire]:
         stated = facts.warnings.get(kind)
         if stated is None:
             opening.append({**each, "severity": facts.severity(kind)})
-        elif stated not in opening:
-            opening.append(dict(stated))
+        else:
+            opening.extend(blocks.unserved(stated, opening))
     return opening
 
 
