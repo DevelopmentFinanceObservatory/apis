@@ -1414,7 +1414,7 @@
     {
       "code": "frame_unavailable",
       "classification": "refusal",
-      "definition": "The frame a request names is not held in a state Presentation can load: it was never stored or published, it has expired or been revoked, its spec is quarantined, or its stored artifact is missing, fails its digest check, does not decode, or holds more rows than Presentation loads. A pin of a derived frame with no recipe is refused with cause code recipe_missing, and no retry clears it. A store that fails to answer is service_unavailable.",
+      "definition": "The frame a request names is not held in a state Presentation can load: it was never stored or published, it has expired or been revoked, its spec is quarantined, or its stored artifact is missing, fails its digest check, does not decode, or holds more rows than Presentation loads. A pin of a derived frame with no recipe yet is refused with cause code recipe_pending and is retryable, because a recipe write lets a retry pin. A store that fails to answer is service_unavailable.",
       "owning_contract": "presentation",
       "owner": "platform",
       "introduced_in": "v1",
