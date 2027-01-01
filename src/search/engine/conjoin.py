@@ -3,7 +3,7 @@
 Every input region yields a Part in query order. Definite regions share a spec
 only after a successful same-shape collapse. Folded parts receive
 ``BINDING_FOLDED``. Non-definite and refused regions keep their payloads.
-``combine_collapsed`` returns the post-collapse regions for task reconciliation.
+``combine_collapsed`` also returns the post-collapse regions.
 This module does not make any graph or LLM calls.
 """
 
