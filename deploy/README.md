@@ -470,7 +470,13 @@ The identity map sends each version 1 dataset id to its `/v2` id. To build it, e
 
    Exit 1 means a refused mapping: read `conflicting` and `source_missing`. Stop when a `source_missing` id has a stored version.
 
-1. Build the datasets that the calculations (`ops_`) read, then prove and map the calculations:
+1. List the datasets that the calculations (`ops_`) read. The log gives them as `parents`, each id with its definition. Post each definition to `POST /v2/datasets`, since a dataset without group totals has no row until then, and build its version:
+
+   ```sh
+   maintain "admin,prove-ops,$INPUTS,--dry-run"
+   ```
+
+1. Prove and map the calculations:
 
    ```sh
    maintain "admin,prove-ops,$INPUTS,--map"

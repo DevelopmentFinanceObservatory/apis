@@ -83,7 +83,7 @@ from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.materialise.output.reshape import ColumnUnknownError, RollupNotSummableError
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 
-PROOF_CHECKS = "17"
+PROOF_CHECKS = "18"
 """Change it whenever a check does. It is part of each proof's identity and of the report."""
 
 PROOF_MODE = "live"
@@ -517,15 +517,20 @@ class OpsProver:
         """A head's columns are read once per run, since a version's frame never changes."""
         roots: dict[str, MappedRoot] = {}
         heads: dict[str, str] = {}
+        cut = _read_without_totals(body)
         for index, record in enumerate(body["roots"]):
             old = record["dataset"]["spec_id"]
             if old in roots:
                 continue
             at = f"roots.{index}"
             with self.store.transaction() as tx:
-                dataset_id = _mapped_dataset(tx, old)
-                if dataset_id is None:
+                try:
+                    parent = _parent(tx, old, cut=old in cut, rules=self.rules)
+                except IdentityError:
+                    return Unproven(HeldReason.DEFINITION_INVALID, at=at)
+                if parent is None:
                     return Unproven(HeldReason.ROOT_UNMAPPED, at=at)
+                dataset_id, document = parent
                 head = self._head(tx, dataset_id)
                 if head is None:
                     return Unproven(ProofReason.INPUT_UNBUILT, at=at)
@@ -534,8 +539,6 @@ class OpsProver:
                     {"inputs": {dataset_id: dataset_id}},
                     code_index=self.source.groupby_index,
                 )[dataset_id]
-                _, stored = read_stored_definitions(tx, [dataset_id])
-            document = json.loads(stored[dataset_id].identity_bytes)
             if (read := self.read_columns.get(head.version_id)) is None:
                 try:
                     frame = self._frame(head, lines, dataset_id)
@@ -592,6 +595,63 @@ def _mapped_dataset(tx: Transaction, spec_id: str) -> str | None:
     if v2_versions.registered_identity_version(tx, spec_id) == "2":
         return spec_id
     return None
+
+
+def _read_without_totals(body: Mapping[str, Any]) -> frozenset[str]:
+    """The root datasets that every record of `body` naming them reads without group totals."""
+    asked: dict[str, bool] = {}
+    for record in body["roots"]:
+        old = record["dataset"]["spec_id"]
+        options = record.get("options") or {}
+        asked[old] = asked.get(old, True) and options.get("without_party_totals") is True
+    return frozenset(old for old, cut in asked.items() if cut)
+
+
+def _parent(
+    tx: Transaction, old: str, *, cut: bool, rules: IdentityRules
+) -> tuple[str, dict[str, Any]] | None:
+    """The version 2 dataset a recipe reads for its root dataset `old`, with its definition: the one
+    `old` maps to or, where the recipe reads it `cut` and that one keeps the group totals of a party
+    it opens, the same definition with them left out. `None` where `old` maps to none that is stored.
+
+    Raises:
+        IdentityError: No definition with them left out can be made under `rules`.
+    """
+    dataset_id = _mapped_dataset(tx, old)
+    if dataset_id is None:
+        return None
+    _, stored = read_stored_definitions(tx, [dataset_id])
+    if dataset_id not in stored:
+        return None
+    document = json.loads(stored[dataset_id].identity_bytes)
+    if not cut or not parties_read_with_totals(document):
+        return dataset_id, document
+    dataset_id, canonical = prepare_definition(
+        {**document, "party_totals": "left_out"}, rules=rules
+    )
+    return dataset_id, json.loads(canonical)
+
+
+def parents(
+    store: DatasetStore, ops_ids: Sequence[str], *, rules: IdentityRules
+) -> dict[str, dict[str, Any]]:
+    """The definition of each version 2 dataset the replayable recipes of `ops_ids` read, by its id,
+    less those that have none under `rules`. A proof reads the head of each, and the registry may have
+    no row for one that leaves totals out."""
+    found: dict[str, dict[str, Any]] = {}
+    with store.transaction() as tx:
+        for recipe in ops_proofs.recipes_of(tx, ops_ids):
+            if not isinstance(replay_verdict(recipe.body), Replayable):
+                continue
+            cut = _read_without_totals(recipe.body)
+            for old in {record["dataset"]["spec_id"] for record in recipe.body["roots"]}:
+                try:
+                    parent = _parent(tx, old, cut=old in cut, rules=rules)
+                except IdentityError:
+                    continue
+                if parent is not None:
+                    found[parent[0]] = parent[1]
+    return found
 
 
 def proof_identity(*, normal_form_hash: str, inputs: Inputs, dataset_id: str, release: str) -> str:
@@ -684,6 +744,7 @@ __all__ = [
     "Unproven",
     "ineligible",
     "live_recipe",
+    "parents",
     "proof_identity",
     "recipes_identity",
     "rehearsal_outcome",

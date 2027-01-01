@@ -13,6 +13,7 @@ from typing import Any, cast
 
 import pytest
 from dfo_frame_grammar import Frame
+from dfo_spec_kit.identity import IdentityError
 
 from dfo_analysis_engine.definition.lines import Lines
 from dfo_analysis_engine.kernel.memberships import Memberships, PartyCells
@@ -57,6 +58,7 @@ from dfo_apis.datasets.frames.query_options import QueryOptionsInvalid
 from dfo_apis.datasets.serving.builds.engine_query import DefinitionNotBuildable
 from dfo_apis.datasets.wire.codes.materialise import CapabilityUnavailable
 from dfo_apis.stores.database.ops_proofs import StoredRecipe
+from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.materialise.output.reshape import ColumnUnknownError, RollupNotSummableError
@@ -260,6 +262,85 @@ def test_an_input_is_mapped_with_its_one_year_and_its_group_totals(monkeypatch):
     }
 
 
+@pytest.mark.parametrize(
+    ("asked", "totals"),
+    [((True, True), "left_out"), ((True, False), "kept"), ((False, False), "kept")],
+    ids=["every-root-without", "one-root-without", "no-root-without"],
+)
+def test_a_root_read_without_group_totals_is_mapped_to_the_dataset_that_leaves_them_out(
+    monkeypatch, asked, totals
+):
+    flow = {
+        "identity_version": 2,
+        "open_roles": ["provider", "recipient"],
+        "shape": {
+            "measure": "amount",
+            "population_type": "FinancialFlow",
+            "stat_type": "measuredValue",
+        },
+        "window": {"kind": "all"},
+    }
+    ids = {}
+    definitions = {}
+    for state in ("kept", "left_out"):
+        ids[state], canonical = prepare_definition({**flow, "party_totals": state}, rules=RULES)
+        definitions[ids[state]] = SimpleNamespace(identity_bytes=canonical)
+    assert ids["kept"] != ids["left_out"]
+    recipe = {**_legacy_recipe(), "schema_version": RECIPE_FORM}
+    [root, *_] = recipe["roots"]
+    recipe["roots"] = [
+        {**root, "options": {**root["options"], **({"without_party_totals": True} if cut else {})}}
+        for cut in asked
+    ]
+    monkeypatch.setattr(ops_proof, "_mapped_dataset", lambda tx, old: ids["kept"])
+    # The registry may hold no row yet for the dataset without the totals.
+    monkeypatch.setattr(
+        ops_proof,
+        "read_stored_definitions",
+        lambda tx, names: (None, dict.fromkeys(names, definitions[ids["kept"]])),
+    )
+    monkeypatch.setattr(
+        ops_proof,
+        "input_lines",
+        lambda tx, definition, **_: dict.fromkeys(definition["inputs"], _BY_RECIPIENT),
+    )
+    monkeypatch.setattr(
+        ops_proof.ops_proofs, "recipes_of", lambda tx, names: [SimpleNamespace(body=recipe)]
+    )
+    store = cast(Any, SimpleNamespace(transaction=nullcontext))
+    rows = frame_of_rows(
+        ("stat_var", "recipient", "time_period", "value", "unit"),
+        [("dcid:SV", "country/KEN", "2020", 1.0, "USD")],
+    )
+    source = SimpleNamespace(groupby_index=None, stored_frame=lambda version: rows)
+    prover = OpsProver(
+        store=store,
+        source=cast(Any, source),
+        release="r",
+        serving=cast(Any, None),
+        rules=RULES,
+    )
+    monkeypatch.setattr(prover, "_head", lambda tx, name: SimpleNamespace(version_id=name))
+
+    inputs = prover.inputs(recipe)
+
+    assert isinstance(inputs, Inputs)
+    [mapped] = inputs.roots.values()
+    assert mapped.dataset_id == ids[totals]
+    assert mapped.without_party_totals == (totals == "left_out")
+    # An operator builds these before a run.
+    read = ops_proof.parents(store, [_PAIR.spec_id], rules=RULES)
+    assert read == {ids[totals]: json.loads(definitions[ids[totals]].identity_bytes)}
+
+    def no_family(*_: object, **__: object) -> None:
+        raise IdentityError("invalid_identity", "Choose a family")
+
+    monkeypatch.setattr(ops_proof, "prepare_definition", no_family)
+    if totals == "left_out":
+        assert prover.inputs(recipe) == Unproven(HeldReason.DEFINITION_INVALID, at="roots.0")
+        assert ops_proof.parents(store, [_PAIR.spec_id], rules=RULES) == {}
+
+
 def test_check_2_gives_two_digests_when_the_rows_read_differ():
     recipe = _legacy_recipe()
     moved = {A2: _frame([*_ROWS["A"][:3], ("country/UGA", "2020", 2.0)]), B2: _frame(_ROWS["B"])}
@@ -346,9 +427,18 @@ _DONORS = ({_PROVIDER: _FRA}, {_PROVIDER: _DEU})
 _LATEST = {"anchor": "latest", "offset": 0}
 
 
-def _call(verb: str, *, data: Mapping[str, Any] | None = None, **arguments: Any) -> dict[str, Any]:
-    data = data or {"spec_id": A, "content_version": _LEGACY_CV}
-    return {"verb": verb, "arguments": arguments, "inputs": {"data": data}}
+def _call(
+    verb: str,
+    *,
+    data: Mapping[str, Any] | None = None,
+    other: Mapping[str, Any] | None = None,
+    **arguments: Any,
+) -> dict[str, Any]:
+    """A version 1 call of `verb` over `data`, the stored dataset where it is left out, and `other`."""
+    inputs = {"data": data or {"spec_id": A, "content_version": _LEGACY_CV}}
+    if other is not None:
+        inputs["other"] = other
+    return {"verb": verb, "arguments": arguments, "inputs": inputs}
 
 
 _IN_KENYA = {"kind": "category_match", "column": _RECIPIENT, "values": [_KEN]}
@@ -356,6 +446,21 @@ _IN_KENYA = {"kind": "category_match", "column": _RECIPIENT, "values": [_KEN]}
 
 def _ordered(column: str, op: str, value: object) -> dict[str, Any]:
     return {"kind": "ordered_threshold", "column": column, "op": op, "value": value}
+
+
+_OF_FRANCE = _call(
+    "filter", predicates=[{"kind": "category_match", "column": _PROVIDER, "values": [_FRA]}]
+)
+_EACH = _call("aggregate", group_by=[_RECIPIENT, "time_period"], aggregation="sum")
+# What each recipient was given, in one line that names it.
+_GIVEN = {
+    recipient: _call(
+        "filter",
+        data=_EACH,
+        predicates=[{"kind": "category_match", "column": _RECIPIENT, "values": [recipient]}],
+    )
+    for recipient in (_KEN, _UGA)
+}
 
 
 @pytest.mark.parametrize(
@@ -387,6 +492,37 @@ def _ordered(column: str, op: str, value: object) -> dict[str, Any]:
         ("share_of", {"numerator_by": [_RECIPIENT]}, 1),
         ("share_of", {"numerator_by": [_RECIPIENT], "numerator_entity": _DONORS[0]}, 2),
         ("share_of", {"numerator_by": [], "numerator_entity": _DONORS[0]}, 2),
+        (
+            "rank",
+            {
+                "data": _OF_FRANCE,
+                "rank_by": [_RECIPIENT],
+                "window_start": "2020",
+                "window_end": "2020",
+            },
+            3,
+        ),
+        (
+            "growth",
+            {
+                "data": _OF_FRANCE,
+                "entity_by": [_RECIPIENT],
+                "window_start": "2019",
+                "window_end": "2020",
+            },
+            3,
+        ),
+        ("sum_of", {"data": _GIVEN[_KEN], "other": _GIVEN[_UGA]}, 6),
+        (
+            "join",
+            {
+                "data": _EACH,
+                "other": _call("share_of", numerator_by=[_RECIPIENT]),
+                "join_keys": [_RECIPIENT],
+                "right_keys": {_RECIPIENT: _RECIPIENT},
+            },
+            3,
+        ),
         ("rank", {"rank_by": [_RECIPIENT], "aggregation": "sum"}, 2),
         ("rank", {"rank_by": [_RECIPIENT], "aggregation": "max"}, 2),
         (
@@ -433,6 +569,10 @@ def _ordered(column: str, op: str, value: object) -> dict[str, Any]:
         "share-of-its-own-total",
         "share-of-one-donor",
         "one-donor-of-the-total",
+        "rank-beside-one-donor",
+        "growth-beside-one-donor",
+        "add-two-recipients",
+        "join-by-pairs-of-one-name",
         "rank-of-sums",
         "rank-of-highest",
         "rank-of-means-in-one-year",
