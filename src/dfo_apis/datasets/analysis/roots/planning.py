@@ -44,7 +44,7 @@ from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.serving.reads.frame_rendering import linked_rendering
 from dfo_apis.datasets.serving.reads.stored_reads import load_stored
 from dfo_apis.datasets.wire.records.versions import rendering_stamp
-from dfo_apis.stores.dataset_records.snapshot import ManifestFacts
+from dfo_apis.stores.database.version_facts import ManifestFacts
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import summable_axes
 

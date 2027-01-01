@@ -63,7 +63,8 @@ from dfo_apis.datasets.versions.manifests.description_steps import (
 )
 from dfo_apis.datasets.wire.records.versions import VersionRecord
 from dfo_apis.datasets.wire.warnings import REPORTERS_COMBINED, REPORTERS_SUMMED
-from dfo_apis.stores.dataset_records.snapshot import FrameLineage, ManifestFacts, StoredVersion
+from dfo_apis.stores.database.version_facts import FrameLineage, ManifestFacts
+from dfo_apis.stores.dataset_records.snapshot import StoredVersion
 from dfo_data_tools.description.records.facts import (
     Builds,
     CaveatFact,

@@ -23,10 +23,8 @@ from dfo_apis.datasets.wire.warnings import (
     REPORTERS_SUMMED,
     reporters_combined_message,
 )
-from dfo_apis.stores.dataset_records.snapshot import (
-    ManifestFacts,
-    SnapshotReader,
-)
+from dfo_apis.stores.database.version_facts import ManifestFacts
+from dfo_apis.stores.dataset_records.snapshot import SnapshotReader
 
 _RENDERING_KEYS = ("format", "bundle", "layout")
 

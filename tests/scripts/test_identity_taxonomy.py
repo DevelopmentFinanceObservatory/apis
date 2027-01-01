@@ -404,7 +404,7 @@ def test_a_base_five_tuple_mints_and_imports_with_its_one_family(base_rules):
         "gender": "value",
         "placeOfResidenceClassification": "absent",
     }
-    read = runtime.legacy_member_document(minted)
+    read = runtime.member_query(minted).document
     assert {slot["property"]: slot["binding"]["state"] for slot in read["slots"]} == {
         "age": "unbound",
         "gender": "value",
@@ -425,7 +425,7 @@ def test_a_base_five_tuple_mints_and_imports_with_its_one_family(base_rules):
         "placeOfResidenceClassification": "absent",
     }
     before = admitted_variables(project_v1(legacy, rules), variables, {})
-    after = admitted_variables(runtime.legacy_member_document(imported), variables, {})
+    after = admitted_variables(runtime.member_query(imported).document, variables, {})
     assert before == after == ({"gender": "Female"},)
 
 

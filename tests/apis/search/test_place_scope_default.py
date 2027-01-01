@@ -47,6 +47,7 @@ from dfo_apis.v2.answer.projection import project
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.datacommons.sdmx.errors import SdmxHttpError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.materialise.reads import default_presence, place_scope
 from dfo_data_tools.materialise.reads.place_scope import SeriesList, use_passed_caps
@@ -1113,7 +1114,7 @@ def test_a_recalled_part_answers_as_the_total_its_mint_serves(llm):
     assert result.status == "definite", result.no_data_reason
     (spec,) = result.specs
     minted = resolve_definition_members(
-        spec.definition.identity.model_dump(mode="json", exclude_none=True),
+        MemberQuery(spec.definition.identity.model_dump(mode="json", exclude_none=True)),
         spec_id=spec.spec_id,
         graph=member_graph,
         enumerator=MemberEnumerator(),

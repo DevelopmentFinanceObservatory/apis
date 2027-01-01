@@ -2,7 +2,7 @@
 
 A `FamilyQuery` has what one identity asks of the index: its five-tuple, its
 slot bindings, the role keys it binds entities under, the dataset it names and the
-provenances it may answer from. `identity_family_query` reads it from an identity document and is
+provenances it may answer from. `MemberQuery` reads it from an identity document and is
 the one reader of the named dataset. `index_family` matches all five scalar fields,
 filters constraint properties, and keeps the rows `elect_dataset` elects: one role class
 (`dfo_data_tools.indexes.statvar_members.role_elections.elect_role_class`, the election graph enumeration runs) of the one
@@ -21,7 +21,7 @@ from collections import defaultdict
 from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import asdict, dataclass, field, replace
-from typing import TYPE_CHECKING, Protocol, cast
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from dfo_data_tools.indexes.code_index.model.composites import composite_ref, refuse_composite_refs
 from dfo_data_tools.indexes.code_index.model.five_tuples import IndexFamily, row_five_tuple
@@ -215,60 +215,106 @@ class FamilyQuery:
         return frozenset(prop for prop, binding in self.slots.items() if binding != ("unbound",))
 
 
-def named_dataset(index: CodeIndex, facets: Mapping[str, Mapping[str, object]]) -> str | None:
-    """Returns the provenance of the dataset an identity's `facets` name, or `None`.
+@dataclass(frozen=True)
+class MemberQuery:
+    """What a base definition asks of the data. Builds, Search and describes all read it here, so
+    they elect over the same inputs.
 
-    The provenance facet identifies a dataset when it binds one distinct ref, as a `value` or
-    as a `set` of one, that `index` has rows of (`_held_datasets`). The spec kit hashes
-    the two spellings to one `spec_id`, so both name the same dataset. A set of two or
-    more distinct refs names no dataset: the family is then the one the unnamed election
-    serves among those refs (`identity_family_query`, `eligible_datasets`). A ref only
-    listed rows record (`CodeIndex.listed_statvars`), as IDS is, or one the index does not
-    have at all, names no dataset either: the pin scopes the reads alone, and members
-    resolve as for an identity that pins nothing. A member provenance's ref reads as its
-    dataset's (`pinned_datasets`)."""
-    refs = pinned_datasets(index, facets)
-    return next(iter(refs)) if len(refs) == 1 and refs <= _held_datasets(index) else None
+    `document` states it in version 1's form, in which a version's build record stores it and
+    in which a composite's components are derived (`composites.component_identities`)."""
 
+    document: Mapping[str, Any]
 
-def pinned_datasets(index: CodeIndex, facets: Mapping[str, Mapping[str, object]]) -> frozenset[str]:
-    """The datasets (`CodeIndex.dataset_of`) of the refs an identity's provenance facet binds
-    (`pinned_refs`). A pin of some of a dataset's members elects that dataset. The read's
-    scope admits only the members it names."""
-    return frozenset(map(index.dataset_of, pinned_refs(facets)))
+    @property
+    def variable(self) -> str | None:
+        """The bare id of the one variable the definition names, `None` where it describes one."""
+        shape = self._shape
+        return shape["id"] if shape.get("kind") == "stat_var" else None
+
+    @property
+    def qualifier(self) -> str | None:
+        """The `measurementQualifier` that every member shares, `None` where none is stated."""
+        stated = None if self.variable else self._shape.get("measurement_qualifier")
+        return stated if isinstance(stated, str) else None
+
+    @property
+    def five_tuple(self) -> FiveTuple:
+        return five_tuple_from_identity(self._shape)
+
+    @property
+    def slots(self) -> Sequence[Mapping[str, Any]]:
+        return self.document.get("slots", ())
+
+    @property
+    def places(self) -> Mapping[str, Sequence[str]]:
+        """The places each role is bound to, by `observationAbout`, `origin`, `destination` or a
+        declared role name."""
+        return self.document.get("entities", {})
+
+    @property
+    def open_roles(self) -> Sequence[str]:
+        """The flow axes the definition asks every member of."""
+        return self.document.get("open_roles") or ()
+
+    @property
+    def facets(self) -> Mapping[str, Mapping[str, Any]]:
+        return self.document.get("facets", {})
+
+    @property
+    def window(self) -> Mapping[str, Any]:
+        return self.document.get("requested_window", {"kind": "all"})
+
+    @property
+    def composite(self) -> str | None:
+        """The declared composite the definition reads (`composites.composite_ref`)."""
+        return composite_ref(self.document)
+
+    @property
+    def provenances(self) -> tuple[str, ...]:
+        """The distinct refs the provenance facet binds (`pinned_refs`)."""
+        return pinned_refs(self.facets)
+
+    def datasets(self, index: CodeIndex) -> frozenset[str]:
+        """The datasets (`CodeIndex.dataset_of`) of `provenances`. A pin of some of a dataset's
+        members elects that dataset. The read's scope admits only the members it names."""
+        return frozenset(map(index.dataset_of, self.provenances))
+
+    def named_dataset(self, index: CodeIndex) -> str | None:
+        """The one dataset the definition names, or `None`.
+
+        A dataset is named when the provenance facet binds one distinct ref, as a `value` or as a
+        `set` of one, that `index` has rows of (`_held_datasets`). A ref only listed rows record
+        (`CodeIndex.listed_statvars`), as IDS is, or one the index does not have, names none: the
+        pin scopes the reads alone, and members resolve as where nothing is pinned."""
+        datasets = self.datasets(index)
+        held = len(datasets) == 1 and datasets <= _held_datasets(index)
+        return next(iter(datasets)) if held else None
+
+    def family_query(self, index: CodeIndex) -> FamilyQuery:
+        """What the members are elected by, the slots widened to their expansion in `index`.
+
+        A provenance facet binding two or more datasets scopes the election to those of them
+        `index` has rows of, as a named scope. A set naming none of them scopes nothing."""
+        datasets = self.datasets(index)
+        held = datasets & _held_datasets(index)
+        return FamilyQuery(
+            five_tuple=self.five_tuple,
+            slots=slot_bindings_from_identity(self.slots, widen=index.expansion),
+            source=self.named_dataset(index),
+            role_keys=frozenset(self.places),
+            open_role_keys=frozenset(self.open_roles),
+            scope=DatasetScope(allowed=held, named=True) if len(datasets) > 1 and held else None,
+        )
+
+    @property
+    def _shape(self) -> Mapping[str, Any]:
+        return self.document.get("shape", {})
 
 
 def _held_datasets(index: CodeIndex) -> frozenset[str]:
     """Returns the provenances `index`'s rows (`CodeIndex.statvars`) record: the datasets
     whose families it lists, declared (`CodeIndex.datasets`) or not."""
     return five_tuple_row_index(index).datasets
-
-
-def identity_family_query(index: CodeIndex, identity: Mapping[str, object]) -> FamilyQuery:
-    """Returns the `FamilyQuery` of a described identity document.
-
-    The five-tuple comes from `shape`, the bindings from `slots` widened to their
-    expansion in `index` (`CodeIndex.expansion`), the role keys from the keys of `entities`,
-    the open role keys from `open_roles`, and the dataset from
-    `facets` (`named_dataset`). A provenance facet binding two or more refs scopes the
-    election to those of them `index` has rows of (`_held_datasets`), as a named scope,
-    so the mint elects among the datasets a set pin names. A set naming none of them
-    scopes nothing. The Datasets mint and Search both read an identity through this function, so they
-    elect over the same inputs."""
-    facets = cast("Mapping[str, Mapping[str, object]]", identity.get("facets", {}))
-    refs = pinned_datasets(index, facets)
-    datasets = refs & _held_datasets(index)
-    return FamilyQuery(
-        five_tuple=five_tuple_from_identity(cast("Mapping[str, object]", identity["shape"])),
-        slots=slot_bindings_from_identity(
-            cast("Sequence[Mapping[str, object]]", identity.get("slots", ())),
-            widen=index.expansion,
-        ),
-        source=named_dataset(index, facets),
-        role_keys=frozenset(cast("Mapping[str, object]", identity.get("entities", {}))),
-        open_role_keys=frozenset(cast("Sequence[str]", identity.get("open_roles") or ())),
-        scope=DatasetScope(allowed=datasets, named=True) if len(refs) > 1 and datasets else None,
-    )
 
 
 def pinned_refs(facets: Mapping[str, Mapping[str, object]]) -> tuple[str, ...]:
@@ -640,7 +686,7 @@ def _refuse_non_publisher(index: CodeIndex, query: FamilyQuery) -> None:
 def bind_slot_value(index: CodeIndex, query: FamilyQuery, prop: str, value: str) -> FamilyQuery:
     """Returns `query` with `prop` bound to `value` widened to its expansion
     (`CodeIndex.expansion`), as an identity that binds the value states it
-    (`identity_family_query`)."""
+    (`MemberQuery`)."""
     refs = index.expansion(value)
     binding: SlotBinding = ("set", refs) if len(refs) > 1 else ("value", value)
     return replace(query, slots={**query.slots, prop: binding})
@@ -1147,12 +1193,12 @@ def canonical_identity(index: CodeIndex, identity: Mapping[str, object]) -> Mapp
     (`shape.kind` `stat_var`), which binds no slot, and for a composite
     (`dfo_data_tools.indexes.code_index.model.composites.composite_ref`), which names no one dataset whose invariants
     it could bind."""
-    shape = cast("Mapping[str, object]", identity.get("shape", {}))
-    if shape.get("kind") == "stat_var" or composite_ref(identity) is not None:
+    asked = MemberQuery(identity)
+    if asked.variable is not None or asked.composite is not None:
         return identity
-    query = identity_family_query(index, identity)
+    query = asked.family_query(index)
     invariants = elected_invariants(index, query)
-    slots = cast("Sequence[Mapping[str, object]]", identity.get("slots", ()))
+    slots = asked.slots
     bound = invariant_bindings(index, query) | {
         prop: value
         for slot in slots
@@ -1439,6 +1485,7 @@ def antichain_minimal_rows(index: CodeIndex, rows: Sequence[StatVarRow]) -> tupl
 __all__ = [
     "DatasetFamily",
     "FamilyQuery",
+    "MemberQuery",
     "SourceNotInFamily",
     "absence_reads_zero_over",
     "absent_member_reads_zero",
@@ -1461,7 +1508,6 @@ __all__ = [
     "family_for_five_tuple",
     "family_query_digest",
     "five_tuple_rows",
-    "identity_family_query",
     "index_covers_slot_keys",
     "index_decides",
     "index_family",
@@ -1470,7 +1516,6 @@ __all__ = [
     "key_sets_cover",
     "listed_family_arcs",
     "listed_group",
-    "named_dataset",
     "offers_slot",
     "option_families",
     "pinned_refs",

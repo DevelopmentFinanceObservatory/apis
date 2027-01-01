@@ -7,7 +7,8 @@ from datetime import UTC, datetime
 from typing import Any
 
 from dfo_apis.datasets.analysis.derived import roots_citation
-from dfo_apis.stores.dataset_records.snapshot import ManifestFacts, StoredVersion
+from dfo_apis.stores.database.version_facts import ManifestFacts
+from dfo_apis.stores.dataset_records.snapshot import StoredVersion
 from tests.apis.datasets._analysis_doubles import (
     AID,
     AID_V1,

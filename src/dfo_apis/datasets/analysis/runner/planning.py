@@ -672,7 +672,7 @@ def resolved_breakdown_values(step: StepNode, codes: CodeIndex | None) -> StepNo
     return step.model_copy(update={"arguments": {**step.arguments, "predicates": resolved}})
 
 
-def _refuse_long_left_out(entries: Sequence[Mapping[str, Any]]) -> None:
+def refuse_long_left_out(entries: Sequence[Mapping[str, Any]]) -> None:
     """Refuse `leave_out` `entries` naming more than `MAX_LEFT_OUT_VALUES` members of one column,
     over all the entries of it, which the op-spec holds as one. The planner checks it on the
     names as sent, so a list too long to run reads no root.
@@ -706,7 +706,7 @@ def resolved_left_out(step: StepNode, codes: CodeIndex | None) -> StepNode:
     Raises:
         AnalysisRefused: `breakdown_label_ambiguous`, for a label naming several codes, and
             `op_spec_invalid` for an entry stating `covered`, which the runner fills, and for
-            a column with more names than a sum takes (`_refuse_long_left_out`).
+            a column with more names than a sum takes (`refuse_long_left_out`).
     """
     if not (stated := leave_out_entries(step.arguments)):
         return step
@@ -716,7 +716,7 @@ def resolved_left_out(step: StepNode, codes: CodeIndex | None) -> StepNode:
                 detail="leave_out: names members by column and values; DFO fills covered"
             )
         )
-    _refuse_long_left_out(stated)
+    refuse_long_left_out(stated)
 
     def spelled(value: JsonValue, *, column: object, axis: str | None) -> JsonValue:
         if not isinstance(value, str):

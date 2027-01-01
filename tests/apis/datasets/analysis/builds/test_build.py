@@ -38,17 +38,17 @@ from dfo_apis.datasets.analysis.builds.findings import (
     years_lacking,
 )
 from dfo_apis.datasets.analysis.builds.growth_starts import half_start
+from dfo_apis.datasets.analysis.builds.plan import compute_plan
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_apis.datasets.analysis.builds.resolved_periods import Recorded, resolution
 from dfo_apis.datasets.analysis.builds.run import Run
 from dfo_apis.datasets.analysis.builds.share_amounts import share_amounts
 from dfo_apis.datasets.analysis.builds.stored_inputs import input_continuations
 from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
-from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
+from dfo_apis.datasets.analysis.builds.tree import InputVersion, calculation_plan
 from dfo_apis.datasets.analysis.builds.version_frames import without_columns
 from dfo_apis.datasets.analysis.builds.years_read import ALL_YEARS, years_read
 from dfo_apis.datasets.analysis.counted_twice import total_members
-from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.execution.step_refusals import step_refusal_detail
 from dfo_apis.datasets.serving.builds.files import NO_ENRICHMENT, encode_version_files
 from dfo_apis.datasets.serving.builds.later_files import csv_table_schema
@@ -65,6 +65,7 @@ from tests.apis.datasets.analysis.builds.test_ops_decompile import (
     _canonical as canonical_definition,
 )
 from tests.apis.datasets.analysis.builds.test_tree import _Frames
+from tests.apis.datasets.support.stand_ins import version_stand_in
 from tests.apis.v2.support import facts_of, schema_errors
 
 _A = InputVersion(dataset_id="spec_" + "a" * 32, version_id="cv_" + "a" * 32)
@@ -102,12 +103,12 @@ def _filtered_frame():
         "where": {"column": "recipient", "in": ["country/KEN"]},
     }
     definition = {"identity_version": 2, "inputs": {"a": _A.dataset_id}, "steps": [step]}
-    request = derived_request(
+    request = calculation_plan(
         definition,
         versions={"a": _A},
         lines={"a": Lines(keys=frozenset({"recipient"}), base=True)},
     )
-    computed = compute_analysis(request, source=_Frames({_A.version_id: frame}))
+    computed = compute_plan(request, source=_Frames({_A.version_id: frame}))
     return computed.evaluation.frame
 
 
@@ -483,7 +484,7 @@ class _Flows(StoredVersions):
     dataset_id: str
 
     def version(self, version_id: str) -> Any:
-        return SimpleNamespace(
+        return version_stand_in(
             dataset_id=self.dataset_id,
             version_id=version_id,
             inputs={},
@@ -532,14 +533,14 @@ def _evaluated(
     definition = canonical_definition(
         {"identity_version": 2, "inputs": {"a": _A.dataset_id}, "steps": list(steps)}
     )
-    request = derived_request(
+    request = calculation_plan(
         definition,
         versions={"a": _A},
         lines=lines or _lines(roles),
     )
     source = flow_source(roles, flows).reading(definition)
     memberships = replace(source.memberships, states_result=True)
-    computed = compute_analysis(request, source=source, memberships=memberships)
+    computed = compute_plan(request, source=source, memberships=memberships)
     return computed.evaluation, definition
 
 
@@ -2262,8 +2263,8 @@ def test_a_place_with_no_type_is_asked_for_again_and_named_where_it_has_none(bef
     source.enrichment = cast(Any, types)
     source = source.reading(definition, lines=_lines(_RECIPIENT))
 
-    evaluation = compute_analysis(
-        derived_request(definition, versions={"a": _A}, lines=_lines(_RECIPIENT)),
+    evaluation = compute_plan(
+        calculation_plan(definition, versions={"a": _A}, lines=_lines(_RECIPIENT)),
         source=source,
         memberships=source.memberships,
     ).evaluation

@@ -26,6 +26,7 @@ from dfo_apis.datasets.wire.codes.materialise import (
     RoleSignatureIncompatible,
 )
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from dfo_data_tools.indexes.statvar_members.reverse import SlotBinding
@@ -203,14 +204,14 @@ def shared_served(
 def _served(identity: dict, index: CodeIndex, graph: FakeMintGraphReader):
     try:
         resolved = resolve_definition_members(
-            identity,
+            MemberQuery(identity),
             spec_id=_SPEC_ID,
             graph=cast("GraphReader", graph),
             enumerator=MemberEnumerator(),
             code_index=index,
             bounds=mint_bounds(),
         )
-        check_reproducible(identity, spec_id=_SPEC_ID, shape=resolved.shapes[0])
+        check_reproducible(MemberQuery(identity), spec_id=_SPEC_ID, shape=resolved.shapes[0])
     except RoleSignatureIncompatible:
         return TIED
     except DefinitionNotReproducible:

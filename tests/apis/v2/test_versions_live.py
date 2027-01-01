@@ -41,7 +41,7 @@ from dfo_apis.datasets.serving.builds import build, later_files
 from dfo_apis.datasets.serving.builds.build import BuildServices, release_read_time
 from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,
-    legacy_build_definition,
+    definition_to_build,
 )
 from dfo_apis.datasets.serving.operations import jobs as jobs_module
 from dfo_apis.datasets.serving.operations.dispatch import RECOVER_PERIOD, recover_jobs
@@ -780,9 +780,9 @@ def _imported(rig: _Rig) -> tuple[str, str, dict]:
     id and canonical definition the importer gives it."""
     rules = identity_runtime.enabled_rules()
     _, canonical = prepare_definition(_V2_DEFINITION, rules=rules)
-    query = identity_runtime.legacy_member_document(
+    query = identity_runtime.member_query(
         identity_runtime.registry_projection(json.loads(canonical), "2")
-    )
+    ).document
     source = recompute_identity(query)
     rig.deps.registry.register_definition(
         identity_definition=source.identity, schema_version=1, supplied_spec_id=source.spec_id
@@ -824,7 +824,7 @@ def test_a_stored_definition_row_is_promoted_and_built_like_its_version_1_source
     assert recorded["spec_id"] == dataset_id
     stored = rig.deps.spec_reader.read_definition(dataset_id)
     assert stored is not None
-    assert recorded["identity"] == legacy_build_definition(stored).identity
+    assert recorded["identity"] == definition_to_build(stored).identity
     assert _sql("SELECT 1 FROM datasets.spec_alias WHERE posted_spec_id = %s", dataset_id) == []
     # The version 1 member resolution refuses the version 2 id.
     with pytest.raises(SpecNotExportable, match="v2 data path"):
@@ -1052,9 +1052,9 @@ def test_a_spec1_definition_row_is_promoted_and_built(store, tmp_path, v2_identi
     v2_identity()
     rules = identity_runtime.enabled_rules()
     _, canonical = prepare_definition(_V2_DEFINITION, rules=rules)
-    query = identity_runtime.legacy_member_document(
+    query = identity_runtime.member_query(
         identity_runtime.registry_projection(json.loads(canonical), "2")
-    )
+    ).document
     source = recompute_identity(query)
     _store_definition(store, source.spec_id, dict(source.identity))
 

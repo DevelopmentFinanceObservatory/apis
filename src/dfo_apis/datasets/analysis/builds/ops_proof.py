@@ -7,7 +7,7 @@ the version 2 dataset `datasets.id_map` gives it with kind `spec_v1`, or to itse
 registry records it at identity version 2. Each mapped dataset must have a head that holds
 under the release the proof runs on (`staleness.holds_under`), read for the lines its definition
 gives (`stored_inputs.input_lines`) and the columns of its frame as the derived build reads it, summed
-over its slots as `tree.derived_request` states: its role columns (`planning.role_columns`),
+over its slots as `tree.calculation_plan` states: its role columns (`planning.role_columns`),
 which name each column a step states, and every column, which a rolling population binds.
 
 Two checks follow, and both must pass:
@@ -92,13 +92,15 @@ from dfo_apis.datasets.analysis.builds.ops_decompile import (
     HeldReason,
     MappedRoot,
     Proven,
+    both_sides,
     decompile,
     structural_proof,
 )
+from dfo_apis.datasets.analysis.builds.plan import CalculationPlan, compute_plan
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable, input_lines
 from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
 from dfo_apis.datasets.analysis.builds.summed_frames import grouped_frame
-from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
+from dfo_apis.datasets.analysis.builds.tree import InputVersion, calculation_plan
 from dfo_apis.datasets.analysis.builds.version_frames import without_columns
 from dfo_apis.datasets.analysis.recipes.forms import PINNED_FILE
 from dfo_apis.datasets.analysis.recipes.output_digest import minted_variable_names, output_digest
@@ -114,7 +116,6 @@ from dfo_apis.datasets.analysis.runner.requests import (
     ResolvedRoot,
     RootRecipeMissing,
     RootRenderingUnreadable,
-    RootSource,
 )
 from dfo_apis.datasets.frames.query_options import QueryOptionsInvalid
 from dfo_apis.datasets.serving.builds.engine_query import DefinitionNotBuildable
@@ -133,7 +134,7 @@ from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.materialise.output.reshape import ColumnUnknownError, RollupNotSummableError
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 
-PROOF_CHECKS = "16"
+PROOF_CHECKS = "17"
 """The version of the checks `OpsProver` runs, part of each proof's identity
 (`proof_identity`) and written into the `admin prove-ops` report (`proof_checks`). It changes
 whenever a check does: "2" compares rolling populations, holds inputs that map together, and
@@ -150,7 +151,8 @@ derived build does; "11" reads a rank that states no window and no aggregation a
 year its input has, and holds it where that is not known; "13" reads a root that states the sum of
 its statistical variables as one that states none; "14" reads a filter on a level of place; "15" reads
 a sum that leaves members out, by what each covers on this release; "16" counts a year without a
-row as zero in the definition's rows, as the derived build does."""
+row as zero in the definition's rows, as the derived build does; "17" writes a call that does what
+several steps of a definition do as those steps."""
 
 PROOF_MODE = "live"
 """The mode a proof's rows check reads its inputs in: each at its dataset's head, every rolling
@@ -318,20 +320,18 @@ class _RecipeSource:
         """None: version 1 computed its recipes by the cells of their frames."""
 
 
-type Compute = Callable[[AnalysisRequest, RootSource], str]
-"""What computes a request over a root source and gives its output digest."""
+type Compute = Callable[[AnalysisRequest | CalculationPlan, Any], str]
+"""What computes an old recipe, or a definition's plan, over a source, and gives its output digest."""
 
 
-def _computed_digest(request: AnalysisRequest, source: RootSource) -> str:
+def _computed_digest(request: AnalysisRequest | CalculationPlan, source: Any) -> str:
     """The output digest of `request`'s frame less the enrichment columns, which no version
     stores. Only a derived build's source gives the members of the party totals, and no digest reads
     what the values count twice, so nothing is checked."""
-    computed = compute_analysis(
-        request,
-        source=source,
-        memberships=replace(source.memberships, check=False)
-        if isinstance(source, StoredVersions)
-        else None,
+    computed = (
+        compute_plan(request, source=source, memberships=replace(source.memberships, check=False))
+        if isinstance(request, CalculationPlan)
+        else compute_analysis(request, source=source)
     )
     frame = computed.evaluation.frame
     described = [
@@ -426,6 +426,9 @@ def live_recipe(body: Mapping[str, Any], inputs: Inputs) -> dict[str, Any]:
 
 def _repointed_node(node: Any, to: Mapping[str, str]) -> Any:
     if isinstance(node, Mapping):
+        if "op_spec" in node:
+            # The name of a result's variable counts the sides, so each is named here too.
+            node = {**node, "inputs": both_sides(node["op_spec"]["verb"], node["inputs"])}
         return {
             key: (
                 to.get(value, value)
@@ -467,7 +470,7 @@ def rows_digests(
         for name, dataset_id in definition["inputs"].items()
     }
     by_name = {name: lines[dataset_id] for name, dataset_id in definition["inputs"].items()}
-    request = derived_request(
+    plan = calculation_plan(
         definition,
         versions=versions,
         lines=by_name,
@@ -476,7 +479,7 @@ def rows_digests(
     reading = source.reading(definition, lines=by_name)
     reading.latest_asked = None
     read_inputs_again(reading, definition, versions)
-    return legacy, compute(request, reading)
+    return legacy, compute(plan, reading)
 
 
 @dataclass(kw_only=True)
@@ -684,7 +687,7 @@ class OpsProver:
 
     def _frame(self, version: v2_versions.Version, lines: Lines, dataset_id: str) -> Frame:
         """`version`'s frame as the derived build reads it: summed over its slots when its
-        lines keep any (`tree.derived_request`)."""
+        lines keep any (`tree.calculation_plan`)."""
         frame = self.source.stored_frame(version)
         if lines.slots:
             if self.source.groupby_index is None:

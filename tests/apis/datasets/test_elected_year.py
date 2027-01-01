@@ -33,6 +33,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
 )
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.run.request import MaterialisationRequest, MaterialisationResult
@@ -211,7 +212,7 @@ class _Rig:
             window={"kind": "latest"},
         )
         return to_materialisation_request(
-            self.identity,
+            MemberQuery(self.identity),
             shape=resolve_shape(f"dcid:{stat_var}", graph=self.deps.graph),
             code_index=self.deps.code_index,
         )

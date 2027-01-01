@@ -27,7 +27,7 @@ from dfo_apis.datasets.analysis.builds.measure_changes import (
     measures_mixed,
     spliced_read,
 )
-from dfo_apis.datasets.analysis.builds.tree import InputVersion, input_root, is_difference
+from dfo_apis.datasets.analysis.builds.tree import InputVersion, input_read, is_difference
 from dfo_apis.datasets.analysis.builds.variable_names import naming_of, resolved_variables
 from dfo_apis.datasets.analysis.runner.requests import AnalysisTooLarge
 from dfo_apis.datasets.frames.groupby import bare_dcid
@@ -210,19 +210,14 @@ class StoredInputs:
         if self.code_index is None:
             return {}
         version = self.version(version_id)
-        manifest: Mapping[str, Any] = version.manifest or {}
-        trace, profile = manifest.get("trace"), manifest.get("output_profile")
-        definition = manifest.get("definition")
-        if not (
-            isinstance(trace, Mapping)
-            and isinstance(profile, Mapping)
-            and isinstance(definition, Mapping)
-        ):
+        record = version.record
+        trace, profile, query = record.trace, record.profile, record.query
+        if trace is None or profile is None or query is None:
             return {}
         five_tuples = stat_var_five_tuples(
             self.code_index,
             resolved_variables(version),
-            identity=definition.get("identity"),
+            identity=query,
             stated=stated_five_tuples(trace.get("resolved_stat_vars") or ()),
         )
         facets = trace.get("facets") or ()
@@ -390,7 +385,7 @@ class StoredInputs:
             return None
         [name] = inputs
         # A base whose lines keep a code is read summed, under a name of its own.
-        if "rendering" in input_root(definition, name, versions=inputs, lines=lines):
+        if input_read(definition, name, versions=inputs, lines=lines).groupby is not None:
             return None
         return self.rows_of(self.version(inputs[name].version_id))
 
@@ -403,8 +398,8 @@ class StoredInputs:
     def contributors(self, version: Version) -> Mapping[str, None]:
         """The bare statistical variables the records of the base `version` count data for."""
         if version.version_id not in self._contributors:
-            trace = (version.manifest or {}).get("trace")
-            refs = recorded_contributors(trace) if isinstance(trace, Mapping) else None
+            trace = version.record.trace
+            refs = None if trace is None else recorded_contributors(trace)
             self._contributors[version.version_id] = dict.fromkeys(map(bare_dcid, refs or ()))
         return self._contributors[version.version_id]
 
@@ -427,7 +422,7 @@ class StoredInputs:
                 each: Lineage(
                     version_id=each,
                     has_manifest=row.manifest is not None,
-                    trace=(row.manifest or {}).get("trace"),
+                    trace=row.record.trace,
                     inputs=row.inputs,
                 )
                 for each in ids

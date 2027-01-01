@@ -134,10 +134,9 @@ def stored_rows(
 
 def v2_base(version: v2_versions.Version) -> BaseVersion:
     """The v2 `version` as a `BaseVersion`."""
-    manifest = version.manifest or {}
     return BaseVersion(
-        trace=_mapping(manifest.get("trace")),
-        profile=_mapping(manifest.get("output_profile")),
+        trace=version.record.trace or {},
+        profile=version.record.profile or {},
         file=file_location(version, "parquet") if "parquet" in version.files else None,
     )
 

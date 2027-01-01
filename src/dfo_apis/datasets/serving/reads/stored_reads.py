@@ -44,11 +44,8 @@ from dfo_apis.datasets.versions.manifests.manifest import (
     stored_manifest_facts,
     stored_output_profile,
 )
-from dfo_apis.stores.dataset_records.snapshot import (
-    ManifestFacts,
-    StoredArtifactLocation,
-    StoredVersion,
-)
+from dfo_apis.stores.database.version_facts import ManifestFacts
+from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation, StoredVersion
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
 from dfo_data_tools.materialise.output.profile import OutputProfile
 from dfo_data_tools.materialise.output.projection import totals_axes

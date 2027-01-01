@@ -130,7 +130,7 @@ def test_a_mapping_run_that_leaves_an_id_unproven_exits_1(
     )
     prover = SimpleNamespace(
         release="rel",
-        prove=lambda ids: [OpsOutcome(ops_id=ops_id, unproven=Unproven("rows_differ", "r"))],
+        prove=lambda ids: [OpsOutcome(ops_id=ops_id, unproven=Unproven("rows_differ", "roots.0"))],
     )
 
     @contextmanager
@@ -161,7 +161,9 @@ def test_a_mapping_run_that_leaves_an_id_unproven_exits_1(
         1,
         0,
     )
-    assert json.loads(capsys.readouterr().out)["references"]["r"]["reason"] == "rows_differ"
+    report = json.loads(capsys.readouterr().out)
+    assert report["references"]["r"]["reason"] == "rows_differ"
+    assert report["stopped_at"] == {"r": "roots.0"}
 
 
 def test_the_prover_counts_years_by_the_coverage_of_the_release_it_runs_on(

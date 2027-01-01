@@ -260,10 +260,10 @@ def version_facts(
         body["series"] = series[series_from:end]
         if end < len(series):
             body["next_page_token"] = encode_page_token({"v": version.version_id, "s": end})
-    manifest_trace = None if version.manifest is None else version.manifest.get("trace")
-    if version.release is not None and isinstance(manifest_trace, Mapping):
+    trace = version.record.trace
+    if version.release is not None and trace is not None:
         body["trace"] = trace_facts(
-            manifest_trace,
+            trace,
             release=version.release,
             sources=sources,
             window=None if version.window_end is None else version.window_end.get("window"),
@@ -282,8 +282,8 @@ def cite_text(version: Version, *, data_built_at: datetime | None) -> str | None
     """The citation of `version` in one line: as the manifest of its build has it, or for a
     calculation, over the sources of its inputs. `None` where it states no citation."""
     if not version.inputs:
-        citation = (version.manifest or {}).get("citation")
-        return cast("str | None", citation.get("text")) if isinstance(citation, Mapping) else None
+        citation = version.record.citation
+        return None if citation is None else citation.get("text")
     if not (cited := cast("Sequence[Mapping[str, str]]", version.facts.get("citation") or ())):
         return None
     return citation_line(

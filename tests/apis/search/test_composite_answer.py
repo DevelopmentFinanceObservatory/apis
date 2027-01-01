@@ -78,6 +78,7 @@ from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, scoped_reads
 from dfo_data_tools.indexes.code_index.model.composites import ComponentIdentity
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.facets.held_runs import HeldRun
@@ -1090,7 +1091,7 @@ def test_a_preview_limit_keeps_each_component_s_latest_points_in_the_years_it_se
 
     assert dates(observations) == {"bilateral": shown, "imputed": shown}
     minted = composite_components(
-        spec.definition.identity.model_dump(mode="json", exclude_none=True),
+        MemberQuery(spec.definition.identity.model_dump(mode="json", exclude_none=True)),
         code_index=get_index(),
     )
     assert minted is not None

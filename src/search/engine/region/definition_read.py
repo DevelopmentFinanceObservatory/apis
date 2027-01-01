@@ -103,7 +103,7 @@ def _member_query_payload(inp: DefinitionPayload) -> DefinitionPayload:
     if inp.identity.identity_version != 2:
         return inp
     validate_edited_identity(inp.identity, pointer="/input/identity")
-    read = BaseIdentity.model_validate(posted_definition_plan(inp.identity).query)
+    read = BaseIdentity.model_validate(posted_definition_plan(inp.identity).query.document)
     # A composite is minted as itself (`composite_mint`).
     minted_as = (
         inp.minted_as if inp.minted_as is not None or inp.composite is not None else inp.identity

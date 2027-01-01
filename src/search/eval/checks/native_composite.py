@@ -11,7 +11,6 @@ from dfo_apis.stores.specs.runtime import registry_projection
 from dfo_data_tools.indexes.code_index.model.composites import (
     ComponentIdentity,
     component_identities,
-    composite_ref,
 )
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -181,13 +180,13 @@ def composite_row_count(
         raise CompositeUnproven("composite needs a native definition")
     plan = definition_plan(registry_projection(dict(definition), "2"))
     query = plan.query
-    if query.get("requested_window", {}).get("kind", "all") not in {"all", "range"}:
+    if query.window.get("kind", "all") not in {"all", "range"}:
         raise CompositeUnproven("component period election is unproved")
-    if any(key not in {"provenance"} for key in query.get("facets", {})):
+    if any(key not in {"provenance"} for key in query.facets):
         raise CompositeUnproven("component facet selection is not proved for additional bindings")
     index = get_index()
-    components = component_identities(index, query)
-    ref = composite_ref(query)
+    components = component_identities(index, query.document)
+    ref = query.composite
     declaration = index.composite(ref) if ref else None
     if not components or declaration is None:
         raise CompositeUnproven("component definitions are unavailable")

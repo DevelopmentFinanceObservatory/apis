@@ -120,7 +120,7 @@ class CardDescriber:
             {"kind": each["code"], "text": each["detail"], "severity": each["severity"]}
             for each in self.warnings
         ]
-        trace = cast("Mapping[str, object]", (self.version.manifest or {}).get("trace") or {})
+        trace = self.version.record.trace or {}
         faults = [each for each in caveats if each["kind"] in UNIT_NOT_AS_STATED_CODES]
         return CardFacts(
             severity=self.severity,

@@ -32,6 +32,7 @@ from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES, DAC
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.materialise.output.reshape import RollupNotSummableError, Table
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
@@ -97,7 +98,7 @@ def _mint_sum(
     missing member."""
     graph = FakeMintGraphReader()
     shapes = resolve_definition_members(
-        identity,
+        MemberQuery(identity),
         spec_id="spec_test",
         graph=graph,
         enumerator=MemberEnumerator(),

@@ -20,7 +20,7 @@ from dfo_apis.datasets.wire.records.versions import (
 )
 from dfo_apis.stores.database.clock import utc_now
 from dfo_apis.stores.database.store import DatasetStore, Transaction
-from dfo_apis.stores.dataset_records.snapshot import (
+from dfo_apis.stores.database.version_facts import (
     VERSION_FACT_COLUMNS,
     VersionFacts,
     version_fact_values,

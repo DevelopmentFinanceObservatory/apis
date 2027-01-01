@@ -202,8 +202,8 @@ def family_name(definition: Mapping[str, Any], *, index: CodeIndex) -> str | Non
 def resolved_variables(version: Version) -> tuple[str, ...]:
     """The `dcid:` statistical variables that the trace of a base `version` records its definition
     resolved to, none for a derived version."""
-    trace = None if version.inputs else (version.manifest or {}).get("trace")
-    if not isinstance(trace, Mapping):
+    trace = None if version.inputs else version.record.trace
+    if trace is None:
         return ()
     return tuple(entry["ref"] for entry in trace.get("resolved_stat_vars") or ())
 
@@ -216,8 +216,8 @@ def variable_count(version: Version) -> int | None:
         coverage = version.facts.get("coverage")
         rows = coverage.get("rows") if isinstance(coverage, Mapping) else None
         return written if written or rows == 0 else None
-    trace = (version.manifest or {}).get("trace")
-    counted = recorded_contributors(trace) if isinstance(trace, Mapping) else None
+    trace = version.record.trace
+    counted = None if trace is None else recorded_contributors(trace)
     return None if counted is None else len(counted)
 
 

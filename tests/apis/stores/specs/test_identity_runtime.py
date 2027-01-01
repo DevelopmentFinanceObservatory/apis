@@ -15,6 +15,7 @@ from dfo_spec_kit.identity import IdentityError
 
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.v2 import select_family
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from tests.version_2 import version_2
 
 CONTRACT = Path(__file__).resolve().parents[4] / "contract" / "identity-v2"
@@ -257,7 +258,7 @@ def test_enabled_service_round_trip():
             dense = legacy_read_identity(model)
             assert dense.identity_version == "spec1"
             assert [slot.property for slot in dense.slots] == expected
-            assert runtime.legacy_member_document(projected)["slots"] == dense.model_dump()["slots"]
+            assert runtime.member_query(projected).document["slots"] == dense.model_dump()["slots"]
             assert runtime.import_search_query(dense.model_dump(exclude_none=True)) == projected
         assert json.loads(stored.identity_bytes)["shape"]["measure"] == "amount"
         assert recompute_identity(stored.identity) == stored
@@ -270,7 +271,7 @@ def test_enabled_service_round_trip():
 
         with pytest.raises(SpecNotExportable, match="v2 data path"):
             resolve_definition_members(
-                stored.identity,
+                MemberQuery(stored.identity),
                 spec_id=spec_id,
                 graph=None,
                 enumerator=None,
@@ -625,7 +626,7 @@ def test_a_fresh_mint_keeps_open_slots_of_the_elected_family():
             document = minted.model_dump(exclude_none=True)
             assert document["family"] == family
             assert [slot["property"] for slot in document["slots"]] == [slots[0].key.property.ref]
-            read = runtime.legacy_member_document(document)["slots"]
+            read = runtime.member_query(document).document["slots"]
             assert {slot["property"]: slot["binding"]["state"] for slot in read} == read_back
             _check_derived_mints_read_the_base_family(shape, slots[:1], sources, family)
 

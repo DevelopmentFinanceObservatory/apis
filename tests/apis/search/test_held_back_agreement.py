@@ -47,6 +47,7 @@ from dfo_apis.search.scope.tables import ScopeFacts
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.indexes.source_facts.served_periods import served_until
@@ -369,7 +370,7 @@ def test_a_composite_window_serves_a_run_as_the_mint_of_its_identity_does(
     identity ends an open window at the clock year (2026 here) before it tests a run's
     years, so Search does too."""
     run = HeldRun(kind="projected", source=sources.IDS, start_year=start, end_year=2030)
-    minted = identity_requested_window({"requested_window": window})
+    minted = identity_requested_window(MemberQuery({"requested_window": window}))
 
     (searched,) = window_held_back(TypeAdapter(IdentityWindow).validate_python(window), [run])
 

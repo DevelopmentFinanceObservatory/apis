@@ -103,6 +103,7 @@ from dfo_apis.datasets.versions.manifests.version_descriptions import (
     release_vocabulary,
 )
 from dfo_apis.datasets.wire.records.versions import log_description_build_failure
+from dfo_apis.stores.database.build_record import BuildRecord
 from dfo_apis.stores.database.stored_facts import BUILD_RULES, BuildFacts, stored_facts
 from dfo_apis.stores.database.v2_versions import (
     FileFormat,
@@ -110,7 +111,7 @@ from dfo_apis.stores.database.v2_versions import (
     VersionSource,
     covered_years,
 )
-from dfo_apis.stores.dataset_records.snapshot import ManifestFacts, manifest_facts_document
+from dfo_apis.stores.database.version_facts import ManifestFacts
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
 from dfo_apis.stores.specs.definition import ROLES
 from dfo_apis.stores.specs.reader import StoredDefinition
@@ -1095,7 +1096,7 @@ def version_facts(
         else [{"id": ref, "label": _label(fields, ref)} for ref in party_totals_left_out],
         build=BuildFacts(
             rules=BUILD_RULES,
-            declared=declared_digest(names_read(manifest_facts_document(described.facts))),
+            declared=declared_digest(names_read(BuildRecord.of(described.facts))),
             amounts=stored_amounts(prices),
             units=tuple(units.stored.values()),
         ),

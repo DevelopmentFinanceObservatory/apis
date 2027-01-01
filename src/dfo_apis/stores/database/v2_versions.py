@@ -31,6 +31,7 @@ from typing import Any, Literal, NamedTuple, cast
 
 from dfo_apis.stores.database import api_heads, component_live
 from dfo_apis.stores.database.allowance_units import refund_units
+from dfo_apis.stores.database.build_record import BuildRecord
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.stored_facts import BOUND_MEMBERS, BUILD, Statement, build_facts
 
@@ -175,9 +176,7 @@ class Version:
     sources. They describe the build that wrote the row. The dataset's head has a separate
     observation, so they order nothing. `release` is the graph release the build read under,
     `None` on a version kept from a frame v1 pinned, which no release built. `manifest` is the
-    v1 manifest facts the build described
-    (`dfo_apis.stores.dataset_records.snapshot.manifest_facts_document`), from which
-    Presentation's frame store loads the version, `None` on a version published without one."""
+    stored form of `record`, `None` on a calculation."""
 
     version_id: str
     dataset_id: str
@@ -196,6 +195,11 @@ class Version:
     released_at: datetime | None = None
     cited_at: datetime | None = None
     delete_marked_at: datetime | None = None
+
+    @property
+    def record(self) -> BuildRecord:
+        """What the build recorded of what it read, empty on a calculation."""
+        return BuildRecord(self.manifest or {})
 
     @property
     def build_token(self) -> str | None:

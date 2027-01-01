@@ -20,9 +20,9 @@ from dfo_data_tools.indexes.code_index.model.types import (
 )
 from dfo_data_tools.indexes.code_index.views.members import (
     FamilyQuery,
+    MemberQuery,
     elected_pins,
     five_tuple_rows,
-    identity_family_query,
 )
 from dfo_data_tools.indexes.unit_words.price_basis import PricesKind
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, RoleWording
@@ -269,7 +269,7 @@ def family_label(
     codes = held_codes(
         index, {prop: refs for prop, refs in bound.items() if prop not in measure_axes and refs}
     )
-    query = identity_family_query(index, without_composite(identity))
+    query = MemberQuery(without_composite(identity)).family_query(index)
     match = label_for_pairs(pairs, measure_index.partition_labels, held_codes=codes)
     if match is not None:
         match = bound_code_label(

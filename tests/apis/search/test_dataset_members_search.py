@@ -49,6 +49,7 @@ from dfo_data_tools.indexes.binding.release import bound_release, current_releas
 from dfo_data_tools.indexes.code_index.model import shared as shared_module
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, IndexStamp
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
     DatasetRef,
     ProvenanceRow,
@@ -484,7 +485,7 @@ def test_a_provenance_pin_scopes_reads_to_the_members_it_names(
 
     with bound_catalogue(_CATALOGUE), pinned_provenance_scope(facets, code_index=_index()):
         assert current_source_scope() == scope
-    assert provenance_pin(identity, code_index=_index()) == scope
+    assert provenance_pin(MemberQuery(identity), code_index=_index()) == scope
 
 
 def _member_facet(facet_id: str, provenance: str, *, dataset_id: str | None = None) -> Facet:

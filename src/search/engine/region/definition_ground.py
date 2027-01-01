@@ -565,7 +565,7 @@ def _member_query(definition: BaseIdentity) -> dict:
     """The spec1 member query `definition` reads (its definition plan's `query`), in the identity
     core's normal form, with no empty facet map or open-role list."""
     document = (
-        BaseIdentity.model_validate(posted_definition_plan(definition).query).model_dump(
+        BaseIdentity.model_validate(posted_definition_plan(definition).query.document).model_dump(
             mode="json", exclude_none=True
         )
         if definition.identity_version == 2

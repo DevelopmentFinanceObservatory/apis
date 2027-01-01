@@ -12,7 +12,6 @@ from collections.abc import Callable, Generator
 from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 from datetime import UTC, date, datetime
-from types import SimpleNamespace
 from typing import Any, cast
 from uuid import uuid4
 
@@ -35,6 +34,7 @@ from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from dfo_data_tools.platform.wire.caller import Caller
 from search.engine.core import RequestBudget
+from tests.apis.datasets.support.stand_ins import version_stand_in
 from tests.apis.stores.database.conftest import RecordingConnection
 
 _BORROW_TIMEOUT = 12.5
@@ -112,7 +112,7 @@ def _component_write(store: LiveDatasetStore) -> Any:
 def _chart_lineage(store: LiveDatasetStore) -> Any:
     """A chart's lineage read for a derived version (`chart.chart_manifest`), which route 18's
     drawing makes."""
-    derived = cast(Any, SimpleNamespace(manifest=None, inputs=("cv_" + "d" * 26,)))
+    derived = cast(Any, version_stand_in(manifest=None, inputs=("cv_" + "d" * 26,)))
     return chart_manifest(derived, datasets=store)
 
 

@@ -5,7 +5,7 @@ So do a describe and the options it
 lists (`search.engine.region.definition_read`), and the describe's stored-id mint check
 (`search.engine.region.definition_ground.minted_answer`). A facet one of them admits is one every other admits:
 
-- `query`, the member query the legacy engine reads (`runtime.legacy_member_document`),
+- `query`, what the definition asks of the data (`runtime.member_query`),
 - `datasets`, the datasets the definition's family admits, namely the family's `datasets`. Where
   the definition pins a declared composite the family lists in `composite_sources`,
   they include the dataset of every one of the composite's component recipes (`DECLARED_COMPOSITES`). A
@@ -35,10 +35,11 @@ from typing import Any
 import rfc8785
 from dfo_spec_kit import identity
 
-from dfo_apis.stores.specs.runtime import enabled_rules, legacy_member_document
+from dfo_apis.stores.specs.runtime import enabled_rules, member_query
 from dfo_apis.stores.specs.v2 import Family, provenance_refs
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 
 __all__ = ["DefinitionPlan", "definition_plan"]
 
@@ -50,7 +51,7 @@ class DefinitionPlan:
     of the components of the declared composite the definition pins, where its family lists
     that composite."""
 
-    query: Mapping[str, Any]
+    query: MemberQuery
     family: Family | None
     composite_datasets: frozenset[str]
     party_totals_left_out: bool
@@ -63,7 +64,7 @@ class DefinitionPlan:
         same rows under one release."""
         family = self.family
         document = {
-            "query": self.query,
+            "query": self.query.document,
             "family": None if family is None else family.id,
             "family_datasets": None if family is None else sorted(family.datasets),
             "composite_datasets": sorted(self.composite_datasets),
@@ -118,15 +119,18 @@ def definition_plan(document: Mapping[str, Any]) -> DefinitionPlan:
     Raises:
         dfo_spec_kit.identity.IdentityError: `schema_violation` when the working taxonomy
             states no family `document` names for its shape, and what
-            `legacy_member_document` raises.
+            `member_query` raises.
     """
     if document.get("identity_version") != 2:
         return DefinitionPlan(
-            query=document, family=None, composite_datasets=frozenset(), party_totals_left_out=False
+            query=MemberQuery(document),
+            family=None,
+            composite_datasets=frozenset(),
+            party_totals_left_out=False,
         )
     family = _stated_family(document)
     return DefinitionPlan(
-        query=legacy_member_document(document),
+        query=member_query(document),
         family=family,
         composite_datasets=_composite_datasets(document, family),
         party_totals_left_out=document.get("party_totals") == "left_out",

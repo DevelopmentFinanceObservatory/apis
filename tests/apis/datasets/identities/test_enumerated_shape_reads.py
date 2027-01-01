@@ -19,6 +19,7 @@ from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.indexes.statvar_members.cache import (
     MemberEnumerator,
 )
@@ -35,7 +36,7 @@ _SPEC_ID = "spec_test"
 
 def _resolve(identity: dict, *, graph: FakeMintGraphReader, code_index: CodeIndex | None = None):
     return resolve_definition_members(
-        identity,
+        MemberQuery(identity),
         spec_id=_SPEC_ID,
         graph=graph,
         enumerator=MemberEnumerator(),
@@ -278,7 +279,9 @@ def test_a_request_states_the_denominator_that_its_definition_leaves_unresolved(
     }
 
     [shape] = _resolve(identity, graph=graph)
-    request = to_materialisation_request(identity, shape=shape, code_index=_denominator_index())
+    request = to_materialisation_request(
+        MemberQuery(identity), shape=shape, code_index=_denominator_index()
+    )
 
     assert (request.stat_type, request.measurement_denominator) == stated
 
@@ -397,7 +400,7 @@ def test_registry_storage_keeps_an_unbound_slot_through_the_round_trip():
     assert stored.identity["slots"] == [{"property": "gender", "binding": {"state": "unbound"}}]
 
     stored_shapes = resolve_definition_members(
-        stored.identity,
+        MemberQuery(stored.identity),
         spec_id=spec_id,
         graph=male_female_graph,
         enumerator=MemberEnumerator(),

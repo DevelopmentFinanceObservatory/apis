@@ -85,6 +85,7 @@ from dfo_apis.maintenance.takedown_command import named_rows
 from dfo_apis.presentation.components.chart import draw_chart, frame_view
 from dfo_apis.search.models.request import RawTextInput, ResolveRequest
 from dfo_apis.stores.database import dataset_blocks, pinned_map, v2_versions, withheld_rows
+from dfo_apis.stores.database.build_record import BuildRecord
 from dfo_apis.stores.database.migrate import MIGRATIONS_DIR
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
@@ -233,7 +234,7 @@ def _restamp(*version_ids: str) -> None:
             "UPDATE datasets.v2_version SET facts = jsonb_set(jsonb_set(facts, '{build,amounts}', "
             "%s::jsonb), '{build,declared}', to_jsonb(%s::text)) #- '{build,units}' WHERE id = %s",
             json.dumps(price_basis.stored_amounts(known).document),
-            series_prices.declared_digest(names_read(manifest)),
+            series_prices.declared_digest(names_read(BuildRecord(manifest))),
             version_id,
         )
 
@@ -3745,7 +3746,7 @@ def test_a_step_call_the_engine_finds_invalid_is_a_server_fault(rig, monkeypatch
     def invalid(*args, **kwargs):
         raise AnalysisRefused(Refusal(code=RefusalCode.OP_SPEC_INVALID, message="bad", fix={}))
 
-    monkeypatch.setattr(derived_build, "compute_analysis", invalid)
+    monkeypatch.setattr(derived_build, "compute_plan", invalid)
 
     failed = _build(rig, derived)
 
@@ -6712,7 +6713,7 @@ def _faulty_growth(rig, monkeypatch: pytest.MonkeyPatch, base: str) -> tuple[str
     that version's id. Builds after this return compute the rows."""
     grown = {"as": "grown", "op": "growth", "input": "aid", "period": {"to": 2016}}
     derived = _derived(rig, {"inputs": {"aid": base}, "steps": [grown]})
-    compute = derived_build.compute_analysis
+    compute = derived_build.compute_plan
 
     def without_rows(*args, then, **kwargs):
         def emptied(computed):
@@ -6727,7 +6728,7 @@ def _faulty_growth(rig, monkeypatch: pytest.MonkeyPatch, base: str) -> tuple[str
         return compute(*args, then=emptied, **kwargs)
 
     with monkeypatch.context() as faulty:
-        faulty.setattr(derived_build, "compute_analysis", without_rows)
+        faulty.setattr(derived_build, "compute_plan", without_rows)
         created = _build(rig, derived)
     assert created.status_code == 201, created.text
     assert created.json()["coverage"]["rows"] == 0
