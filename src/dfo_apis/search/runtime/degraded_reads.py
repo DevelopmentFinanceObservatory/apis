@@ -162,7 +162,7 @@ def note_degraded_read(read: str, *, unfinished: bool = False) -> None:
 
 
 def note_cut_read(read: str) -> None:
-    """`read` ran out its fail-open budget or its model gave no answer, so no cache stores the
+    """`read` ran out its fail-open budget or its model did not answer, so no cache stores the
     answer, which the user is not told of. Outside a record it notes nothing."""
     for record in _bound_chain():
         record.cut.append(read)
