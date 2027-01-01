@@ -108,9 +108,10 @@ from dfo_apis.datasets.analysis.recipes.replay_verdict import Replayable, replay
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.analysis.runner.planning import leave_out_entries, role_columns
 from dfo_apis.datasets.analysis.runner.requests import (
-    AnalysisRequest,
     AnalysisTooLarge,
+    DatasetRoot,
     DerivedRoot,
+    Latest,
     LocatedRoot,
     RecipeFrozen,
     ResolvedRoot,
@@ -277,8 +278,8 @@ class _RecipeSource:
     def code_index(self) -> Any:
         return self.source.code_index
 
-    def resolve(self, root: Any, **options: Any) -> ResolvedRoot:
-        return self.source.resolve(root, **options)
+    def resolve(self, root: DatasetRoot, *, latest: Latest) -> ResolvedRoot:
+        return self.source.resolve(root, latest=latest)
 
     def locate(self, root: ResolvedRoot) -> LocatedRoot:
         return self.source.locate(root)
@@ -320,18 +321,19 @@ class _RecipeSource:
         """None: version 1 computed its recipes by the cells of their frames."""
 
 
-type Compute = Callable[[AnalysisRequest | CalculationPlan, Any], str]
-"""What computes an old recipe, or a definition's plan, over a source, and gives its output digest."""
+type Compute = Callable[[DerivedRoot | CalculationPlan, Any], str]
+"""What computes an old recipe by a `latest` run, or a definition's plan, over a source, and gives
+its output digest."""
 
 
-def _computed_digest(request: AnalysisRequest | CalculationPlan, source: Any) -> str:
-    """The output digest of `request`'s frame less the enrichment columns, which no version
+def _computed_digest(asked: DerivedRoot | CalculationPlan, source: Any) -> str:
+    """The output digest of the frame of `asked` less the enrichment columns, which no version
     stores. Only a derived build's source gives the members of the party totals, and no digest reads
     what the values count twice, so nothing is checked."""
     computed = (
-        compute_plan(request, source=source, memberships=replace(source.memberships, check=False))
-        if isinstance(request, CalculationPlan)
-        else compute_analysis(request, source=source)
+        compute_plan(asked, source=source, memberships=replace(source.memberships, check=False))
+        if isinstance(asked, CalculationPlan)
+        else compute_analysis(asked, source=source, latest=True)
     )
     frame = computed.evaluation.frame
     described = [
@@ -461,7 +463,7 @@ def rows_digests(
         As `compute_analysis`.
     """
     legacy = compute(
-        AnalysisRequest(tree=pair, latest=True),
+        pair,
         _RecipeSource(source=source, body=_with_left_out(live_recipe(body, inputs), source=source)),
     )
     lines = {mapped.dataset_id: mapped.lines for mapped in inputs.roots.values()}

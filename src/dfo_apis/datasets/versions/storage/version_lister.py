@@ -1,9 +1,8 @@
 """The Postgres reader of stored version 1 dataset versions.
 
 `list_head_versions` reads the versions one raw head made or is the recorded base of, each with
-every link and the heads it records, servable or not. `read_frame_stat_vars` and
-`read_sum_refused` read what a version 1 analysis found of a version when it first read it
-(`datasets.version_stat_vars`, `datasets.version_sum_refusal`).
+every link and the heads it records, servable or not. `read_frame_stat_vars` reads the statistical
+variables a version 1 analysis found in a version's stored frame (`datasets.version_stat_vars`).
 """
 
 from __future__ import annotations
@@ -114,41 +113,6 @@ class LiveVersionLister:
             ),
         )
         return None if row is None else [str(ref) for ref in cast("list[object]", row["stat_vars"])]
-
-    def read_sum_refused(
-        self,
-        subject_id: str,
-        content_version: str,
-        *,
-        options_sha256: str,
-        rendered_under: str,
-        fold_version: int,
-        method_status: str,
-    ) -> dict[str, str] | None:
-        """The version's `datasets.version_sum_refusal` row for `options_sha256` under
-        `rendered_under`, `fold_version` and `method_status`, as `{axis, precondition}`, else
-        `None`."""
-        row = self._root_read_statement(
-            "reading a refused sum",
-            subject_id,
-            content_version,
-            lambda tx: tx.fetch_one(
-                "SELECT axis, precondition FROM datasets.version_sum_refusal "
-                "WHERE subject_id = %s AND content_version = %s AND options_sha256 = %s "
-                "AND rendered_under = %s AND fold_version = %s AND method_status = %s",
-                (
-                    subject_id,
-                    content_version,
-                    options_sha256,
-                    rendered_under,
-                    fold_version,
-                    method_status,
-                ),
-            ),
-        )
-        if row is None:
-            return None
-        return {"axis": str(row["axis"]), "precondition": str(row["precondition"])}
 
     def _root_read_statement[T](
         self,

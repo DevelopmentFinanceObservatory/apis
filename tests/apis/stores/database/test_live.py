@@ -36,7 +36,6 @@ from dfo_apis.datasets.analysis.recipes.forms import (
 )
 from dfo_apis.datasets.analysis.recipes.store import (
     LiveRecipeStore,
-    ReplayedFrame,
     RunWarnings,
 )
 from dfo_apis.datasets.models.manifest import FactsKey
@@ -1100,15 +1099,20 @@ def test_a_superseded_recipe_gives_its_replay_key_to_another_pair(live_store):
     record = functools.partial(_canonical_record, dataset_version=f"cv_{uuid4().hex}")
     replay_key = record(old).replay_key
 
+    def held() -> list[object]:
+        with live_store.transaction() as tx:
+            rows = tx.fetch_all(
+                "SELECT subject_id FROM datasets.frame_recipe "
+                "WHERE replay_key = %s AND superseded_at IS NULL",
+                (replay_key,),
+            )
+        return [row["subject_id"] for row in rows]
+
     store_recipe(live_store, record(old).body, spec_id=old, content_version="ocv1")
-    assert recipes.read_replay(replay_key=replay_key) == ReplayedFrame(
-        spec_id=old, content_version="ocv1"
-    )
+    assert held() == [old]
     store_recipe(live_store, record(new).body, spec_id=new, content_version="ocv1")
 
-    assert recipes.read_replay(replay_key=replay_key) == ReplayedFrame(
-        spec_id=new, content_version="ocv1"
-    )
+    assert held() == [new]
     assert recipes.read_recipe(spec_id=old, content_version="ocv1") == record(old)
 
 

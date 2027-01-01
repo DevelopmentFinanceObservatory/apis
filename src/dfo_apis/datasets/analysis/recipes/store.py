@@ -1,4 +1,4 @@
-"""The recipe store: the recipes of derived frames, their replay index and their run warnings.
+"""The recipe store: the recipes of derived frames, and their run warnings.
 
 A recipe is the op-spec tree that computed an `ops_`/`ocv_` frame. It is in
 `datasets.frame_recipe`, keyed by the frame's pair. Its `schema_version` states its form: 2
@@ -86,14 +86,6 @@ class RunWarnings:
     warnings: tuple[Mapping[str, object], ...]
 
 
-@dataclass(frozen=True)
-class ReplayedFrame:
-    """The frame stored under one replay key."""
-
-    spec_id: str
-    content_version: str
-
-
 class RecipeReader(Protocol):
     def read_recipe(self, *, spec_id: str, content_version: str) -> RecipeRecord | None:
         """Return the pair's stored recipe, or `None` when it has none."""
@@ -102,12 +94,6 @@ class RecipeReader(Protocol):
     def read_run_warnings(self, *, spec_id: str, content_version: str) -> list[RunWarnings]:
         """Return every run warning row of the pair, oldest `recorded_at` first, then by
         `policy_key`, reading no recipe body."""
-        ...
-
-
-class RecipeStore(RecipeReader, Protocol):
-    def read_replay(self, *, replay_key: str) -> ReplayedFrame | None:
-        """Return the frame stored under `replay_key`, or `None` when no recipe has it."""
         ...
 
 
@@ -178,20 +164,6 @@ class LiveRecipeStore:
         if failure is not None:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
         return [_run_warnings(row) for row in rows]
-
-    def read_replay(self, *, replay_key: str) -> ReplayedFrame | None:
-        row = self._fetch_one(
-            "SELECT subject_id, content_version FROM datasets.frame_recipe "
-            "WHERE replay_key = %s AND superseded_at IS NULL",
-            (replay_key,),
-            reading=f"replay_key {replay_key!r}",
-        )
-        if row is None:
-            return None
-        return ReplayedFrame(
-            spec_id=cast(str, row["subject_id"]),
-            content_version=cast(str, row["content_version"]),
-        )
 
     def _fetch_one(
         self, sql: str, params: tuple[object, ...], *, reading: str

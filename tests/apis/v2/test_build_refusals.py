@@ -281,20 +281,17 @@ _NO_V2_CODE = {
     "RateTableInvalidError",
     # What a saved chart's analysis raises of a version that was taken down. `/v2` reads the
     # withdrawal of a version before its rows.
-    "PinnedRootRevoked",
     "SnapshotRevoked",
     # Of an id that a caller sends with a definition, or that only a saved chart names.
     "SpecIdMismatch",
     # Of a stored version, its files and its roots, which a job or another route reads.
     "ArtifactExpired",
     "ArtifactNotFound",
-    "PinnedFileReplaced",
     "RenderingNotRecorded",
     "RootExpired",
     "RootNotStored",
     "RootRecipeMissing",
     "RootRenderingUnreadable",
-    "SeveralMembers",
     "SnapshotInputsUnknown",
     "SnapshotNotFound",
     # Of the stored recipe of an analysis, which the runner reads.

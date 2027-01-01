@@ -21,13 +21,10 @@ def test_legacy_record_verifies_the_named_recipe(monkeypatch: pytest.MonkeyPatch
     pair = FrameRef(spec_id="ops_" + "a" * 32, content_version="ocv_" + "b" * 32)
     observed = []
 
-    def compare(body, *, source, stores, bounds, charge, trace_id):
+    def compare(derived, *, source, stores, bounds, charge):
         assert caller_class() == CallerClass.outside
-        assert body.verify is True
-        assert body.latest is False
-        assert body.tree == DerivedRoot.model_validate(pair.model_dump())
+        assert derived == DerivedRoot.model_validate(pair.model_dump())
         assert source.recipe(spec_id=pair.spec_id, content_version=pair.content_version) == {}
-        assert trace_id == "trace"
         return SimpleNamespace(outcome="same")
 
     def recipe(*, spec_id, content_version):
@@ -48,7 +45,6 @@ def test_legacy_record_verifies_the_named_recipe(monkeypatch: pytest.MonkeyPatch
             services=cast(Any, Unwired("native build services")),
             spec_id=pair.spec_id,
             content_version=pair.content_version,
-            trace_id="trace",
         )
 
     assert result.outcome == "same"
@@ -205,7 +201,6 @@ def test_native_record_replays_its_archived_input(monkeypatch, saved_value, scen
             services=services,
             spec_id=dataset_id,
             content_version=version_id,
-            trace_id=None,
         )
 
     if scenario == "missing-period":

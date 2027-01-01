@@ -462,10 +462,7 @@ class Encoder:
         )
         methods: tuple[str | None, ...] = (None,)
         if MEASUREMENT_METHOD_COLUMN in coded:
-            methods = cast(  # ty: ignore[redundant-cast]  # SUM_FOLD_VERSION pins this code
-                "tuple[str | None, ...]",
-                tuple(coded[MEASUREMENT_METHOD_COLUMN].column.cells.to_pylist()),
-            )
+            methods = tuple(coded[MEASUREMENT_METHOD_COLUMN].column.cells.to_pylist())
         rows = Rows(
             origin=_positions(len(value)),
             stat_var=stat_var.ranks,

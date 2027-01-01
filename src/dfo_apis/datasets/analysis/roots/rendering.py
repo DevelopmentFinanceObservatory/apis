@@ -13,8 +13,7 @@ from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.analysis.derived import root_rendering
 from dfo_apis.datasets.analysis.roots.frame_refs import frame_ref_for, requests_kinds
-from dfo_apis.datasets.analysis.roots.plans import FrameLayoutFile
-from dfo_apis.datasets.analysis.runner.requests import ResolvedRoot, RootPin, role_scope_of
+from dfo_apis.datasets.analysis.runner.requests import ResolvedRoot, role_scope_of
 from dfo_apis.datasets.frames.groupby import recorded_stat_var_bound
 from dfo_apis.datasets.models.manifest import (
     ArtifactEntryModel,
@@ -108,15 +107,6 @@ def root_reporters_summed(warnings: Sequence[WarningModel]) -> bool:
     `members_report_overlapping_accounts` (`groupby.ReporterCheck`). The code determines, so a
     warning stored under any wording of its message reads alike."""
     return any(warning.code == REPORTERS_SUMMED for warning in warnings)
-
-
-def pinned_handle(root: ResolvedRoot, pin: RootPin | None) -> ResolvedRoot:
-    """`root` with its file stamped with `pin`, where it reads the frame-layout file its pin
-    names (`RootPlan.pin_linked`), so `LiveRootSource.read` fetches no other file under the
-    pin."""
-    if pin is None or not isinstance(root.source, FrameLayoutFile):
-        return root
-    return replace(root, source=replace(root.source, pin=pin.artifact_digest))
 
 
 def carried_facts(facts: MoveFactsModel | None) -> CarriedFacts | None:

@@ -28,14 +28,13 @@ from dfo_analysis_engine.spec.recipe import (
 )
 from dfo_apis.datasets.analysis.recipes import forms
 from dfo_apis.datasets.analysis.recipes import normal_form as recipes_normal_form
-from dfo_apis.datasets.analysis.recipes import store as recipe_store
 from dfo_apis.datasets.analysis.recipes.replay_verdict import Frozen, FrozenReason, replay_verdict
 from dfo_apis.datasets.analysis.roots.frame_refs import frame_ref_under
 from dfo_apis.datasets.analysis.runner.computing import (
     compute_analysis,
 )
 from dfo_apis.datasets.analysis.runner.requests import (
-    AnalysisRequest,
+    DerivedRoot,
 )
 from dfo_apis.datasets.identities.surgery import apply_scope_surgery
 from dfo_apis.datasets.models.options import Scope
@@ -61,7 +60,7 @@ from tests.apis.datasets._analysis_doubles import (
     source,
     step,
 )
-from tests.apis.datasets._v1_runs import run_analysis
+from tests.apis.datasets._v1_runs import V1Run, run_analysis
 from tests.apis.presentation.store.conftest import FakePresentationStore
 from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,
@@ -158,14 +157,26 @@ def _hold_aid(stores: Stores) -> None:
             _store_version(stores, AID, content_version, _roles_coverage(_ROLES[_FLOW]))
 
 
+def _v1_run(stores: Stores, request: dict[str, Any], *, roots: Any = None) -> V1Run:
+    """What the v1 API stored for `request`, a tree with the options of its run."""
+    return run_analysis(**request, source=roots or source(stores), stores=stores)
+
+
+def _frame_of_key(stores: Stores, replay_key: str) -> tuple[object, object]:
+    """The pair of the one row that holds `replay_key`."""
+    with stores.store.transaction() as tx:
+        (row,) = tx.fetch_all(
+            "SELECT subject_id, content_version FROM datasets.frame_recipe "
+            "WHERE replay_key = %s AND superseded_at IS NULL",
+            (replay_key,),
+        )
+    return row["subject_id"], row["content_version"]
+
+
 def _analysed(stores: Stores, tree: dict[str, Any] = _SUMMED) -> dict[str, Any]:
     """The recipe row the v1 API stored for `tree`, its aid versions recorded."""
     _hold_aid(stores)
-    run_analysis(
-        AnalysisRequest.model_validate({"tree": tree}),
-        source=source(stores),
-        stores=stores,
-    )
+    _v1_run(stores, {"tree": tree})
     (row,) = _stored(stores)
     return row
 
@@ -1555,9 +1566,7 @@ def test_twins_that_normalise_to_one_replay_key_keep_the_first_and_retire_the_se
         return
     rows = {row["subject_id"]: row for row in _stored(stores)}
     assert rows["ops_second"]["replay_key"] == rows["ops_first"]["replay_key"]
-    assert stores.recipe_store.read_replay(replay_key=rows["ops_first"]["replay_key"]) == (
-        recipe_store.ReplayedFrame(spec_id="ops_first", content_version="ocv_first")
-    )
+    assert _frame_of_key(stores, rows["ops_first"]["replay_key"]) == ("ops_first", "ocv_first")
 
 
 def test_options_naming_no_frame_layout_file_take_the_v1_request(
@@ -1724,7 +1733,7 @@ def _routed(stores: Stores, request: dict[str, Any]) -> dict[str, Any]:
     _hold_aid(stores)
     with stores.store.transaction() as tx:
         tx.execute("DELETE FROM datasets.frame_recipe", ())
-    run_analysis(AnalysisRequest.model_validate(request), source=source(stores), stores=stores)
+    _v1_run(stores, request)
     (row,) = _stored(stores)
     return row
 
@@ -2452,46 +2461,23 @@ def _aid(content_version: str) -> dict[str, Any]:
     return {**dataset(AID, content_version), "rendering": {"columns": _COLUMNS}}
 
 
-def _derive(stores: Stores, request: dict[str, Any]) -> dict[str, str]:
-    """The derived root naming the frame the v1 API stored for `request`."""
-    ref = run_analysis(
-        AnalysisRequest.model_validate(request), source=source(stores), stores=stores
-    ).evaluation.ref
-    return {"spec_id": ref.spec_id, "content_version": ref.content_version}
-
-
-def _over(derived: dict[str, str], content_version: str) -> dict[str, Any]:
-    """A quotient of `derived` by a rolling path over its own aid root."""
+def _over(ranked: dict[str, Any], content_version: str) -> dict[str, Any]:
+    """A quotient of `ranked` by a rolling path over its own aid root."""
     return step(
         "quotient_of",
-        derived,
+        ranked,
         _rolling(_aid(content_version)),
         on={"destination": "destination"},
     )
 
 
-def _over_rolling(stores: Stores) -> dict[str, Any]:
-    """A rolling path of its own over a derived rolling root, which takes its period over
-    the root its tree reads."""
-    return {"tree": _over(_derive(stores, {"tree": _rolling(_aid(AID_V1))}), AID_V2)}
-
-
-def _over_stated(stores: Stores) -> dict[str, Any]:
-    """A rolling path of its own over a derived rolling root whose request named an anchor
-    root outside its tree."""
-    stated = {"tree": _rolling(_aid(AID_V1)), "anchor_roots": [_aid(AID_V1), _aid(AID_V2)]}
-    return {"tree": _over(_derive(stores, stated), AID_V1)}
-
-
 _ROUTE_WRITES: dict[str, Any] = {
-    "flow-columns": lambda stores: {"tree": _SUMMED},
-    "flow-groupby": lambda stores: {
-        "tree": _summed({"columns": _COLUMNS, "groupby": {"by": _BY, "op": "sum"}})
-    },
-    "default-columns": lambda stores: {"tree": _summed({})},
-    "stored-frame": lambda stores: {"tree": _summed({"columns": []})},
-    "without-party-totals": lambda stores: {"tree": _summed({"without_party_totals": True})},
-    "non-flow": lambda stores: {
+    "flow-columns": {"tree": _SUMMED},
+    "flow-groupby": {"tree": _summed({"columns": _COLUMNS, "groupby": {"by": _BY, "op": "sum"}})},
+    "default-columns": {"tree": _summed({})},
+    "stored-frame": {"tree": _summed({"columns": []})},
+    "without-party-totals": {"tree": _summed({"without_party_totals": True})},
+    "non-flow": {
         "tree": step(
             "quotient_of",
             dataset(AID, AID_V1),
@@ -2499,18 +2485,22 @@ _ROUTE_WRITES: dict[str, Any] = {
             on={"destination": "place"},
         )
     },
-    "rolling": lambda stores: {"tree": _RANKED},
-    "rolling-anchored": lambda stores: {"tree": _RANKED, "anchor_roots": [_ANCHOR]},
-    "fixed-over-derived": lambda stores: {
+    "rolling": {"tree": _RANKED},
+    "rolling-anchored": {"tree": _RANKED, "anchor_roots": [_ANCHOR]},
+    "fixed-over-a-step": {
         "tree": step(
             "aggregate",
-            _derive(stores, {"tree": _SUMMED}),
+            _SUMMED,
             aggregation="sum",
             group_by=["destination"],
         )
     },
-    "rolling-over-derived-rolling": _over_rolling,
-    "stated-anchors-over-derived": _over_stated,
+    "rolling-over-rolling": {"tree": _over(_rolling(_aid(AID_V1)), AID_V2)},
+    # The anchor roots name a root outside the tree.
+    "stated-anchors-over-rolling": {
+        "tree": _over(_rolling(_aid(AID_V1)), AID_V1),
+        "anchor_roots": [_aid(AID_V1), _aid(AID_V2)],
+    },
 }
 
 
@@ -2520,10 +2510,7 @@ def test_every_recipe_v1_writes_is_at_version_2_and_a_fixed_point_of_the_task(
 ):
     stores = Stores()
     _hold_aid(stores)
-    request = _ROUTE_WRITES[write](stores)
-    result = run_analysis(
-        AnalysisRequest.model_validate(request), source=source(stores), stores=stores
-    )
+    result = _v1_run(stores, _ROUTE_WRITES[write])
     snapshots = snapshot.LiveSnapshotReader(store=stores.store, facts_stamp=EVERY_FACTS_ROW)
 
     rows = _stored(stores)
@@ -2566,34 +2553,20 @@ def _top_anchor_frames(row: dict[str, Any]) -> list[str]:
 @pytest.mark.parametrize(
     ("write", "frames"),
     [
-        # The derived root's own anchor and the path over the second version.
-        ("rolling-over-derived-rolling", [AID_V1, AID_V2]),
-        # The derived root's stated anchors, the second version outside its tree included,
-        # and the path over the first version.
-        ("stated-anchors-over-derived", [AID_V1, AID_V2]),
+        # The path over each version.
+        ("rolling-over-rolling", [AID_V1, AID_V2]),
+        # The stated anchors, the second version outside the tree included, and the path over
+        # the first version.
+        ("stated-anchors-over-rolling", [AID_V1, AID_V2]),
     ],
 )
-def test_a_tree_over_a_derived_rolling_root_anchors_each_rolling_path(
-    write: str, frames: list[str]
-):
+def test_a_tree_of_two_rolling_paths_anchors_each_of_them(write: str, frames: list[str]):
     stores = Stores()
     _hold_aid(stores)
 
-    row = _routed_after(stores, _ROUTE_WRITES[write])
+    row = _routed(stores, _ROUTE_WRITES[write])
 
     assert _top_anchor_frames(row) == frames
-
-
-def _routed_after(stores: Stores, write: Any) -> dict[str, Any]:
-    """The row the v1 API stored for the request `write` builds, beside the rows of
-    the derived roots it builds first."""
-    request = write(stores)
-    before = {(row["subject_id"], row["content_version"]) for row in _stored(stores)}
-    run_analysis(AnalysisRequest.model_validate(request), source=source(stores), stores=stores)
-    (row,) = [
-        row for row in _stored(stores) if (row["subject_id"], row["content_version"]) not in before
-    ]
-    return row
 
 
 def _apart(recipe: dict[str, Any]) -> dict[str, Any]:
@@ -2648,11 +2621,11 @@ def _inner_anchored(row: dict[str, Any], inner: list[int]) -> dict[str, Any]:
     ("write", "inner", "moved", "hoisted"),
     [
         # The period was taken over the derived root's anchor alone, not the other path's.
-        ("rolling-over-derived-rolling", [0], 1, 1),
+        ("rolling-over-rolling", [0], 1, 1),
         # The stated anchors already named every frame the other path reads.
-        ("stated-anchors-over-derived", [0, 2], 0, 1),
+        ("stated-anchors-over-rolling", [0, 2], 0, 1),
         # An empty `anchor_roots` on the derived root's node names no root to hoist.
-        ("rolling-over-derived-rolling", [], 0, 0),
+        ("rolling-over-rolling", [], 0, 0),
     ],
 )
 def test_a_derived_roots_anchor_roots_stored_on_its_node_are_hoisted_to_the_v1_recipe(
@@ -2664,8 +2637,8 @@ def test_a_derived_roots_anchor_roots_stored_on_its_node_are_hoisted_to_the_v1_r
     is taken over change."""
     stores = Stores()
     _hold_aid(stores)
-    request = _ROUTE_WRITES[write](stores)
-    routed = _routed_after(stores, lambda stores: request)
+    request = _ROUTE_WRITES[write]
+    routed = _routed(stores, request)
     pair = (routed["subject_id"], routed["content_version"])
     legacy = _inner_anchored(routed, inner)
     assert legacy["roots"] != routed["recipe"]["roots"] or inner in ([0], [])
@@ -2687,7 +2660,7 @@ def test_a_derived_roots_anchor_roots_stored_on_its_node_are_hoisted_to_the_v1_r
     )
     assert row == routed
     before = _stored(stores)
-    run_analysis(AnalysisRequest.model_validate(request), source=source(stores), stores=stores)
+    _v1_run(stores, request)
     assert _stored(stores) == before
 
 
@@ -2705,11 +2678,7 @@ def _window(stores: Stores) -> tuple[dict[str, Any], dict[str, Any]]:
         tx.execute("DELETE FROM datasets.frame_recipe", ())
     _store_recipe(stores, "ops_earlier", "ocv_earlier", legacy)
     # The window: the v1 API missed the legacy key and stored the canonical recipe again.
-    run_analysis(
-        AnalysisRequest.model_validate({"tree": _RANKED}),
-        source=source(stores),
-        stores=stores,
-    )
+    _v1_run(stores, {"tree": _RANKED})
     rows = {row["subject_id"]: row for row in _stored(stores)}
     assert rows[canonical["subject_id"]] == canonical
     return canonical, legacy
@@ -2774,10 +2743,9 @@ def test_a_row_v1_stored_again_under_the_canonical_key_is_retired_beside_it(
         canonical["replay_key"],
     )
     assert retired["recipe"] == canonical["recipe"]
-    assert stores.recipe_store.read_replay(replay_key=canonical["replay_key"]) == (
-        recipe_store.ReplayedFrame(
-            spec_id=canonical["subject_id"], content_version=canonical["content_version"]
-        )
+    assert _frame_of_key(stores, canonical["replay_key"]) == (
+        canonical["subject_id"],
+        canonical["content_version"],
     )
     settled = _stored(stores)
     assert _run(stores) == 0
@@ -2809,7 +2777,7 @@ def test_a_run_stops_before_writing_while_a_hoist_moves_a_period(
     line. A row the run skips counts apart and stops nothing."""
     stores = Stores()
     _hold_aid(stores)
-    routed = _routed_after(stores, _ROUTE_WRITES["rolling-over-derived-rolling"])
+    routed = _routed(stores, _ROUTE_WRITES["rolling-over-rolling"])
     legacy = _inner_anchored(routed, [0])
     if mode == "skipped":
         # Stored hashes its recipe does not give skip it as unreproducible.
@@ -2877,16 +2845,9 @@ def test_a_hoisted_row_whose_period_moves_refuses_an_exact_read_and_moves_on_ref
     moving = _moving_source(stores)
 
     def run(request: dict[str, Any]) -> Any:
-        return run_analysis(
-            AnalysisRequest.model_validate(request),
-            source=moving,
-            stores=stores,
-        )
+        return _v1_run(stores, request, roots=moving)
 
-    derived_run = run({"tree": _rolling(_aid(AID_V1))})
-    assert derived_run.evaluation.resolved_periods.period == "2022"
-    ref = derived_run.evaluation.ref
-    tree = _over({"spec_id": ref.spec_id, "content_version": ref.content_version}, AID_V2)
+    tree = _over(_rolling(_aid(AID_V1)), AID_V2)
     # The period the former rule took: over the derived root's own anchor alone.
     old = run({"tree": tree, "anchor_roots": [_aid(AID_V1)]})
     assert old.evaluation.resolved_periods.period == "2022"
@@ -2899,9 +2860,7 @@ def test_a_hoisted_row_whose_period_moves_refuses_an_exact_read_and_moves_on_ref
     frame = {"spec_id": pair[0], "content_version": pair[1]}
     # The engine takes the period by path, so an exact read refuses before the task runs as after.
     with pytest.raises(AnalysisRefused) as unhoisted:
-        compute_analysis(
-            AnalysisRequest.model_validate({"tree": frame, "latest": False}), source=moving
-        )
+        compute_analysis(DerivedRoot(**frame), source=moving)
     assert unhoisted.value.refusal.fix["detail"] == "literal_differs"
     assert _stored(stores) == before
 
@@ -2918,7 +2877,7 @@ def test_a_hoisted_row_whose_period_moves_refuses_an_exact_read_and_moves_on_ref
     assert hoisted["recipe"]["schema_version"] == 2
 
     with pytest.raises(AnalysisRefused) as refused:
-        run({"tree": frame, "latest": False})
+        run({"tree": frame})
     assert refused.value.code.value == "rolling_anchor_unresolved"
     assert refused.value.refusal.fix["detail"] == "literal_differs"
 

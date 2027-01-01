@@ -31,10 +31,7 @@ from dfo_analysis_engine.run import amounts, shared_amounts
 from dfo_analysis_engine.run.amounts import Feed, fed
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.analysis import counted_twice, place_overlaps
-from dfo_apis.datasets.analysis.runner.computing import Computed, compute_analysis
-from dfo_apis.datasets.analysis.runner.requests import (
-    AnalysisRequest,
-)
+from dfo_apis.datasets.analysis.runner.computing import Computed
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -48,7 +45,7 @@ from tests.apis.datasets._analysis_doubles import (
     step,
 )
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets._v1_runs import run_analysis
+from tests.apis.datasets._step_plans import computed as compute
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 
 _ONE, _OTHER = "spec_" + "1" * 32, "spec_" + "2" * 32
@@ -142,13 +139,12 @@ def _run(
     *,
     enrichment: EnrichmentLookup | None = None,
     variables: tuple[str, ...] = (),
-    stores: Stores | None = None,
 ) -> Computed[Any]:
     """Compute `tree` over the frames, each of whose cells is a sum of `variables` where given,
-    checking what its values count twice. A derived root is read from `stores`."""
+    checking what its values count twice."""
     frames = {(_ONE, _V1): one} | ({} if other is None else {(_OTHER, _V1): other})
     roots = source(
-        stores or Stores(),
+        Stores(),
         frames=frames,
         newest={spec_id: _V1 for spec_id, _ in frames},
         code_index=get_index(),
@@ -159,8 +155,7 @@ def _run(
     )
     if variables:
         memberships = dataclasses.replace(memberships, variables=lambda _cell: frozenset(variables))
-    request = AnalysisRequest.model_validate({"tree": tree})
-    return compute_analysis(request, source=roots, memberships=memberships)
+    return compute(tree, source=roots, memberships=memberships)
 
 
 def _named(result: Computed[Any]) -> set[str] | None:
@@ -387,25 +382,6 @@ def test_two_inputs_with_equal_figures_are_two_inputs(summed_first):
     result = _run(_both(*sides), _places((_KENYA, 1.0)), _places((_WORLD, 1.0)))
 
     assert _named(result) == {_KENYA, _WORLD}
-
-
-@pytest.mark.parametrize(("added", "warned"), [(_KENYA, False), (_NIGERIA, True)])
-def test_a_stored_difference_counts_what_it_does_not_take_away(added, warned):
-    """The stored result of World less Kenya is read through its recipe."""
-    data = _places((_KENYA, 50.0), (_WORLD, 7000.0), (_NIGERIA, 200.0))
-
-    def only(place: str) -> dict[str, Any]:
-        predicate = {"kind": "category_match", "column": "observationAbout", "values": [place]}
-        return _total(step("filter", _root(), predicates=[predicate]))
-
-    stores = Stores()
-    less = AnalysisRequest.model_validate({"tree": step("compare", only(_WORLD), only(_KENYA))})
-    roots = source(stores, frames={(_ONE, _V1): data}, newest={_ONE: _V1}, code_index=get_index())
-    ref = run_analysis(less, source=roots, stores=stores).evaluation.ref
-    stored = dataset(ref.spec_id, ref.content_version)
-    result = _run(_both(stored, only(added)), data, stores=stores)
-
-    assert _named(result) == ({_NIGERIA, _WORLD} if warned else None)
 
 
 @pytest.mark.parametrize("aggregation", ["sum", "mean", "max"])

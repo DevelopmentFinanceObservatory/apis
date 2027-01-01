@@ -39,7 +39,7 @@ distinct values together. A file of more than `MOVE_FACTS_MAX_DISTINCT` statisti
 whatever its cells. Both log `MOVE_FACTS_SKIPPED_MARKER` and are no deferral: the same bytes
 have the same values whatever a later read's time.
 
-A root with two or more statistical variables is read summed (`analysis_roots.implied_groupby`, `{"by":
+A root with two or more statistical variables is read summed (`{"by":
 ["time_period"], "op": "sum"}`), which writes one row per group of the other columns under the
 definition's `StatVar` ref, `dcid:<subject_id>`, and drops the `stat_var_<code system>`
 columns. The facts of a file of several statistical variables describe that read when it sums. Once the file

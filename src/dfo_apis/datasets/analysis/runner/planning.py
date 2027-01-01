@@ -9,29 +9,24 @@ from typing import Any
 from dfo_descriptions import MAX_STEPS_BYTES, StepsError, check_steps, steps_bytes
 from dfo_frame_grammar import Frame, FrameError, RollingError, shift_period
 from dfo_frame_grammar.grammar import (
-    FACET_IDENTITY_COLUMNS,
-    REPORTING_ORGANISATION_COLUMN,
-    STATUS_COLUMN,
     TIME_PERIOD_COLUMN,
-    VALUE_COLUMN,
 )
-from pydantic import JsonValue, TypeAdapter
+from pydantic import TypeAdapter
 
 from dfo_analysis_engine.definition.lines import STAT_VAR_PREFIX
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
 from dfo_analysis_engine.run.anchor import Asked
 from dfo_analysis_engine.run.call_steps import shed_coverage
-from dfo_analysis_engine.run.calls import lift_relative_years, rolling_ref, states_relative_year
+from dfo_analysis_engine.run.calls import rolling_ref
 from dfo_analysis_engine.run.evaluate import REPLAYED, Evaluation
 from dfo_analysis_engine.spec.op_spec import (
     MAX_LEFT_OUT_VALUES,
     WINDOW_BOUNDS,
     Populations,
     RollingRef,
-    Verb,
 )
-from dfo_analysis_engine.spec.recipe import derived_nodes, rolling_literals, rolling_places
+from dfo_analysis_engine.spec.recipe import derived_nodes, rolling_literals
 from dfo_analysis_engine.spec.rolling import (
     PairingKeysUnstatedError,
     PopulationEmptyError,
@@ -42,31 +37,20 @@ from dfo_analysis_engine.spec.rolling import (
 from dfo_analysis_engine.vocabulary.place_type import TYPED_ROLES, is_type_column, type_column
 from dfo_apis.datasets.analysis.recipes.forms import (
     RENDERING_SHARED,
-    canonical_recipe,
-    recipe_hashes,
 )
-from dfo_apis.datasets.analysis.recipes.root_options import DatasetRoot, RootRendering
+from dfo_apis.datasets.analysis.recipes.root_options import DatasetRoot
 from dfo_apis.datasets.analysis.runner.requests import (
     ANCHOR_ROOTS,
     PLACE_COLUMN,
     PLACE_ROLE_WORD,
     PRIMARY_SLOT,
     ROLLING,
-    SLOTS,
     AnalysisTooLarge,
     DerivedRoot,
-    EvaluationFacts,
     LatestAsked,
-    Node,
-    RefRoot,
     ResolvedRoot,
     RootRecipeMissing,
     RootSource,
-    SeveralMembers,
-    SpecRoot,
-    StepNode,
-    _RefMember,
-    _RefRendering,
     logger,
     recipe_roots,
 )
@@ -91,53 +75,24 @@ __all__ = [
 
 @dataclass(frozen=True, kw_only=True)
 class PlannedRoot:
-    """A root of the working tree. `path_words` are the column words the steps over it name on
-    its side, set only on a root the request states with no `groupby` under a step other than
-    `filter` (`_path_words`, `plan_node`), so a stored recipe's roots, a stated groupby and a
-    root under filters alone are read as stated. `codes`, set only beside `path_words`, maps a
-    code system to the code dcids the `filter` steps between the root and the nearest step
-    above it that is no `filter` keep on its `stat_var_<axis>` column (`Plan.planned`), the
-    `groupby.codes` selection an implied sum keeping that axis reads with
-    (`analysis_roots.implied_groupby`). `recorded_stamps` has the enrichment stamp the record of
-    each stored recipe that reads it states, `None` for a record stating none."""
+    """A root of the working tree. `recorded_stamps` has the enrichment stamp that each record of
+    the recipe that reads it states, `None` for a record stating none."""
 
-    root: SpecRoot | DatasetRoot
-    path_words: frozenset[str] | None = None
-    codes: Mapping[str, tuple[str, ...]] | None = None
+    root: DatasetRoot
     recorded_stamps: frozenset[str | None] = frozenset()
-
-
-# The code dcids the `filter` steps over a root keep on each code system's `stat_var_<axis>`
-# column (`_kept_codes`), or `None` where a value names no code of its axis or two filters on
-# one axis do not keep any code in common, so the root is read with no selection.
-type _Selection = Mapping[str, frozenset[str]] | None
 
 
 @dataclass(kw_only=True)
 class Plan:
-    """The tree with every root numbered by its first reach, derived roots expanded. Nodes are
-    counted as the walk reaches them, so a tree past `max_nodes` refuses at the first node over
-    it, before the rest is expanded or any further recipe is read. A root reached under two
-    sets of path words is two roots until they resolve alike (`merged_roots`)."""
+    """The roots of a recipe's working tree, each numbered by its first reach. Nodes are counted as
+    the walk reaches them, so a tree past `max_nodes` refuses at the first node over it."""
 
     max_nodes: int
-    rolling_tree: bool = False
-    # Whether each expanded root is pinned to the file its record names, as archived replay
-    # reads a recipe (`recipe_roots`).
-    pinned_records: bool = False
-    # Whether a sum the planner infers reads a selection at all (`AnalysisBounds`).
-    sum_selected_codes: bool = False
     nodes: int = 0
     indices: dict[str, int] = field(default_factory=dict)
     roots: list[PlannedRoot] = field(default_factory=list)
-    # The selection each reach of a request root read with path words includes, by `_root_key`,
-    # with whether a rolling step is above it (`_is_rolling_step`).
-    selections: dict[str, list[tuple[_Selection, bool]]] = field(default_factory=dict)
-    # Whether a rolling overlay of the tree states its population rather than taking it from
-    # the tree (`_states_population`).
-    stated_population: bool = False
-    # The dataset pair of each root an expanded recipe marks `RENDERING_SHARED`, once each in
-    # the order met: roots whose recorded options may be another request's.
+    # The dataset pair of each root the recipe marks `RENDERING_SHARED`, once each in the order
+    # met: roots whose recorded options may be another request's.
     shared: dict[tuple[str, str], None] = field(default_factory=dict)
 
     def count(self) -> None:
@@ -152,92 +107,16 @@ class Plan:
                 ceiling_kind="analysis_nodes", count=self.nodes, cap=self.max_nodes
             )
 
-    def root(
-        self,
-        root: SpecRoot | DatasetRoot,
-        *,
-        path_words: frozenset[str] | None = None,
-        selection: _Selection = None,
-        rolled: bool = False,
-    ) -> dict[str, Any]:
-        """Count `root` and number it, once per distinct root and path words, and keep the
-        `selection` of a reach with path words, and whether a rolling step is above it
-        (`rolled`). A root that states a `groupby` does not keep any path words."""
+    def root(self, root: DatasetRoot, *, stamp: str | None) -> dict[str, Any]:
+        """Count `root`, whose record states the enrichment `stamp`, and number it, once per
+        distinct root."""
         self.count()
-        if root.rendering.groupby is not None:
-            path_words = None
-        key = _root_key(root)
-        if path_words is not None:
-            self.selections.setdefault(key, []).append((selection, rolled))
-            key += f":{sorted(path_words)}"
-        if key not in self.indices:
-            self.indices[key] = len(self.roots)
-            self.roots.append(PlannedRoot(root=root, path_words=path_words))
-        return {"root": self.indices[key]}
-
-    def recorded(self, root: DatasetRoot, *, stamp: str | None) -> dict[str, Any]:
-        """`root` counted and numbered as a stored recipe names it, whose record states the
-        enrichment `stamp`."""
-        node = self.root(root)
-        held = self.roots[node["root"]]
-        self.roots[node["root"]] = replace(held, recorded_stamps=held.recorded_stamps | {stamp})
-        return node
-
-    def planned(self) -> list[PlannedRoot]:
-        """The roots, each with path words given the codes its reaches select when every reach
-        of its request root with path words selects the same codes. A request root read by two
-        branches that keep different codes, or by one that keeps none, is read with no
-        selection, so its reaches resolve as they would with none and still merge into one
-        root (`merged_roots`). Where a rolling overlay states its population, the latest
-        period is counted over every row of each root a rolling step reads, whatever the
-        filters keep, so such a reach selects none; a population taken from the tree binds the
-        filters' values, so it counts the rows a selection keeps. With
-        `sum_selected_codes` off no root selects."""
-        if not self.sum_selected_codes:
-            return list(self.roots)
-        planned: list[PlannedRoot] = []
-        for held in self.roots:
-            reaches = [
-                None if rolled and self.stated_population else selection
-                for selection, rolled in self.selections.get(_root_key(held.root), [])
-            ]
-            first = reaches[0] if reaches and held.path_words is not None else None
-            if first and all(reach == first for reach in reaches):
-                held = replace(
-                    held, codes={axis: tuple(sorted(codes)) for axis, codes in first.items()}
-                )
-            planned.append(held)
-        return planned
-
-
-def _root_key(root: SpecRoot | DatasetRoot) -> str:
-    """The key that tells request roots apart: their kind and JSON form."""
-    return f"{type(root).__name__}:{root.model_dump_json()}"
-
-
-def _member_root(member: _RefMember) -> DerivedRoot | DatasetRoot:
-    if member.spec.spec_id.startswith("ops_"):
-        return DerivedRoot(spec_id=member.spec.spec_id, content_version=member.content_version)
-    rendering = member.artifact.rendering if member.artifact is not None else _RefRendering()
-    return DatasetRoot(
-        spec_id=member.spec.spec_id,
-        content_version=member.content_version,
-        rendering=RootRendering(
-            without_party_totals=rendering.without_party_totals, groupby=rendering.groupby
-        ),
-    )
-
-
-# The arguments that list columns of a verb's primary slot.
-_COLUMN_LISTS = ("group_by", "entity_by", "rank_by", "partition_by", "numerator_by", "join_keys")
-
-
-def _words(value: object) -> set[str]:
-    if isinstance(value, str):
-        return {value}
-    if isinstance(value, list):
-        return {word for word in value if isinstance(word, str)}
-    return set()
+        index = self.indices.setdefault(root.model_dump_json(), len(self.roots))
+        if index == len(self.roots):
+            self.roots.append(PlannedRoot(root=root))
+        held = self.roots[index]
+        self.roots[index] = replace(held, recorded_stamps=held.recorded_stamps | {stamp})
+        return {"root": index}
 
 
 def leave_out_entries(arguments: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -249,284 +128,57 @@ def leave_out_entries(arguments: Mapping[str, Any]) -> list[dict[str, Any]]:
     return [entry for entry in entries if isinstance(entry, dict)]
 
 
-def _path_words(step: StepNode) -> dict[str, set[str]]:
-    """The column words `step` names on each input, `data` and `other`, slot by slot as
-    `_translated` names its columns: each of `_COLUMN_LISTS`, each predicate's column and each
-    `leave_out` entry's on the verb's primary slot, an entity binding's keys on its slot, a pairing's keys on one side
-    and its values on the other, and a join's `join_keys` on its other side too when it states
-    no `right_keys`."""
-    data_slot, other_slot = SLOTS[step.verb]
-    paired = step.inputs.other is not None
-    side_of = {data_slot: "data", other_slot: "other"} if paired else {}
-
-    def side(slot: str | None) -> str:
-        return side_of.get(slot or data_slot, "data")
-
-    words: dict[str, set[str]] = {"data": set(), "other": set()}
-    arguments = step.arguments
-    for name in _COLUMN_LISTS:
-        words[side(PRIMARY_SLOT)] |= _words(arguments.get(name))
-    for name, slot in (
-        ("left_entity", PRIMARY_SLOT),
-        ("right_entity", "right_frame_ref"),
-        ("numerator_entity", PRIMARY_SLOT),
-        ("denominator_entity", "denominator_frame_ref"),
-    ):
-        if isinstance(binding := arguments.get(name), dict):
-            words[side(slot)] |= set(binding)
-    for name, left in (
-        ("on", data_slot),
-        ("denominator_by", PRIMARY_SLOT),
-        ("right_keys", PRIMARY_SLOT),
-    ):
-        pairs = arguments.get(name)
-        if isinstance(pairs, list):
-            words[side(left)] |= _words(pairs)
-            words[side(other_slot)] |= _words(pairs)
-        elif isinstance(pairs, dict):
-            words[side(left)] |= set(pairs)
-            words[side(other_slot)] |= _words(list(pairs.values()))
-    predicates = arguments.get("predicates")
-    for predicate in predicates if isinstance(predicates, list) else ():
-        if isinstance(predicate, dict):
-            words[side(PRIMARY_SLOT)] |= _words(predicate.get("column"))
-    for entry in leave_out_entries(arguments):
-        words[side(PRIMARY_SLOT)] |= _words(entry.get("column"))
-    if step.verb is Verb.JOIN and not arguments.get("right_keys"):
-        # With no `right_keys`, each `join_keys` column keys both sides under its name.
-        words[side(other_slot)] |= _words(arguments.get("join_keys"))
-    return words
-
-
-# The columns a filter predicate on which keeps other rows of a frame's statistical variables than of their
-# sum: the value, its status, its reporting organisation, and the facets a sum across statistical variables
-# does not keep row by row.
-_OBSERVATION_COLUMNS = frozenset(
-    {VALUE_COLUMN, STATUS_COLUMN, REPORTING_ORGANISATION_COLUMN, *FACET_IDENTITY_COLUMNS}
-)
-
-
-def _reads_observations(step: StepNode) -> bool:
-    """Whether `step`, a `filter`, has a predicate on one of `_OBSERVATION_COLUMNS`. A
-    predicate on a role, a kept `stat_var_<axis>` column, `time_period` or `unit` keeps the
-    same rows before a sum as after it."""
-    predicates = step.arguments.get("predicates")
-    return any(
-        isinstance(predicate, dict) and predicate.get("column") in _OBSERVATION_COLUMNS
-        for predicate in (predicates if isinstance(predicates, list) else ())
-    )
-
-
-# The verbs whose two sides have one grain, so the words of the steps over them name both.
-_SYMMETRIC = frozenset({Verb.COMPARE, Verb.SUM_OF})
-
-
-def _is_rolling_step(arguments: Mapping[str, Any], *, verb: Verb) -> bool:
-    """Whether a `verb` step with `arguments`, as the caller sent them, states a period
-    relative to the latest one: a window bound or predicate value that is a relative year
-    (`_lift_rolling`), a `rolling` overlay, or a rolling predicate.
+def plan_recipe(
+    derived: DerivedRoot, *, source: RootSource, max_nodes: int, pinned: bool = False
+) -> tuple[dict[str, Any], Plan]:
+    """The stored recipe of `derived` as the runner's working tree, and the plan that walked it: a
+    node as `{"op_spec", "inputs"}`, a root as `{"root": i}`. Any recipe whose roots the runner
+    reads and none of whose roots states a scope is planned (`recipe_roots`), and with `pinned`, as
+    archived replay reads it, each root is pinned to the file its record names.
 
     Raises:
-        AnalysisRefused: `op_spec_invalid`, for an object in place of a period that is no
-            relative year, and for a relative year where `verb` declares no period
-            (`dfo_analysis_engine.run.calls.states_relative_year`).
+        FrameUnavailable: The recipe is not stored, or reads a root in a rendering the runner does
+            not reproduce.
+        RecipeFrozen: As `recipe_roots` raises it.
+        AnalysisTooLarge: The tree has more than `max_nodes` nodes.
     """
-    if states_relative_year(arguments, verb=verb):
-        return True
-    if isinstance(arguments.get(ROLLING), Mapping):
-        return True
-    predicates = arguments.get("predicates")
-    return isinstance(predicates, list) and any(
-        isinstance(predicate, Mapping)
-        and rolling_ref(predicate.get(ROLLING), at=f"predicates.{index}.rolling") is not None
-        for index, predicate in enumerate(predicates)
-    )
-
-
-def _states_population(parameters: Mapping[str, Any]) -> bool:
-    """Whether `parameters`' rolling overlay states the `population` its latest period is
-    counted over, which the runner otherwise fills from the tree (`fill_populations`)."""
-    overlay = parameters.get(ROLLING)
-    return isinstance(overlay, Mapping) and "population" in overlay
-
-
-def _kept_codes(step: StepNode, codes: CodeIndex | None, held: _Selection) -> _Selection:
-    """`held`, the codes the filters above `step` keep, narrowed by `step`, a `filter` as the
-    caller sent it: each `category_match` on a code system's column, `<axis>` or
-    `stat_var_<axis>`, keeps the codes its values name (`_codes_named`), and the codes two
-    predicates or filters keep on one axis intersect. `None` when `held` is, when a value
-    names no code of its axis, so the filter still lists every value the column has
-    (`unmatched_breakdown_values`), or when an axis does not keep any code."""
-    predicates = step.arguments.get("predicates")
-    if held is None or codes is None or not isinstance(predicates, list):
-        return held
-    kept = dict(held)
-    for predicate in predicates:
-        if not (
-            isinstance(predicate, dict)
-            and predicate.get("kind") == "category_match"
-            and isinstance(values := predicate.get("values"), list)
-            and (axis := _axis_of(predicate.get("column"), codes)) is not None
-        ):
-            continue
-        named: set[str] = set()
-        for value in values:
-            rows = _codes_named(value, axis, codes) if isinstance(value, str) else ()
-            if len(rows) != 1:
-                return None
-            named.add(rows[0].dcid)
-        kept[axis] = kept[axis] & named if axis in kept else frozenset(named)
-        if not kept[axis]:
-            return None
-    return kept
-
-
-def plan_node(
-    node: Node,
-    plan: Plan,
-    *,
-    source: RootSource,
-    verb: str,
-    side: str,
-    path_words: frozenset[str] = frozenset(),
-    reduced: bool = False,
-    value_filtered: bool = False,
-    selection: _Selection = None,
-    rolled: bool = False,
-) -> Any:
-    """`node` as the runner's working tree: a step as `{"step", "inputs"}`, a stored recipe's
-    node as `{"op_spec", "inputs"}`, a root as `{"root": i}`. A ref or a derived root counts as
-    the nodes it stands for.
-
-    `path_words` are the words the steps above `node` name on its side. A step adds words
-    through `_path_words`. Its `data` input inherits the words above it, and its `other` input
-    inherits them under `compare` and `sum_of` only, whose sides have one grain. Under
-    `share_of`, `quotient_of` and `join` the other side is keyed by its words.
-    `reduced` is whether a step above `node` is a verb other than `filter`, which reads one
-    `StatVar`. A root under `filter` steps alone selects rows and keeps every `StatVar`'s, so it is
-    planned with no path words and read as stated. `value_filtered` is whether a `filter`
-    between `node` and the nearest step above it that is no `filter` has a predicate that
-    does not commute with a sum (`_reads_observations`): a threshold on `value` keeps other
-    rows of the statistical variables than of their sum, so a root under one is read as stated too, as a
-    saved filter's root is. `selection` is the codes the `filter` steps between `node` and
-    the nearest step above it that is no `filter` keep (`_kept_codes`): a step that is no
-    `filter` starts it afresh for its inputs, so a filter above a step that reduces or
-    reshapes the rows selects nothing below it. `rolled` is whether a rolling step is above
-    `node` (`_is_rolling_step`), whose latest period may read every row of the roots under it
-    (`Plan.planned`)."""
-    match node:
-        case StepNode():
-            plan.count()
-            sent = node
-            plan.stated_population |= _states_population(sent.arguments)
-            # Every step is checked, so a relative year its verb declares no period for refuses
-            # before any frame is read.
-            rolled = _is_rolling_step(sent.arguments, verb=sent.verb) or rolled
-            node = resolved_breakdown_values(node, source.code_index)
-            node = resolved_left_out(node, source.code_index)
-            words = _path_words(node)
-            below = reduced or node.verb is not Verb.FILTER
-            filtered = (
-                value_filtered or _reads_observations(node) if node.verb is Verb.FILTER else False
-            )
-            kept = (
-                _kept_codes(sent, source.code_index, selection) if node.verb is Verb.FILTER else {}
-            )
-            inputs = {
-                "data": plan_node(
-                    node.inputs.data,
-                    plan,
-                    source=source,
-                    verb=node.verb,
-                    side="data",
-                    path_words=path_words | words["data"],
-                    reduced=below,
-                    value_filtered=filtered,
-                    selection=kept,
-                    rolled=rolled,
-                )
-            }
-            if node.inputs.other is not None:
-                inherited = path_words if node.verb in _SYMMETRIC else frozenset()
-                inputs["other"] = plan_node(
-                    node.inputs.other,
-                    plan,
-                    source=source,
-                    verb=node.verb,
-                    side="other",
-                    path_words=inherited | words["other"],
-                    reduced=below,
-                    value_filtered=filtered,
-                    selection=kept,
-                    rolled=rolled,
-                )
-            return {"step": node, "inputs": inputs}
-        case RefRoot():
-            members = node.ref.members
-            if len(members) > 1:
-                raise SeveralMembers(
-                    verb=str(verb), side=side, spec_ids=[m.spec.spec_id for m in members]
-                )
-            return plan_node(
-                _member_root(members[0]),
-                plan,
-                source=source,
-                verb=verb,
-                side=side,
-                path_words=path_words,
-                reduced=reduced,
-                value_filtered=value_filtered,
-                selection=selection,
-                rolled=rolled,
-            )
-        case DerivedRoot():
-            stored = source.recipe(spec_id=node.spec_id, content_version=node.content_version)
-            if stored is None:
-                raise RootRecipeMissing(
-                    spec_id=node.spec_id,
-                    content_version=node.content_version,
-                    reason="no recipe is stored for it",
-                )
-            roots = recipe_roots(node, stored, pinned=plan.pinned_records)
-            # `recipe_roots` read every root record as naming a dataset pair.
-            for record in stored["roots"]:
-                if record.get(RENDERING_SHARED) is True:
-                    dataset = record["dataset"]
-                    plan.shared[(dataset["spec_id"], dataset["content_version"])] = None
-            stamps = [record.get("enrichment_stamp") for record in stored["roots"]]
-            return _expand(stored["tree"], list(zip(roots, stamps, strict=True)), plan)
-        case SpecRoot() | DatasetRoot():
-            summed = reduced and not value_filtered
-            return plan.root(
-                node,
-                path_words=path_words if summed else None,
-                selection=selection,
-                rolled=rolled,
-            )
+    stored = source.recipe(spec_id=derived.spec_id, content_version=derived.content_version)
+    if stored is None:
+        raise RootRecipeMissing(
+            spec_id=derived.spec_id,
+            content_version=derived.content_version,
+            reason="no recipe is stored for it",
+        )
+    roots = recipe_roots(derived, stored, pinned=pinned)
+    plan = Plan(max_nodes=max_nodes)
+    # `recipe_roots` read every root record as naming a dataset pair.
+    for record in stored["roots"]:
+        if record.get(RENDERING_SHARED) is True:
+            dataset = record["dataset"]
+            plan.shared[(dataset["spec_id"], dataset["content_version"])] = None
+    stamps = [record.get("enrichment_stamp") for record in stored["roots"]]
+    return _expand(stored["tree"], list(zip(roots, stamps, strict=True)), plan), plan
 
 
 def _expand(
     tree: Mapping[str, Any], roots: Sequence[tuple[DatasetRoot, str | None]], plan: Plan
 ) -> dict[str, Any]:
     """A stored recipe's `tree` as working nodes over `roots`, the dataset root each of its
-    root records names (`recipe_roots`), with the enrichment stamp the record states. Under `plan.rolling_tree` each rolling overlay
-    follows the larger tree (`_follow_tree`) and the stored `anchor_roots` are dropped, so the
-    period is taken over that tree. Filter values stay as stored, and are matched to the frames
-    read once they are read (`Engine.matched`)."""
+    root records names (`recipe_roots`), with the enrichment stamp the record states. Filter values
+    stay as stored, and are matched to the frames read once they are read (`Engine.matched`)."""
     if "root" in tree:
         root, stamp = roots[tree["root"]]
-        return plan.recorded(root, stamp=stamp)
+        return plan.root(root, stamp=stamp)
     plan.count()
     op_spec = tree["op_spec"]
-    parameters = copy.deepcopy(op_spec["parameters"])
-    if plan.rolling_tree:
-        _follow_tree(parameters)
-    plan.stated_population |= _states_population(parameters)
     expanded: dict[str, Any] = {
-        "op_spec": {"verb": op_spec["verb"], "parameters": parameters},
+        "op_spec": {
+            "verb": op_spec["verb"],
+            "parameters": copy.deepcopy(op_spec["parameters"]),
+        },
         "inputs": {slot: _expand(child, roots, plan) for slot, child in tree["inputs"].items()},
     }
-    if (anchors := tree.get(ANCHOR_ROOTS)) and not plan.rolling_tree:
+    if anchors := tree.get(ANCHOR_ROOTS):
         expanded[ANCHOR_ROOTS] = [_expand(root, roots, plan) for root in anchors]
     return expanded
 
@@ -640,38 +292,6 @@ def _engine_values(values: list[Any], *, column: str, axis: str, codes: CodeInde
     return sent
 
 
-def resolved_breakdown_values(step: StepNode, codes: CodeIndex | None) -> StepNode:
-    """`step` with each `category_match` value on a breakdown column, `<axis>` or
-    `stat_var_<axis>` for a code system of `codes`, as the engine matches it
-    (`_engine_values`): a code dcid, a publisher code and a label naming one code of the axis
-    all become that code's dcid and, while its label names no other code, that label, so a
-    frame with dcid cells and one with label cells both match. A value naming
-    no code of the axis stays as given, and does not keep any row the column does not have. The planner
-    resolves values before the engine reads the step, so the engine's filter stays exact.
-
-    Raises:
-        AnalysisRefused: `breakdown_label_ambiguous`, for a label naming several codes.
-    """
-    predicates = step.arguments.get("predicates")
-    if codes is None or not isinstance(predicates, list):
-        return step
-    resolved: list[JsonValue] = []
-    for predicate in predicates:
-        if (
-            isinstance(predicate, dict)
-            and predicate.get("kind") == "category_match"
-            and isinstance(values := predicate.get("values"), list)
-            and (axis := _axis_of(column := predicate.get("column"), codes)) is not None
-        ):
-            assert isinstance(column, str)
-            predicate = {
-                **predicate,
-                "values": _engine_values(values, column=column, axis=axis, codes=codes),
-            }
-        resolved.append(predicate)
-    return step.model_copy(update={"arguments": {**step.arguments, "predicates": resolved}})
-
-
 def refuse_long_left_out(entries: Sequence[Mapping[str, Any]]) -> None:
     """Refuse `leave_out` `entries` naming more than `MAX_LEFT_OUT_VALUES` members of one column,
     over all the entries of it, which the op-spec holds as one. The planner checks it on the
@@ -695,187 +315,18 @@ def refuse_long_left_out(entries: Sequence[Mapping[str, Any]]) -> None:
             )
 
 
-def resolved_left_out(step: StepNode, codes: CodeIndex | None) -> StepNode:
-    """`step` with each `leave_out` value spelled as a frame's cell: on a breakdown column the
-    dcid of the one code it names, by dcid, publisher code or label (`_codes_named`), and on any
-    other column the bare dcid. Each value stays one name, since each must have a row of its
-    own, so a code's label is left to what the name covers (`covering.left_out_covers`). A value
-    naming no code of the axis stays as given, less any `dcid:`. The planner resolves values as it
-    does a filter's (`resolved_breakdown_values`).
-
-    Raises:
-        AnalysisRefused: `breakdown_label_ambiguous`, for a label naming several codes, and
-            `op_spec_invalid` for an entry stating `covered`, which the runner fills, and for
-            a column with more names than a sum takes (`refuse_long_left_out`).
-    """
-    if not (stated := leave_out_entries(step.arguments)):
-        return step
-    if any("covered" in entry for entry in stated):
-        raise AnalysisRefused(
-            EngineRefusal.op_spec_invalid(
-                detail="leave_out: names members by column and values; DFO fills covered"
-            )
-        )
-    refuse_long_left_out(stated)
-
-    def spelled(value: JsonValue, *, column: object, axis: str | None) -> JsonValue:
-        if not isinstance(value, str):
-            return value
-        if codes is None or axis is None:
-            return value.removeprefix("dcid:")
-        value = value.removeprefix("dcid:")
-        row = _one_code_named(value, column=str(column), axis=axis, codes=codes)
-        return value if row is None else row.dcid
-
-    entries = copy.deepcopy(step.arguments["leave_out"])
-    assert isinstance(entries, list)
-    for entry in entries:
-        if isinstance(entry, dict) and isinstance(values := entry.get("values"), list):
-            column = entry.get("column")
-            axis = None if codes is None else _axis_of(column, codes)
-            entry["values"] = [spelled(value, column=column, axis=axis) for value in values]
-    return step.model_copy(update={"arguments": {**step.arguments, "leave_out": entries}})
-
-
-@dataclass(frozen=True, kw_only=True)
-class _Sides:
-    """The role columns each frame slot of one step reads."""
-
-    by_slot: Mapping[str, Sequence[str]]
-
-    def name(self, slot: str, word: object, *, parameter: str) -> object:
-        if not isinstance(word, str):
-            return word
-        return column_for(
-            word, self.by_slot.get(slot, self.by_slot[PRIMARY_SLOT]), parameter=parameter
-        )
-
-    def names(self, slot: str, words: object, *, parameter: str) -> object:
-        if isinstance(words, list):
-            return [self.name(slot, word, parameter=parameter) for word in words]
-        return self.name(slot, words, parameter=parameter)
-
-    def keys(self, slot: str, binding: object, *, parameter: str) -> object:
-        if not isinstance(binding, Mapping):
-            return binding
-        return {self.name(slot, key, parameter=parameter): value for key, value in binding.items()}
-
-    def pairing(self, left: str, right: str, pairs: object, *, parameter: str) -> object:
-        if isinstance(pairs, list):
-            pairs = {word: word for word in pairs if isinstance(word, str)}
-        if not isinstance(pairs, Mapping):
-            return pairs
-        return {
-            self.name(left, key, parameter=parameter): self.name(right, value, parameter=parameter)
-            for key, value in pairs.items()
-        }
-
-
-def _translated(verb: Verb, arguments: Mapping[str, Any], sides: _Sides) -> dict[str, Any]:
-    """`arguments` with every column named in the caller's vocabulary named by its column."""
-    data_slot, other_slot = SLOTS[verb]
-    other = other_slot or data_slot
-    out = copy.deepcopy(dict(arguments))
-    for name in _COLUMN_LISTS:
-        if name in out:
-            out[name] = sides.names(PRIMARY_SLOT, out[name], parameter=name)
-    for name, slot in (
-        ("left_entity", PRIMARY_SLOT),
-        ("right_entity", "right_frame_ref"),
-        ("numerator_entity", PRIMARY_SLOT),
-        ("denominator_entity", "denominator_frame_ref"),
-    ):
-        if name in out:
-            out[name] = sides.keys(slot, out[name], parameter=name)
-    if "on" in out:
-        out["on"] = sides.pairing(data_slot, other, out["on"], parameter="on")
-        if verb in (Verb.SHARE_OF, Verb.QUOTIENT_OF, Verb.JOIN):
-            _keyed(verb, out)
-    for name in ("denominator_by", "right_keys"):
-        if name in out:
-            out[name] = sides.pairing(PRIMARY_SLOT, other, out[name], parameter=name)
-    for predicate in out.get("predicates") or ():
-        if isinstance(predicate, dict) and "column" in predicate:
-            predicate["column"] = sides.name(
-                PRIMARY_SLOT, predicate["column"], parameter="predicates"
-            )
-    for entry in leave_out_entries(out):
-        if "column" in entry:
-            entry["column"] = sides.name(PRIMARY_SLOT, entry["column"], parameter="leave_out")
-    return out
-
-
-def _keyed(verb: Verb, arguments: dict[str, Any]) -> None:
-    """`on` as the keys of a keyed verb: `numerator_by` and `denominator_by` for `share_of` and
-    `quotient_of`, `join_keys` and, where a pair names two columns, `right_keys` for `join`."""
-    on = arguments.pop("on")
-    if not isinstance(on, Mapping):
-        raise AnalysisRefused(EngineRefusal.op_spec_invalid(detail="on: a mapping or a list"))
-    if verb is Verb.JOIN:
-        arguments["join_keys"] = sorted({*arguments.get("join_keys", ()), *on})
-        if any(key != value for key, value in on.items()):
-            arguments["right_keys"] = {**arguments.get("right_keys", {}), **on}
-        return
-    arguments["numerator_by"] = sorted({*arguments.get("numerator_by", ()), *on})
-    arguments["denominator_by"] = {**arguments.get("denominator_by", {}), **on}
-
-
-def _lift_rolling(parameters: dict[str, Any], *, verb: Verb) -> bool:
-    """Move each relative year given in place of a period into the rolling overlay of the
-    `verb` op-spec (`dfo_analysis_engine.run.calls.lift_relative_years`). Return whether one was.
-
-    Raises:
-        AnalysisRefused: `op_spec_invalid`, for `predicates` stated as anything but a list of
-            objects, null included, which the rolling walks read before the engine checks the
-            op-spec, and for a relative year where `verb` declares no period or the op-spec's
-            rules refuse it.
-    """
-    predicates = parameters.get("predicates", [])
-    if not isinstance(predicates, list) or not all(isinstance(p, dict) for p in predicates):
-        raise AnalysisRefused(
-            EngineRefusal.op_spec_invalid(detail="predicates: must be a list of objects")
-        )
-    return lift_relative_years(parameters, verb=verb)
-
-
-def _follow_tree(parameters: dict[str, Any]) -> None:
-    """Leave each literal period the rolling overlay of a stored op-spec governs to fill, and
-    drop its stated `population`, so both follow the tree the op-spec is expanded into. The
-    mirror of `_lift_rolling` for an op-spec already lifted. What its `leave_out` names cover is
-    dropped too, and filled again as a request's is (`covering.with_left_out`)."""
-    for holder, key, _ in list(rolling_places(parameters)):
-        holder[key] = None
-    if isinstance(overlay := parameters.get(ROLLING), dict):
-        overlay.pop("population", None)
-    for entry in leave_out_entries(parameters):
-        entry.pop("covered", None)
-
-
 @dataclass(kw_only=True)
 class Engine:
     """The working tree turned to the engine's tree over the read root frames. `codes` is the
-    code index a stored op-spec's filter values resolve through (`matched`)."""
+    code index an op-spec's filter values resolve through (`matched`)."""
 
     frames: Sequence[Frame]
-    resolved: Sequence[ResolvedRoot]
     codes: CodeIndex | None = None
     lifted: bool = False
 
-    def columns(self, node: Mapping[str, Any]) -> Sequence[str]:
-        """The role columns of the root `node`'s `data` chain reaches."""
-        while "root" not in node:
-            inputs = node["inputs"]
-            if "step" in node:
-                node = inputs["data"]
-            elif node["op_spec"]["verb"] == Verb.COMPARE and "right_frame_ref" in inputs:
-                node = inputs["right_frame_ref"]
-            else:
-                node = inputs[PRIMARY_SLOT]
-        return role_columns(self.frames[node["root"]])
-
     def matched(self, node: Mapping[str, Any]) -> Mapping[str, Any]:
-        """The op-spec of the stored recipe node `node`, each `category_match` predicate on a
-        breakdown column of `codes` resolved as a request's is (`_engine_values`) when a value
+        """The op-spec of the working node `node`, each `category_match` predicate on a
+        breakdown column of `codes` resolved by `_engine_values` when a value
         it specifies is missing from the column in the root frames under `node` while a code it
         names is present there, as a stored label is against a frame whose cells have dcids. Any
         other predicate stays as stored, so a recipe whose values match its frames keeps its
@@ -926,40 +377,14 @@ class Engine:
     def tree(self, node: Mapping[str, Any]) -> dict[str, Any]:
         if "root" in node:
             return {"root": node["root"]}
-        anchors = {ANCHOR_ROOTS: node[ANCHOR_ROOTS]} if ANCHOR_ROOTS in node else {}
-        if "op_spec" in node:
-            # A stored op-spec has every literal filled, so a null one is a period
-            # `_follow_tree` left to fill.
-            self.lifted |= any(
-                literal is None for literal, _ in rolling_literals(node["op_spec"]["parameters"])
-            )
-            return {
-                "op_spec": self.matched(node),
-                "inputs": {slot: self.tree(child) for slot, child in node["inputs"].items()},
-                **({REPLAYED: True} if REPLAYED in node else {}),
-                **anchors,
-            }
-        step: StepNode = node["step"]
-        data_slot, other_slot = SLOTS[step.verb]
-        inputs = node["inputs"]
-        if "other" in inputs and other_slot is None:
-            raise AnalysisRefused(
-                EngineRefusal.op_spec_invalid(detail=f"{step.verb} takes no other input")
-            )
-        slots = {data_slot if "other" in inputs else PRIMARY_SLOT: inputs["data"]}
-        if "other" in inputs:
-            assert other_slot is not None
-            slots[other_slot] = inputs["other"]
-        sides = _Sides(by_slot={slot: self.columns(child) for slot, child in slots.items()})
-        parameters = _translated(step.verb, step.arguments, sides)
-        for slot in ("frame_ref", "right_frame_ref", "denominator_frame_ref"):
-            parameters.pop(slot, None)
-        self.lifted |= _lift_rolling(parameters, verb=step.verb)
+        # A null literal is a relative year `plan.bound` lifted, left for `fill_literals`.
+        self.lifted |= any(
+            literal is None for literal, _ in rolling_literals(node["op_spec"]["parameters"])
+        )
         return {
-            "op_spec": {"verb": str(step.verb), "parameters": parameters},
-            "inputs": {slot: self.tree(child) for slot, child in slots.items()},
-            **({REPLAYED: True} if REPLAYED in node else {}),
-            **anchors,
+            "op_spec": self.matched(node),
+            "inputs": {slot: self.tree(child) for slot, child in node["inputs"].items()},
+            **{key: node[key] for key in (REPLAYED, ANCHOR_ROOTS) if key in node},
         }
 
 
@@ -1127,31 +552,6 @@ def fill_literals(tree: Mapping[str, Any], period: str) -> None:
                 and (reference := rolling_ref(predicate.get(ROLLING), at=at)) is not None
             ):
                 predicate["value"] = shifted(reference)
-
-
-def recipe_body(
-    evaluation: Evaluation | EvaluationFacts, roots: Sequence[ResolvedRoot]
-) -> Mapping[str, Any]:
-    """The `tree`, `roots` and `execution_identity` of the recipe of `evaluation` over
-    `roots`, in the canonical form every stored recipe takes (`recipe_store.canonical_recipe`):
-    the evaluated tree already is, its anchors placed (`_evaluated_tree`) and its roots
-    numbered (`renumbered`) by the same rule."""
-    return canonical_recipe(
-        {
-            "tree": evaluation.tree,
-            "roots": [dict(root.record) for root in roots],
-            "execution_identity": evaluation.execution_identity.canonical_string(),
-        }
-    )
-
-
-def evaluation_recipe_hashes(
-    evaluation: Evaluation | EvaluationFacts, roots: Sequence[ResolvedRoot]
-) -> dict[str, str]:
-    """The `normal_form_hash` and `replay_key` of the recipe of `evaluation` over `roots`
-    (`recipe_store.recipe_hashes`)."""
-    normal_hash, key = recipe_hashes(recipe_body(evaluation, roots))
-    return {"normal_form_hash": normal_hash, "replay_key": key}
 
 
 _STEPS: TypeAdapter[list[Step]] = TypeAdapter(list[Step])

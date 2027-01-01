@@ -158,32 +158,28 @@ A stored root may carry others: `read_options` (`root_options.READ_OPTIONS`) and
 
 
 PINNED_FILE = "artifact_digest"
-"""The root record member naming the file a root read or pins, which a data-mcp mint record
-copies and the analysis runner keeps apart from the record (`analysis.ResolvedRoot.pinned`).
-A row the runner stores therefore records no pin on its roots. Archived replay locates a
+"""The root record member naming the file a root read, which a data-mcp mint record copies.
+The analysis runner writes none. Archived replay locates a
 stored root carrying it by that digest (`recipe_replay._recorded_file`)."""
 
 
-def root_merge_key(record: Mapping[str, Any], *, pin: str | None = None) -> bytes:
+def root_merge_key(record: Mapping[str, Any]) -> bytes:
     """The identity by which two roots of a recipe are one root: every fact a read of the
     root `record` locates its frame or file by. Those are the members the runner records
     (`ROOT_RECORD_MEMBERS`), the options its frame was read with
     (`root_options.read_options`), which archived replay reads in place of `options`, and the
-    file it pins: `pin`, which the runner keeps apart from the record, else the
-    record's `PINNED_FILE`, by which archived replay locates a copied root
+    file it names (`PINNED_FILE`), by which archived replay locates a copied root
     (`recipe_replay._recorded_file`). Roots alike in all of these locate one frame in one
     file, and roots that differ in any stay two, so no merge drops a file a read of either
     locates.
 
     The runner merges its resolved roots by it (`computing.merged_roots`) and bounds their rows
-    by it, taking the pin from the request, so a pinned and an unpinned root of one record stay
-    two there, and the pin decides the refusal of the pinned one. A stored recipe's roots are merged by it (`merged_recipe`), so a pinned and an
-    unpinned copy of one record, two copies naming different files, and two roots the sweep
-    rewrote to one request from different read options stay two there too."""
+    by it. A stored recipe's roots are merged by it (`merged_recipe`). A copy naming a file and
+    one naming none, two copies naming different files, and two roots the sweep
+    rewrote to one request from different read options stay two in both."""
     held = {name: record[name] for name in ROOT_RECORD_MEMBERS if name in record}
     held[READ_OPTIONS] = read_options(record)
-    file = pin if pin is not None else record.get(PINNED_FILE)
-    if file is not None:
+    if (file := record.get(PINNED_FILE)) is not None:
         held[PINNED_FILE] = file
     return rfc8785.dumps(held)
 
@@ -191,12 +187,10 @@ def root_merge_key(record: Mapping[str, Any], *, pin: str | None = None) -> byte
 def anchors_by_record(
     tree: Mapping[str, Any],
     records: Sequence[Mapping[str, Any]],
-    *,
-    pins: Sequence[str | None] | None = None,
 ) -> Mapping[str, Any]:
     """The recipe tree `tree` with the anchor roots of its top node that name a root its inputs
-    do not reach ordered by the identity of the root each names (`root_merge_key` of its record in `records` and
-    its pin in `pins`), each in a place such a root had, `tree` itself when
+    do not reach ordered by the identity of the root each names (`root_merge_key` of its record in
+    `records`), each in a place such a root had, `tree` itself when
     there are none or an anchor names no root. Anchor roots name the set of roots a period is
     taken over, and the walk that numbers roots (`canonical_recipe`) numbers a root only an
     anchor reaches where its anchor stands, so two requests listing one set of such roots in
@@ -210,8 +204,7 @@ def anchors_by_record(
     places = [at for at, node in enumerate(anchors) if node["root"] not in reached]
 
     def identity(node: Mapping[str, Any]) -> bytes:
-        at = node["root"]
-        return root_merge_key(records[at], pin=None if pins is None else pins[at])
+        return root_merge_key(records[node["root"]])
 
     ordered = list(anchors)
     for place, node in zip(

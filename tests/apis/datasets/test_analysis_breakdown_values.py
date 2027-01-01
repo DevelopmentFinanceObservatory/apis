@@ -1,14 +1,16 @@
-"""The analysis planner resolves labels and synonyms against its code index."""
+"""A replay of a stored recipe resolves the labels and synonyms its filters name against its code
+index."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import replace
 
 import pytest
 
-from dfo_apis.datasets.analysis.runner.planning import resolved_breakdown_values
-from dfo_apis.datasets.analysis.runner.requests import StepNode
+from dfo_apis.datasets.analysis.runner.planning import Engine
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.materialise.frames.frame_build import build_frame
 from tests.apis.datasets._groupby_index_doubles import _hierarchical_code_index
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 
@@ -41,24 +43,36 @@ _FRAGILITY_PURPOSES = (
 )
 
 
-def _keep(data: dict, column: str, values: list[str]) -> dict:
-    return {
-        "verb": "filter",
-        "arguments": {
-            "predicates": [{"kind": "category_match", "column": column, "values": values}]
-        },
-        "inputs": {"data": data},
+def _sent(
+    index: CodeIndex, column: str, values: list[str], *, held: Sequence[str] = ("TestAxisA",)
+) -> list[str]:
+    """The values that a stored filter of `column` by `values` is run with, over a frame whose
+    cells are `held`."""
+    frame = build_frame(
+        role_keys=[] if column in ("stat_var", "time_period") else [column],
+        rows=[
+            {
+                "stat_var": "dcid:X",
+                "time_period": "2022",
+                "value": 1.0,
+                "unit": "USDollar",
+                column: cell,
+            }
+            for cell in held
+        ],
+    )
+    predicate = {"kind": "category_match", "column": column, "values": values}
+    node = {
+        "op_spec": {"verb": "filter", "parameters": {"predicates": [predicate]}},
+        "inputs": {"frame_ref": {"root": 0}},
     }
+    (sent,) = Engine(frames=[frame], codes=index).matched(node)["parameters"]["predicates"]
+    return sent["values"]
 
 
-def _step(column: str, values: list[str]) -> StepNode:
-    root = {"spec_id": "spec_" + "a" * 32, "content_version": "cv_" + "1" * 32}
-    return StepNode.model_validate(_keep(root, column, values))
-
-
-def _sent(step: StepNode) -> list[str]:
-    (predicate,) = step.arguments["predicates"]  # ty: ignore[not-iterable]
-    return predicate["values"]  # ty: ignore[invalid-argument-type, not-subscriptable]
+_AXIS = "stat_var_testAxis"
+# The cells of a column that is no breakdown.
+_HELD = {"recipient": ("TestAxisA",), "stat_var": ("dcid:TestAxisA",), "time_period": ("2022",)}
 
 
 def _sharing(index: CodeIndex, *, synonym: str | None = None, label: str | None = None):
@@ -93,49 +107,45 @@ def test_a_label_matched_exactly_wins_over_a_synonym() -> None:
         statvars=index.statvars,
     )
 
-    assert _sent(resolved_breakdown_values(_step("testAxis", ["axis value a"]), index)) == [
-        "TestAxisA",
-        "Axis value A",
-    ]
+    assert _sent(index, _AXIS, ["axis value a"]) == ["TestAxisA", "Axis value A"]
 
 
 @pytest.mark.parametrize(
     ("values", "sent"),
     [
+        # A value the frame has stays as given.
+        (["TestAxisA"], ["TestAxisA"]),
         # The label goes beside the dcid, so a frame whose cells held labels still matches.
-        (["TestAxisA"], ["TestAxisA", "Axis value A"]),
         (["B", "TestAxisB"], ["TestAxisB", "Axis value B"]),
         # A value naming no code of the axis stays as given.
-        (["Z", "TestAxisA"], ["Z", "TestAxisA", "Axis value A"]),
+        (["Z", "A"], ["Z", "TestAxisA", "Axis value A"]),
     ],
 )
 def test_a_value_naming_one_code_goes_as_its_dcid_and_label(
     values: list[str], sent: list[str]
 ) -> None:
-    step = resolved_breakdown_values(_step("stat_var_testAxis", values), _hierarchical_code_index())
+    held = ("TestAxisA", "TestAxisB")
 
-    assert _sent(step) == sent
+    assert _sent(_hierarchical_code_index(), _AXIS, values, held=held) == sent
 
 
 def test_a_code_whose_label_another_code_shares_goes_as_its_dcid_alone() -> None:
     """Both codes hold one label, so the label would also match the other code's old cells."""
     index = _sharing(_hierarchical_code_index(), label="One label")
 
-    assert _sent(resolved_breakdown_values(_step("testAxis", ["A"]), index)) == ["TestAxisA"]
+    assert _sent(index, _AXIS, ["A"]) == ["TestAxisA"]
 
 
-@pytest.mark.parametrize("column", ["recipient", "stat_var", "time_period"])
+@pytest.mark.parametrize("column", list(_HELD))
 def test_a_value_on_another_column_stays_as_given(column: str) -> None:
-    step = _step(column, ["TestAxisA", "A"])
-
-    assert _sent(resolved_breakdown_values(step, _hierarchical_code_index())) == ["TestAxisA", "A"]
+    assert _sent(_hierarchical_code_index(), column, ["A"], held=_HELD[column]) == ["A"]
 
 
 @pytest.mark.parametrize(
     ("column", "label"),
     [
         *(("stat_var_crsPurpose", label) for label in _FRAGILITY_PURPOSES),
-        ("crsTypeOfFinance", "standard loan"),
+        ("stat_var_crsTypeOfFinance", "standard loan"),
     ],
 )
 def test_the_website_filter_labels_each_name_one_code_of_the_recorded_index(
@@ -144,8 +154,9 @@ def test_the_website_filter_labels_each_name_one_code_of_the_recorded_index(
     """Each label the website's pages filter by names one code of the code index recorded from
     dev, the index the suite's release serves, so it resolves to that code's dcid and its own
     label."""
-    step = resolved_breakdown_values(_step(column, [label]), load_index(INDEX_FIXTURE))
+    index = load_index(INDEX_FIXTURE)
+    held = [row.dcid for row in index.codes if row.label.casefold() == label.casefold()]
 
-    dcid, sent_label = _sent(step)
+    dcid, sent_label = _sent(index, column, [label], held=held)
     assert dcid.startswith(("CRSPurposeCode", "CRSTypeOfFinance"))
     assert sent_label.casefold() == label.casefold()

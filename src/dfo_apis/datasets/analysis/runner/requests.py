@@ -1,117 +1,55 @@
-"""What the analysis runner computes: a request for a recipe tree, and what its roots resolve to.
+"""What the analysis runner reads and refuses: the roots of a stored recipe, what each resolves to,
+where they are read from, and the bounds of a run.
 
-A request (`AnalysisRequest`) has a `tree` and a `latest` flag. A step node names a `verb`, its
-`arguments` and its `inputs`: `data`, and for a two-sided verb `other`. A root node is one of:
+A derived root (`DerivedRoot`) names a frame the version 1 API computed and stored with its
+recipe. The runner expands it into that recipe (`planning.plan_recipe`), so it computes the whole
+chain from its root datasets. An expanded node keeps its stored op-spec, rolling overlay and literal
+periods included. The runner reads any recipe whose roots it reads and none of whose roots states a
+scope (`replay_verdict.recorded_roots`). A root in a rendering the runner does not reproduce, or one
+that states a scope, refuses `rendering_not_recorded`, naming that root, and a body that is no
+recipe `recipe_frozen`. With `latest` false every root is read at the version it names. With
+`latest` true each is read at the version its source gives for the same rendering, and each rolling
+literal follows the latest period of that data.
 
-- a Spec (`{"spec_id": "spec_..."}`), read at its newest version;
-- a dataset version (`{"spec_id", "content_version": "cv_..."}`).
-- a derived frame (`{"spec_id": "ops_...", "content_version": "ocv_..."}`).
-- a ref (`{"ref": <DatasetRef>}`), which must have one member and reads as that member.
+Each root of a recipe is a dataset version (`{"spec_id", "content_version": "cv_..."}`) and its
+`rendering`, the mint options data-mcp records for a fetched frame: `without_party_totals`;
+`columns`, the enrichment columns its frame is read with; and `groupby`, the sum its frame was read
+with (`mint_models.GroupbyOptions`), such as a breakdown or a sum over statistical variables. The
+rendering is part of the root's identity: its mint options are the root record's `options`, which
+the recipe's normal form names. Under archived replay a root pins the file its record names
+(`artifact_digest`), so two records of one version and rendering that read two files are two roots.
 
-A Spec or dataset root includes a `rendering`, the mint options data-mcp records for a fetched
-frame: `without_party_totals`, which a request may spell `party_totals: false` as a mint's
-options may (`mint_models.fold_party_totals`); `columns`, the enrichment columns its frame is
-read with; and `groupby`, the sum its frame was read with (`mint_models.GroupbyOptions`), such
-as a breakdown or a sum over statistical variables. Left out, `columns` is the place-type and party-kind
-columns the dataset's roles take (`default_enrichment`), which the verbs need to keep group
-totals out of a sum or rank. The rendering is part of the root's identity: its mint options
-are the root record's `options`, which the recipe's normal form names.
-A Spec or dataset root may pin a file (`artifact_digest`): the frame-layout file the version it
-reads links for the rendering it names. The source refuses a root whose version links another
-file there, or none that is served (`PinnedFileReplaced`), whatever file the run then reads.
-
-A Spec, dataset or ref root that states no `groupby`, under a step other than `filter`, is
-planned with the column words the steps over it name on its side (`PlannedRoot`, `_path_words`),
-and a root whose version has more than one `StatVar` is read summed, keeping the summable axes
-those words name, unless they name `stat_var` (`analysis_roots.implied_groupby`). The sum is
-the root's `groupby`, so its record, the normal form and the ref state it, and the answer counts
-the statistical variables it summed (`stat_vars_summed`). A word naming a summable axis reads the
-`stat_var_<axis>` column the sum keeps (`column_for`), whose cells are code dcids. With the
-setting `analysis_sum_selected_codes` (`AnalysisBounds.sum_selected_codes`), the codes the
-`filter` steps between the root and the nearest step above it that is no `filter` keep on a
-kept axis become the sum's `codes` selection (`_kept_codes`, `_Plan.planned`), so the sum keeps
-only the statistical variables those filters keep, and the filters still run. The sum's checks before its
-folds read every row, and its folds check only the selected groups, so a root whose sum with no
-selection refuses on a group the filters leave out answers. A root a rolling step reads selects
-none where a rolling overlay states its population, which counts every row. A
-`category_match` value on that column may be a code's dcid, its publisher code or a label naming
-one code of the axis. The planner resolves it (`resolved_breakdown_values`), and a label naming several codes refuses
-`breakdown_label_ambiguous`. An `aggregate`'s `leave_out`,
-`[{"column": "origin", "values": ["country/GBR"]}]`, sums without the members it names, and lists
-every other member where `group_by` names the column too. A column
-is named as in `group_by`, and a code as a filter names it (`resolved_left_out`). A party goes
+An `aggregate`'s `leave_out`, `[{"column": "origin", "values": ["country/GBR"]}]`, sums without the
+members it names, and lists every other member where `group_by` names the column too. A party goes
 with the bodies below it, a code with the codes below it, and a group with its current members
-(`covering.left_out_covers`), and the sum's step counts what went in `kept`. The runner
-fills what each name covers into the op-spec (`covering.with_left_out`), so a request may not
-state it, and a changed membership gives the same request another id. A stored recipe sums the
-rows it first summed while its roots are read at the versions it names, and a root `latest` moves
-has its names covered as they are now, under another id where that differs. A sum that may still include a member refuses, except a stored recipe's
-over the versions it names, which was checked when it was stored. A `stat_var_unresolved` names the summed read, or the sum the
-datasets door refused (`_with_summed_read`).
+(`covering.left_out_covers`), and the sum's step counts what went in `kept`. The runner fills what
+each name covers into the op-spec (`covering.with_left_out`), so a changed membership gives the same
+sum another id. A stored recipe sums the rows it first summed while its roots are read at the
+versions it names, and a root `latest` moves has its names covered as they are now, under another id
+where that differs. A sum that may still include a member refuses, except a stored recipe's over the
+versions it names, which was checked when it was stored. A `stat_var_unresolved` names the summed
+read (`_with_summed_read`).
 
-Arguments are the engine's op-spec parameters (`dfo_analysis_engine.spec.op_spec`) in the caller's
-vocabulary. `data` and `other` fill the verb's frame slots: `frame_ref` and `right_frame_ref` for
-`sum_of` and `join`, `frame_ref` and `denominator_frame_ref` for `share_of` and `quotient_of`, and
-for `compare`, which subtracts its left side from its right, `data` the right and `other` the left,
-so a call gives `data` minus `other`. `on` maps a column of `data` to the column of `other` with
-the same entities, or lists columns both name alike. `compare` and `sum_of` take it as it is. For
-`share_of` and `quotient_of` it names `numerator_by` and `denominator_by`, and for `join` its
-`join_keys` and, where a pair names two columns, `right_keys`. A column may be named by its role.
-`place` reads as `observationAbout`, and `origin` or `destination` as the one column of that flow
-axis the side's frame includes
-(`dfo_data_tools.platform.vocabulary.roles.role_key_axis`), so `{"destination": "place"}` pairs a recipient with a
-place. A side's columns are those of the root its `data` chain reaches, since every verb names
-its output's keys as `data` names them. A window bound or a threshold may be a relative year
-(`dfo_analysis_engine.spec.op_spec.RelativeYear`, `{"anchor": "latest", "offset": -4}`, which states
-no rule) in place of a period, and a rolling overlay may leave out
-its `population`: the runner fills both, the populations from the tree
-(`dfo_analysis_engine.spec.rolling.anchor_populations`) and each period from the one latest period of
-the roots.
-
-A request may name `anchor_roots`, the roots the latest period is taken over in place of the
-tree's roots, such as both sides of a pairing when the tree grows one side. The runner reads them as it reads the tree's roots, at
-the versions `latest` gives, and takes the period over them by
-`dfo_analysis_engine.run.anchor.latest_period`, the period the run checks a rolling literal against. They are the top node's `anchor_roots` in the recipe's tree,
-so the recipe's normal form names them, its `roots` lists them after the tree's roots, and a replay
-of the stored recipe takes its period over them again. A recipe identifies its anchor roots on its
-top node alone, placed by one rule (`recipe_store.canonical_tree`,
-`dfo_analysis_engine.spec.rolling.anchor_roots_of`): a request's `anchor_roots` stand; otherwise each
-rolling path takes the anchor roots of the nearest expanded derived root whose recipe named
-them, else its rolling roots, the roots the engine takes the period over in their absence,
-so a request naming no `anchor_roots` has the recipe of a request naming those roots. Anchor
-roots below the top are removed.
-
-A derived root is expanded into its stored recipe, so the runner computes the whole chain from
-its root datasets. An expanded node keeps its stored op-spec, rolling overlay and literal
-periods included, so two derived roots whose overlays state different populations refuse
-`rolling_populations_differ`. A request with `rolling` set to `"tree"` has each expanded node
-follow the larger tree instead: its overlay's `population` is dropped, each literal period the
-overlay governs is left to fill (`_follow_tree`), and its `anchor_roots` are dropped, so the
-runner fills one population list from the whole tree and every period from its one latest
-period, and the inputs are computed again under that period. A request whose whole `tree` is a
-derived root computes that recipe again under its ids. The runner reads any recipe whose roots
-it reads and none of whose roots states a scope (`replay_verdict.recorded_roots`). A root in a
-rendering the runner does not reproduce, or one that states a scope, refuses
-`rendering_not_recorded`, naming that root, and a body that is no recipe `recipe_frozen`.
-With `latest` false every root is read at the version it names. With `latest` true a Spec or
-dataset root is read at its dataset's current version of the same rendering, and each rolling
-literal follows the latest period of that data. Both read their roots through one `RootSource`.
+A recipe identifies the roots its latest period is taken over, its `anchor_roots`, on its top node
+alone, placed by one rule (`recipe_store.canonical_tree`,
+`dfo_analysis_engine.spec.rolling.anchor_roots_of`). Its normal form names them, its `roots` lists
+them after the tree's roots, and a replay takes its period over them again.
 
 `compute_analysis` resolves every root, then reads the root frames and evaluates the tree
-(`dfo_analysis_engine.run.evaluate`) under one ledger reservation, and stores nothing.
-`verify_analysis` computes the tree of a stored recipe again at the versions its roots name,
-compares its frame with the frame stored under the tree's pair by `cv_` and by output digest, and
-stores nothing. It names every root it cannot read at its version in its answer, and records an
-engine refusal or a cap the computation meets as its outcome. A match over a root an expanded
-recipe marks `RENDERING_SHARED` answers `rendering_unproven`, never `same`.
+(`dfo_analysis_engine.run.evaluate`) under one permit, and stores nothing. `verify_analysis`
+computes the tree of a stored recipe again at the versions its roots name, compares its frame with
+the frame stored under its pair by `cv_` and by output digest, and stores nothing. It names every
+root it cannot read at its version in its answer, and records an engine refusal or a cap the
+computation meets as its outcome. A match over a root the recipe marks `RENDERING_SHARED` answers
+`rendering_unproven`, never `same`. `builds.plan.compute_plan` runs the plan of a calculation through
+the same functions.
 
-Bounds: a tree has at most `max_nodes` nodes after expansion, its root frames at most
-`max_root_rows` rows together, and a `join` writes at most `max_join_rows`. Every other verb
-writes no more rows than its `data` side has, so these bound every intermediate frame. The root
-rows are checked against the counts the roots' versions record before any frame is read, and
-against the rows read so far after each read. The computed frame has at most
-`pricing.MAX_OUTPUT_ROWS` rows, checked as soon as the tree's top step has computed it. Each
-refuses `too_many_rows`.
+Bounds: a tree has at most `max_nodes` nodes, its root frames at most `max_root_rows` rows together,
+and a `join` writes at most `max_join_rows`. Every other verb writes no more rows than its first side
+has, so these bound every intermediate frame. The root rows are checked against the counts the roots'
+versions record before any frame is read, and against the rows read so far after each read. The
+computed frame has at most `pricing.MAX_OUTPUT_ROWS` rows, checked as soon as the tree's top step has
+computed it. Each refuses `too_many_rows`.
 """
 
 from __future__ import annotations
@@ -119,20 +57,14 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, fields
-from typing import Annotated, Any, Literal, Protocol, Self, cast
+from typing import Any, Protocol, cast
 
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import UnitCell
 from pydantic import (
     BaseModel,
     ConfigDict,
-    Discriminator,
     Field,
-    JsonValue,
-    Tag,
-    ValidationInfo,
-    field_validator,
-    model_validator,
 )
 
 from dfo_analysis_engine.identity.execution_identity import (
@@ -164,20 +96,9 @@ from dfo_apis.datasets.analysis.recipes.root_options import (
     ROOT_MINT_OPTIONS,
     DatasetRoot,
     RootRendering,
-    artifact_digest_field,
 )
-from dfo_apis.datasets.analysis.recipes.store import (
-    RecipeStore,
-)
+from dfo_apis.datasets.analysis.recipes.store import RecipeReader
 from dfo_apis.datasets.frames.left_out import policy_members
-from dfo_apis.datasets.models.options import (
-    PARTY_TOTALS,
-    GroupbyOptions,
-    fold_party_totals,
-    party_totals_field,
-    refuse_unfolded_party_totals,
-    without_party_totals_field,
-)
 from dfo_apis.stores.artifacts.store import ArtifactStore
 from dfo_apis.stores.database.clock import Clock
 from dfo_apis.stores.dataset_records.snapshot import (
@@ -196,7 +117,7 @@ PLACE_ROLE_WORD = "place"
 PLACE_COLUMN = "observationAbout"
 STAT_VAR_WORD = "stat_var"
 
-# The frame slots of each verb that `data` and `other` fill, in that order.
+# The frame slots that the first and second inputs of each verb fill, in that order.
 SLOTS: Mapping[str, tuple[str, str | None]] = {
     Verb.AGGREGATE: ("frame_ref", None),
     Verb.GROWTH: ("frame_ref", None),
@@ -217,20 +138,6 @@ DEFAULT_MAX_ROOT_ROWS = 2_000_000
 DEFAULT_MAX_JOIN_ROWS = 250_000
 
 
-# --- Request -------------------------------------------------------------------------------------
-
-
-class SpecRoot(BaseModel):
-    """A Spec, read at its dataset's newest version. `artifact_digest` pins the file that
-    version links for its rendering, as a dataset root's does."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    spec_id: str = Field(pattern=r"^spec_[0-9a-f]{32}$")
-    rendering: RootRendering = Field(default_factory=RootRendering)
-    artifact_digest: str | None = artifact_digest_field()
-
-
 class DerivedRoot(BaseModel):
     """A frame an earlier analysis stored."""
 
@@ -240,281 +147,27 @@ class DerivedRoot(BaseModel):
     content_version: str = Field(pattern=r"^ocv_[0-9a-f]{32}$")
 
 
-class _RefSpec(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-
-    spec_id: str = Field(pattern=r"^(?:spec|ops)_[0-9a-f]{32}$")
-
-
-class _RefRendering(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-
-    without_party_totals: bool = without_party_totals_field()
-    # A ref may spell the cut `party_totals: false`.
-    party_totals: bool | None = party_totals_field()
-    _fold_party_totals = model_validator(mode="before")(fold_party_totals)
-    _refuse_unfolded_party_totals = field_validator(PARTY_TOTALS)(refuse_unfolded_party_totals)
-    groupby: GroupbyOptions | None = None
-
-
-class _RefArtifact(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-
-    rendering: _RefRendering = Field(default_factory=_RefRendering)
-
-
-class _RefMember(BaseModel):
-    """A ref member, held to the pair a root of its kind takes (`DatasetRoot`, `DerivedRoot`),
-    so a malformed member refuses as the request does."""
-
-    model_config = ConfigDict(extra="ignore")
-
-    spec: _RefSpec
-    content_version: str = Field(pattern=r"^(?:cv|ocv)_[0-9a-f]{32}$")
-    artifact: _RefArtifact | None = None
-
-    @model_validator(mode="after")
-    def _pair_of_one_kind(self) -> Self:
-        if self.spec.spec_id.startswith("ops_") != self.content_version.startswith("ocv_"):
-            raise ValueError(
-                "a member pairs an `ops_` id with an `ocv_` version, and a `spec_` id with a "
-                "`cv_` version"
-            )
-        return self
-
-
-class _Ref(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-
-    format_version: Literal[1, 2]
-    members: list[_RefMember] = Field(min_length=1, max_length=256)
-
-
-class RefRoot(BaseModel):
-    """A DatasetRef, read as its one member."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    ref: _Ref
-
-
-def node_kind(value: object) -> str:
-    """The tag of a node: `step`, `ref`, `derived`, `dataset` or `spec`, read from a parsed
-    node's class or a JSON node's keys."""
-    if isinstance(value, BaseModel):
-        return _MODEL_KINDS[type(value).__name__]
-    if not isinstance(value, Mapping):
-        return "spec"
-    if "verb" in value:
-        return "step"
-    if "ref" in value:
-        return "ref"
-    if str(value.get("spec_id", "")).startswith("ops_"):
-        return "derived"
-    return "dataset" if "content_version" in value else "spec"
-
-
-_MODEL_KINDS: Mapping[str, str] = {
-    "StepNode": "step",
-    "RefRoot": "ref",
-    "DerivedRoot": "derived",
-    "DatasetRoot": "dataset",
-    "SpecRoot": "spec",
-}
-
-Node = Annotated[
-    Annotated["StepNode", Tag("step")]
-    | Annotated[RefRoot, Tag("ref")]
-    | Annotated[DerivedRoot, Tag("derived")]
-    | Annotated[DatasetRoot, Tag("dataset")]
-    | Annotated[SpecRoot, Tag("spec")],
-    Discriminator(node_kind),
-]
-
-
-class StepInputs(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    data: Node
-    other: Node | None = None
-
-
-class StepNode(BaseModel):
-    """One verb over its inputs. `arguments` are the verb's op-spec parameters in the caller's
-    vocabulary (see the module docstring)."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    verb: Verb
-    arguments: dict[str, JsonValue] = Field(default_factory=dict)
-    inputs: StepInputs
-
-
-StepInputs.model_rebuild()
-
-
 type Latest = bool
-"""How a request reads its roots: `False` at the versions they name, `True` at their datasets'
+"""How a recipe's roots are read: `False` at the versions they name, `True` at their datasets'
 current versions."""
 
 
-class AnalysisRequest(BaseModel):
-    """An analysis run: the tree to compute, and how its roots pick their
-    versions (`latest`). A `tree` that is a derived root alone computes that frame's stored
-    recipe again. `rolling` `"tree"` takes the populations and the latest period of every rolling
-    overlay a derived root's recipe holds from the whole tree, so derived rolling inputs are
-    computed again under one latest period. Left out, each keeps its stored populations and
-    periods.
-    `verify` computes the tree again at the versions it names and compares it with the frame
-    stored under its pair (`verify_analysis`). It reads the versions its roots name only, so it refuses `latest`
-    and a Spec root, which reads its dataset's newest version."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    verify: bool = Field(
-        default=False,
-        description="compute the tree again at the versions it names and compare its frame "
-        "with the one stored under its pair, storing nothing; first-party callers only",
-    )
-    tree: Annotated[
-        Annotated[StepNode, Tag("step")] | Annotated[DerivedRoot, Tag("derived")],
-        Discriminator(node_kind),
-    ]
-    latest: Latest = Field(
-        default=False,
-        description="false reads each root at the version it names; true at its dataset's "
-        "current version",
-    )
-    rolling: Literal["tree"] | None = None
-    anchor_roots: (
-        list[
-            Annotated[
-                Annotated[SpecRoot, Tag("spec")] | Annotated[DatasetRoot, Tag("dataset")],
-                Discriminator(node_kind),
-            ]
-        ]
-        | None
-    ) = Field(default=None, min_length=1, max_length=DEFAULT_MAX_NODES)
-
-    @field_validator("latest")
-    @classmethod
-    def _verify_names_no_latest(cls, latest: Latest, info: ValidationInfo) -> Latest:
-        if latest and info.data.get("verify") is True:
-            raise ValueError("verify reads the versions the tree names: send latest=false")
-        return latest
-
-    @model_validator(mode="after")
-    def _verify_reads_pinned_versions(self) -> Self:
-        if not self.verify:
-            return self
-        if _holds_spec_root(self.tree) or any(
-            isinstance(root, SpecRoot) for root in self.anchor_roots or ()
-        ):
-            raise ValueError(
-                "verify reads the versions the tree names, and a Spec root names none: name "
-                "each dataset root by its spec_id and content_version"
-            )
-        return self
-
-
-def _holds_spec_root(node: object) -> bool:
-    """Whether the request node `node` reaches a Spec root."""
-    if isinstance(node, SpecRoot):
-        return True
-    if isinstance(node, StepNode):
-        return _holds_spec_root(node.inputs.data) or _holds_spec_root(node.inputs.other)
-    return False
-
-
 # --- Refusals and outcomes -----------------------------------------------------------------------
-
-
-class SeveralMembers(Refusal):
-    """A step input names a ref with several readings. Maps to `several_members` (422)."""
-
-    code = "several_members"
-
-    def __init__(self, *, verb: str, side: str, spec_ids: Sequence[str]) -> None:
-        self.verb = verb
-        self.side = side
-        self.spec_ids = tuple(spec_ids)
-        super().__init__(
-            f"{verb} takes one reading per side; the Dataset at {side} holds "
-            f"{len(spec_ids)}. Fetch one of its specs on its own, such as "
-            f"fetch({spec_ids[0]!r}), and pass that Dataset"
-        )
-
-    @property
-    def fix(self) -> dict[str, Any]:
-        return {"parameter": self.side, "call": "fetch", "spec_ids": list(self.spec_ids)}
-
-
-@dataclass(frozen=True)
-class RootPin:
-    """The file `artifact_digest` a request root pins (`DatasetRoot.artifact_digest`), the
-    frame-layout file the version `{spec_id, content_version}` the root resolved to links for
-    the rendering the root names. `posted` is whether that version is the one the request
-    root posts: a dataset root read with no `latest`, where a Spec root, or any root under
-    `latest`, reads the version its dataset resolves to."""
-
-    spec_id: str
-    content_version: str
-    artifact_digest: str
-    posted: bool = True
-
-
-type PinAdvice = Literal["same_version", "newest"]
-"""What a refused root that pins a file is told to fetch before it pins again
-(`FrameUnavailable.pin_advice`): the version the pin names and the request posts, whose link
-moved, or its dataset's newest version, when the pin held and the read failed or the root read
-a version its dataset resolved to."""
-
-PIN_ADVICE: dict[PinAdvice, str] = {
-    "same_version": "Fetch this version and pin the file that fetch names",
-    "newest": "Fetch its dataset's newest version and pin the file that fetch names",
-}
-"""The message each `PinAdvice` gives, beside the `fix` that names it."""
-
-
-def pin_fix(spec_id: str, content_version: str, advice: PinAdvice) -> dict[str, Any]:
-    """The `fix` of a refused root of `spec_id` at `content_version` that pins a file: a fetch
-    naming `advice`. `content_version` is the version the refusal names, so a request that pins
-    two versions of one dataset can tell which one refused."""
-    return {
-        "call": "fetch",
-        "advice": advice,
-        "spec_id": spec_id,
-        "content_version": content_version,
-    }
 
 
 class FrameUnavailable(Refusal):
     """A root the runner cannot read. Each subclass names why under a Datasets code.
     `latest_clears` is whether the same request with `latest=True`, which reads the root's
     dataset at its current version, can answer: its message, `fix` and `retry_mode` say so, and
-    a refusal it cannot clear names no fix and `do_not_retry`.
-
-    `latest_clears` speaks for a root that pins no file. A root that pins one (`pin`) clears
-    with no `latest`, which has the same pin, and its mode is `correct_and_retry`. Its
-    `pin_advice` decides both its message (`PIN_ADVICE`) and its `fix`, which names it as
-    `advice`: here `newest`, `{"call": "fetch", "advice": "newest", "spec_id",
-    "content_version"}`, with the version the refusal names, so the caller
-    fetches the dataset's newest version and pins the file that fetch names. A link moved under
-    the version a root posts advises `same_version` (`PinnedFileReplaced`)."""
+    a refusal it cannot clear names no fix and `do_not_retry`."""
 
     latest_clears: bool = True
-    pin_advice: PinAdvice = "newest"
 
-    def __init__(
-        self, *, spec_id: str, content_version: str, reason: str, pin: RootPin | None = None
-    ) -> None:
+    def __init__(self, *, spec_id: str, content_version: str, reason: str) -> None:
         self.spec_id = spec_id
         self.content_version = content_version
         self.reason = reason
-        self.pin = pin
-        if pin is not None:
-            advice = f" {PIN_ADVICE[self.pin_advice]}"
-        elif self.latest_clears:
+        if self.latest_clears:
             advice = " Run the analysis with latest=True to read its dataset's current version"
         else:
             advice = ""
@@ -524,8 +177,6 @@ class FrameUnavailable(Refusal):
 
     @property
     def fix(self) -> dict[str, Any]:
-        if self.pin is not None:
-            return pin_fix(self.pin.spec_id, self.content_version, self.pin_advice)
         if not self.latest_clears:
             return {}
         return {"spec_id": self.spec_id, "content_version": self.content_version, "latest": True}
@@ -534,7 +185,7 @@ class FrameUnavailable(Refusal):
     def retry_mode(self) -> EngineRetryMode:
         return (
             EngineRetryMode.CORRECT_AND_RETRY
-            if self.latest_clears or self.pin is not None
+            if self.latest_clears
             else EngineRetryMode.DO_NOT_RETRY
         )
 
@@ -549,59 +200,6 @@ class RootExpired(FrameUnavailable):
     """The root's stored frame or file has aged out. Maps to `artifact_expired`."""
 
     code = "artifact_expired"
-
-
-class PinnedFileReplaced(RootExpired):
-    """A root pins a file (`pin`), and the version it names links `linked` for the rendering it
-    names, another file or `None` for no servable one, so the frame the pin named is gone.
-    Maps to `artifact_expired`. Its `fix` names both digests. A root that reads the version it
-    posts (`RootPin.posted`) advises `same_version`, a fetch of that version, which answers the
-    file it links now for the caller to pin. A root that reads the version its dataset resolved
-    to, a Spec root or one under `latest`, advises `newest`, since it reads that version again
-    whatever version it posts."""
-
-    pin_advice: PinAdvice = "same_version"
-
-    def __init__(self, *, pin: RootPin, linked: str | None) -> None:
-        self.linked = linked
-        self.pin_advice = "same_version" if pin.posted else "newest"
-        now = f"it links {linked}" if linked is not None else "it links no servable file of it"
-        super().__init__(
-            spec_id=pin.spec_id,
-            content_version=pin.content_version,
-            reason=f"it is pinned to the file {pin.artifact_digest} of the rendering it names, "
-            f"and {now}",
-            pin=pin,
-        )
-
-    @property
-    def fix(self) -> dict[str, Any]:
-        pin = cast(RootPin, self.pin)
-        return {
-            **pin_fix(pin.spec_id, pin.content_version, self.pin_advice),
-            "artifact_digest": pin.artifact_digest,
-            "linked": self.linked,
-        }
-
-
-class PinnedRootRevoked(SnapshotRevoked):
-    """A root that pins a file (`artifact_digest`) whose version is taken down. It maps to
-    `snapshot_revoked`, as the same root unpinned refuses, and names what clears it: its `fix`
-    fetches the dataset's newest version (`pin_fix`, `newest`), as a verification names it
-    (`UnavailableRoot`), and its mode is `correct_and_retry`."""
-
-    retry_mode = EngineRetryMode.CORRECT_AND_RETRY
-
-    def __init__(self, revoked: SnapshotRevoked, *, artifact_digest: str) -> None:
-        super().__init__(
-            id=revoked.id, content_version=revoked.content_version, reason=revoked.reason
-        )
-        self.artifact_digest = artifact_digest
-        self.args = (f"{self.args[0]}. {PIN_ADVICE['newest']}",)
-
-    @property
-    def fix(self) -> dict[str, Any]:
-        return pin_fix(self.id, self.content_version, "newest")
 
 
 class RootRecipeMissing(FrameUnavailable):
@@ -735,15 +333,14 @@ class RenderNeeded(Exception):
     after the refusals the records decide. `rows` is the upper bound recorded by the version
     the root will render. `options` are the mint options it
     renders from `{spec_id, content_version}`, so two roots needing one rendering are known to
-    read one frame. A door keys such a request on its analysis thread.
+    read one frame.
 
     `read` resolves the root again making the rendering. From a verification's source it
     makes the rendering in memory from the plan its records gave (`current.plan_unstored`),
     reading no record, for a caller with the reservation the rendering is charged to
-    (`verify_analysis`), and answers `None` when the fold refuses the sum the planner implied,
-    which the source keeps, so the root resolves again reading it unsummed. `charge` is, from
-    a verification's source, the ledger bytes reserved for the rendering (`UnstoredPlan.charge`),
-    which the verification reserves (`_verification_ask`), and 0 from any other source."""
+    (`verify_analysis`). `charge` is, from a verification's source, the ledger bytes reserved for
+    the rendering (`UnstoredPlan.charge`), which the verification reserves (`_verification_ask`),
+    and 0 from any other source."""
 
     def __init__(
         self,
@@ -752,7 +349,7 @@ class RenderNeeded(Exception):
         content_version: str,
         rows: int,
         options: Mapping[str, Any],
-        read: Callable[[], ResolvedRoot | None] | None = None,
+        read: Callable[[], ResolvedRoot] | None = None,
         charge: int = 0,
     ) -> None:
         self.spec_id = spec_id
@@ -767,10 +364,9 @@ class RenderNeeded(Exception):
 
 
 class StatVarsNeeded(RenderNeeded):
-    """A root whose options are known only once the `stat_var` column of its version's stored
-    frame is read: a version whose trace counts no observations, whose statistical variables no read
-    recorded, read summed or under path words. `options` are the root's options before any
-    implied sum. `rows` are, from a verification's source, the fewest the root can be read
+    """A root read summed, known only once the `stat_var` column of its version's stored frame is
+    read: a version whose trace counts no observations, whose statistical variables no read
+    recorded. `options` are the root's options. `rows` are, from a verification's source, the fewest the root can be read
     with as far as records say: those of a recorded sum of its version when one is recorded,
     else those its version records. From any other source, which bounds nothing by them, they
     are those its version records. `read` reads the column under a separate reservation
@@ -817,9 +413,7 @@ class ResolvedRoot:
     `rendering` is the ref format 2 root's rendering. `rows` is the frame's row count as its
     version records it, `None` where the reader has none. `source` is the reader's handle.
     `summed_count` is how many statistical variables a groupby summed into the frame, 0 where it sums none,
-    and `stat_vars_summed` names them as bare dcids as far as its version's trace does. `sum_refused` is the `{axis, precondition}` of the `rollup_not_summable`
-    a sum the planner implied met, the root then read unsummed (`RootSource.resolve`), and
-    `carried` is what the move facts of its rendering state about its measure and periods
+    and `stat_vars_summed` names them as bare dcids as far as its version's trace does. `carried` is what the move facts of its rendering state about its measure and periods
     (`calls.CarriedFacts`), `None` where its rendering states no move facts, which a run reads
     as every fact unknown. `reporters_summed` is whether the version's sum warns
     `reporters_summed`, adding the rows of two or more reporting organisations
@@ -842,13 +436,8 @@ class ResolvedRoot:
     # identity is unknown. Reads which members of a party total the root's data leaves out
     # (`party_total_members`).
     role_scope: RoleScope | None = field(default=None, compare=False)
-    # Whether the steps over the root named `stat_var`, which left it unsummed (`_resolve`).
-    stat_var_named: bool = False
-    # The file the request root pins (`DatasetRoot.artifact_digest`), else `None`. The source
-    # refuses a root whose file is another (`PinnedFileReplaced`).
-    pinned: RootPin | None = None
     # Whether a rolling period taken over another root of this one's dataset
-    # (`AnalysisRequest.anchor_roots`) is counted without the code columns that root lacks
+    # (the tree's `anchor_roots`) is counted without the code columns that root lacks
     # (`planning.uncounted_columns`). A version 1 root leaves it off, and its run refuses.
     counted_without_codes: bool = field(default=False, compare=False)
     # Whether only a rolling period reads the root, which counts the lines that have a row in each
@@ -880,8 +469,6 @@ class ResolvedRoot:
         if base is None or base == self.dataset.content_version:
             return read
         return {**read, "base_content_version": base}
-
-    sum_refused: Mapping[str, str] | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -987,24 +574,11 @@ class RootSource[Known](Protocol):
     @property
     def code_index(self) -> CodeIndex | None:
         """The code index a filter value on a breakdown column resolves through
-        (`resolved_breakdown_values`), `None` where values stay as the caller gave them."""
+        (`planning.Engine.matched`), `None` where values stay as stored."""
         ...
 
-    def resolve(
-        self,
-        root: SpecRoot | DatasetRoot,
-        *,
-        latest: Latest,
-        trace_id: str | None,
-        path_words: frozenset[str] | None = None,
-        codes: Mapping[str, Sequence[str]] | None = None,
-    ) -> ResolvedRoot:
-        """The version `root` is read at, as `latest` picks it. `path_words`, set on a request root that states no
-        `groupby`, are the words the steps over it name (`PlannedRoot`): a version whose
-        frame has more than one `StatVar` is read summed, keeping the summable axes those
-        words name, unless they name `stat_var`. `codes`, set only beside `path_words`, are
-        the code dcids the filters over the root keep on each axis, which that sum selects on
-        each axis it keeps (`groupby.codes`).
+    def resolve(self, root: DatasetRoot, *, latest: Latest) -> ResolvedRoot:
+        """The version `root` is read at, as `latest` picks it.
 
         Raises:
             FrameUnavailable: The version is missing from storage.
@@ -1055,7 +629,7 @@ class AnalysisStores:
 
     snapshot_reader: SnapshotReader
     artifact_store: ArtifactStore
-    recipe_store: RecipeStore
+    recipe_store: RecipeReader
     site: PublicSiteSettings
     now: Clock
     # The ledger used for a verification's reservations, whose class caps its prices are checked
@@ -1065,23 +639,20 @@ class AnalysisStores:
 
 @dataclass(frozen=True, kw_only=True)
 class AnalysisBounds:
-    """A run's bounds, and `sum_selected_codes`, whether a sum the planner infers reads the codes
-    the filters over its root keep (`Plan.planned`, setting `analysis_sum_selected_codes`)."""
+    """A run's bounds."""
 
     max_nodes: int = DEFAULT_MAX_NODES
     max_root_rows: int = DEFAULT_MAX_ROOT_ROWS
     max_join_rows: int = DEFAULT_MAX_JOIN_ROWS
-    sum_selected_codes: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)
 class EvaluationFacts:
     """What a verification keeps of the engine's `Evaluation` once its frame is freed: the top
-    node's pair, the tree as computed, and its call's result shape (`calls.VerbCall.shape`) and
+    node's pair, and its call's result shape (`calls.VerbCall.shape`) and
     execution identity."""
 
     ref: FrameRef
-    tree: dict[str, Any] = field(repr=False)
     shape: VerbResult = field(repr=False)
     execution_identity: ExecutionIdentity
 
@@ -1089,7 +660,6 @@ class EvaluationFacts:
     def of(cls, evaluation: Evaluation) -> EvaluationFacts:
         return cls(
             ref=evaluation.ref,
-            tree=evaluation.tree,
             shape=evaluation.shape,
             execution_identity=evaluation.execution_identity,
         )
@@ -1171,11 +741,9 @@ def _publishes(index: CodeIndex, party: str, *, axis: RoleAxis | None, root: Res
 
 
 __all__ = [
-    "PIN_ADVICE",
     "ROOT_MINT_OPTIONS",
     "ROOT_UNAVAILABLE",
     "AnalysisBounds",
-    "AnalysisRequest",
     "AnalysisStores",
     "AnalysisTooLarge",
     "DatasetRoot",
@@ -1183,22 +751,14 @@ __all__ = [
     "FrameUnavailable",
     "Latest",
     "LocatedRoot",
-    "PinAdvice",
-    "PinnedFileReplaced",
-    "PinnedRootRevoked",
     "RecipeFrozen",
-    "RefRoot",
     "RenderNeeded",
     "ResolvedRoot",
     "RootExpired",
     "RootNotStored",
-    "RootPin",
     "RootRecipeMissing",
     "RootRendering",
     "RootRenderingUnreadable",
     "RootSource",
-    "SeveralMembers",
-    "SpecRoot",
     "StatVarsNeeded",
-    "StepNode",
 ]

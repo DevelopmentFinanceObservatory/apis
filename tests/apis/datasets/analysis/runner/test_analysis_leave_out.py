@@ -12,10 +12,9 @@ from dfo_frame_grammar import Frame
 
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_apis.datasets.analysis.recipes.root_options import DatasetRoot
-from dfo_apis.datasets.analysis.runner.computing import plan_roots
 from dfo_apis.datasets.analysis.runner.covering import left_out_covers, moved_roots
 from dfo_apis.datasets.analysis.runner.planning import PlannedRoot
-from dfo_apis.datasets.analysis.runner.requests import AnalysisBounds, AnalysisRequest
+from dfo_apis.datasets.analysis.runner.requests import DerivedRoot
 from dfo_apis.datasets.analysis.runner.verification import verify_analysis
 from dfo_data_tools.description.text.steps_text import describe_steps, name_computed
 from dfo_data_tools.description.words.vocabulary import build_vocabulary
@@ -162,12 +161,10 @@ def _run(
     dataset_read: str,
     *,
     index: CodeIndex = _INDEX,
-    **request: object,
+    latest: bool = False,
 ) -> Any:
     return run_analysis(
-        AnalysisRequest.model_validate({"tree": tree, **request}),
-        source=_reading(stores, frame, dataset_read, index),
-        stores=stores,
+        tree, source=_reading(stores, frame, dataset_read, index), stores=stores, latest=latest
     )
 
 
@@ -222,7 +219,7 @@ _HEALTH_ON_CRS = _codes(
             _UK_ON_IATI,
             _IATI,
             "origin",
-            "dcid:country/GBR",
+            "country/GBR",
             {"2023": 8.0, "2024": 16.0, "2025": 32.0},
             "net ODA from providers other than United Kingdom",
             [
@@ -248,18 +245,15 @@ _HEALTH_ON_CRS = _codes(
             ["leaving out United States", "Core contributions"],
             id="a-donor-under-its-own-name",
         ),
-        *(
-            pytest.param(
-                _HEALTH_ON_CRS,
-                _CRS,
-                column,
-                name,
-                {"2024": 4.0},
-                "net ODA excluding health",
-                ["leaving out health", "figures under 2 names"],
-                id=f"a-sector-with-its-sub-sectors-{name}",
-            )
-            for column, name in (("crsPurpose", "health"), (_SECTOR, "120"))
+        pytest.param(
+            _HEALTH_ON_CRS,
+            _CRS,
+            "crsPurpose",
+            "CRSPurposeCode120",
+            {"2024": 4.0},
+            "net ODA excluding health",
+            ["leaving out health", "figures under 2 names"],
+            id="a-sector-with-its-sub-sectors",
         ),
         pytest.param(
             _flows(
@@ -371,8 +365,7 @@ def test_a_list_leaves_out_a_member_or_a_group_with_its_total_and_notes_no_gap(
 def test_a_changed_coverage_gives_a_new_id_and_a_stored_recipe_takes_it_with_new_data() -> None:
     """One request over two code indexes is two frames under two ids. The first one's recipe
     sums what it first summed over the versions it names, and takes the index's coverage over a
-    newer version or where the request has stored steps follow the tree. Both recipes share the
-    normal form a card is drawn by."""
+    newer version. Both recipes share the normal form a card is drawn by."""
     stores, tree = Stores(), _sum(dataset(AID, AID_V1), ("origin", ["country/GBR"]))
     changed = _index(bodies=("UKOfficeA",))
     whole_uk = {"2023": 8.0, "2024": 16.0, "2025": 32.0}
@@ -401,13 +394,8 @@ def test_a_changed_coverage_gives_a_new_id_and_a_stored_recipe_takes_it_with_new
     )
     assert (newest.evaluation.ref, _values(stores, newest)) == (asked.evaluation.ref, part_uk)
     assert newest.recipe["normal_form_hash"] == first.recipe["normal_form_hash"]
-    followed = _run(stores, held, _UK_ON_IATI, _IATI, index=changed, rolling="tree")
-    assert (followed.evaluation.ref, _values(stores, followed)) == (
-        second.evaluation.ref,
-        part_uk,
-    )
     checked = verify_analysis(
-        AnalysisRequest.model_validate({"tree": held, "verify": True}),
+        DerivedRoot(**held),
         source=_reading(stores, _UK_ON_IATI, _IATI, changed),
         stores=stores.analysis(),
     )
@@ -427,12 +415,8 @@ def test_a_stored_comparison_with_one_new_version_covers_a_member_alike_on_both_
         read.datasets[other] = (_IATI,)
         return read
 
-    def run(held: Stores, tree: dict, index: CodeIndex, **request: object) -> Any:
-        return run_analysis(
-            AnalysisRequest.model_validate({"tree": tree, **request}),
-            source=reading(held, index),
-            stores=held,
-        )
+    def run(held: Stores, tree: dict, index: CodeIndex, *, latest: bool = False) -> Any:
+        return run_analysis(tree, source=reading(held, index), stores=held, latest=latest)
 
     def compared(version: str) -> dict:
         sums = (
@@ -476,7 +460,7 @@ def test_a_relabelled_code_moves_no_stored_sum_over_label_cells() -> None:
         parties=tuple(_INDEX.parties.values()),
     )
     stores, again = Stores(), Stores()
-    tree = _sum(dataset(AID, AID_V1), ("crsPurpose", ["120"]))
+    tree = _sum(dataset(AID, AID_V1), ("crsPurpose", ["CRSPurposeCode120"]))
     first = _run(stores, tree, frame, _CRS)
     again.recipe_store = stores.recipe_store
     held = dataset(first.evaluation.ref.spec_id, first.evaluation.ref.content_version)
@@ -515,24 +499,10 @@ def test_a_stored_sum_is_not_refused_when_a_total_may_come_to_hold_its_member(
     replayed = _run(again, held, frame, _DAC2A, index=changed)
 
     assert replayed.evaluation.ref == first.evaluation.ref
-    for refused_tree, request in (
-        (tree, {}),
-        (held, {"latest": True}),
-        (held, {"rolling": "tree"}),
-    ):
+    for refused_tree, latest in ((tree, False), (held, True)):
         with pytest.raises(AnalysisRefused) as refused:
-            _run(again, refused_tree, frame, _DAC2A, index=changed, **request)
+            _run(again, refused_tree, frame, _DAC2A, index=changed, latest=latest)
         assert refused.value.code == "left_out_member_held"
-
-
-def test_a_request_may_not_state_what_a_name_covers() -> None:
-    tree = _sum(dataset(AID, AID_V1), ("origin", ["country/GBR"]))
-    tree["arguments"]["leave_out"][0]["covered"] = {"country/GBR": {"refs": []}}
-
-    with pytest.raises(AnalysisRefused) as refused:
-        _run(Stores(), tree, _UK_ON_IATI, _IATI)
-
-    assert refused.value.code == "op_spec_invalid"
 
 
 @pytest.mark.parametrize(
@@ -697,12 +667,8 @@ def test_equal_sums_without_other_bodies_are_two_replays_of_one_normal_form() ->
 
 def _root(**record: object) -> Any:
     """The dataset root of the runner's doubles, whose record also has `record`."""
-    tree = AnalysisRequest.model_validate({"tree": _sum(dataset(AID, AID_V1))}).tree
-    resolved = source(Stores()).resolve(
-        tree.inputs.data,  # ty: ignore[unresolved-attribute, invalid-argument-type]
-        latest=False,
-        trace_id=None,
-    )
+    root = DatasetRoot(spec_id=AID, content_version=AID_V1)
+    resolved = source(Stores()).resolve(root, latest=False)
     return replace(resolved, record={**resolved.record, **record})
 
 
@@ -784,33 +750,3 @@ def test_a_root_whose_recorded_stamp_differs_has_moved() -> None:
     }
 
     assert moved == {(): set(), ("b",): set(), ("a",): {0}, (None,): {0}}
-
-
-def test_a_code_named_with_its_dcid_prefix_is_the_code() -> None:
-    stores = Stores()
-    asked = [
-        _run(
-            stores,
-            _sum(dataset(AID, AID_V1), (_SECTOR, [name])),
-            _HEALTH_ON_CRS,
-            _CRS,
-        )
-        for name in ("dcid:CRSPurposeCode120", "dcid:120", "health")
-    ]
-
-    assert len({one.evaluation.ref.spec_id for one in asked}) == 1
-
-
-def test_a_left_out_axis_is_kept_apart_when_the_root_is_read() -> None:
-    """The planner reads a root summed by the summable axes `leave_out` names."""
-    tree = _sum(dataset(AID, AID_V1), ("crsPurpose", ["health"]), ("origin", ["country/GBR"]))
-
-    _, roots = plan_roots(
-        AnalysisRequest.model_validate({"tree": tree}),
-        source=source(Stores(), code_index=_INDEX),
-        bounds=AnalysisBounds(),
-    )
-
-    assert [planned.path_words for planned in roots] == [
-        frozenset({"time_period", "crsPurpose", "origin"})
-    ]

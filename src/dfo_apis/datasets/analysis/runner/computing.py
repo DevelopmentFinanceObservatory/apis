@@ -50,22 +50,20 @@ from dfo_apis.datasets.analysis.runner.covering import (
 )
 from dfo_apis.datasets.analysis.runner.planning import (
     Engine,
-    Plan,
     PlannedRoot,
     asked_populations,
     fill_literals,
     fill_populations,
-    plan_node,
+    plan_recipe,
     renumbered,
     roots_under,
 )
 from dfo_apis.datasets.analysis.runner.requests import (
     ANCHOR_ROOTS,
-    STAT_VAR_WORD,
     AnalysisBounds,
-    AnalysisRequest,
     AnalysisStores,
     AnalysisTooLarge,
+    DerivedRoot,
     EvaluationFacts,
     Latest,
     LocatedRoot,
@@ -73,7 +71,6 @@ from dfo_apis.datasets.analysis.runner.requests import (
     ResolvedRoot,
     RootSource,
     SourceRules,
-    StepNode,
     party_total_members,
 )
 from dfo_apis.datasets.render.reporter_counts import overlapping_reporters
@@ -85,7 +82,6 @@ __all__ = [
     "compute_analysis",
     "matched_root_variables",
     "merged_roots",
-    "plan_roots",
     "resolve_roots",
 ]
 
@@ -93,61 +89,8 @@ __all__ = [
 DEFAULT_BOUNDS = AnalysisBounds()
 
 
-def plan_roots(
-    request: AnalysisRequest,
-    *,
-    source: RootSource,
-    bounds: AnalysisBounds,
-    pinned_records: bool = False,
-) -> tuple[dict[str, Any], list[PlannedRoot]]:
-    """The working tree of `request` and its roots, derived roots expanded, each request root
-    that states no `groupby` with the words the steps over it name (`PlannedRoot`).
-    A derived root is expanded from any recipe whose roots the runner reads and none of whose
-    roots states a scope (`recipe_roots`), and with `pinned_records`, as archived replay reads
-    it, each of those roots is pinned to the file its record names.
-
-    Raises:
-        SeveralMembers: A ref input has several members.
-        FrameUnavailable: A derived root's recipe is not stored, or reads a root in a rendering
-            the runner does not reproduce.
-        RecipeFrozen: As `recipe_roots` raises it.
-        AnalysisTooLarge: The tree has more than `bounds.max_nodes` nodes.
-    """
-    tree, plan = planned_request(
-        request, source=source, bounds=bounds, pinned_records=pinned_records
-    )
-    return tree, plan.planned()
-
-
-def planned_request(
-    request: AnalysisRequest,
-    *,
-    source: RootSource,
-    bounds: AnalysisBounds,
-    pinned_records: bool = False,
-) -> tuple[dict[str, Any], Plan]:
-    """The working tree of `request` and the plan that walked it, as `plan_roots` plans
-    them."""
-    plan = Plan(
-        max_nodes=bounds.max_nodes,
-        rolling_tree=request.rolling == "tree",
-        sum_selected_codes=bounds.sum_selected_codes,
-        pinned_records=pinned_records,
-    )
-    top = request.tree
-    verb = top.verb if isinstance(top, StepNode) else ""
-    tree = plan_node(top, plan, source=source, verb=verb, side="data", selection={})
-    if request.anchor_roots is not None:
-        tree[ANCHOR_ROOTS] = [plan.root(root) for root in request.anchor_roots]
-    return tree, plan
-
-
 def resolve_roots(
-    roots: Sequence[PlannedRoot],
-    *,
-    source: RootSource,
-    latest: Latest,
-    trace_id: str | None,
+    roots: Sequence[PlannedRoot], *, source: RootSource, latest: Latest
 ) -> list[ResolvedRoot]:
     """Every root at the version it is read at. Every root is resolved before one that needs a
     frame read answers, so a refusal answers first.
@@ -159,40 +102,11 @@ def resolve_roots(
     needed: RenderNeeded | None = None
     for planned in roots:
         try:
-            resolved.append(resolve(planned, source=source, latest=latest, trace_id=trace_id))
+            resolved.append(source.resolve(planned.root, latest=latest))
         except RenderNeeded as render:
             needed = needed or render
     if needed is not None:
         raise needed
-    return resolved
-
-
-def resolve(
-    planned: PlannedRoot, *, source: RootSource, latest: Latest, trace_id: str | None
-) -> ResolvedRoot:
-    """`planned` resolved, its path words passed only when it has them, and marked when they
-    name `stat_var`."""
-    if planned.path_words is None:
-        return source.resolve(planned.root, latest=latest, trace_id=trace_id)
-    if planned.codes is None:
-        resolved = source.resolve(
-            planned.root, latest=latest, trace_id=trace_id, path_words=planned.path_words
-        )
-    else:
-        resolved = source.resolve(
-            planned.root,
-            latest=latest,
-            trace_id=trace_id,
-            path_words=planned.path_words,
-            codes=planned.codes,
-        )
-    return marked(planned, resolved)
-
-
-def marked(planned: PlannedRoot, resolved: ResolvedRoot) -> ResolvedRoot:
-    """`resolved`, marked when `planned`'s path words name `stat_var`."""
-    if planned.path_words is not None and STAT_VAR_WORD in planned.path_words:
-        return replace(resolved, stat_var_named=True)
     return resolved
 
 
@@ -201,16 +115,11 @@ def merged_roots[R: ResolvedRoot](
 ) -> tuple[dict[str, Any], list[R]]:
     """`working` and `resolved` with the roots that are one root (`merge_key`) made one,
     numbered by first reach. The record gives the frame read, its dataset version and its
-    mint options, so two roots containing one record and pinning one file, or none, read one
-    frame: one request root reached under two sets of path words (`Plan.root`) whose words
-    imply one rendering, as they do for a root of one `StatVar`, two request roots listing the
-    same `columns` or `groupby.by` in another order, a sum read for the steps beside the same
-    sum stated, a stated rendering beside a stored recipe's root, or a Spec root beside the
-    version it reads. The recipe, its ids and the rows read are then those of a tree naming
-    the root once, however the request spells it. A pinned and an unpinned root of one record
-    stay two, so the pin refuses a replaced file. A merged root keeps the first `sum_refused`
-    among those it merges, names `stat_var` when any of them did (`ResolvedRoot.stat_var_named`), and is counted alone when
-    all of them are (`ResolvedRoot.counted_alone`)."""
+    mint options, so two roots containing one record read one frame: two roots listing the same `columns` or `groupby.by` in another order, or a sum stated
+    beside the same sum its source reads. The recipe, its
+    ids and the rows read are then those of a tree naming the root once. Two records naming
+    two files stay two. A merged root is counted alone
+    when all of those it merges are (`ResolvedRoot.counted_alone`)."""
     index: dict[int, int] = {}
     kept: list[R] = []
     first: dict[bytes, int] = {}
@@ -222,10 +131,7 @@ def merged_roots[R: ResolvedRoot](
         else:
             held = kept[first[key]]
             kept[first[key]] = replace(
-                held,
-                sum_refused=held.sum_refused or root.sum_refused,
-                stat_var_named=held.stat_var_named or root.stat_var_named,
-                counted_alone=held.counted_alone and root.counted_alone,
+                held, counted_alone=held.counted_alone and root.counted_alone
             )
         index[at] = first[key]
     if len(kept) == len(resolved):
@@ -234,11 +140,9 @@ def merged_roots[R: ResolvedRoot](
 
 
 def merge_key(root: ResolvedRoot) -> bytes:
-    """What `merged_roots` makes one root by: the record `root` resolved to and the file it
-    pins (`recipe_store.root_merge_key`), the identity a stored recipe's roots are merged by."""
-    return root_merge_key(
-        root.record, pin=None if root.pinned is None else root.pinned.artifact_digest
-    )
+    """What `merged_roots` makes one root by: the record `root` resolved to
+    (`recipe_store.root_merge_key`), the identity a stored recipe's roots are merged by."""
+    return root_merge_key(root.record)
 
 
 def locate_roots(
@@ -276,34 +180,21 @@ def _input_rows(node: Any, rows: Sequence[int | None] | None) -> int | None:
 
 
 def tree_steps(node: Any, rows: Sequence[int | None] | None = None) -> list[pricing.Step]:
-    """The verb of each step of the working tree `node`, as pricing reads it: a request's step
-    (`StepNode`) or a stored op-spec, with whether it keeps periods apart (`per_period`) and
+    """The verb of each step of the working tree `node`, as pricing reads it, with whether it keeps periods apart (`per_period`) and
     the greatest row count for each input (`_input_rows`) from `rows`, each root's recorded rows by
     its index, `None` where the caller has none."""
     if not isinstance(node, Mapping) or "root" in node:
         return []
     inputs = node.get("inputs", {})
     input_rows = tuple(_input_rows(child, rows) for child in inputs.values())
-    steps: list[pricing.Step] = []
-    if "step" in node:
-        step: StepNode = node["step"]
-        steps.append(
-            pricing.Step(
-                step.verb,
-                per_period=step.arguments.get("per_period") is True,
-                input_rows=input_rows,
-            )
+    op_spec = node["op_spec"]
+    steps = [
+        pricing.Step(
+            Verb(op_spec["verb"]),
+            per_period=op_spec["parameters"].get("per_period") is True,
+            input_rows=input_rows,
         )
-    elif "op_spec" in node:
-        op_spec = node["op_spec"]
-        parameters = op_spec.get("parameters") or {}
-        steps.append(
-            pricing.Step(
-                Verb(op_spec["verb"]),
-                per_period=parameters.get("per_period") is True,
-                input_rows=input_rows,
-            )
-        )
+    ]
     for child in inputs.values():
         steps.extend(tree_steps(child, rows))
     for anchor in node.get(ANCHOR_ROOTS, ()):
@@ -326,8 +217,6 @@ def root_reads(located: Sequence[LocatedRoot]) -> list[pricing.RootRead]:
 
 def step_call(node: Mapping[str, Any]) -> StepCall | None:
     """The call of a node of the working tree, `None` for a root."""
-    if (step := node.get("step")) is not None:
-        return step.verb, step.arguments
     op_spec = node.get("op_spec")
     return None if op_spec is None else (op_spec["verb"], op_spec["parameters"])
 
@@ -487,46 +376,6 @@ def read_roots(resolved: Sequence[LocatedRoot], *, source: RootSource, cap: int)
     return frames
 
 
-def evaluated[Known](
-    working: dict[str, Any],
-    resolved: Sequence[LocatedRoot],
-    *,
-    source: RootSource[Known],
-    bounds: AnalysisBounds,
-    latest: bool,
-    memberships: Memberships | None = None,
-    overlapping: frozenset[str] | None = None,
-    priced_amounts: int = 0,
-) -> Computed[Known]:
-    """Read the resolved roots and evaluate the working tree over them. The caller has the
-    run's ledger reservation. `memberships`, for a build of a derived version, decide which group
-    totals a sum leaves out, by the `rules` of its source (`dfo_analysis_engine.run.policy.Policy`),
-    and what its result counts twice. Its price counts `priced_amounts` rows for that check
-    (`amount_rows`). `overlapping` is as `compute_analysis` takes it.
-
-    Raises:
-        AnalysisTooLarge: The roots pass `bounds.max_root_rows`, or the frame passes
-            `MAX_OUTPUT_ROWS` rows, refused before it is digested.
-    """
-    frames = read_roots(resolved, source=source, cap=bounds.max_root_rows)
-    if memberships is not None:
-        memberships = replace(
-            memberships, most_rows=most_amount_rows(frames, priced=priced_amounts)
-        )
-    return evaluated_frames(
-        working,
-        resolved,
-        frames,
-        bounds=bounds,
-        latest=latest,
-        codes=source.code_index,
-        memberships=memberships,
-        overlapping=overlapping,
-        rules=source.rules(),
-        is_ratio=source.is_ratio,
-    )
-
-
 def evaluated_frames[Known](
     working: dict[str, Any],
     resolved: Sequence[LocatedRoot],
@@ -542,8 +391,11 @@ def evaluated_frames[Known](
 ) -> Computed[Known]:
     """Evaluate the working tree over `frames`, the frames of `resolved` in its order, a
     stored op-spec's filter values on a breakdown column matched to them through `codes`
-    (`Engine.matched`). `memberships` and `overlapping` are as `evaluated` takes
-    them, `rules` are those of the source the frames came from (`RootSource.rules`), and `is_ratio`
+    (`Engine.matched`). `memberships`, for a build of a derived version, decide which group totals
+    a sum leaves out, by the `rules` of its source (`dfo_analysis_engine.run.policy.Policy`), and
+    what its result counts twice. `overlapping` are the reporting organisations whose rows a value
+    counts when it adds them, read from `codes` where it is `None` (`overlapping_reporters`).
+    `rules` are those of the source the frames came from (`RootSource.rules`), and `is_ratio`
     is as `policy.Policy` has it.
     Times under the `evaluate` phase.
 
@@ -579,16 +431,15 @@ def _evaluated_tree[Known](
     is_ratio: Callable[[UnitCell], bool] | None,
 ) -> Computed[Known]:
     """`evaluated_frames` outside its phase."""
-    engine = Engine(frames=frames, resolved=resolved, codes=codes)
+    engine = Engine(frames=frames, codes=codes)
     # One rule places a recipe's anchor roots, on its top node (`recipe_store.canonical_tree`),
     # before the roots are numbered, so a root only a dropped inner anchor read is not kept.
-    # They are numbered in record order (`recipe_store.anchors_by_record`), so a request
-    # listing them in another order stores the same recipe.
+    # They are numbered in record order (`recipe_store.anchors_by_record`), so
+    # listing them in another order gives the same recipe.
     translated = engine.tree(working)
     placed = anchors_by_record(
         canonical_tree(translated),
         [root.record for root in resolved],
-        pins=[None if root.pinned is None else root.pinned.artifact_digest for root in resolved],
     )
     tree, order = renumbered(dict(placed), len(resolved))
     if ANCHOR_ROOTS in tree and not translated.get(ANCHOR_ROOTS):
@@ -645,12 +496,7 @@ def _evaluated_tree[Known](
             ),
         )
     except AnalysisRefused as refused:
-        reads = (
-            ordered
-            if refused.roots is None
-            else [ordered[index] for index in refused.roots if index < len(ordered)]
-        )
-        if (named := _with_summed_read(refused.refusal, reads)) is None:
+        if (named := _with_summed_read(refused.refusal)) is None:
             raise
         raise AnalysisRefused(
             named, roots=refused.roots, verb=refused.verb, path=refused.path
@@ -691,121 +537,60 @@ and periods. A summable axis named in `by` beside `time_period` stays apart as
 
 
 _SUMMED_READ_ADVICE = (
-    " Read the root summed: name no 'stat_var' in the steps over it, so DFO sums its"
-    ' StatVars when it is read, or give it the rendering groupby {"by": ["time_period"],'
-    ' "op": "sum"}, adding a summable axis such as crsPurpose to by to keep it apart.'
-)
-
-
-# The advice for a root left unsummed by anything but its steps naming `stat_var`: a filter on
-# observations below it, a stored recipe's root, or a stated groupby.
-_STATED_SUMMED_READ_ADVICE = (
     ' Read the root summed: give it the rendering groupby {"by": ["time_period"],'
     ' "op": "sum"}, adding a summable axis such as crsPurpose to by to keep it apart.'
 )
 
 
-def _with_summed_read(
-    refusal: EngineRefusal, roots: Sequence[ResolvedRoot]
-) -> EngineRefusal | None:
-    """`refusal`, a `stat_var_unresolved` over several statistical variables of `roots`, the roots the
-    refused step reads, with the read that answers it, else `None`. A refusal over no
-    statistical variables, as for a window that has no row, names none: a summed read would not answer it.
-
-    When a sum the planner implied for one of `roots` was refused by the datasets door, the
-    refusal identifies each such sum in its message and its `fix` as `groupby_refused`
-    (`{spec_id, content_version, axis, precondition}`), and does not offer any summed read, which would
-    refuse again. Otherwise it names the summed read in its message and `fix["groupby"]`
-    (`SUMMED_READ`)."""
+def _with_summed_read(refusal: EngineRefusal) -> EngineRefusal | None:
+    """`refusal`, a `stat_var_unresolved` over several statistical variables of the roots the refused
+    step reads, naming the read that answers it in its message and `fix["groupby"]`
+    (`SUMMED_READ`), else `None`. A refusal over no statistical variables, as for a window that has
+    no row, names none: a summed read would not answer it."""
     if refusal.code is not EngineRefusalCode.STAT_VAR_UNRESOLVED:
         return None
     if len(refusal.fix.get("distinct_stat_vars") or ()) < 2:
         return None
-    sums = [
-        {
-            "spec_id": root.dataset.spec_id,
-            "content_version": root.dataset.content_version,
-            **root.sum_refused,
-        }
-        for root in roots
-        if root.sum_refused is not None
-    ]
-    if sums:
-        preconditions = ", ".join(f"{one['axis']}: {one['precondition']}" for one in sums)
-        message = (
-            f"{refusal.message} DFO could not read it summed: the sum refused "
-            f"rollup_not_summable ({preconditions})."
-        )
-        return replace(refusal, message=message, fix={**refusal.fix, "groupby_refused": sums})
     return replace(
         refusal,
-        message=refusal.message
-        + (
-            _SUMMED_READ_ADVICE
-            if any(root.stat_var_named for root in roots)
-            else _STATED_SUMMED_READ_ADVICE
-        ),
+        message=refusal.message + _SUMMED_READ_ADVICE,
         fix={**refusal.fix, "groupby": copy.deepcopy(dict(SUMMED_READ))},
     )
 
 
 @overload
 def compute_analysis[Known](
-    request: AnalysisRequest,
+    derived: DerivedRoot,
     *,
     source: RootSource[Known],
-    bounds: AnalysisBounds = ...,
-    permit: Permit = ...,
-    ledger: ByteLedger | None = ...,
-    trace_id: str | None = ...,
-    memberships: Memberships | None = ...,
-    overlapping: frozenset[str] | None = ...,
-    beside: int = ...,
+    latest: Latest = ...,
+    permit: Callable[[], AbstractContextManager[object]] = ...,
 ) -> Computed[Known]: ...
 
 
 @overload
 def compute_analysis[Known, T](
-    request: AnalysisRequest,
+    derived: DerivedRoot,
     *,
     source: RootSource[Known],
-    bounds: AnalysisBounds = ...,
-    permit: Permit = ...,
-    ledger: ByteLedger | None = ...,
-    trace_id: str | None = ...,
-    memberships: Memberships | None = ...,
-    overlapping: frozenset[str] | None = ...,
-    beside: int = ...,
+    latest: Latest = ...,
+    permit: Callable[[], AbstractContextManager[object]] = ...,
     then: Callable[[Computed[Known]], T],
 ) -> T: ...
 
 
 def compute_analysis[Known](
-    request: AnalysisRequest,
+    derived: DerivedRoot,
     *,
     source: RootSource[Known],
-    bounds: AnalysisBounds = DEFAULT_BOUNDS,
-    permit: Permit = nullcontext,
-    ledger: ByteLedger | None = None,
-    trace_id: str | None = None,
-    memberships: Memberships | None = None,
-    overlapping: frozenset[str] | None = None,
-    beside: int = 0,
+    latest: Latest = False,
+    permit: Callable[[], AbstractContextManager[object]] = nullcontext,
     then: Callable[[Computed[Known]], object] | None = None,
 ) -> object:
-    """Compute `request`'s tree, storing nothing, under `permit` of its
-    price, bounded by the class cap of `ledger`, and by none without one (`run_price`). Planning, resolving and locating the roots
-    read records and run before `permit` is entered. `maintenance diff-recipes` compares what
-    this computes with a stored frame, so an expanded recipe's roots each pin the file their
-    record names (`plan_roots`, `pinned_records`).
-
-    `memberships` gives the parties inside each group total, by which a sum over a flow role
-    treats its totals (`dfo_analysis_engine.kernel.party_totals`), and what its result counts
-    twice. `None` sums as version 1 does and checks nothing. `overlapping` are the reporting
-    organisations whose rows a value counts when it adds them (`overlapping_reporters`), read from
-    the source's code index where it is `None`. The price counts
-    what the run holds to state what its values add up (`amount_rows`), and the `beside` bytes
-    its caller holds.
+    """Compute the stored recipe of `derived` again, storing nothing, within `DEFAULT_BOUNDS`.
+    Planning, resolving and locating the roots read records and run before `permit` is entered.
+    `maintenance diff-recipes` compares what this computes with a stored frame, so the recipe's
+    roots each pin the file their record names (`plan_recipe`, `pinned`).
 
     `then`, when given, runs on the `Computed` inside `permit` and its value is returned, so a
     caller that keeps only facts of the frame does not return any frame past its reservation. Without
@@ -813,35 +598,31 @@ def compute_analysis[Known](
 
     Raises:
         AnalysisRefused: The engine refuses the tree.
-        SeveralMembers, FrameUnavailable, AnalysisTooLarge: As their docstrings say.
+        FrameUnavailable, RecipeFrozen, AnalysisTooLarge: As their docstrings say.
     """
-    working, roots = plan_roots(request, source=source, bounds=bounds, pinned_records=True)
-    resolved = resolve_roots(roots, source=source, latest=request.latest, trace_id=trace_id)
+    bounds = DEFAULT_BOUNDS
+    working, plan = plan_recipe(derived, source=source, max_nodes=bounds.max_nodes, pinned=True)
+    resolved = resolve_roots(plan.roots, source=source, latest=latest)
+    rules = source.rules()
     working = with_left_out(
         working,
         resolved,
         codes=source.code_index,
-        rules=source.rules(),
-        moved=moved_roots(roots, resolved) if request.latest else (),
+        rules=rules,
+        moved=moved_roots(plan.roots, resolved) if latest else (),
     )
     working, resolved = merged_roots(working, resolved)
     located = locate_roots(resolved, source=source, cap=bounds.max_root_rows)
-    held = amount_rows(working, located, memberships=memberships)
-    price = run_price(
-        working, located, bounds=bounds, ledger=ledger, amount_rows=held, beside=beside
-    )
-    located = with_room(located, price, ledger=ledger)
-    price = pricing.with_shares(price, sum(root.optional_bytes for root in located))
-    with permit(price):
-        computed = evaluated(
+    with permit():
+        computed = evaluated_frames(
             working,
             located,
-            source=source,
+            read_roots(located, source=source, cap=bounds.max_root_rows),
             bounds=bounds,
-            latest=request.latest,
-            memberships=memberships,
-            overlapping=overlapping,
-            priced_amounts=held,
+            latest=latest,
+            codes=source.code_index,
+            rules=rules,
+            is_ratio=source.is_ratio,
         )
         if then is None:
             return computed
