@@ -28,8 +28,8 @@
 # DFO_OTHER_MANIFEST --direction MODE`, so a forward deploy runs the forward
 # rules and a rollback the strict ones. The variable is set with gcloud's `^@^` delimiter, since
 # the manifest holds commas and never an `@`. A forward deploy points each job
-# at CHECKER first, with its `up` args, and the job goes back to the image it
-# ran on exit, also on a cancellation, unless the deploy proceeds. A rollback
+# at CHECKER first, with its `up` args, and the job goes back to the image and
+# args it had on exit, also on a cancellation, unless the deploy proceeds. A rollback
 # moves no job. The execution starts with `--async` and is read by its own name.
 #
 # A forward deploy is also refused when TARGET lacks a protection (a `HONOURS`
@@ -393,15 +393,19 @@ NOT_COMPARED="so the protections it states were not compared with those of $TARG
 # The image each migration job runs and the commit it was built from, datasets
 # first. The later rollback checks leave the commits unread (see above).
 job_images=()
+job_args=()
 job_commits=()
 for job in "$JOB_DATASETS" "$JOB_PRESENTATION"; do
   before="$(gcloud run jobs describe "$job" \
     --region="$REGION" \
     --project="$PROJECT_ID" \
     --format='value(spec.template.spec.template.spec.containers[0].image)')" || before=""
-  newest=""
+  newest="" before_args=""
+  if [ -n "$before" ] && [ "$MODE" = forward ]; then
+    before_args="$("$here/job_args.sh" "$job")" || before=""
+  fi
   if [ -z "$before" ]; then
-    lost "Could not read the image '$job' runs."
+    lost "Could not read the image and args '$job' runs."
   elif [ -z "${SERVING_IMAGE:-}" ]; then
     newest="$(build_commit "$before")" || newest=""
     if ! in_clone "$newest"; then
@@ -417,6 +421,7 @@ for job in "$JOB_DATASETS" "$JOB_PRESENTATION"; do
     fi
   fi
   job_images+=("$before")
+  job_args+=("$before_args")
   job_commits+=("$newest")
 done
 
@@ -487,15 +492,18 @@ fi
 # the check, unless the deploy proceeds, which applies the incoming image's
 # migrations next. The trap also runs when the run is cancelled.
 restore=()
+restore_args=()
 keep=false
 # shellcheck disable=SC2329 # the EXIT trap calls it
 restore_jobs() {
   trap '' INT TERM
-  local entry failed=0
+  local entry i failed=0
   [ "$keep" = true ] && return 0
-  for entry in ${restore[@]+"${restore[@]}"}; do
+  for i in ${restore[@]+"${!restore[@]}"}; do
+    entry="${restore[i]}"
     if gcloud run jobs update "${entry%%=*}" \
       --image="${entry#*=}" \
+      --args="${restore_args[i]}" \
       --region="$REGION" \
       --project="$PROJECT_ID" \
       --quiet; then
@@ -538,6 +546,7 @@ for store in datasets presentation; do
   if [ "$MODE" = forward ]; then
     checker="$CHECKER"
     restore+=("$job=$before")
+    restore_args+=("${job_args[checked - 1]}")
     if ! gcloud run jobs update "$job" \
       --image="$checker" \
       --args="-m,$module,up" \
