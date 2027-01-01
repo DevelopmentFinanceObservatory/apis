@@ -15,14 +15,14 @@ decompiler writes the live form. The definition it returns is in the canonical f
 Some version 1 calls do what several steps of a definition do, and are written as those steps
 before anything else is read (`_one_step_each`):
 
-- a filter of several predicates is one filter for each, and a side cut to one member (`left_entity`
-  and its like) is a filter under that side, with a sum by the paired columns under a `compare`;
-- a two-sided call that names one frame reads both sides from it;
-- a rank that first adds up rows of other columns, or reduces them in each period, reads an
-  aggregate that does so, over its whole window where it reads several years;
-- a root read at a level of codes that the step over it does not name is summed at that level;
-- a unit pin is left out, since a verb refuses a frame of two units that it is not told to choose
-  from. A `join` refuses none, so its pin is held.
+- A filter of several predicates is one filter for each, and a side cut to one member (`left_entity`
+  and its like) is a filter under that side, with a sum by the paired columns under a `compare`.
+- A two-sided call that names one frame reads both sides from it.
+- A rank that first adds up rows of other columns, or reduces them in each period, reads an
+  aggregate that does so, over its whole window where it reads several years.
+- A root read at a level of codes that the step over it does not name is summed at that level.
+- A unit pin is left out, since a verb refuses a frame of two units that it is not told to choose
+  from. A `join` refuses none, so a recipe with one stays unproven.
 
 Anything the compiler never writes answers `Held` with a reason code (`HeldReason`) and the
 place it was found: a rank of a line's years with no window and no aggregation whose input is not
