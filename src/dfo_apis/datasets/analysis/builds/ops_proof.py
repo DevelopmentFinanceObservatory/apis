@@ -532,10 +532,10 @@ class OpsProver:
         )
 
     def recipe_proof(self, recipe: StoredRecipe) -> OpsProof | Unproven:
-        """Why `recipe` is unproven when it is ineligible (`ineligible`), its inputs have no
-        fresh head, or check 1 refuses it, else its proof under this run's inputs: the one this
-        run already made under the same identity (`proof_identity`), or one made now by check
-        2, or why none."""
+        """Why `recipe` is unproven when it is ineligible (`ineligible`), an input has no
+        head that holds under the release, or check 1 refuses it, else its proof under this
+        run's inputs: the one this run already made under the same identity (`proof_identity`),
+        or one made now by check 2, or why none."""
         if (refused := ineligible(recipe)) is not None:
             return refused
         at = f"{recipe.subject_id}@{recipe.content_version}"

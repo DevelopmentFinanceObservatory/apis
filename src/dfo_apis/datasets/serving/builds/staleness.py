@@ -131,6 +131,7 @@ names that follow each one."""
 from __future__ import annotations
 
 import json
+import sys
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -513,10 +514,11 @@ def holds_under(tx: Transaction, head: Head, *, serving: ServingRelease, now: da
     """Whether a build under `serving` has no known cause to give `head` other figures: it is stale
     for none but `WINDOW_REASONS` or `ANSWERING_REASONS`, and so are the inputs a calculation
     follows. The release the version was first built under does not count, since a build that finds
-    the same rows keeps the version and moves only the head's observation."""
+    the same rows keeps the version and moves only the head's observation. `serving` is compared with
+    a head of a later release too, whose rows can be others than its own."""
     judged = _walk(
         VersionReads(tx, heads=(head,)),
-        serving=serving,
+        serving=replace(serving, activation=sys.maxsize),
         now=now,
         settled=lambda _: False,
         overlooked=WINDOW_REASONS,
