@@ -718,10 +718,13 @@ class _Mapper:
     # Each drawing compared in this run: what the two state differently, or the code and detail
     # that defer it. The exception itself would keep the decoded frame in memory.
     # Within a version they are by the calculation's frame that `followed` paired with it, since the
-    # two can hold other rows (`unversioned`), and by whether the card's original values were read.
+    # two can hold other rows (`unversioned`), by whether the card's original values were read, and by
+    # whether a live slot shows that calculation.
     checked: dict[
         tuple[str, int, str],
-        dict[tuple[Frame | None, bool], frozenset[StatedDifference] | tuple[DeferralCode, str]],
+        dict[
+            tuple[Frame | None, bool, bool], frozenset[StatedDifference] | tuple[DeferralCode, str]
+        ],
     ] = field(default_factory=dict)
     # The datasets that a live card on a proven calculation waits for (`Mapped.awaited`).
     awaited: set[str] = field(default_factory=set)
@@ -1383,7 +1386,9 @@ class _Mapper:
             # A card and the shares that show it repeat the same drawing.
             key = (record.component_id, record.revision, version.version_id)
             drawings = self.checked.setdefault(key, {})
-            named = self.unversioned(frame), values is not None
+            unversioned = self.unversioned(frame)
+            live = old_slot is not None and unversioned is not None
+            named = unversioned, values is not None, live
             if named not in drawings:
                 try:
                     drawings[named] = self.check(
@@ -1393,6 +1398,7 @@ class _Mapper:
                         frame=FrameRef(*frame),
                         version=version,
                         values=values,
+                        live=live,
                     )
                 except MappingDeferred as exc:
                     drawings[named] = exc.code, str(exc)
@@ -1550,14 +1556,12 @@ class _Mapper:
             drawings = self.checked.get((card_id, revision, version_id), {})
             # A slot that stays where its calculation was withdrawn is compared on its version.
             named = self.unversioned(frame)
-            found = next(
-                (
-                    drawings[key]
-                    for key in ((named, True), (named, False), (None, True), (None, False))
-                    if key in drawings
-                ),
-                None,
+            keys = (
+                (name, valued, alias_kind == "slot" and name is not None)
+                for name in (named, None)
+                for valued in (True, False)
             )
+            found = next((drawings[key] for key in keys if key in drawings), None)
             if isinstance(found, frozenset):
                 stated |= found
         return min(undrawn, default=None), tuple(sorted(stated))

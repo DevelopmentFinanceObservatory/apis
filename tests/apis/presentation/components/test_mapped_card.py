@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import copy
 import json
+from dataclasses import asdict, replace
 from importlib.resources import files
 from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
 
-from dfo_apis.presentation.components import mapped_card
+from dfo_apis.presentation.components import chart, mapped_card
 from dfo_apis.presentation.components.chart import draw_chart
 from dfo_apis.presentation.components.mapped_card import (
     CARD_KINDS,
@@ -20,6 +21,7 @@ from dfo_apis.presentation.components.mapped_card import (
     mapped_intent,
     stated_differences,
 )
+from dfo_data_tools.assembler.core.frame_view import compute_structural_view
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.assembler.mint.provenance import WARNING_KIND_BY_CODE
 from dfo_data_tools.assembler.pipeline import render
@@ -69,6 +71,8 @@ _NAMES = {"InternationalDollar": "International dollar"}
         ("series/0/points", [{"period": "2023", "value": 1}], "values_differ"),
         ("series/0/points/1/period", "2025", "periods_differ"),
         ("series/0/label", "Republic of Kenya", "labels_differ"),
+        ("series/0/label", "kenya", None),
+        ("series/0/label", "KENYA", "labels_differ"),
         ("title/text", "Loans", "labels_differ"),
         ("series/0/unit", "US dollar", "units_differ"),
         ("series/0/unit", None, "units_differ"),
@@ -286,3 +290,69 @@ def test_a_title_is_compared_when_the_card_has_one_or_it_alone_names_the_measure
 
 def _none(refs):
     return {}
+
+
+_CODE = "stat_var_crsPurpose"
+
+
+@pytest.mark.parametrize(
+    ("kind", "live", "codes", "moved", "code"),
+    [
+        ("line", True, ("malaria", "malaria"), 0.0, None),
+        ("table", True, ("malaria", "malaria"), 0.0, None),
+        ("line", False, ("malaria", "malaria"), 0.0, "labels_differ"),
+        ("key_number", True, ("malaria", "malaria"), 0.0, "labels_differ"),
+        ("line", True, ("malaria", "health"), 0.0, "labels_differ"),
+        ("line", True, ("malaria", "malaria"), 1.0, "values_differ"),
+    ],
+)
+def test_a_live_chart_may_lose_the_name_of_a_code_that_all_its_rows_share(
+    monkeypatch, kind, live, codes, moved, code
+):
+    stream, version = source(("country/ETH", "2023", 1.0), ("country/KEN", "2023", 2.0))
+    recipient = "country/ETH" if kind == "key_number" else ["country/ETH", "country/KEN"]
+    intent = {"select": {"stat_var": _VAR, "recipient": recipient}, "title": "Aid"}
+    drawn = draw_chart(stream, version=version, kind=kind, intent=intent)
+    payload = drawn.at_revision(component_id="comp_" + "0" * 26, revision=1).public()
+    stream.seek(0)
+    native = chart._read_frame(stream, version=version, datasets=None, enrichment=None)
+    columns, rows = native.frame["columns"], cast(list, native.frame["rows"])
+    at = cast(list, columns).index("value")
+    document = {
+        **native.frame,
+        "columns": [*cast(list, columns), _CODE],
+        "rows": [
+            [*(cell + moved if place == at else cell for place, cell in enumerate(row)), named]
+            for row, named in zip(rows, codes, strict=True)
+        ],
+    }
+    view = compute_structural_view(frame=document, continuation=None)
+    ref = FrameRef("ops_" + "1" * 32, "ocv_" + "1" * 32)
+    v1 = replace(native, frame_ref=ref, frame=document, structural_view=view)
+    store = cast(Any, SimpleNamespace(load=lambda *, frame_ref: v1))
+    member = next(member for member, name in CARD_KINDS.items() if name == kind)
+    record = SimpleNamespace(
+        component_id="cmp_card",
+        revision=1,
+        stored_intent={"type": member, "frame_ref": asdict(ref), **intent},
+        catalog_version=payload["catalog_version"],
+    )
+    record.resolved_payload = mapped_card._rendered(cast(Any, record), ref, store)
+    check = mapped_card.LiveCardCheck(cast(Any, None))
+    opened = SimpleNamespace(
+        frames=SimpleNamespace(frame_store=store), labels=SimpleNamespace(lookup=_none)
+    )
+    monkeypatch.setattr(check, "_open", lambda: opened)
+    monkeypatch.setattr(check, "_drawn", lambda *_, **__: payload["resolved_payload"])
+
+    def compared():
+        return check(
+            cast(Any, record), kind=kind, intent=intent, frame=ref, version=version, live=live
+        )
+
+    if code is None:
+        assert "codes_unnamed" in compared()
+        return
+    with pytest.raises(MappingDeferred) as deferred:
+        compared()
+    assert deferred.value.code == code

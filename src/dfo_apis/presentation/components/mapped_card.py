@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import functools
 import json
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import ExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal, Protocol, Self, cast
 
 from dfo_frame_grammar import STAT_VAR_COLUMN, UNIT_COLUMN, unit_cell_from_json
 from pyarrow import ArrowInvalid
 
+from dfo_analysis_engine.definition.lines import STAT_VAR_PREFIX
 from dfo_apis.datasets.analysis.builds.variable_names import plain_labels, variable_labels
 from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.versions.manifests.description_facts import WARNING_DESTINATIONS
@@ -22,11 +24,13 @@ from dfo_apis.stores.database.v2_versions import Version
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
 from dfo_data_tools.assembler.catalogue.limits import LABEL_MAX
 from dfo_data_tools.assembler.core.errors import AssemblerRefusal, ReleaseMismatch
-from dfo_data_tools.assembler.core.frame_view import hashable_cell
+from dfo_data_tools.assembler.core.frame_view import compute_structural_view, hashable_cell
 from dfo_data_tools.assembler.core.ports import (
     TRANSIENT_FRAME_REASONS,
     FrameRef,
+    FrameStore,
     FrameUnavailable,
+    ResolvedFrame,
     RevisionRecord,
 )
 from dfo_data_tools.platform.telemetry.job_output import key_digest
@@ -36,6 +40,7 @@ if TYPE_CHECKING:
     from dfo_apis.stores.database.store import DatasetStore
     from dfo_data_tools.indexes.code_index.model.query import CodeIndex
     from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup, NamesByServer
+    from dfo_data_tools.platform.wire.caller import Caller
 
 CARD_KINDS: Mapping[str, str] = {
     "line_chart": "line",
@@ -86,9 +91,10 @@ type DeferralCode = Literal[
 ]
 """Why an old id stays on its v1 reader."""
 
-type StatedDifference = Literal["sources_differ", "warnings_differ"]
+type StatedDifference = Literal["sources_differ", "warnings_differ", "codes_unnamed"]
 """What the `/v2` drawing states about its data otherwise than v1's. It defers no card, since
-`/v2` can name a source or a warning that v1 left out."""
+`/v2` can name a source or a warning that v1 left out, and the name of a live card's variable
+says the codes that all its rows share (`LiveCardCheck`)."""
 
 
 class MappingDeferred(Exception):
@@ -152,12 +158,13 @@ def drawing_difference(
     """The first difference a reader could see between v1's drawing and the `/v2` one, as its
     code and its place, or `None`.
 
-    Five differences are allowed: an identifier in `_INTERNAL`; a setting that only the `/v2`
+    Six differences are allowed: an identifier in `_INTERNAL`; a setting that only the `/v2`
     drawing records, since an old card predates it (a new member of a unit, a point or a label is
     a difference); a label or unit that v1 stored as a bare graph id where `/v2` shows the graph's
-    name of that same id (`name_of`); unless the card is `titled`, the text of its title, which the
-    drawing makes up when the card's intent holds none; and a key number's saved title that states the drawn one twice, as "X — X" cut to
-    `LABEL_MAX`, which v1 made up for a series named by its measure."""
+    name of that same id (`name_of`); the case of a name's first letter; unless the card is
+    `titled`, the text of its title, which the drawing makes up when the card's intent holds none;
+    and a key number's saved title that states the drawn one twice, as "X — X" cut to `LABEL_MAX`,
+    which v1 made up for a series named by its measure."""
 
     def compare(
         old: object, new: object, code: DeferralCode, place: str
@@ -193,7 +200,10 @@ def drawing_difference(
             code in _NAMED_CODES
             and isinstance(old, str)
             and isinstance(new, str)
-            and name_of(old.removeprefix("dcid:")) == new
+            and (
+                old[:1].upper() + old[1:] == new[:1].upper() + new[1:]
+                or name_of(old.removeprefix("dcid:")) == new
+            )
         ):
             return None
         return code, place
@@ -280,7 +290,8 @@ that is gone. Raises `MappingDeferred` for one that did not answer."""
 class CardCheck(Protocol):
     """Raises `MappingDeferred` unless `/v2` draws the card on `version` as v1 draws it on
     `frame`, v1's name for the same data, and returns what the two state differently. `values` are
-    the `Originals` of a card whose own frame has no version to read them from."""
+    the `Originals` of a card whose own frame has no version to read them from. `live` says that
+    the card follows a v1 calculation or grouping, whose data and names change as it updates."""
 
     def __call__(
         self,
@@ -291,6 +302,7 @@ class CardCheck(Protocol):
         frame: FrameRef,
         version: Version,
         values: Mapping[str, object] | None = None,
+        live: bool = False,
     ) -> frozenset[StatedDifference]: ...
 
 
@@ -307,7 +319,12 @@ class LiveCardCheck:
     Leaving the `with` block releases them.
 
     A card whose label read fails is deferred as `labels_unread`, since its drawing with bare ids
-    would read as one whose labels differ. The next cards go on (`NamesByServer`)."""
+    would read as one whose labels differ. The next cards go on (`NamesByServer`).
+
+    V1 wrote the codes of each variable in columns of a calculation, and named them in its labels
+    even where every row had the same one. `/v2` leaves those to the name of the variable. A `live`
+    chart or table is therefore compared without them too (`_without_shared_codes`). A key number can
+    show no variable, so it is not."""
 
     def __init__(self, datasets: DatasetStore) -> None:
         self._datasets = datasets
@@ -355,23 +372,35 @@ class LiveCardCheck:
         frame: FrameRef,
         version: Version,
         values: Mapping[str, object] | None = None,
+        live: bool = False,
     ) -> frozenset[StatedDifference]:
         from dfo_data_tools.materialise.reads.enrichment import NamesUnread
 
-        live = self._open()
+        frames = self._open().frames
         try:
-            drawn = self._drawn(record, kind=kind, intent=intent, version=version, values=values)
-            saved = _saved_payload(record, frame, live.frames)
-            difference = self._difference(record, saved, drawn, kind=kind, version=version)
-            if difference is not None and difference[0] in _NAMED_CODES:
-                # V1 did not say that values are changes or ranks, and gave each series the name
-                # the graph has. The same steps, named so, give the label it stored.
-                unled = self._drawn(
-                    record, kind=kind, intent=intent, version=version, values=values, led=False
+            saved = _saved_payload(record, frame, frames)
+            unnamed = False
+            # V1 did not say that values are changes or ranks, and gave each series the name the
+            # graph has. The same steps, named so, give the label it stored.
+            for led in (True, False):
+                drawn = self._drawn(
+                    record, kind=kind, intent=intent, version=version, values=values, led=led
                 )
-                difference = self._difference(
-                    record, saved, unled, kind=kind, version=version, led=False
+                differs = functools.partial(
+                    self._difference, record, drawn=drawn, kind=kind, version=version, led=led
                 )
+                difference = differs(saved)
+                if (
+                    live
+                    and kind != "key_number"
+                    and difference is not None
+                    and difference[0] == "labels_differ"
+                    and (bare := self._without_shared_codes(record, frame, saved)) is not None
+                ):
+                    difference = differs(bare)
+                    unnamed = difference is None
+                if difference is None or difference[0] not in _NAMED_CODES:
+                    break
         except NamesUnread as exc:
             raise MappingDeferred("labels_unread", str(exc)) from exc
         if difference is not None:
@@ -379,7 +408,26 @@ class LiveCardCheck:
             raise MappingDeferred(
                 code, f"{_named(record)} draws differently on {version.version_id} at {place}"
             )
-        return stated_differences(saved, drawn)
+        codes: frozenset[StatedDifference] = frozenset({"codes_unnamed"} if unnamed else ())
+        return stated_differences(saved, drawn) | codes
+
+    def _without_shared_codes(
+        self, record: RevisionRecord, frame: FrameRef, saved: Mapping[str, object]
+    ) -> Mapping[str, object] | None:
+        """V1's render of `record` were the codes that every row of `frame` shares not in columns
+        of it, or `None` where v1 cannot render the card or would not repeat its `saved` drawing."""
+        store = self._open().frames.frame_store
+        try:
+            again = _rendered(record, frame, store)
+            bare = _rendered(record, frame, _WithoutSharedCodes(store))
+        except MappingDeferred:
+            return None
+        changed = drawing_difference(
+            cast("Mapping[str, object]", saved["component"]),
+            cast("Mapping[str, object]", again["component"]),
+            name_of=lambda _: None,
+        )
+        return bare if changed is None else None
 
     def originals(self, record: RevisionRecord) -> Mapping[str, object] | None:
         """The `Originals` over the live frame store."""
@@ -402,8 +450,8 @@ class LiveCardCheck:
         self,
         record: RevisionRecord,
         saved: Mapping[str, object],
-        drawn: Mapping[str, object],
         *,
+        drawn: Mapping[str, object],
         kind: str,
         version: Version,
         led: bool = True,
@@ -538,18 +586,52 @@ def _saved_payload(
 ) -> Mapping[str, object]:
     """The payload of v1's drawing of `record` on `frame`: the stored one on the card's own frame, and v1's
     render on any other, as a refreshed share shows it."""
-    from dfo_data_tools.assembler.pipeline.render import render_on_frame
-
     if record.stored_intent.get("frame_ref") == {
         "spec_id": frame.spec_id,
         "content_version": frame.content_version,
     }:
         return record.resolved_payload
+    return _rendered(record, frame, frames.frame_store)
+
+
+@dataclass(frozen=True, slots=True)
+class _WithoutSharedCodes:
+    """`store`, whose frames lack each column of codes that has one code in all their rows."""
+
+    store: FrameStore
+
+    def load(self, *, frame_ref: FrameRef) -> ResolvedFrame:
+        loaded = self.store.load(frame_ref=frame_ref)
+        columns = cast("Sequence[str]", loaded.frame["columns"])
+        rows = cast("Sequence[Sequence[object]]", loaded.frame["rows"])
+        kept = [
+            at
+            for at, name in enumerate(columns)
+            if not name.startswith(STAT_VAR_PREFIX) or len({row[at] for row in rows}) > 1
+        ]
+        document = {
+            **loaded.frame,
+            "columns": [columns[at] for at in kept],
+            "rows": [[row[at] for at in kept] for row in rows],
+        }
+        view = compute_structural_view(frame=document, continuation=loaded.continuation)
+        return replace(loaded, frame=document, structural_view=view)
+
+    def pin(
+        self, *, frame_ref: FrameRef, component_id: str, caller: Caller | None = None
+    ) -> bool | None:
+        raise RuntimeError("A comparison has no write access.")
+
+
+def _rendered(record: RevisionRecord, frame: FrameRef, store: FrameStore) -> Mapping[str, object]:
+    """The payload of v1's render of `record` on `frame`, read through `store`."""
+    from dfo_data_tools.assembler.pipeline.render import render_on_frame
+
     try:
         minted = render_on_frame(
             record=record,
             target_frame=frame,
-            frame_store=frames.frame_store,
+            frame_store=store,
             release_registry=BakedReleaseRegistry(),
         ).minted
         return {"component": minted.component, "provenance": minted.provenance}
