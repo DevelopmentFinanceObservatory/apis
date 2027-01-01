@@ -90,7 +90,7 @@ class _FailingAsk(FakeAsk):
         super().__init__()
         self._error = error
 
-    async def __call__(self, state, questions, *, settings) -> JevResponse:
+    async def __call__(self, state, questions, *, settings, ceiling=None) -> JevResponse:
         raise self._error()
 
 

@@ -1609,7 +1609,7 @@ ResubmitEntry = Annotated[
 class DatasetResubmitInput(StrictModel):
     """Re-resolve every part of a multi-variable result in one request, so an
     edit to one part cannot leave the other parts' composed sentence or fold
-    stale (see `envelope.make_response` / `conjoin.combine_regions`, the
+    stale (see `envelope.make_response` / `conjoin.combine_collapsed`, the
     combiner every entry kind here is routed through).
 
     `entries` supplies one entry per response part, in response part order;

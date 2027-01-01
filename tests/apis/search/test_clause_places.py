@@ -14,7 +14,11 @@ from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.clients import parser_service
 from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_apis.search.runtime.clients.parser_fallback import FallbackRead
-from dfo_apis.search.runtime.errors import LLMInfraError, LLMOutputInvalid, QuestionUnread
+from dfo_apis.search.runtime.errors import (
+    LLMInfraError,
+    LLMOutputInvalid,
+    QuestionUnread,
+)
 from search.engine.entry import parser_read
 from search.engine.entry.clause_places import lost_places
 from search.engine.entry.question_words import question_words

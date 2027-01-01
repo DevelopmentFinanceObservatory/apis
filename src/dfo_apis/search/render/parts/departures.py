@@ -158,6 +158,18 @@ def _closest_match(fact: DepartureFact, _family: FlowFamily | None, shows_data: 
     return f"You asked for {asked}. This {verb} {fact.shown}, the closest measure the data holds."
 
 
+def _answer_unconfirmed(fact: DepartureFact, _family: FlowFamily | None, _shows_data: bool) -> str:
+    match fact.unconfirmed:
+        case None:
+            raise ValueError("answer_unconfirmed needs what the answer leaves unconfirmed")
+        case "measure":
+            return "This may not be the measure the question asks for."
+        case "part":
+            return "This may leave out part of what the question asks for."
+        case kind:
+            return f"This may leave out a {kind} the question names."
+
+
 def _measure_not_applied(fact: DepartureFact, _family: FlowFamily | None, shows_data: bool) -> str:
     """A price basis (the unit token's ref) is stated without its leading preposition. Any
     other dropped phrase is the user's words, quoted; one that asked to leave something
@@ -944,6 +956,7 @@ _TEXT_BY_CODE: Final[Mapping[DepartureCode, _TextWriter]] = MappingProxyType(
     {
         "closest_match": _closest_match,
         "measure_not_applied": _measure_not_applied,
+        "answer_unconfirmed": _answer_unconfirmed,
         "codes_summed": _codes_summed,
         "operation_not_applied": _operation_not_applied,
         "breakdown_not_applied": _breakdown_not_applied,
