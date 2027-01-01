@@ -22,7 +22,8 @@ Two checks follow, and both must pass:
    columns each of its roots asked for and no other (`_RecipeSource`), and sums flow parties by
    version 1's rule. It reads a root without its group totals only where the root asked for that.
    The definition's tree reads the columns the derived build supplies for its
-   steps (`StoredVersions.reading`), and sums by the build's rule. So a recipe whose
+   steps (`StoredVersions.reading`), sums by the build's rule, and counts the years without a
+   row that the build counts as zero (`absent_years`). So a recipe whose
    version 1 figures the build would change is unproven. This covers what check 1 leaves out:
    the roots' columns and enrichment and the order of the anchor roots.
 
@@ -133,7 +134,7 @@ from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.materialise.output.reshape import ColumnUnknownError, RollupNotSummableError
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 
-PROOF_CHECKS = "15"
+PROOF_CHECKS = "16"
 """The version of the checks `OpsProver` runs, part of each proof's identity
 (`proof_identity`) and written into the `admin prove-ops` report (`proof_checks`). It changes
 whenever a check does: "2" compares rolling populations, holds inputs that map together, and
@@ -149,7 +150,8 @@ legacy root without its group totals only where the root asked for that, and the
 derived build does; "11" reads a rank that states no window and no aggregation as the rank of the one
 year its input has, and holds it where that is not known; "13" reads a root that states the sum of
 its statistical variables as one that states none; "14" reads a filter on a level of place; "15" reads
-a sum that leaves members out, by what each covers on this release."""
+a sum that leaves members out, by what each covers on this release; "16" counts a year without a
+row as zero in the definition's rows, as the derived build does."""
 
 PROOF_MODE = "live"
 """The mode a proof's rows check reads its inputs in: each at its dataset's head, every rolling
