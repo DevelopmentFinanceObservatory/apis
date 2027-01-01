@@ -36,6 +36,7 @@ from dfo_apis.datasets.analysis.recipes.replay_verdict import replay_verdict
 from dfo_apis.datasets.identities.id_map import reduce_outcomes
 from dfo_apis.datasets.identities.import_v1 import Reference
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings, DatasetsSettings
+from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.maintenance import conversation_export
 from dfo_apis.maintenance.run_outcome import RunOutcome
 from dfo_apis.maintenance.upkeep import MaintenanceSettings
@@ -176,6 +177,7 @@ def _live_prover(store: DatasetStore, settings: MaintenanceSettings) -> Generato
                 groupby_index=get_index(),
             ),
             release=current_release().release_id,
+            serving=ServingRelease.of(current_release()),
             rules=enabled_rules(),
         )
 
