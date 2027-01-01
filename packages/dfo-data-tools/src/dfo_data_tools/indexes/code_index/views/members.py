@@ -282,7 +282,7 @@ class MemberQuery:
     def named_dataset(self, index: CodeIndex) -> str | None:
         """The one dataset the definition names, or `None`.
 
-        The provenance facet names a dataset when it binds one distinct ref, as a `value` or as a
+        A dataset is named when the provenance facet binds one distinct ref, as a `value` or as a
         `set` of one, that `index` has rows of (`_held_datasets`). A ref only listed rows record
         (`CodeIndex.listed_statvars`), as IDS is, or one the index does not have, names none: the
         pin scopes the reads alone, and members resolve as where nothing is pinned."""
