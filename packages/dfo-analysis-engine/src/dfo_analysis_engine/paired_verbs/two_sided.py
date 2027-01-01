@@ -418,7 +418,7 @@ def sum_sides(
 def _of_slice(rows: pa.Table, entity: Mapping[str, str], unit: UnitCell | None) -> pa.Table:
     """Those of `rows` of one `entity` and `unit`."""
     for column, value in entity.items():
-        rows = rows.filter(array_kernel("equal", rows.column(column), value))
+        rows = rows.filter(array_kernel("equal", rows.column(column).combine_chunks(), value))
     return rows.filter(Units.of(rows).mask(unit)) if rows.num_rows else rows
 
 

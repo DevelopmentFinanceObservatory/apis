@@ -92,6 +92,7 @@ from dfo_apis.datasets.analysis.builds.ops_decompile import (
     HeldReason,
     MappedRoot,
     Proven,
+    both_sides,
     decompile,
     structural_proof,
 )
@@ -134,7 +135,7 @@ from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.materialise.output.reshape import ColumnUnknownError, RollupNotSummableError
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 
-PROOF_CHECKS = "16"
+PROOF_CHECKS = "17"
 """The version of the checks `OpsProver` runs, part of each proof's identity
 (`proof_identity`) and written into the `admin prove-ops` report (`proof_checks`). It changes
 whenever a check does: "2" compares rolling populations, holds inputs that map together, and
@@ -151,7 +152,8 @@ derived build does; "11" reads a rank that states no window and no aggregation a
 year its input has, and holds it where that is not known; "13" reads a root that states the sum of
 its statistical variables as one that states none; "14" reads a filter on a level of place; "15" reads
 a sum that leaves members out, by what each covers on this release; "16" counts a year without a
-row as zero in the definition's rows, as the derived build does."""
+row as zero in the definition's rows, as the derived build does; "17" writes a call that does what
+several steps of a definition do as those steps."""
 
 PROOF_MODE = "live"
 """The mode a proof's rows check reads its inputs in: each at its dataset's head, every rolling
@@ -427,6 +429,9 @@ def live_recipe(body: Mapping[str, Any], inputs: Inputs) -> dict[str, Any]:
 
 def _repointed_node(node: Any, to: Mapping[str, str]) -> Any:
     if isinstance(node, Mapping):
+        if "op_spec" in node:
+            # The name of a result's variable counts the sides, so each is named here too.
+            node = {**node, "inputs": both_sides(node["op_spec"]["verb"], node["inputs"])}
         return {
             key: (
                 to.get(value, value)
