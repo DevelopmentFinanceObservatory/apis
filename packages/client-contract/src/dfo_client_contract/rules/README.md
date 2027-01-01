@@ -2,7 +2,7 @@
 
 The rules that every DFO client follows, and the analysis rules whose results a client reads. Each rule's vectors are in `<rule>.json`, validated by `rules.schema.json`, which describes their members.
 
-A client implements the rules for what its runtime can do. Python implements all the client rules, from `credentials-path` to `role-keys`. TypeScript implements the key, credentials and base URL rules in Node, the variables of `timeout-and-retries` in Node and its arguments everywhere, and `reading-order`, `client-identity` and `role-keys` everywhere. A browser uses the key sources it has.
+A client implements the rules for what its runtime can do. Python implements all the client rules, from `credentials-path` to `role-keys`. TypeScript implements the key, credentials and base URL rules in Node, the variables of `timeout-and-retries` in Node and its arguments everywhere, and `reading-order`, `client-identity` and `role-keys` everywhere. A browser uses the key sources it has. Only Python keeps files on disk, so only it implements `cache-dir`.
 
 DFO applies the last three rules, `output-digest`, `output-comparison` and `operation-outputs`. Of these a client implements only `output-comparison`, over the digests DFO gives it.
 
@@ -15,6 +15,16 @@ The credentials file is the first of:
 1. `$DFO_CREDENTIALS_FILE`, as given;
 1. on Linux and macOS, `$XDG_CONFIG_HOME/dfo/credentials.toml`, else `~/.config/dfo/credentials.toml`;
 1. on Windows, `%APPDATA%\dfo\credentials.toml`, else `<home>\AppData\Roaming\dfo\credentials.toml`. Windows ignores `XDG_CONFIG_HOME`.
+
+## Cache directory (`cache-dir`)
+
+The cache root is the first of:
+
+1. `DFO_CACHE_DIR`;
+1. `BBLOCKS_CACHE_DIR`, shared with the bblocks packages;
+1. the platform cache directory for `dfo`: on Linux `$XDG_CACHE_HOME/dfo`, else `~/.cache/dfo`; on macOS `~/Library/Caches/dfo`; on Windows `%LOCALAPPDATA%\dfo\Cache`, else `<home>\AppData\Local\dfo\Cache`.
+
+A leading `~` in a variable expands to the home directory. Each client chooses the layout below the root.
 
 ## Credentials file (`credentials-file`)
 

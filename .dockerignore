@@ -121,6 +121,7 @@
 !packages/client-contract/src/dfo_client_contract/refs/ref-without-party-totals.json
 !packages/client-contract/src/dfo_client_contract/rules/README.md
 !packages/client-contract/src/dfo_client_contract/rules/base-url.json
+!packages/client-contract/src/dfo_client_contract/rules/cache-dir.json
 !packages/client-contract/src/dfo_client_contract/rules/client-identity.json
 !packages/client-contract/src/dfo_client_contract/rules/credentials-file.json
 !packages/client-contract/src/dfo_client_contract/rules/credentials-path.json

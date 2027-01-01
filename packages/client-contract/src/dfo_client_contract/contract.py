@@ -11,6 +11,7 @@ from typing import Any
 RULES = (
     "key-format",
     "credentials-path",
+    "cache-dir",
     "credentials-file",
     "key-lookup",
     "base-url",

@@ -83,6 +83,18 @@ def credentials_path(platform: str, home: str, env: dict[str, str]) -> str:
     return posixpath.join(config, "dfo", "credentials.toml")
 
 
+def cache_root(platform: str, home: str, env: dict[str, str]) -> str:
+    if chosen := _set(env, "DFO_CACHE_DIR") or _set(env, "BBLOCKS_CACHE_DIR"):
+        return home + chosen[1:] if chosen.startswith(("~/", "~\\")) else chosen
+    if platform == "windows":
+        local = _set(env, "LOCALAPPDATA") or ntpath.join(home, "AppData", "Local")
+        return ntpath.join(local, "dfo", "Cache")
+    if platform == "macos":
+        return posixpath.join(home, "Library", "Caches", "dfo")
+    caches = _set(env, "XDG_CACHE_HOME") or posixpath.join(home, ".cache")
+    return posixpath.join(caches, "dfo")
+
+
 def parse_credentials(text: str) -> dict[str, dict[str, str]]:
     profiles: dict[str, dict[str, str]] = {}
     table: dict[str, str] | None = None
@@ -366,6 +378,13 @@ def test_key_format(vector: dict[str, Any]) -> None:
 def test_credentials_path(vector: dict[str, Any]) -> None:
     path = credentials_path(vector["platform"], vector["home"], vector["env"])
     assert path == vector["path"]
+
+
+@pytest.mark.parametrize("vector", _vectors("cache-dir"), ids=_ids("cache-dir"))
+def test_cache_dir(vector: dict[str, Any]) -> None:
+    assert (
+        cache_root(vector["platform"], vector["home"], vector["env"]) == vector["root"]
+    )
 
 
 @pytest.mark.parametrize(
