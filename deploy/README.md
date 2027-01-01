@@ -785,7 +785,7 @@ gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project
 `prove-ops` prints its report to the execution's logs. Both commands run whatever `DFO_V2_IDENTITY` says, and both register version 2 definitions, with the setting off too. The first one registered ends the way back to an image from before `/v2` for good (`v2_definitions_present`, under [Roll back](#roll-back)), so take that decision before `admin load-id-map`. Neither command refuses for it. Each ends with a `datasets_way_back_ended` warning, with the count under `definitions`, while the store holds any. They run in three steps:
 
 1. `admin load-id-map` maps the `spec_` ids and exits 0 when it refuses none. A rehearsal run without `prove-ops` outcomes sets every `ops_` id aside as `placement_error`, so this pass counts each under `held_loaded` and none under `unproven`. An exit of 1 here means a refused mapping: read `conflicting` and `source_missing`.
-1. Build the root heads of the `ops_` recipes under the serving release.
+1. Build the root heads of the `ops_` recipes under the serving release. `admin prove-ops --dry-run` prints them as `parents`, each dataset id with its definition. Post each definition to `POST /v2/datasets`, since a dataset without group totals has no row until then, and then build its version.
 1. `admin prove-ops --map` proves the recipes and writes each proven `ops_` id's redirect. It exits 1 while any bare `ops_` id is unproven. A second run writes nothing for an id already mapped.
 
 ### Extend the identity taxonomy

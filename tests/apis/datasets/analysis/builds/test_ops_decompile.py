@@ -26,7 +26,7 @@ from dfo_apis.datasets.analysis.builds.ops_decompile import (
     decompile,
     structural_proof,
 )
-from dfo_apis.datasets.analysis.builds.plan import Read, compute_plan
+from dfo_apis.datasets.analysis.builds.plan import Read, compute_plan, named
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, calculation_plan
 from dfo_apis.datasets.analysis.recipes.replay_verdict import (
     Frozen,
@@ -578,14 +578,38 @@ def test_a_root_read_at_a_level_no_step_names_is_summed_at_that_level(definition
     assert summed["allow_sparse"], "version 1 holds the call over it to no coverage"
 
 
+_ADD = {"as": "step0", "op": "aggregate", "input": "in0", "by": ["recipient"]}
+
+
+@pytest.mark.parametrize("stated", [True, False], ids=["its-total-stated", "its-total-unstated"])
+def test_a_sum_of_a_dataset_kept_by_sector_proves_where_version_1_read_its_total(stated):
+    canonical = _canonical(
+        _definition(
+            {
+                "as": "kenya",
+                "op": "filter",
+                "input": "in0",
+                "where": {"column": "recipient", "in": ["country/KEN"]},
+            },
+            {**_ADD, "input": "kenya"},
+        )
+    )
+    recipe = _compiled(canonical)
+    [root] = recipe["roots"]
+    assert root["options"]["groupby"]["by"] == ["sector", "time_period"]
+    del root["options"]["groupby"]
+    if stated:
+        _root_options(groupby={"by": ["time_period"], "op": "sum"})(recipe)
+
+    outcome = structural_proof(recipe, ROOT_MAP, rules=RULES)
+
+    assert isinstance(outcome, Proven)
+    assert [step["op"] for step in outcome.definition["steps"]] == ["filter", "aggregate"]
+
+
 @pytest.mark.parametrize(
     ("definition", "change"),
     [
-        (_LATEST_RANK, _set(_params, "rank_by", ["destination"])),
-        (
-            _definition({"as": "step0", "op": "growth", "input": "in0", "period": {"from": 2015}}),
-            _set(_params, "entity_by", ["destination"]),
-        ),
         (_COMPARE, _set(_params, "on", {"destination": "destination"})),
         (
             _definition(
@@ -601,7 +625,14 @@ def test_a_root_read_at_a_level_no_step_names_is_summed_at_that_level(definition
             ),
             _set(_params, "denominator_by", {"stat_var_sector": "sector"}),
         ),
-        (_AGGREGATE, _root_options(groupby={"by": ["time_period"], "op": "sum"})),
+        # An average of sectors is not the average of their sums, and a sum by sector needs the sectors.
+        *(
+            (
+                _definition({**_ADD, **step}),
+                _root_options(groupby={"by": ["time_period"], "op": "sum"}),
+            )
+            for step in ({"operation": "mean"}, {"by": ["recipient", "sector"]})
+        ),
     ],
 )
 def test_a_compiled_tree_altered_by_one_argument_fails_check_1(definition, change):
@@ -914,6 +945,70 @@ def test_a_compare_on_two_columns_of_one_role_proves():
     assert structural_proof(recipe, root_map, rules=RULES) == Proven(
         definition=_canonical({**definition, "inputs": {"in0": A2, "in1": B2}})
     )
+
+
+@pytest.mark.parametrize("operation", ["difference", "sum"])
+def test_a_compare_of_two_lines_that_definitions_name_alike_is_one_step(operation):
+    """France's aid to Kenya and Germany's: each definition holds both parties to one member."""
+    compare = {"as": "step0", "op": "compare", "input": "in0", "of": "in1", "operation": operation}
+    canonical = _canonical(_definition(compare, inputs=_TWO))
+    line = Lines(keys=frozenset(), columns=frozenset({"provider", "recipient"}), base=True)
+    recipe = _compiled(canonical, line)
+
+    outcome = structural_proof(
+        recipe,
+        {A: MappedRoot(dataset_id=A2, lines=line), B: MappedRoot(dataset_id=B2, lines=line)},
+        rules=RULES,
+    )
+
+    assert outcome == Proven(definition=_canonical({**canonical, "inputs": {"in0": A2, "in1": B2}}))
+
+
+def test_a_join_keeps_the_column_that_both_sides_have():
+    columns = ("financingRecipient", "debtor")
+
+    assert named({"join_keys": ["financingRecipient"]}, columns[:1], columns) == {
+        "join_keys": ["financingRecipient"]
+    }
+
+
+def test_a_join_by_one_word_matches_the_two_columns_its_sides_name_it_by():
+    """What a country received beside what it owes."""
+    canonical = _canonical(_JOIN)
+    frames = {
+        dataset: frame_of_rows(
+            ("stat_var", column, "time_period", "value", "unit"),
+            [(variable, "country/KEN", "2020", value, "USD")],
+        )
+        for dataset, column, variable, value in (
+            (A, "financingRecipient", "dcid:Aid", 4.0),
+            (B, "debtor", "dcid:Debt", 9.0),
+        )
+    }
+
+    joined = compute_plan(
+        calculation_plan(
+            canonical,
+            versions={
+                name: InputVersion(dataset_id=dataset, version_id="cv_" + "1" * 32)
+                for name, dataset in canonical["inputs"].items()
+            },
+            lines=dict.fromkeys(_TWO, _BY_RECIPIENT),
+        ),
+        source=_Frames(frames),
+    )
+
+    rows = joined.evaluation.frame.table.to_pylist()
+    assert [(row["financingRecipient"], row["value"]) for row in rows] == [
+        ("country/KEN", 4.0),
+        ("country/KEN", 9.0),
+    ]
+    recipe = recipe_body(joined.evaluation, joined.roots)
+    root_map = {
+        A: MappedRoot(dataset_id=A2, lines=_BY_RECIPIENT, columns=("financingRecipient",)),
+        B: MappedRoot(dataset_id=B2, lines=_BY_RECIPIENT, columns=("debtor",)),
+    }
+    assert isinstance(structural_proof(recipe, root_map, rules=RULES), Proven)
 
 
 def test_classify_counts_referenced_replayable_and_decompiling_recipes():

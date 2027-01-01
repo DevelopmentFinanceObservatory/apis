@@ -4,7 +4,9 @@ the run that writes it (`stores.database.ops_proofs`).
 A recipe is proven by its normal form, since many `ops_` ids share one. Its roots are mapped
 first: each root names a dataset version (`replay_verdict.Replayable`), and its dataset maps to
 the version 2 dataset `datasets.id_map` gives it with kind `spec_v1`, or to itself when the
-registry records it at identity version 2. Each mapped dataset must have a head that holds
+registry records it at identity version 2. A bare old id maps to the dataset that keeps the group
+totals of the parties it opens, so a root that asked for none maps to that dataset's definition with
+`party_totals` `left_out` (`_parent`). Each mapped dataset must have a head that is fresh
 under the release the proof runs on (`staleness.holds_under`), read for the lines its definition
 gives (`stored_inputs.input_lines`) and the columns of its frame as the derived build reads it, summed
 over its slots as `tree.calculation_plan` states: its role columns (`planning.role_columns`),
@@ -135,7 +137,7 @@ from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.materialise.output.reshape import ColumnUnknownError, RollupNotSummableError
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 
-PROOF_CHECKS = "17"
+PROOF_CHECKS = "18"
 """The version of the checks `OpsProver` runs, part of each proof's identity
 (`proof_identity`) and written into the `admin prove-ops` report (`proof_checks`). It changes
 whenever a check does: "2" compares rolling populations, holds inputs that map together, and
@@ -153,7 +155,9 @@ year its input has, and holds it where that is not known; "13" reads a root that
 its statistical variables as one that states none; "14" reads a filter on a level of place; "15" reads
 a sum that leaves members out, by what each covers on this release; "16" counts a year without a
 row as zero in the definition's rows, as the derived build does; "17" writes a call that does what
-several steps of a definition do as those steps."""
+several steps of a definition do as those steps; "18" maps a root read without its group totals to
+the dataset that leaves them out, and writes a rank, a growth or a pairing of two lines over the sum
+that it reads."""
 
 PROOF_MODE = "live"
 """The mode a proof's rows check reads its inputs in: each at its dataset's head, every rolling
@@ -637,15 +641,20 @@ class OpsProver:
         its dataset id fixes its lines, and a version's frame never changes."""
         roots: dict[str, MappedRoot] = {}
         heads: dict[str, str] = {}
+        cut = _read_without_totals(body)
         for index, record in enumerate(body["roots"]):
             old = record["dataset"]["spec_id"]
             if old in roots:
                 continue
             at = f"roots.{index}"
             with self.store.transaction() as tx:
-                dataset_id = _mapped_dataset(tx, old)
-                if dataset_id is None:
+                try:
+                    parent = _parent(tx, old, cut=old in cut, rules=self.rules)
+                except IdentityError:
+                    return Unproven(HeldReason.DEFINITION_INVALID, at=at)
+                if parent is None:
                     return Unproven(HeldReason.ROOT_UNMAPPED, at=at)
+                dataset_id, document = parent
                 head = self._head(tx, dataset_id)
                 if head is None:
                     return Unproven(ProofReason.INPUT_UNBUILT, at=at)
@@ -654,8 +663,6 @@ class OpsProver:
                     {"inputs": {dataset_id: dataset_id}},
                     code_index=self.source.groupby_index,
                 )[dataset_id]
-                _, stored = read_stored_definitions(tx, [dataset_id])
-            document = json.loads(stored[dataset_id].identity_bytes)
             if (read := self.read_columns.get(head.version_id)) is None:
                 try:
                     frame = self._frame(head, lines, dataset_id)
@@ -719,6 +726,63 @@ def _mapped_dataset(tx: Transaction, spec_id: str) -> str | None:
     if v2_versions.registered_identity_version(tx, spec_id) == "2":
         return spec_id
     return None
+
+
+def _read_without_totals(body: Mapping[str, Any]) -> frozenset[str]:
+    """The root datasets that every record of `body` naming them reads without group totals."""
+    asked: dict[str, bool] = {}
+    for record in body["roots"]:
+        old = record["dataset"]["spec_id"]
+        options = record.get("options") or {}
+        asked[old] = asked.get(old, True) and options.get("without_party_totals") is True
+    return frozenset(old for old, cut in asked.items() if cut)
+
+
+def _parent(
+    tx: Transaction, old: str, *, cut: bool, rules: IdentityRules
+) -> tuple[str, dict[str, Any]] | None:
+    """The version 2 dataset a recipe reads for its root dataset `old`, with its definition: the one
+    `old` maps to or, where the recipe reads it `cut` and that one keeps the group totals of a party
+    it opens, the same definition with them left out. `None` where `old` maps to none that is stored.
+
+    Raises:
+        IdentityError: No definition with them left out can be made under `rules`.
+    """
+    dataset_id = _mapped_dataset(tx, old)
+    if dataset_id is None:
+        return None
+    _, stored = read_stored_definitions(tx, [dataset_id])
+    if dataset_id not in stored:
+        return None
+    document = json.loads(stored[dataset_id].identity_bytes)
+    if not cut or not parties_read_with_totals(document):
+        return dataset_id, document
+    dataset_id, canonical = prepare_definition(
+        {**document, "party_totals": "left_out"}, rules=rules
+    )
+    return dataset_id, json.loads(canonical)
+
+
+def parents(
+    store: DatasetStore, ops_ids: Sequence[str], *, rules: IdentityRules
+) -> dict[str, dict[str, Any]]:
+    """The definition of each version 2 dataset the replayable recipes of `ops_ids` read, by its id,
+    less those that have none under `rules`. A proof reads the head of each, and the registry may have
+    no row for one that leaves totals out."""
+    found: dict[str, dict[str, Any]] = {}
+    with store.transaction() as tx:
+        for recipe in ops_proofs.recipes_of(tx, ops_ids):
+            if not isinstance(replay_verdict(recipe.body), Replayable):
+                continue
+            cut = _read_without_totals(recipe.body)
+            for old in {record["dataset"]["spec_id"] for record in recipe.body["roots"]}:
+                try:
+                    parent = _parent(tx, old, cut=old in cut, rules=rules)
+                except IdentityError:
+                    continue
+                if parent is not None:
+                    found[parent[0]] = parent[1]
+    return found
 
 
 def proof_identity(*, normal_form_hash: str, inputs: Inputs, dataset_id: str, release: str) -> str:
@@ -824,6 +888,7 @@ __all__ = [
     "Unproven",
     "ineligible",
     "live_recipe",
+    "parents",
     "proof_identity",
     "recipes_identity",
     "rehearsal_outcome",
