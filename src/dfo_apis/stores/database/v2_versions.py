@@ -124,7 +124,8 @@ class Dataset:
     build moves the head. `head_sources_read_at` is the `head_read_at` of the observation whose
     source revisions `head_source` stores (`get_head`). It differs from `head_read_at` when a
     writer moved the head without recording them. `head_activation` is the activation of the
-    release pointer that observation's build read under, and `head_activation_read_at` the
+    latest release pointer the head is known to hold under: the one that observation's build read
+    under, or a later one compared with it and found unchanged (`hold_heads`), and `head_activation_read_at` the
     `head_read_at` of the observation that recorded it (`observed_activation`).
     `head_scope_unsettled_read_at` is the `head_read_at` of an observation whose build took the
     countries with data for the full list of places (`scope_unsettled`). `head_kept_at` is when
@@ -504,8 +505,32 @@ def refuse_head(tx: Transaction, *, dataset_id: str, refusal: Mapping[str, objec
     )
 
 
+def hold_heads(tx: Transaction, datasets: Sequence[Dataset], *, activation: int) -> None:
+    """Record that the release of `activation` changes nothing the heads of `datasets` read, so each
+    is as good as built under it (`Dataset.head_activation`) and is compared only with a later one.
+    A head that moved since it was read, or that has an activation as late, stays as it is. The rows
+    are locked in id order."""
+    if not datasets:
+        return
+    tx.execute(
+        "WITH held AS (SELECT d.dataset_id FROM datasets.v2_dataset d "
+        "JOIN unnest(%s::text[], %s::timestamptz[]) AS compared (dataset_id, read_at) "
+        "ON compared.dataset_id = d.dataset_id WHERE d.head_read_at = compared.read_at "
+        "AND d.head_activation_read_at = d.head_read_at AND d.head_activation < %s "
+        "ORDER BY d.dataset_id FOR NO KEY UPDATE OF d) "
+        "UPDATE datasets.v2_dataset d SET head_activation = %s FROM held "
+        "WHERE d.dataset_id = held.dataset_id",
+        (
+            [each.dataset_id for each in datasets],
+            [each.head_read_at for each in datasets],
+            activation,
+            activation,
+        ),
+    )
+
+
 def newest_activation(tx: Transaction) -> int | None:
-    """The latest release activation that a build of any head recorded (`Dataset.head_activation`),
+    """The latest release activation recorded of any head (`Dataset.head_activation`),
     for a process that serves no release itself. It reads every dataset."""
     row = tx.fetch_one("SELECT max(head_activation) AS newest FROM datasets.v2_dataset")
     return None if row is None else cast("int | None", row["newest"])
@@ -1573,6 +1598,17 @@ def get_namings(tx: Transaction, version_ids: Sequence[str]) -> dict[str, Naming
         )
         for row in rows
     }
+
+
+def version_with_variable(tx: Transaction, *, dataset_id: str, ref: str) -> str | None:
+    """The newest version of `dataset_id` whose facts record the variable `ref`, a bare id, among
+    those of a calculation's rows."""
+    row = tx.fetch_one(
+        "SELECT id FROM datasets.v2_version WHERE dataset_id = %s "
+        f"AND facts #> '{{{BUILD},variables}}' ? %s ORDER BY built_at DESC, id DESC LIMIT 1",
+        (dataset_id, ref),
+    )
+    return None if row is None else cast(str, row["id"])
 
 
 def readable_replacement(tx: Transaction, version_id: str) -> Version | None:

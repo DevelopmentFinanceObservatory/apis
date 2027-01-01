@@ -28,7 +28,10 @@ from dfo_apis.presentation.components.row_projection import saved_card_rows, sto
 from dfo_apis.presentation.components.saved_on import OriginalBusy, saved_on
 from dfo_apis.presentation.components.selection import ROW_ENVELOPE_BYTES as ROW_ENVELOPE_BYTES
 from dfo_apis.presentation.components.selection import (
+    FrameDiffers,
+    FrameUnread,
     SelectionRejected,
+    draw_selection,
     drawn_order,
     read_rows,
 )
@@ -209,63 +212,70 @@ def stored_payload(
     value. A chart states the `prices` of its native units where they are given. Where `reads`
     describes, the drawing of a `revision` also has the card's `description`, where its version has
     one. `ordinal` says that the values are ranks (`holds_positions`)."""
-    select = state.get("select", {})
     if "parquet" not in version.files:
         raise ProblemError("service_unavailable", detail="The version's frame is not ready.")
     tier, name = file_location(version, "parquet")
     size = version.files["parquet"].bytes
+
+    def draw(stream: BinaryIO, state: Mapping[str, Any]) -> dict[str, Any]:
+        if "intent" not in state["select"]:
+            rows = read_rows(
+                stream,
+                kind=kind,
+                select=state["select"],
+                continuation=partial(_continuation, runtime, version, reads),
+            )
+            return {"rows": drawn_order(rows, kind=kind, ordinal=ordinal)}
+        from dfo_apis.presentation.components.chart import chart_intent, draw_chart
+
+        chart = draw_chart(
+            stream,
+            version=version,
+            kind=kind,
+            intent=chart_intent(state),
+            datasets=runtime.store,
+            enrichment=runtime.enrichment if revision is not None else None,
+            priced_unit=None if prices is None else partial(priced_unit, prices=prices),
+            price_basis=None if prices is None else version_price_basis(version),
+            stored_selection=revision is not None,
+            saved_on=saved_on(
+                revision.editing_state if revision is not None else state,
+                datasets=runtime.store,
+                open_file=runtime.files.open,
+                code_index=lambda: runtime.definition_deps().code_index,
+                # A read draws the version its component already stands on.
+                settled=revision is not None,
+            ),
+            describer=_describer(reads.descriptions, revision, version, stream)
+            if reads is not None and reads.descriptions is not None and revision is not None
+            else None,
+            ordinal=ordinal,
+            held=None if reads is None else reads.held,
+        )
+        result: dict[str, Any] = {"rows": stored_rows(chart.rows)}
+        if chart.change is not None:
+            result["change"] = chart.change
+        if revision is not None:
+            result["chart"] = chart.at_revision(
+                component_id=revision.id, revision=revision.revision
+            ).public()
+            # A drawing made without the graph has read no name.
+            result["names"] = chart.names or None
+        if chart.description is not None:
+            result["description"] = chart.description
+        return result
+
     try:
         with _frame_reader(runtime), runtime.files.open(tier, name, size=size) as stream:
-            if "intent" not in select:
-                rows = read_rows(
-                    stream,
-                    kind=kind,
-                    select=select,
-                    continuation=partial(_continuation, runtime, version, reads),
-                )
-                return {"rows": drawn_order(rows, kind=kind, ordinal=ordinal)}
-            from dfo_apis.presentation.components.chart import chart_intent, draw_chart
-
-            chart = draw_chart(
-                stream,
-                version=version,
-                kind=kind,
-                intent=chart_intent(state),
-                datasets=runtime.store,
-                enrichment=runtime.enrichment if revision is not None else None,
-                priced_unit=None if prices is None else partial(priced_unit, prices=prices),
-                price_basis=None if prices is None else version_price_basis(version),
-                stored_selection=revision is not None,
-                saved_on=saved_on(
-                    revision.editing_state if revision is not None else state,
-                    datasets=runtime.store,
-                    open_file=runtime.files.open,
-                    code_index=lambda: runtime.definition_deps().code_index,
-                    # A read draws the version its component already stands on.
-                    settled=revision is not None,
-                ),
-                describer=_describer(reads.descriptions, revision, version, stream)
-                if reads is not None and reads.descriptions is not None and revision is not None
-                else None,
-                ordinal=ordinal,
-                held=None if reads is None else reads.held,
-            )
-            result: dict[str, Any] = {"rows": stored_rows(chart.rows)}
-            if chart.change is not None:
-                result["change"] = chart.change
-            if revision is not None:
-                result["chart"] = chart.at_revision(
-                    component_id=revision.id, revision=revision.revision
-                ).public()
-                # A drawing made without the graph has read no name.
-                result["names"] = chart.names or None
-            if chart.description is not None:
-                result["description"] = chart.description
-            return result
+            return draw_selection(state, partial(draw, stream))
     except SelectionRejected as exc:
         raise _selection_problem(exc) from None
     except OriginalBusy as exc:
         raise StoreOutage("The version the card was made on did not answer.") from exc
+    except FrameUnread as exc:
+        raise StoreOutage("The version's frame did not answer.") from exc
+    except FrameDiffers as exc:
+        raise ProblemError("service_unavailable", detail=str(exc)) from exc
     except MemoryError:
         raise ProblemError(
             "service_unavailable", detail="Component frame readers are busy."

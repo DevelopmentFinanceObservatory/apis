@@ -296,14 +296,14 @@ REASON='The 2021 figure for Kenya is wrong at the source'
 datasets-maintenance admin takedown "$VERSION" --by "$OPERATOR" --reason "$REASON" --serving "${SERVING:?}" --dry-run
 ```
 
-A good answer has the line `== datasets_takedown_planned` and ends with `exit 0` or `exit 4`. Exit 4 is common: the run lists other versions for you to read in step 7, or something in `not_done` will be left after the run. Exit 0 means that the reports found nothing that the run would leave, though a write that fails during the run can still change its exit. Exit 1 with `live share slots` in `not_done` means that the run would refuse until you [choose](#live-charts-that-a-takedown-withdraws). For any other exit, go to [its section](#what-each-exit-status-means).
+A good answer has the line `== datasets_takedown_planned` and ends with `exit 0` or `exit 4`. Exit 4 is common: the run lists other versions for you to read in step 7, or something in `not_done` will be left after the run. Exit 0 means that the reports found nothing that the run would leave, though a write that fails during the run can still change its exit. Exit 1 with `live charts` in `not_done` means that the run would refuse until you [choose](#live-charts-that-a-takedown-withdraws). For any other exit, go to [its section](#what-each-exit-status-means).
 
 Read these fields of `datasets_takedown_planned`, in this order:
 
 1. What goes. For a `cv_...`, `versions` lists it and each version made from it. For a `spec_...@cv_...`, `would_revoke` lists them, and a sum closes with the version it was made from. `would_block` names the datasets that cannot be rebuilt until you [lift the block](#correct-the-source-and-lift-the-block). If something there must stay public, stop and settle that first.
 2. Where the figure came from. If a `datasets_takedown_other_version` line has `why: input`, your version was made from the `other_version` it names. Read that one with `rows`. If the figure is wrong there too, start again at step 2 with it. Your version closes with it.
 3. `versions_not_reached`. When it is above 0, the run stopped before it had compared every version. Paste the `command` of the same line, which is the dry run again. Add `--accept-standing=NAME` for each version in `standing_versions` that you have read as step 7 describes and that can stay. Repeat until it is 0, or go on if the figure cannot wait.
-4. `live_slots_unscheduled` and `live_slots_lost`, for a `cv_...` only. These count live charts in shares that the takedown withdraws for good. If the first is above 0, the run refuses until you [choose](#live-charts-that-a-takedown-withdraws). To keep those in `live_slots_lost`, a corrected version has to be public first. When the figure must go now, accept the loss and go on.
+4. `live_slots_unscheduled` and `live_slots_lost`, for a `cv_...` only. These count live charts that the takedown withdraws for good. If the first is above 0, the run refuses until you [choose](#live-charts-that-a-takedown-withdraws). To keep those in `live_slots_lost`, a corrected version has to be public first. When the figure must go now, accept the loss and go on.
 5. `old_cards`. When it is above 0, old charts (`cmp_...`) draw on the version. Run this now, so that the takedown withdraws them and you need no extra repeat. Then do the dry run again, since its lists can change:
 
    ```sh
@@ -519,7 +519,7 @@ Without either line, read `error` on the `datasets_maintenance_failed` line:
 | `... was taken down before and issued again after a lift`, or `a lift freed ...` | Nothing was written, and the version is public or can be soon. Read it with `rows`. If it has the wrong figure, add `--again` to the dry run, and then to the run. If it is sound, do nothing |
 | `these versions of /v2 with the withdrawn rows stand: ...` | Take down each version named, by its `cv_...`, then repeat |
 | `the takedown of ... took more than ...`, with `waited_on` | Nothing was written. Repeat. If it fails again, add `--time-limit 60`. While it runs, new versions of every dataset wait, and some requests to `/api` answer 503 until it ends |
-| `a takedown would withdraw these live share slots for good ...`, or `... could not be counted` | [Choose what happens to live charts](#live-charts-that-a-takedown-withdraws) |
+| `a takedown would withdraw these live charts for good ...`, or `... could not be counted` | [Choose what happens to live charts](#live-charts-that-a-takedown-withdraws) |
 | `... was withdrawn with replaced_by=...` | Repeat with the `--replaced-by` that the message names, or without the option if it says `None` |
 | `replacement cv_... has no version row`, `is withdrawn`, or `is derived from` | Give another replacement, or none |
 | `--replaced-by names no replacement for a version behind /api` | Leave the option out |
@@ -634,7 +634,7 @@ The run has no better advice. Read `not_done`, and use the second table under [E
 
 ### Live charts that a takedown withdraws
 
-A live chart in a share moves to new data by itself. This needs `DFO_V2_COMPONENT_WRITES` to be on. While it is off, a takedown withdraws such charts for good, so the run refuses until you choose:
+A live chart moves to new data by itself, and one that already shows a corrected version stays as it is. Its earlier drawings on the withdrawn version answer 410. A title or text that its author wrote stays too, so read it if it can state the figure. Moving needs `DFO_V2_COMPONENT_WRITES` to be on. While it is off, a takedown withdraws such charts for good, so the run refuses until you choose:
 
 - When the figure must go now, add `--withdraw-live-slots`. The charts in `live_slots_unscheduled` are lost. The `command` on the refusal has the option in it.
 - When it can wait, have the setting turned on, do the dry run again, and check that `live_slots_unscheduled` is 0.

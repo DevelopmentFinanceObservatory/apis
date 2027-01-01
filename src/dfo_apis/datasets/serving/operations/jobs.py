@@ -55,7 +55,9 @@ lost the race to a same-key insert joins that job. The hand-off of an inline job
 (`hand_off`) meets the same caps by the same counts, and fails the job at its attempt when it
 is over one. Jobs started for anonymous callers (`guest_options`) share half of the backlog, counted in builds alone: an
 insert or a hand-off of one is refused unless `1 / GUEST_HEADROOM_SHARE` of the places stay
-free. Such a caller's queued jobs also count by its address, whichever subjects they were
+free. Builds at `background` priority of no caller, which no request waits for, take at most
+`1 / UPKEEP_SHARE` of the places, so some are left for both kinds of caller, and the last of those
+is kept for the checks of stored versions (`rebuild_mode`). An anonymous caller's queued jobs also count by its address, whichever subjects they were
 asked under. The caller's limits are the starting caller's, so a job failed at it reads as that
 caller's `429` to that caller alone, and as a retryable `503` to any caller that joined it
 (`problem_for`). A queued job makes v1's move facts sweep yield (`foreground_waiting`) only at
@@ -213,6 +215,12 @@ CALLER_QUEUED_TOTAL_MAX = DERIVE_INPUTS_MAX + 1
 # A worker job for an anonymous caller leaves `1 / GUEST_HEADROOM_SHARE` of the backlog free, so
 # the builds of other callers and the repairs of stored versions still find a place.
 GUEST_HEADROOM_SHARE = 2
+
+# `1 / UPKEEP_SHARE` of the backlog is the most that `background` builds of no caller take: the
+# refresh of live datasets, and the repairs and checks of stored versions. It is below the guests'
+# share, which counts these builds too. One of two places or more is kept for the checks, so that
+# they go on while live datasets are due.
+UPKEEP_SHARE = 4
 
 GUEST_TIER = "anonymous"
 
@@ -1153,8 +1161,8 @@ class LiveJobStore:
         attempt 1 under this call's lease. A `foreground` call that finds a queued build at
         `background` priority raises it to `foreground` (`_raise_to_foreground`) and counts as
         a write. A worker job starts `pending` with no dispatch, and its insert raises
-        `OperationBacklogFull` when the live rows reach the backlog cap, or a guest's share of
-        it (`guest_options`), and `CallerQueueFull` when `caller` is at a limit of `_caller_queue_full`. `needs` is the dataset and mode of
+        `OperationBacklogFull` when the live rows reach the backlog cap, or the share of it of a
+        guest (`guest_options`) or of a `background` build with no `caller`, and `CallerQueueFull` when `caller` is at a limit of `_caller_queue_full`. `needs` is the dataset and mode of
         each input build the new one may wait on. A key whose last job failed out of memory
         within `OOM_REPEAT_WINDOW` returns that job. A new row stores `options`. A joined row keeps the `options` it has."""
         fingerprint = job_fingerprint(kind=kind, dataset=dataset, mode=mode, build_rule=build_rule)
@@ -1175,7 +1183,12 @@ class LiveJobStore:
                     if found is not None:
                         return self._joined(tx, clock, found, priority=priority)
                     if not inline:
-                        self._check_backlog(tx, clock, options=options or {})
+                        self._check_backlog(
+                            tx,
+                            clock,
+                            options=options or {},
+                            upkeep=mode if caller is None and priority == "background" else None,
+                        )
                         needed = _live_job_ids(tx, needs, kind=kind, build_rule=build_rule)
                         if caller is not None and (
                             full := _caller_queue_full(
@@ -1252,20 +1265,28 @@ class LiveJobStore:
         clock: datetime | None,
         *,
         options: Mapping[str, object],
+        upkeep: str | None = None,
         already_counted: int = 0,
     ) -> None:
         """Raises `OperationBacklogFull` at the cap, under the backlog lock (`_lock_backlog`),
         which the caller has already taken. `already_counted` live rows are the caller's own
         and are left out of the count, each a build. A job of `options` started for an anonymous
         caller also leaves `1 / GUEST_HEADROOM_SHARE` of the places free of builds. Other live
-        rows, such as the checks v1 queues itself, do not count towards that share."""
+        rows, such as the checks v1 queues itself, do not count towards that share. `upkeep` is the
+        mode of a build at `background` priority of no caller. It is refused once its kind has
+        `1 / UPKEEP_SHARE` of the places, or one where that is less, and a `latest` build once those
+        of its mode have all but one of them."""
         live = live_at(
             _NOW,
             now_minus(UNTRACKED_LEASE.total_seconds()),
             now_minus(self._deadline_seconds),
         )
         row = tx.fetch_one(
-            "SELECT count(*) AS n, count(*) FILTER (WHERE kind = 'build') AS builds "
+            "SELECT count(*) AS n, count(*) FILTER (WHERE kind = 'build') AS builds, "
+            "count(*) FILTER (WHERE kind = 'build' AND caller IS NULL "
+            "AND priority = 'background') AS upkeep, count(*) FILTER (WHERE kind = 'build' "
+            "AND caller IS NULL AND priority = 'background' "
+            "AND request_identity->>'mode' = 'latest') AS latest "
             f"FROM datasets.operation, {_CLOCK} WHERE {live}",
             (clock,),
         )
@@ -1273,10 +1294,30 @@ class LiveJobStore:
         in_flight = cast(int, row["n"]) - already_counted
         builds = cast(int, row["builds"]) - already_counted
         headroom = self._backlog_max // GUEST_HEADROOM_SHARE
-        if in_flight >= self._backlog_max or (
-            started_for_guest(options) and builds + headroom >= self._backlog_max
+        share = max(1, self._backlog_max // UPKEEP_SHARE)
+        if (
+            in_flight >= self._backlog_max
+            or (started_for_guest(options) and builds + headroom >= self._backlog_max)
+            or (upkeep is not None and cast(int, row["upkeep"]) >= share)
+            or (upkeep == "latest" and cast(int, row["latest"]) >= max(1, share - 1))
         ):
             raise OperationBacklogFull(in_flight=in_flight, limit=self._backlog_max)
+
+    def upkeep_waits(self, *, check: bool = False) -> bool:
+        """Whether a `background` build of no caller would find no place, a `check` of a stored
+        version or else a `latest` build (`_check_backlog`). The insert checks again under the
+        backlog lock."""
+        mode = REBUILD_MODE_PREFIX if check else "latest"
+
+        def _run() -> bool:
+            with self._store.transaction() as tx:
+                try:
+                    self._check_backlog(tx, self._clock(), options={}, upkeep=mode)
+                except OperationBacklogFull:
+                    return True
+                return False
+
+        return _guarded("counting the live jobs", _run)
 
     def _insert(
         self,
@@ -1833,6 +1874,23 @@ def last_refused_job(
         (_STATEMENT_CLOCK, dataset, fingerprint),
         None,
     )
+
+
+def built_lately(
+    tx: Transaction, *, dataset: str, mode: str, build_rule: str, within: timedelta
+) -> bool:
+    """Whether the last build of the key was queued less than `within` ago and has not failed."""
+    row = tx.fetch_one(
+        "SELECT state <> 'failed' AND created_at > now() - make_interval(secs => %s) AS built "
+        "FROM datasets.operation WHERE dataset = %s AND fingerprint = %s "
+        "ORDER BY created_at DESC, id DESC LIMIT 1",
+        (
+            within.total_seconds(),
+            dataset,
+            job_fingerprint(kind="build", dataset=dataset, mode=mode, build_rule=build_rule),
+        ),
+    )
+    return row is not None and bool(row["built"])
 
 
 def failed_lately(

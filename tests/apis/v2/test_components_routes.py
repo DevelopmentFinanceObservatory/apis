@@ -1101,7 +1101,9 @@ def test_key_number_selects_the_latest_valued_period_from_parquet(monkeypatch):
 
     runtime = SimpleNamespace(page_reads=PageReads(), files=SimpleNamespace(open=open_file))
     version = SimpleNamespace(files={"parquet": SimpleNamespace(bytes=123)})
-    payload = component_render.stored_payload(runtime, version, kind="key_number", state={})
+    payload = component_render.stored_payload(
+        runtime, version, kind="key_number", state={"select": {}}
+    )
     assert payload == {"rows": [latest]}
     # The recorded size, by which a small file is read in one request.
     assert opened == [("working", "example", 123)]

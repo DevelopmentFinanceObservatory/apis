@@ -2028,7 +2028,7 @@
           "select": {
             "type": "object",
             "additionalProperties": false,
-            "description": "Choose a simple series and row limit or a complete catalogue intent. Sending intent on a patch replaces the prior selection. A key number shows one series. One whose selection has several answers 422 binding_invalid, on a create, a revise, a fix and a read, and a live one keeps the last version that had one series.",
+            "description": "What the component shows of its source. Leave it out for a titled chart of the whole dataset, or its plain rows on a version that such a chart cannot draw. The component then has no select in a response, and what it shows is chosen again on each version it moves to. An empty object asks for the plain rows. A key number that would show several series answers 422 binding_invalid.",
             "properties": {
               "series": {
                 "type": "string"

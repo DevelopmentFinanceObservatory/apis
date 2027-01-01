@@ -540,7 +540,7 @@ def _update_live_subscription(
 
 @dataclass(frozen=True, slots=True)
 class SlotMoves:
-    """The live slots a takedown need not withdraw. The component pass moves the `moving` ones.
+    """The live charts a takedown need not withdraw. The component pass moves the `moving` ones.
     It could move the `unscheduled` ones too, but no pass is scheduled
     (`component_live.scheduling_enabled`), so a takedown withdraws them."""
 
