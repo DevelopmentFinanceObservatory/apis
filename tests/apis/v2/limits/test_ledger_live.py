@@ -924,11 +924,11 @@ def test_an_answers_own_reservation_is_not_another_in_progress(store, settled, c
     """An answer that holds 50,000 tops up by 57,000 while the caller's other spend is below
     400,000. At 400,000 it is refused for the day, not for the seconds its own is open."""
     ledger = SpendLedger(store=store, settings=_CAPPED)
-    ledger.reserve(_ANONYMOUS, 50_000, now=_NOON)
+    own = ledger.reserve(_ANONYMOUS, 50_000, now=_NOON)
     ledger.settle(ledger.reserve(_ANONYMOUS, settled, now=_NOON), settled)
 
     def top_up() -> None:
-        ledger.reserve(_ANONYMOUS, 57_000, held_micros=50_000, now=_NOON)
+        ledger.reserve(_ANONYMOUS, 57_000, held=[own], now=_NOON)
 
     if cause is None:
         top_up()
@@ -936,6 +936,21 @@ def test_an_answers_own_reservation_is_not_another_in_progress(store, settled, c
     with pytest.raises(CallerSpendExhausted) as refused:
         top_up()
     assert refused.value.code == cause
+
+
+def test_an_answer_that_crosses_an_hour_has_no_extra_room_in_the_next(store):
+    """Its first 50,000 are in the hour it began in, so the next hour's part of 333,333, spent,
+    refuses its top-up. While that part has 1 micro-USD left, the top-up is admitted."""
+    ledger = SpendLedger(store=store, settings=SpendSettings())
+    one_oclock = _NOON + timedelta(hours=1)
+    own = ledger.reserve(_ANONYMOUS, 50_000, now=one_oclock - timedelta(seconds=1))
+    ledger.settle(ledger.reserve(_ANONYMOUS, 333_332, now=one_oclock), 333_332)
+    topped_up = ledger.reserve(_ANONYMOUS, 1_000, held=[own], now=one_oclock)
+    ledger.settle(topped_up, 1)
+
+    with pytest.raises(CallerSpendExhausted) as refused:
+        ledger.reserve(_ANONYMOUS, 1_000, held=[own], now=one_oclock)
+    assert (refused.value.code, refused.value.hourly) == ("allowance_exhausted", True)
 
 
 def test_reservations_racing_at_the_cap_admit_one_past_it(store, monkeypatch):
@@ -1072,8 +1087,7 @@ _MCP = V2Caller(Tier.ANONYMOUS, _ANONYMOUS.key, credential=Credential.MCP_ADDRES
 
 
 def test_no_address_takes_the_anonymous_hour_from_the_others(store):
-    """Of 666,666 an hour one address has 333,333. New guest tokens there share it, and an
-    assistant's users at the same address have a part apart."""
+    """Of 666,666 an hour one address has 333,333, which new guest tokens there share."""
     ledger = SpendLedger(store=store, settings=SpendSettings())
     guests = [
         V2Caller(Tier.ANONYMOUS, f"guest_{i:026}", address_key=_ANONYMOUS.key, token=True)
@@ -1091,13 +1105,34 @@ def test_no_address_takes_the_anonymous_hour_from_the_others(store):
         3600,
         True,
     )
-    for other in (_MCP, V2Caller(Tier.ANONYMOUS, _ADDRESS)):
-        ledger.reserve(other, 10_000, now=_NOON)
+    ledger.reserve(V2Caller(Tier.ANONYMOUS, _ADDRESS), 10_000, now=_NOON)
     # The rest of the day's 400,000 is there in the next hour.
     ledger.settle(ledger.reserve(guests[0], 60_000, now=_NOON + timedelta(hours=1)), 60_000)
     with pytest.raises(CallerSpendExhausted) as day:
         ledger.reserve(guests[0], 10_000, now=_NOON + timedelta(hours=1))
     assert (day.value.hourly, day.value.retry_after) == (False, 11 * 3600)
+
+
+@pytest.mark.parametrize("first", [_ANONYMOUS, _MCP], ids=["itself-first", "mcp-first"])
+def test_an_address_has_one_part_of_the_hour_by_both_ways_of_asking(store, first):
+    """Each way keeps a part of the day of its own."""
+    ledger = SpendLedger(store=store, settings=SpendSettings())
+    second = _MCP if first is _ANONYMOUS else _ANONYMOUS
+    ledger.settle(ledger.reserve(first, 333_333, now=_NOON), 333_333)
+    with pytest.raises(CallerSpendExhausted) as refused:
+        ledger.reserve(second, 1_000, now=_NOON)
+    assert (refused.value.cause, refused.value.hourly) == ("spend_caller_spent", True)
+
+    # The address's own day of 400,000 is untouched by what the public MCP server asked there.
+    later = _NOON + timedelta(hours=1)
+    ledger.settle(ledger.reserve(_ANONYMOUS, 66_667, now=later), 66_667)
+    if first is _ANONYMOUS:
+        with pytest.raises(CallerSpendExhausted) as day:
+            ledger.reserve(_ANONYMOUS, 1_000, now=later)
+        assert not day.value.hourly
+    else:
+        ledger.reserve(_ANONYMOUS, 1_000, now=later)
+    ledger.reserve(_MCP, 1_000, now=later)
 
 
 def test_an_address_of_the_public_mcp_server_has_half_the_anonymous_day(store):

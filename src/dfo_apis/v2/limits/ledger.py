@@ -59,12 +59,15 @@ settlement takes back what the call did not cost, so one never settled stays cha
 One caller's cap is `SpendSettings.caller_fraction` of its share for the day, or
 `mcp_address_fraction` for an address of the public MCP server, and for an anonymous caller
 `caller_hourly_fraction` of the anonymous hour. The same statement adds a reservation to the
-`spend` day row, and the hour row, of each of the caller's `V2Caller.spend_keys`, so a guest is
-held by its address as well as by its subject, and an account by one row however it asks. An answer reserves while everything else the row counts, what is spent and what other
+`spend` day row of each of the caller's `V2Caller.spend_keys`, and the hour row of each of its
+`V2Caller.hourly_spend_keys`, so a guest is held by its address as well as by its subject, and an
+account by one row however it asks. An address has one hour row, which its calls through the public
+MCP server and its own share, and a day row for each of the two. An answer reserves while everything else the row counts, what is spent and what other
 answers have reserved, is below the cap. So a reservation far above an answer's cost, such as
 the Gemini route's for six parts, refuses nobody who has spent little, and the row passes the cap
 by at most the last answer admitted, however many ask at once: the next one counts it. The
-answer's own earlier reservations (`held_micros`) do not count against its later ones. A first
+answer's own earlier reservations (`held`) do not count against its later ones on the rows that
+carry them, so one made before the hour ended gives no room in the next hour's row. A first
 question asked alone is never refused by the cap. A caller's own row carries what its calls cost
 and every failure a question can bring about, but no failure of the provider's. The first-party tier has no cap and no such
 row: its callers are our own services acting for nobody they name, each on behalf of many
@@ -371,6 +374,11 @@ class Reservation:
     amount_micros: int
     slots: tuple[tuple[str, int | None, int], ...] = ()
     spent: bool = False
+
+    def held_on(self, caller_key: str, day: date, hour: int | None) -> int:
+        """What the spend row of `caller_key` for `day` and `hour` carries of it."""
+        rows = {(key, window) for key, window, _ in self.slots}
+        return self.amount_micros if day == self.day and (caller_key, hour) in rows else 0
 
 
 class LedgerUnavailable(ProblemError):
@@ -686,12 +694,12 @@ class SpendLedger:
         *,
         parts: int = 0,
         spent: bool = False,
-        held_micros: int = 0,
+        held: Sequence[Reservation] = (),
         now: datetime | None = None,
     ) -> Reservation:
         """Add `max_cost_micros` to the caller's tier rows and its own spend rows, and `parts`
-        to its daily `answer` count, all or none. `held_micros` is what the same answer has
-        reserved already, which its caller's cap does not count (module docstring). A `spent`
+        to its daily `answer` count, all or none. `held` are the same answer's open
+        reservations, which its caller's cap does not count (module docstring). A `spent`
         reservation joins the rows' spent total at once and is never counted out, so a call
         whose settlement never comes is charged its whole reservation. A service call reserves
         so, since nothing closes its calls; an answer reserves in its slot, since
@@ -743,20 +751,21 @@ class SpendLedger:
                     spend_limit_micros=self._settings.anonymous_hourly_micros,
                 )
             )
-        adds.extend(
-            _Add(
-                caller_key=key,
-                metered_class=SPEND_CLASS,
-                day=day,
-                hour=window,
-                **amounts,
-                # Admits the answer while the rest of the row is below the cap.
-                spend_limit_micros=cap - 1 + held_micros + max_cost_micros,
-                held_micros=held_micros,
-            )
-            for window, cap in self._caller_caps(caller, hour)
-            for key in caller.spend_keys
-        )
+        for window, cap in self._caller_caps(caller, hour):
+            for key in caller.spend_keys if window is None else caller.hourly_spend_keys:
+                held_micros = sum(each.held_on(key, day, window) for each in held)
+                adds.append(
+                    _Add(
+                        caller_key=key,
+                        metered_class=SPEND_CLASS,
+                        day=day,
+                        hour=window,
+                        **amounts,
+                        # Admits the answer while the rest of the row is below the cap.
+                        spend_limit_micros=cap - 1 + held_micros + max_cost_micros,
+                        held_micros=held_micros,
+                    )
+                )
         if parts > 0:
             adds.extend(self._count_adds(caller, parts, day))
         last_try = time.monotonic() + RESERVE_WAIT_S
