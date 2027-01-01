@@ -356,11 +356,11 @@ def check_follow(
                 "JOIN presentation.v2_component c ON c.id = m.comp_id "
                 "JOIN presentation.v2_component_revision r "
                 "ON r.component_id = c.id AND r.revision = c.current_revision "
-                "WHERE m.kind = 'slot' AND m.old_id = s.id || ':' || sl.slot "
-                "AND c.withdrawn_at IS NULL "
+                "WHERE m.kind = 'slot' AND starts_with(m.old_id, s.id || ':') "
+                "AND EXISTS (SELECT 1 FROM presentation.v2_page_item i WHERE i.item_id = c.id) "
                 "AND r.editing_state->>'legacy_component_id' = sl.component_id "
-                "AND r.editing_state->>'legacy_revision' = sl.component_revision::text"
-                ") AS follows FROM presentation.share_slot sl "
+                "AND r.editing_state->>'legacy_revision' = sl.component_revision::text "
+                "ORDER BY c.withdrawn_at IS NOT NULL, c.updated_at DESC LIMIT 1) AS follows FROM presentation.share_slot sl "
                 "JOIN presentation.share s ON s.id = sl.share_id "
                 "WHERE s.id || ':' || sl.slot = %s AND s.mode = 'live' "
                 "ORDER BY sl.revision DESC LIMIT 1",
@@ -738,7 +738,8 @@ class _Mapper:
         it, or when a slot of the share stored a name with its card (`NAMED`).
 
         Raises:
-            MappingDeferred: Two slots name one frame's dataset differently.
+            MappingDeferred: Two slots name one frame's dataset differently, or a slot without a
+                name shows a named frame.
         """
         if source.deleted_at is not None:
             return
@@ -766,11 +767,16 @@ class _Mapper:
                         "frame_unmapped", f"two datasets are named for {'/'.join(frame)}"
                     )
             self.followed_slots[old_slot] = dataset_id
-        # A slot that shows a named frame too follows with it, and stores the name as well.
-        for slot in slots:
-            for frame in filter(None, (_frame(slot), _frame(slot, prefix="served_"))):
-                if frame in self.named:
-                    self.followed_slots.setdefault(_slot_id(source, slot), self.named[frame])
+        for slot in slots if self.named else ():
+            card_id = cast(str | None, slot["component_id"])
+            if card_id is None or _slot_id(source, slot) in self.followed_slots:
+                continue
+            record, _ = self.saved_card(card_id, cast(int, slot["component_revision"]))
+            shown = {_frame(slot), _frame(slot, prefix="served_"), _own_frame(record)}
+            if shown & self.named.keys():
+                raise MappingDeferred(
+                    "frame_unmapped", f"slot {slot['slot']} shows a named frame and has no name"
+                )
 
     def kept(self, old_slot: str, card_id: str, card_revision: int) -> Row | None:
         """What a slot of the share stored with the card revision: its `NAMED` and its
