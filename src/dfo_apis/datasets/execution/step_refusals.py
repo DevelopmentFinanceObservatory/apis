@@ -349,8 +349,8 @@ def _step_detail(
     if "held" in refusal.fix:
         asked, held = _listed(refusal.fix["values"]), refusal.fix["held"]
         return _sentence(
-            f"{step} keeps {refusal.fix['column']} {asked}, and no row it reads has that type. "
-            f"The types are {', '.join(map(repr, held)) or 'not known'}."
+            f"{step} keeps {refusal.fix['column']} {asked}, which no row it reads has. The rows "
+            f"have {', '.join(map(repr, held)) or 'none that is known'}."
         )
     if totals := refusal.fix.get("totals_left_out"):
         return _sentence(_total_not_divided_by(totals, step=step))

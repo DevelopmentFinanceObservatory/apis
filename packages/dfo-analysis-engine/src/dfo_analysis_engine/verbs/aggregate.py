@@ -518,14 +518,18 @@ class AggregateResult:
 
 
 def _grid_size(table: pa.Table, columns: Sequence[str]) -> int:
-    """The cells of the grid of `columns`: the product of their distinct counts in `table`. A class
-    or type beside the party or place it describes (`ATTRIBUTE_WORDS`) adds no cell."""
-    columns = [
-        column
+    """The cells of the grid of `columns`: the product of their distinct counts in `table`. The
+    class and type of one party or place (`ATTRIBUTE_WORDS`) count together, as the pairs that
+    `table` has, and beside the party or place itself they add no cell."""
+    attributes: dict[str, list[str]] = {}
+    for column in columns:
+        if column in ATTRIBUTE_WORDS and described_role(column, columns=columns) is None:
+            attributes.setdefault(ATTRIBUTE_WORDS[column], []).append(column)
+    return math.prod(
+        len(array_kernel("unique", table.column(column)))
         for column in columns
-        if column not in ATTRIBUTE_WORDS or described_role(column, columns=columns) is None
-    ]
-    return math.prod(len(array_kernel("unique", table.column(column))) for column in columns)
+        if column not in ATTRIBUTE_WORDS
+    ) * math.prod(group_rows(table, each).count for each in attributes.values())
 
 
 @dataclass(frozen=True, kw_only=True)

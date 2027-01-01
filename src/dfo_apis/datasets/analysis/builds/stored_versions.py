@@ -960,7 +960,8 @@ class StoredVersions:
     def _columns_read(self, frame: Frame, version: Version) -> tuple[set[str], set[str]]:
         """The enrichment columns of `frame` of `version` that the steps read, and those of them
         that a `filter` keeps a level of."""
-        columns = {name for name, _ in PARTY_COLUMNS} if self.asked.ops & PARTY_OPS else set()
+        reads_parties = self.asked.ops & PARTY_OPS or self.asked.attributes.get(version.dataset_id)
+        columns = {name for name, _ in PARTY_COLUMNS} if reads_parties else set()
         if self.asked.ops & LEVEL_OPS:
             columns.add(type_column(PLACE_ROLE))
         filtered = {

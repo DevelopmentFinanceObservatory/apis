@@ -4119,7 +4119,144 @@ def test_a_donor_of_unknown_type_has_a_line_of_its_own_and_is_named_by_a_filter(
     _, refused = built(kept, {"column": "provider_type", "in": ["Ministry"]})
     assert refused.status_code == 422, refused.text
     assert refused.json()["cause"] == "filter_predicate_type_mismatch"
-    assert "The types are 'Country'." in refused.json()["detail"]
+    assert "The rows have 'Country', 'untyped'." in refused.json()["detail"]
+
+
+def _left_out(facts: dict, kind: str) -> set[str]:
+    return {
+        member["id"]
+        for each in facts.get("warnings", ())
+        if each["params"].get("kind") == kind
+        for member in each["params"]["members"]
+    }
+
+
+def test_a_class_of_donor_has_one_figure_by_every_route(rig):
+    """The total of 3000 holds donors that are not declared, so it can hold the two beside it."""
+    given = {donor: {2020: _GIVEN[donor][2020]} for donor in ("country/DEU", "country/FRA")}
+    aid = _donors(
+        rig,
+        {**given, "DACOfficialDonors": {2020: 3000}, "Arcadia": {2020: 5}},
+    )
+    kept = {"as": "k", "op": "filter", "input": "aid", "where": _OFFICIAL}
+    total = {"as": "t", "op": "aggregate", "by": "period"}
+    routes = {
+        "by": [_BY_CLASS, {**kept, "input": "each"}],
+        "filter": [kept, {**total, "input": "k"}],
+        "listed": [kept],
+    }
+
+    facts = {
+        name: _build(rig, _derived(rig, {"inputs": {"aid": aid}, "steps": steps})).json()
+        for name, steps in routes.items()
+    }
+
+    assert {name: _values_of(rig, each["id"]) for name, each in facts.items()} == {
+        "by": [300],
+        "filter": [300],
+        "listed": [100, 200],
+    }
+    for each in facts.values():
+        assert _left_out(each, "total") == {"DACOfficialDonors"}
+        assert "places_or_donors_overlap" not in {one["code"] for one in each["warnings"]}
+
+
+def test_a_filter_on_a_class_names_a_total_of_none_that_is_a_years_only_figure(rig):
+    aid = _donors(rig, {"country/DEU": {2020: 100}, "DACCountriesTotal": {2019: 90, 2020: 100}})
+    steps = [{"as": "k", "op": "filter", "input": "aid", "where": _OFFICIAL}]
+
+    facts = _build(rig, _derived(rig, {"inputs": {"aid": aid}, "steps": steps})).json()
+
+    assert _values_of(rig, facts["id"]) == [100]
+    assert _left_out(facts, "class_unknown") == {"DACCountriesTotal"}
+    assert _left_out(facts, "total") == {"DACCountriesTotal"}
+
+
+def _typed_donors(rig) -> str:
+    return _donors(
+        rig,
+        {donor: _GIVEN[donor] for donor in ("country/DEU", "country/FRA", "Arcadia")},
+        types={
+            "country/DEU": ("Country",),
+            "country/FRA": ("AdministrativeArea1", "Country"),
+            "Arcadia": (),
+        },
+    )
+
+
+@pytest.mark.parametrize("stored", [False, True], ids=["in-one-step", "over-a-stored-sum"])
+def test_a_filter_names_the_line_of_unknown_type_it_drops(rig, stored):
+    by_type = {**_BY_CLASS, "by": "provider_type"}
+    where = {"column": "provider_type", "in": ["Country"]}
+    kept = {"as": "k", "op": "filter", "input": "each", "where": where}
+    derive = {"inputs": {"aid": _typed_donors(rig)}, "steps": [by_type, kept]}
+    if stored:
+        each = _derived(rig, {**derive, "steps": [by_type]})
+        derive = {"inputs": {"each": each}, "steps": [kept]}
+
+    facts = _build(rig, _derived(rig, derive)).json()
+
+    assert not schema_errors("VersionFacts", facts)
+    assert _values_of(rig, facts["id"]) == [10, 20, 100, 200]
+    [warning] = facts["warnings"]
+    assert warning["params"]["kind"] == "class_unknown"
+    assert warning["params"]["members"] == [
+        {"id": "untyped", "label": "Providers of no known type"}
+    ]
+
+
+@pytest.mark.parametrize(
+    ("where", "expected"),
+    [
+        ({"column": "provider_type", "in": ["Country"]}, [10, 20, 100, 200]),
+        ({"column": "provider_type", "in": ["AdministrativeArea1"]}, [20, 200]),
+        ({"column": "provider_type", "in": ["untyped"]}, [5, 50]),
+        ({"column": "provider_type", "in": ["Country", "Ministry"]}, "'Country', 'untyped'"),
+        ({"column": _CLASS, "in": ["official", "residual"]}, "'official', 'private'"),
+        ({"column": _CLASS, "in": ["residual"]}, "'official', 'private'"),
+    ],
+    ids=["listed", "one-of-two", "untyped", "one-absent", "class-absent", "class-alone"],
+)
+def test_a_filter_keeps_each_donor_whose_cell_lists_a_value_and_refuses_one_no_row_has(
+    rig, where, expected
+):
+    steps = [{"as": "k", "op": "filter", "input": "aid", "where": where}]
+
+    created = _build(rig, _derived(rig, {"inputs": {"aid": _typed_donors(rig)}, "steps": steps}))
+
+    if isinstance(expected, str):
+        problem = created.json()
+        assert problem["cause"] == "filter_predicate_type_mismatch"
+        assert expected in problem["detail"]
+        return
+    assert _values_of(rig, created.json()["id"]) == expected
+    unknown = set() if "untyped" in where["in"] else {"Arcadia"}
+    assert _left_out(created.json(), "class_unknown") == unknown
+
+
+def test_the_class_and_type_of_donor_count_only_the_pairs_there_are(rig):
+    """A type and a class each make nine pairs, of which the donors have three."""
+    aid = _donors(
+        rig,
+        {"country/DEU": {2020: 10}, "Arcadia": {2020: 20}, "DACOtherMultilaterals": {2020: 40}},
+        types={
+            "country/DEU": ("Country",),
+            "Arcadia": ("Foundation",),
+            "DACOtherMultilaterals": ("Group",),
+        },
+    )
+    step = {**_BY_CLASS, "by": ["provider_type", _CLASS]}
+
+    created = _build(rig, _derived(rig, {"inputs": {"aid": aid}, "steps": [step]}))
+
+    assert created.status_code == 201, created.text
+    rows = _rows_of(rig, created.json()["id"])
+    assert {(row["provider_type"], row[_CLASS]): row["value"] for row in rows} == {
+        ("Country", "official"): 10,
+        ("Foundation", "private"): 20,
+        ("Group", "residual"): 40,
+    }
+    assert "warnings" not in created.json()
 
 
 @pytest.mark.parametrize("stored", [False, True], ids=["in-one-step", "over-a-stored-filter"])

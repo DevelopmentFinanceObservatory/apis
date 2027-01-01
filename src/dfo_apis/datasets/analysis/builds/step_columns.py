@@ -56,8 +56,8 @@ from dfo_data_tools.materialise.reads.enrichment import (
 from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 
 # The steps whose verbs leave a party's totals out (`kernel.common.without_party_totals`) and
-# refuse several parties whose kinds the frame lacks. `growth`, `compare`, `join` and `filter`
-# read no kind.
+# refuse several parties whose kinds the frame lacks. `growth`, `compare` and `join` read no kind,
+# and a `filter` reads it where it keeps a class or type (`tree.attributes_read`).
 PARTY_OPS = frozenset({RANK, "aggregate", "share"})
 
 

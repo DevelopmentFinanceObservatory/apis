@@ -206,7 +206,7 @@ def _attribute_labels(
     for column in {*named, *ATTRIBUTE_WORDS.keys() & {*frame.columns}}:
         party = party_noun(ATTRIBUTE_WORDS[column], family)
         held = distinct_cells(frame.table, column) if column in frame.columns else ()
-        for cell in {*held, *PARTY_CLASSES, UNTYPED} if column in CLASS_WORDS else held:
+        for cell in {*held, UNTYPED, *(PARTY_CLASSES if column in CLASS_WORDS else ())}:
             label = (
                 attribute_members(column, cell, party)
                 if column in CLASS_WORDS or cell == UNTYPED
