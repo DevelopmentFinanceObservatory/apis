@@ -350,8 +350,7 @@ class Graph:
                     )
                     blocks.append({"facetId": pid, "obsCount": 1})
                 by_entity[entity] = {"orderedFacets": blocks}
-            if by_entity:
-                by_variable[variable] = {"byEntity": by_entity}
+            by_variable[variable] = {"byEntity": by_entity}
         return {"byVariable": by_variable, "facets": facet_map}
 
     def on(self, host: str) -> list[httpx.Request]:

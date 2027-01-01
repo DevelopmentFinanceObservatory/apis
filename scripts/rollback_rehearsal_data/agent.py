@@ -491,6 +491,7 @@ def seed_v2() -> int:
     dataset = "spec_" + "d" * 32
     version = "cv_" + "1" * 32
     component = "comp_" + "0" * 26
+    left = "comp_" + "1" * 26
     store = LiveDatasetStore(connections=shared_pool())
     LiveJobStore(store=store).create_or_join(
         kind="build",
@@ -594,7 +595,19 @@ def seed_v2() -> int:
             ("a" * 64, component),
         )
         tx.execute(
-            "INSERT INTO presentation.component_subject (owner_kind, owner) VALUES ('user', 'a')"
+            "INSERT INTO presentation.component_subject (owner_kind, owner, state) "
+            "VALUES ('user', 'a', 'deleted')"
+        )
+        tx.execute(
+            # A component of that closed account, left to withdraw.
+            "INSERT INTO presentation.v2_component (id, kind, published, current_revision, "
+            "state_seq, owner_kind, owner) VALUES (%s, 'chart', true, 1, 1, 'user', 'a')",
+            (left,),
+        )
+        tx.execute(
+            "INSERT INTO presentation.v2_component_revision (component_id, revision, "
+            "editing_state) VALUES (%s, 1, '{}'::jsonb)",
+            (left,),
         )
         tx.execute(
             "INSERT INTO presentation.component_withdrawal (component_id, state_seq, cause, "

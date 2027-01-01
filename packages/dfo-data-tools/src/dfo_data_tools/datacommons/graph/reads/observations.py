@@ -12,10 +12,12 @@ from typing import Final
 import cachetools
 import httpx
 
+from dfo_data_tools.datacommons.graph.errors import ReadErrorFactory
 from dfo_data_tools.datacommons.graph.reads.caches import CacheCounters, stamped_cache
 from dfo_data_tools.datacommons.graph.request_facets import request_facets
 from dfo_data_tools.datacommons.graph.transport import FrontDoorRefused, GraphTransport
 from dfo_data_tools.datacommons.graph.wire.facets import Facet, parse_ordered_facets
+from dfo_data_tools.datacommons.graph.wire.observations import whole_observations
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from dfo_data_tools.platform.runtime.executor import submit_with_context
@@ -77,8 +79,10 @@ class ObservationReads:
         obs_cache_size: int,
         observation_get_url_budget_bytes: int | None,
         entities_with_data_variable_chunk_size: int,
+        read_error_cls: ReadErrorFactory,
     ) -> None:
         self._transport = transport
+        self._read_error_cls = read_error_cls
         self._generation = generation
         self._cache_lock = cache_lock
         self._entities_with_data_variable_chunk_size = entities_with_data_variable_chunk_size
@@ -275,7 +279,7 @@ class ObservationReads:
         else:
             body = read(entities)
         top_facets_map: dict = body.get("facets", {})
-        by_variable = body.get("byVariable", {})
+        by_variable = body["byVariable"]
         return {
             stat_var: {
                 entity: parse_ordered_facets(
@@ -339,7 +343,7 @@ class ObservationReads:
         """Send one `/v2/observation` read and return the mixer body. `all_dates` asks for every
         date, and `domains` sends `filter.domains`. By GET, the body merges each request's
         `byVariable` entries and `facets` map, and `max_bytes` caps the bytes of all requests
-        together.
+        together. A body that does not name every variable raises (`whole_observations`).
         """
         budget = self._observation_get_url_budget_bytes
         if budget is None:
@@ -352,8 +356,12 @@ class ObservationReads:
                 payload["date"] = ""
             if domains is not None:
                 payload["filter"] = {"domains": list(domains)}
-            return self._transport.post_capped_bytes(
-                _OBSERVATION_PATH, payload, max_bytes=max_bytes, deadline=deadline
+            return whole_observations(
+                self._transport.post_capped_bytes(
+                    _OBSERVATION_PATH, payload, max_bytes=max_bytes, deadline=deadline
+                ),
+                stat_vars,
+                error=self._read_error_cls,
             )
 
         fixed = _observation_get_fixed(select, all_dates=all_dates, domains=domains)
@@ -409,7 +417,8 @@ class ObservationReads:
                     [(var_group, entity_group[mid:]), (var_group, entity_group[:mid])]
                 )
                 continue
-            for stat_var, entry in body.get("byVariable", {}).items():
+            whole = whole_observations(body, var_group, error=self._read_error_cls)
+            for stat_var, entry in whole["byVariable"].items():
                 by_entity = by_variable.setdefault(stat_var, {}).setdefault("byEntity", {})
                 by_entity.update(entry.get("byEntity", {}))
             facets.update(body.get("facets", {}))
@@ -491,7 +500,7 @@ class ObservationReads:
             body = self._read_observations(
                 chunk, entity_dcids, select=["entity", "variable"], max_bytes=max_bytes
             )
-            by_variable = body.get("byVariable", {})
+            by_variable = body["byVariable"]
             for var in chunk:
                 present |= set(by_variable.get(var, {}).get("byEntity", {}).keys())
             if present >= wanted:
@@ -509,7 +518,7 @@ class ObservationReads:
         body = self._read_observations(
             variable_dcids, entity_dcids, select=["entity", "variable"], deadline=deadline
         )
-        by_variable = body.get("byVariable", {})
+        by_variable = body["byVariable"]
         present = {var: set(by_variable.get(var, {}).get("byEntity", {})) for var in variable_dcids}
         return {var: [e for e in entity_dcids if e in present[var]] for var in variable_dcids}
 
@@ -545,7 +554,7 @@ def _merge_parts(bodies: Sequence[dict]) -> dict:
     for body in bodies:
         for facet_id, metadata in body.get("facets", {}).items():
             facets.setdefault(facet_id, metadata)
-        for stat_var, entry in body.get("byVariable", {}).items():
+        for stat_var, entry in body["byVariable"].items():
             by_entity = by_variable.setdefault(stat_var, {"byEntity": {}})["byEntity"]
             by_entity.update(entry.get("byEntity", {}))
     return {"byVariable": by_variable, "facets": facets}

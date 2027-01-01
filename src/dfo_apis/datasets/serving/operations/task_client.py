@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from collections.abc import Callable
 from typing import Any, Literal, Protocol, runtime_checkable
 
@@ -109,9 +110,10 @@ class TaskClient(Protocol):
         operation_id: str,
         submission_count: int,
         queue: TaskQueue = "default",
+        delay_seconds: int = 0,
     ) -> None:
-        """Enqueues a task for this operation submission on `queue`, waiting at most
-        `ENQUEUE_TIMEOUT_SECONDS` for the create.
+        """Enqueues a task for this operation submission on `queue`, to run `delay_seconds`
+        ahead, waiting at most `ENQUEUE_TIMEOUT_SECONDS` for the create.
 
         The worker reads request data from the store.
 
@@ -147,6 +149,7 @@ class NullTaskClient:
         operation_id: str,
         submission_count: int,
         queue: TaskQueue = "default",
+        delay_seconds: int = 0,
     ) -> None:
         raise NotImplementedError(f"NullTaskClient cannot enqueue operation {operation_id!r}")
 
@@ -161,13 +164,14 @@ class NullTaskClient:
 
 
 class FakeTaskClient:
-    """Records enqueues and the queue each was given, and can synchronously forward
+    """Records enqueues, the queue and delay each was given, and can synchronously forward
     each task to a test worker. A task it enqueued exists (`exists`) until a test removes it
     from `queued` or a forward delivers it."""
 
     def __init__(self, *, on_enqueue: Callable[[str, int], None] | None = None) -> None:
         self.enqueued: list[tuple[str, int]] = []
         self.queues: list[TaskQueue] = []
+        self.delays: list[int] = []
         self.queued: set[tuple[str, int, TaskQueue]] = set()
         self.lookups: list[tuple[str, int, TaskQueue]] = []
         self._on_enqueue = on_enqueue
@@ -178,8 +182,10 @@ class FakeTaskClient:
         operation_id: str,
         submission_count: int,
         queue: TaskQueue = "default",
+        delay_seconds: int = 0,
     ) -> None:
         self.queues.append(queue)
+        self.delays.append(delay_seconds)
         self.enqueued.append((operation_id, submission_count))
         if self._on_enqueue is not None:
             self._on_enqueue(operation_id, submission_count)
@@ -228,12 +234,14 @@ class LiveTaskClient:
         operation_id: str,
         submission_count: int,
         queue: TaskQueue = "default",
+        delay_seconds: int = 0,
     ) -> None:
         self._create(
             queue=self._queues[queue],
             task_id=f"{operation_id}-{submission_count}",
             operation_id=operation_id,
             submission_count=submission_count,
+            schedule_at=time.time() + delay_seconds if delay_seconds else None,
         )
 
     def exists(
@@ -270,8 +278,10 @@ class LiveTaskClient:
         task_id: str,
         operation_id: str,
         submission_count: int,
+        schedule_at: float | None,
     ) -> None:
-        """Creates one task on `queue`."""
+        """Creates one task on `queue`, scheduled at the epoch second `schedule_at` or else
+        at once."""
         from google.api_core.exceptions import AlreadyExists, DeadlineExceeded
 
         task_name = f"{queue}/tasks/{task_id}"
@@ -293,6 +303,8 @@ class LiveTaskClient:
             },
             "dispatch_deadline": {"seconds": DISPATCH_DEADLINE_SECONDS},
         }
+        if schedule_at is not None:
+            task["schedule_time"] = {"seconds": int(schedule_at)}
         try:
             self._client.create_task(
                 request={"parent": queue, "task": task}, timeout=ENQUEUE_TIMEOUT_SECONDS, retry=None

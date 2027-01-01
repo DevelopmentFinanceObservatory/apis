@@ -1202,16 +1202,18 @@ def _working_expiry(tx: Transaction, *, built: BuiltVersion, now: datetime) -> d
 def log_orphaned_pinned(
     row: v2_versions.Version, *, kept: Mapping[FileFormat, RecordedFile]
 ) -> None:
-    """Log at ERROR each object of the repaired kept `row` the pinned bucket may still store
-    under a name its new `files` do not record. Nothing deletes them."""
-    names = {recorded.object_name for recorded in kept.values()}
-    for recorded in row.files.values():
-        if recorded.object_name not in names:
-            logger.error(
-                "the repair of kept version %s leaves %s in the pinned bucket with no row naming it",
-                row.version_id,
-                recorded.object_name,
-            )
+    """Log the pinned objects of the kept `row` that its new `files`, `kept`, do not name. They go
+    with the version, as a takedown and an expiry each list its whole prefix."""
+    left = {recorded.object_name for recorded in row.files.values()} - {
+        recorded.object_name for recorded in kept.values()
+    }
+    if left:
+        logger.info(
+            "version %s has %d replaced objects in the pinned bucket: %s",
+            row.version_id,
+            len(left),
+            ", ".join(sorted(left)),
+        )
 
 
 __all__ = [

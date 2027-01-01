@@ -716,7 +716,7 @@ def test_a_card_taken_off_a_refused_share_leaves_its_page(
         shown = component_revision(tx, page)
         [read] = stored_revisions(tx, [shown])
         cards = [_current_card(tx, item.item_id) for item in read.items if item.available]
-    assert shown.withdrawn_at is None
+    assert not shown.withdrawn
     assert cards == [left[0]]
 
 

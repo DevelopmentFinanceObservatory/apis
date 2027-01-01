@@ -14,7 +14,7 @@ You need `curl` and `jq`. The Python version also needs [uv](https://docs.astral
 export DFO_API=https://developmentfinance.org
 ```
 
-Every request on this page runs without a key. Requests without one share a limit for each address. A key from your account on developmentfinance.org gives you the account's limits instead. Send it as `Authorization: Bearer <key>`. [Use an API key](../hub/build/api-keys.md) covers creating one.
+Every request on this page runs without a key. Requests without one share a limit for each address. A key from your account on developmentfinance.org gives you the account's limits instead. Send it as `Authorization: Bearer <key>`. [Use an API key](../hub/build/keys-and-limits.md) covers creating one.
 
 ## Ask the question
 

@@ -343,9 +343,11 @@ def dispatch_job_if_due(
     job_store: LiveJobStore,
     task_client: TaskClient,
     calls: QueueCalls | None = None,
+    delay_seconds: int = 0,
 ) -> Job:
     """Creates the task of a queued job with no recorded
-    dispatch, named by its submission, on its queue (`job_queue`), and records it. Any other
+    dispatch, named by its submission, on its queue (`job_queue`), to run `delay_seconds`
+    ahead, and records it. Any other
     job is returned unchanged, and a failed create or record is logged and left to the next
     caller. `calls`, when given, records the create's outcome, and a job on a queue it has
     stopped is returned unchanged, a lost create for a later caller."""
@@ -362,6 +364,7 @@ def dispatch_job_if_due(
             operation_id=job.id,
             submission_count=job.submission_count,
             queue=queue,
+            delay_seconds=delay_seconds,
         )
     except Exception as exc:
         logger.warning(

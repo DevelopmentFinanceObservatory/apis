@@ -512,7 +512,8 @@ exhaustive = True
 layers =
     migrate | provider
     shares | revisions | connection
-    v2_components | v2_component_reads
+    v2_components
+    v2_component_reads
     ids | store_errors | errors
 
 [importlinter:contract:presentation-store-without-datasets]

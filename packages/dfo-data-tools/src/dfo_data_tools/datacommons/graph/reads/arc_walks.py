@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import re
 import threading
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from types import MappingProxyType
 from typing import Final
 
@@ -69,6 +69,44 @@ NODE_SUBJECTS_MANY_MAX_PAGES = 200
 
 
 ENUM_MEMBERS_TYPEOF_MAX_PAGES = 200
+
+
+class _NodeLists:
+    """The node lists one paged walk reads in turn. A token belongs to the list it was given
+    for, so a list with a node past its cap is dropped for the nodes the walk still needs, from
+    their first page. Those with an arc on a page of the list are read apart from those with none:
+    most of them are complete, and they are then read once more in place of once for each later
+    node that passes its cap."""
+
+    def __init__(self, nodes: Sequence[str]) -> None:
+        self.nodes = list(nodes)
+        self.token: str | None = None
+        self._met: set[str] = set()
+        self._later: list[list[str]] = []
+
+    def unfinished(self, token: str | None) -> list[str]:
+        """The nodes whose listing may go on after the page that gave `token`."""
+        later = [node for nodes in self._later for node in nodes]
+        return later if token is None else [*self.nodes, *later]
+
+    def turn(self, token: str | None, *, met: Collection[str], capped: Collection[str]) -> bool:
+        """Move past the page that gave `token` and listed arcs of `met`. False when no page is
+        left to read."""
+        self._met.update(met)
+        if token is not None:
+            left = [node for node in self.nodes if node not in capped]
+            if len(left) == len(self.nodes):
+                self.token = token
+                return True
+            parts = (
+                [node for node in left if node in self._met],
+                [node for node in left if node not in self._met],
+            )
+            self._later.extend(part for part in parts if part)
+        if not self._later:
+            return False
+        self.nodes, self.token, self._met = self._later.pop(), None, set()
+        return True
 
 
 class ArcWalks:
@@ -320,8 +358,9 @@ class ArcWalks:
         at `max_results`, and deduplicated across provenances. A missing lead or empty reverse arc
         returns `((), "complete")`. An extra confirmed subject gives `"capped"`.
 
-        Pages share one `nextToken` walk. Capped leads leave later page requests while the rest
-        continue. A repeated token raises the read error. After `NODE_SUBJECTS_MANY_MAX_PAGES`,
+        Pages share one `nextToken` walk. A token belongs to the list of nodes it was given
+        for, so once a lead caps, the walk reads the rest from their first page (`_NodeLists`). A
+        repeated token raises the read error. After `NODE_SUBJECTS_MANY_MAX_PAGES`,
         uncapped leads return `"budget_exhausted"`. Capped leads retain `"capped"`.
 
         Empty reverse arcs are ordinary leaf results. One absolute `deadline` bounds every page.
@@ -380,7 +419,7 @@ class ArcWalks:
         seen: dict[str, set[str]] = {dcid: set() for dcid in unique_dcids}
         collected: dict[str, list[str]] = {dcid: [] for dcid in unique_dcids}
         capped: set[str] = set()
-        token: str | None = None
+        lists = _NodeLists(unique_dcids)
 
         def result(
             uncapped: SubjectsCoverageFlag,
@@ -395,15 +434,16 @@ class ArcWalks:
             }
 
         for _ in range(NODE_SUBJECTS_MANY_MAX_PAGES):
-            pending = [dcid for dcid in unique_dcids if dcid not in capped]
-            payload: dict = {"nodes": pending, "property": arc_spec}
-            if token is not None:
-                payload["nextToken"] = token
+            payload: dict = {"nodes": lists.nodes, "property": arc_spec}
+            if lists.token is not None:
+                payload["nextToken"] = lists.token
             body = self._transport.post(NODE_PATH, payload, deadline=deadline)
             data = body.get("data", {})
-            for dcid in pending:
+            met: set[str] = set()
+            for dcid in lists.nodes:
                 node_data = data.get(dcid) or {}
                 for entry in node_data.get("arcs", {}).get(property, {}).get("nodes", []):
+                    met.add(dcid)
                     subject_dcid = entry.get("dcid")
                     if subject_dcid is None:
                         continue
@@ -416,7 +456,7 @@ class ArcWalks:
                     if fold is not None:
                         fold(dcid, subject_dcid, entry)
             next_token = body.get("nextToken")
-            if next_token is not None and next_token == token:
+            if next_token is not None and next_token == lists.token:
                 stuck = GraphNotAdvancingError(
                     f"graph repeated the same nextToken paging subjects for {unique_dcids!r} "
                     f"via {property!r} instead of making progress",
@@ -424,8 +464,7 @@ class ArcWalks:
                     property=arc_spec,
                 )
                 raise self._read_error_cls(str(stuck)) from stuck
-            token = next_token
-            if token is None or len(capped) == len(unique_dcids):
+            if not lists.turn(next_token, met=met, capped=capped):
                 return result("complete")
         return result("budget_exhausted")
 
@@ -449,8 +488,8 @@ class ArcWalks:
         property capped for each node whose listing it may not have finished.
 
         A property's pages share one `nextToken` walk, which ends once the token is gone or
-        every node is capped under that property, and a capped node leaves the walk's later
-        requests. So one property with many subjects pages no further than its cap, whatever
+        every node is capped under that property. Once a node is capped, the walk reads the rest
+        from their first page, since a token belongs to the nodes it was given for (`_NodeLists`). So one property with many subjects pages no further than its cap, whatever
         values the other properties contain. A repeated token or more than
         `NODE_SUBJECTS_MANY_MAX_PAGES` pages in one walk raises the read error. A front-door
         refusal walks the property again over two halves of the dcids. `max_bytes` caps each
@@ -508,14 +547,13 @@ class ArcWalks:
         spec = f"<-[{property}]"
         folds = {dcid: InArcFold() for dcid in dcids}
         capped: set[str] = set()
-        token: str | None = None
+        lists = _NodeLists(dcids)
         total = 0
         full = False
         for _ in range(NODE_SUBJECTS_MANY_MAX_PAGES):
-            pending = [dcid for dcid in dcids if dcid not in capped]
-            payload: dict = {"nodes": pending, "property": spec}
-            if token is not None:
-                payload["nextToken"] = token
+            payload: dict = {"nodes": lists.nodes, "property": spec}
+            if lists.token is not None:
+                payload["nextToken"] = lists.token
             body = self._transport.post_node(payload, deadline=deadline, max_bytes=max_bytes)
             if body is None:
                 return self._transport.read_refused_halves(
@@ -530,10 +568,12 @@ class ArcWalks:
                     ),
                 )
             data = body.get("data", {})
-            for dcid in pending:
+            met: set[str] = set()
+            for dcid in lists.nodes:
                 arcs = (data.get(dcid) or {}).get("arcs", {})
                 fold = folds[dcid]
                 for entry in arcs.get(property, {}).get("nodes", []):
+                    met.add(dcid)
                     if entry.get("dcid") is None:
                         continue
                     if full and not fold.holds(entry):
@@ -546,7 +586,7 @@ class ArcWalks:
                     total += fold.count - before
                     full = max_total is not None and total >= max_total
             next_token = body.get("nextToken")
-            if next_token is not None and next_token == token:
+            if next_token is not None and next_token == lists.token:
                 stuck = GraphNotAdvancingError(
                     f"graph repeated the same nextToken paging {spec!r} for "
                     f"{list(dcids)!r} instead of making progress",
@@ -554,10 +594,9 @@ class ArcWalks:
                     property=spec,
                 )
                 raise self._read_error_cls(str(stuck)) from stuck
-            token = next_token
-            if full and token is not None:
-                capped.update(pending)
-            if token is None or len(capped) == len(folds):
+            if full:
+                capped.update(lists.unfinished(next_token))
+            if full or not lists.turn(next_token, met=met, capped=capped):
                 return {dcid: (fold, dcid in capped) for dcid, fold in folds.items()}
         exhausted = GraphNotAdvancingError(
             f"graph still reported a nextToken after {NODE_SUBJECTS_MANY_MAX_PAGES} pages "

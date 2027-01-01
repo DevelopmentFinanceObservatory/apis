@@ -164,6 +164,10 @@ _BY_STATEMENT = {
     "withdrawn_versions_in_components": {
         "presentation/reads/withdrawn.py": {"withdrawn_frame"},
     },
+    "closed_accounts_in_components": {
+        "v2/component_compatibility.py": {"withdrawn_or_closed"},
+        "v2/components.py": {"hidden_legacy_share", "list_components", "sample_components"},
+    },
     "withdrawn_components_and_inputs_in_shares": {
         "presentation/reads/withdrawn.py": {"withdrawn_references"},
         "presentation/shares/operations.py": {"removed_components"},

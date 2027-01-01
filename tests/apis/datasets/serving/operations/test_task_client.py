@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 
 import grpc
 import pytest
@@ -71,9 +72,13 @@ def test_a_new_submission_gets_a_new_task() -> None:
     client = _client(cloud_tasks)
 
     client.enqueue(operation_id="op_abc", submission_count=0)
-    client.enqueue(operation_id="op_abc", submission_count=1)
+    before = time.time()
+    client.enqueue(operation_id="op_abc", submission_count=1, delay_seconds=60)
 
     assert list(cloud_tasks.tasks) == [f"{_QUEUE}/tasks/op_abc-0", f"{_QUEUE}/tasks/op_abc-1"]
+    at_once, later = cloud_tasks.tasks.values()
+    assert "schedule_time" not in at_once
+    assert before + 59 <= later["schedule_time"]["seconds"] <= time.time() + 60
 
 
 @pytest.mark.parametrize(

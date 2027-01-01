@@ -40,8 +40,9 @@ class AccountMove:
 
 @dataclass(frozen=True, slots=True)
 class AccountDeletion:
-    """Acknowledged component withdrawals and cancelled account intents. `erased` is False while a
-    v1 share of the account is not taken down, and `finish_deletions` returns to it."""
+    """Acknowledged component withdrawals and cancelled account intents. `erased` is False
+    while the deletion is unfinished, as after a failure, whose counts are 0, or while a v1 share of
+    the account is not taken down. `finish_deletions` returns to it."""
 
     withdrawn: int
     cancelled: int
@@ -91,16 +92,34 @@ def move_guest(
 def delete_account(
     *, presentation: DatasetStore, datasets: DatasetStore, user: str
 ) -> AccountDeletion:
-    """Fence the account, withdraw every component, forget its daily counts and model spend, and
-    erase what the person wrote (`presentation.erase_account_text`). One component that fails
+    """Close the account (`v2_components.fence_subject`), then delete what it owns
+    (`_delete_owned`). Closing it ends public access at the origin, since a component read counts a
+    component of a closed account as withdrawn (`v2_component_reads.withdrawn_or_closed`). So a
+    later failure is logged and left to `finish_deletions`, and the caller may forget the account. A
+    failure to close it is raised."""
+    with presentation.transaction() as tx:
+        v2_components.fence_subject(tx, Owner(kind="user", subject=user))
+    try:
+        return _delete_owned(presentation=presentation, datasets=datasets, user=user)
+    except Exception:
+        logger.exception(
+            "account_digest=%s is closed and its deletion is unfinished; recover finishes it",
+            key_digest("account", user),
+        )
+        return AccountDeletion(withdrawn=0, cancelled=0, erased=False)
+
+
+def _delete_owned(
+    *, presentation: DatasetStore, datasets: DatasetStore, user: str
+) -> AccountDeletion:
+    """Withdraw every component of the closed account, forget its daily counts and model spend,
+    and erase what the person wrote (`presentation.erase_account_text`). One component that fails
     leaves the others to go, and its error is raised after them, with the counts and the text
     kept. The spend row is named by a digest that needs `DFO_CALLER_HMAC_KEY`. A process without
     the key leaves that row to the sweep of old counts."""
     hmac_key = CallerSettings.from_env().caller_hmac_key.get_secret_value()
     spend_key = account_key(user, hmac_key=hmac_key) if hmac_key else None
     owner = Owner(kind="user", subject=user)
-    with presentation.transaction() as tx:
-        v2_components.fence_subject(tx, owner)
     cancelled = cancel_subject_writes(presentation=presentation, datasets=datasets, owner=owner)
     withdrawn = 0
     after = ""
@@ -138,7 +157,7 @@ def finish_deletions(
     finished = failed = 0
     for user in _unfinished_deletions(presentation, limit=limit):
         try:
-            deletion = delete_account(presentation=presentation, datasets=datasets, user=user)
+            deletion = _delete_owned(presentation=presentation, datasets=datasets, user=user)
             finished += deletion.erased
         except Exception:
             failed += 1
@@ -149,7 +168,7 @@ def finish_deletions(
 
 
 def _unfinished_deletions(presentation: DatasetStore, *, limit: int) -> list[str]:
-    """The deleted accounts whose text is not erased, the last step of `delete_account`."""
+    """The deleted accounts whose text is not erased, the last step of `_delete_owned`."""
     with presentation.transaction() as tx:
         if (
             tx.fetch_one("SELECT 1 WHERE to_regclass('presentation.component_subject') IS NOT NULL")

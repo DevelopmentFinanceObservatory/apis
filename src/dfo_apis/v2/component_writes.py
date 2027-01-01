@@ -323,7 +323,7 @@ def _state_answer(
     component = stored.revision
     body = revision_body(stored, private=not component.public)
     body.pop("history", None)
-    if component.withdrawn_at is not None:
+    if component.withdrawn:
         body["withdrawn"] = True
     return Response(
         encoded(response_body(body, set_aside=set_aside)),
@@ -554,7 +554,7 @@ def _change(
                 )
                 if previous is not None:
                     return
-                if component.withdrawn_at is not None:
+                if component.withdrawn:
                     raise ProblemError("component_withdrawn", headers={"Cache-Tag": component.id})
                 _check_state(component, match)
                 batch = edits()
