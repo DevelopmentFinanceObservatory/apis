@@ -1183,7 +1183,8 @@ def test_reconcile_builds_the_oldest_stale_heads_first_and_dispatches_each_as_it
     monkeypatch.setattr(slot_holds, "_slots", lambda store, presentation: [])
     jobs = LiveJobStore(
         store=world.store,
-        backlog_max=UPKEEP_SHARE * capacity,
+        # One place of the share is kept for the checks of stored versions.
+        backlog_max=UPKEEP_SHARE * (capacity + 1),
         deadline_seconds=3_600,
     )
     built_at_dispatch: list[list[str]] = []

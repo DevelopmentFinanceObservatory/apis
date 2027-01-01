@@ -48,7 +48,9 @@ from dfo_apis.datasets.serving.builds.staleness import (
     ServingRelease,
     VersionReads,
     judge,
+    judged_under,
     restating_reason,
+    unmoved_by,
 )
 from dfo_apis.datasets.serving.builds.takedown import (
     API_VERSION,
@@ -523,10 +525,15 @@ def run_recover(
     unfinished = step(
         step="unfinished_takedowns", run=lambda: unfinished_takedowns(store), fallback=None
     )
-    # Last, since it opens the graph release.
+    # Last, since the first opens the graph release, and its builds go before the checks.
     live_builds, live_builds_failed = step(
         step="queue_live_builds",
         run=lambda: queue_live_builds(store, task_client=task_client),
+        fallback=(0, 0),
+    )
+    pinned_checks, pinned_checks_failed = step(
+        step="queue_pinned_checks",
+        run=lambda: queue_pinned_checks(store, task_client=task_client),
         fallback=(0, 0),
     )
     if unfinished:
@@ -593,6 +600,8 @@ def run_recover(
         failed_calculation_builds=calculation_builds_failed,
         live_builds=live_builds,
         failed_live_builds=live_builds_failed,
+        pinned_checks=pinned_checks,
+        failed_pinned_checks=pinned_checks_failed,
         task_lookups=jobs.lookups,
         failed_task_lookups=jobs.failed_lookups,
         denied_task_lookups=jobs.denied_lookups,
@@ -614,6 +623,7 @@ def run_recover(
         + mapping_failed
         + calculation_builds_failed
         + live_builds_failed
+        + pinned_checks_failed
         + len(checked.late)
         + len(checked.failed)
         + len(overdue)
@@ -1026,8 +1036,8 @@ def queue_live_builds(store: DatasetStore, *, task_client: TaskClient) -> tuple[
     tasks left out for a full queue, or whose last one failed and has waited `LIVE_BUILD_RETRY`.
     One that is queued, or ended well in the last day, is left to those tasks: a dataset can stay
     due after a build, as one with a list of places that cannot be read does. The release is opened
-    only where a build has a place and a dataset that can have one was built before the release
-    pointer last moved."""
+    only where a build has a place and a dataset that can have one was not yet judged by the release
+    the pointer names (`staleness.judged_under`)."""
     jobs = LiveJobStore(store=store)
     if jobs.upkeep_waits():
         return 0, 0
@@ -1043,14 +1053,27 @@ def queue_live_builds(store: DatasetStore, *, task_client: TaskClient) -> tuple[
 
     with store.transaction() as tx:
         live = live_datasets(tx)
-        # A release makes the `latest` build due.
-        heads = [v2_versions.get_dataset(tx, each) for each in live if free(tx, each, "latest")]
-    built_under = [head.head_activation for head in heads if head and head.head_activation]
-    serving = served_release() if _pointer_moved_since(built_under) else None
+        # A release makes the `latest` build due, which a block refuses.
+        open_to_builds = live - refused_among(tx, live)
+        heads = [
+            v2_versions.get_dataset(tx, each) for each in open_to_builds if free(tx, each, "latest")
+        ]
+    judged = [under for head in heads if head and (under := judged_under(head))]
+    serving = served_release() if _pointer_moved_since(judged) else None
     stale = stale_live_datasets(store, lambda _: live, serving=serving, report=False)
     with store.transaction() as tx:
         due = [(dataset_id, mode) for dataset_id, mode in stale if free(tx, dataset_id, mode)]
     return enqueue_live_refresh(due, jobs=jobs, task_client=task_client)
+
+
+def queue_pinned_checks(store: DatasetStore, *, task_client: TaskClient) -> tuple[int, int]:
+    """Queue the checks of kept versions (`enqueue_pinned_checks`) where the daily tasks do and one
+    has a place."""
+    jobs = LiveJobStore(store=store)
+    scheduled = live_slot_pass_enabled() or component_live.scheduling_enabled()
+    if not scheduled or jobs.upkeep_waits(check=True):
+        return 0, 0
+    return enqueue_pinned_checks(store, jobs=jobs, task_client=task_client)
 
 
 def _pointer_moved_since(activations: Collection[int]) -> bool:
@@ -1087,7 +1110,10 @@ def stale_live_datasets(
     has none due, and one whose next version would be refused again has the check of the version it
     keeps alone. A version that is withdrawn or expired makes no build due here by itself: the next
     request asks for it. With `report`, a `datasets_live_versions_refused` line counts and names
-    every dataset whose charts keep an earlier version while the refusal of the next one stands."""
+    every dataset whose charts keep an earlier version while the refusal of the next one stands. A
+    head that `serving` leaves unchanged is recorded as held under it (`staleness.unmoved_by`), so
+    that no later run reads the release for it."""
+    unmoved: list[v2_versions.Dataset] = []
     stale: list[tuple[v2_versions.Dataset, str]] = []
     refused: list[str] = []
     with store.transaction() as tx:
@@ -1103,6 +1129,10 @@ def stale_live_datasets(
                 refused.append(dataset_id)
             if judged.reason is not None and judged.due is not None:
                 stale.append((head.dataset, judged.due))
+            if serving is not None and unmoved_by(tx, head, serving=serving, now=now):
+                unmoved.append(head.dataset)
+        if serving is not None and serving.activation is not None:
+            v2_versions.hold_heads(tx, unmoved, activation=serving.activation)
     if refused and report:
         emit(
             "datasets_live_versions_refused",
@@ -1153,7 +1183,7 @@ def enqueue_pinned_checks(
     store: DatasetStore, *, jobs: LiveJobStore, task_client: TaskClient
 ) -> tuple[int, int]:
     """Queue the rebuilds of `pinned_checks_due` as `enqueue_live_refresh` queues builds. A caller
-    runs it after the builds of the live datasets, which take the free places of the backlog first."""
+    runs it after the builds of the live datasets, which take all but one of the places first."""
     return enqueue_live_refresh(
         pinned_checks_due(store),
         jobs=jobs,

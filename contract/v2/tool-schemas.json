@@ -2028,7 +2028,7 @@
           "select": {
             "type": "object",
             "additionalProperties": false,
-            "description": "What the component shows of its source. Leave it out for a titled chart of the whole dataset, or its plain rows on a version that such a chart cannot draw. The component then has no select in a response, and what it shows is decided again on each version it moves to. An empty object asks for the plain rows. A key number that would show several series answers 422 binding_invalid.",
+            "description": "What the component shows of its source. Leave it out for a titled chart of the whole dataset, or its plain rows on a version that such a chart cannot draw. The component then has no select in a response, and what it shows is chosen again on each version it moves to. An empty object asks for the plain rows. A key number that would show several series answers 422 binding_invalid.",
             "properties": {
               "series": {
                 "type": "string"

@@ -71,6 +71,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     CALLER_QUEUED_TOTAL_MAX,
     JOB_KINDS,
     JOB_MAX_ATTEMPTS,
+    UPKEEP_SHARE,
     LiveJobStore,
     insert_file_job,
     rebuild_mode,
@@ -3239,6 +3240,25 @@ def test_a_pass_queues_the_oldest_checks_up_to_its_limit_and_a_full_backlog_fail
     assert upkeep.enqueue_pinned_checks(rig.store, jobs=full, task_client=tasks) == (0, 0)
 
 
+def test_recover_queues_a_check_in_the_place_that_live_builds_leave_for_it(rig, monkeypatch):
+    """The share has two places. Live builds find one of them, and a check the other."""
+    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
+    checked, version = _due_check(rig)
+    _sql(
+        "UPDATE datasets.v2_version SET cited_at = now(), expires_at = NULL WHERE id = %s", version
+    )
+    jobs = LiveJobStore(store=rig.store, backlog_max=2 * UPKEEP_SHARE, deadline_seconds=60)
+    monkeypatch.setattr(upkeep, "LiveJobStore", lambda *, store: jobs)
+    tasks = FakeTaskClient()
+    live = [(f"spec_{number:032x}", "latest") for number in range(3)]
+
+    assert upkeep.enqueue_live_refresh(live, jobs=jobs, task_client=tasks) == (1, 0)
+    assert jobs.upkeep_waits()
+    assert upkeep.queue_pinned_checks(rig.store, task_client=tasks) == (1, 0)
+    assert len(_pending(checked)) == 1
+    assert jobs.upkeep_waits(check=True)
+
+
 def _due_check(rig) -> tuple[str, str]:
     """A calculation stored under earlier rules, and its version."""
     over = _derived(rig, {"inputs": {"aid": _base(rig)}, "steps": [_rank("aid")]})
@@ -5318,6 +5338,31 @@ def _wait_until(check, seconds: float = 10.0) -> None:
     while not check():
         assert time.monotonic() < deadline, "the condition did not hold in time"
         time.sleep(0.05)
+
+
+@pytest.mark.parametrize("moved", [False, True], ids=["unchanged", "moved"])
+def test_a_calculation_is_recorded_under_a_later_release_that_moves_none_of_its_inputs(
+    rig, monkeypatch: pytest.MonkeyPatch, moved
+):
+    _known_by_release(monkeypatch)
+    base = _base(rig)
+    assert _build(rig, base).status_code == 201
+    following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    assert _build(rig, following).status_code == 201
+    built_under = current_release().activation
+    later = ServingRelease.of(_later_release())
+    assert built_under is not None and later.activation == built_under + 1
+    if not moved:
+        later = dataclasses.replace(later, revision=current_release().source_revision)
+
+    due = upkeep.stale_live_datasets(rig.store, lambda _: [following], serving=later)
+
+    assert due == ([(following, "latest")] if moved else [])
+    [(recorded,)] = _sql(
+        "SELECT head_activation FROM datasets.v2_dataset WHERE dataset_id = %s", following
+    )
+    assert recorded == (built_under if moved else later.activation)
+    assert _stale(rig, following) is False
 
 
 def test_a_release_flip_during_a_derived_build_publishes_it_stale_and_the_next_request_rebuilds(

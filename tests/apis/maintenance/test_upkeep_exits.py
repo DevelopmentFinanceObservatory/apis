@@ -149,6 +149,7 @@ _RECOVER_STEPS = (
     "unwithdrawn_revocations",
     "unfinished_takedowns",
     "queue_live_builds",
+    "queue_pinned_checks",
 )
 """The names `upkeep.run_recover` calls its steps by, in order. `_overdue` is the
 `withdrawn_before` step."""
@@ -170,6 +171,7 @@ def _recover_steps(monkeypatch) -> list[str]:
         "unwithdrawn_revocations": [],
         "unfinished_takedowns": [],
         "queue_live_builds": (0, 0),
+        "queue_pinned_checks": (0, 0),
     }
 
     def recorded(name: str):

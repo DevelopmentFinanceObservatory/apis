@@ -537,7 +537,8 @@ def test_a_release_has_every_live_dataset_it_moved_built_through_a_full_queue(
 ):
     """The queue has one place. The daily task takes it for the oldest dataset, and `recover` goes
     on with the other, with a build that failed once its wait is over, and with nothing that the
-    served release makes fresh."""
+    served release makes fresh. A release that moved nothing is opened once, and a dataset that has
+    no build to wait for opens none."""
     monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
     deps = build_deps(store)
     first = register_definition(deps)
@@ -567,7 +568,7 @@ def test_a_release_has_every_live_dataset_it_moved_built_through_a_full_queue(
     monkeypatch.setattr(
         ServingRelease,
         "of",
-        classmethod(lambda cls, release: cls(activation=2, revision=lambda source: served)),
+        classmethod(lambda cls, release: cls(activation=pointer, revision=lambda source: served)),
     )
 
     def queued() -> list[str]:
@@ -587,9 +588,12 @@ def test_a_release_has_every_live_dataset_it_moved_built_through_a_full_queue(
             state,
         )
 
-    assert upkeep.refresh_live_components_command() == 0
     assert recovered() == []
-    served = "r2"
+    assert recovered(opens=False) == []
+    pointer = 3
+    assert upkeep.refresh_live_components_command() == 0
+    assert recovered(opens=False) == []
+    served, pointer = "r2", 4
     assert upkeep.refresh_live_components_command() == 0
     assert recovered(opens=False) == [first]
 
@@ -602,11 +606,18 @@ def test_a_release_has_every_live_dataset_it_moved_built_through_a_full_queue(
     ended("failed", minutes=61)
     assert recovered(opens=False) == []
     _sql("UPDATE datasets.operation SET updated_at = now() - interval '121 minutes'")
-    served = "r1"
+    keep_head = "UPDATE datasets.v2_dataset SET head_kept_at = now() - interval '%s minutes'"
+    _sql(keep_head % 0)
     assert recovered() == []
-    served, pointer = "r2", 1
+    _sql(keep_head % 16)
+    _sql(
+        "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
+        "VALUES (%s, %s, 'version_withdrawn', 'test')",
+        first,
+        _BASE,
+    )
     assert recovered(opens=False) == []
-    pointer = 2
+    _sql("DELETE FROM datasets.dataset_block")
     assert recovered() == [first]
 
 
