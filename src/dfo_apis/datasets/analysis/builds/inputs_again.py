@@ -37,6 +37,7 @@ from dfo_apis.datasets.analysis.builds.absent_codes import (
 from dfo_apis.datasets.analysis.builds.findings import (
     left_out_totals,
 )
+from dfo_apis.datasets.analysis.builds.plan import compute_plan
 from dfo_apis.datasets.analysis.builds.resolved_periods import Recorded
 from dfo_apis.datasets.analysis.builds.run import ComputedAgain, Shared
 from dfo_apis.datasets.analysis.builds.step_kinds import (
@@ -47,14 +48,13 @@ from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable, Sto
 from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
 from dfo_apis.datasets.analysis.builds.tree import (
     InputVersion,
-    derived_request,
+    calculation_plan,
     growth_inputs,
     reads_two_roots,
 )
 from dfo_apis.datasets.analysis.runner.computing import (
     DEFAULT_BOUNDS,
     Permit,
-    compute_analysis,
 )
 from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisBounds,
@@ -301,17 +301,17 @@ def _computed_again(
             return None
     if any(name not in recorded.growth_from for name, *_ in growth_inputs(definition)):
         raise InputUnreadable(f"version {version.version_id} records no growth start")
-    request = derived_request(
+    plan = calculation_plan(
         definition,
         versions=versions,
         lines=lines,
         growth_from=recorded.growth_from,
         period=recorded.period,
     )
-    if source.strict_replay and request.anchor_roots:
+    if source.strict_replay and plan.anchors:
         raise InputUnreadable(f"version {version.version_id} records no latest period")
-    return compute_analysis(
-        request,
+    return compute_plan(
+        plan,
         source=source,
         permit=permit,
         ledger=ledger,

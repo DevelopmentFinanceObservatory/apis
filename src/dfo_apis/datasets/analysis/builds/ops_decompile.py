@@ -38,7 +38,7 @@ decompiles to `["period"]`, the canonical form.
 
 `structural_proof` is the first of the two checks that prove a recipe (`ops_proof`): the
 decompiled definition, its inputs re-pointed to their mapped version 2 datasets and
-canonicalised (`stores.specs.v2.prepare_definition`), is compiled again (`tree.derived_request`)
+canonicalised (`stores.specs.v2.prepare_definition`), is compiled again (`tree.calculation_plan`)
 and its engine normal form (`dfo_analysis_engine.spec.recipe.normal_form`) must equal the
 legacy tree's with each root re-pointed. A root of several statistical variables that states their
 sum is one that states none, since the build sums it alike (`_comparable`). Three parts of the
@@ -63,14 +63,13 @@ the proof run: how many there are, how many are `Replayable`, and how many of th
 
 from __future__ import annotations
 
-import copy
 import json
 import re
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any, cast
+from typing import Any
 
 import rfc8785
 from dfo_frame_grammar import shift_period
@@ -82,7 +81,6 @@ from dfo_analysis_engine.definition.lines import (
     VALUE,
     Lines,
     column_word,
-    pairs_of,
     step_lines,
     tree_lines,
     unpaired_keys,
@@ -102,7 +100,8 @@ from dfo_analysis_engine.spec.rolling import (
     canonical_populations,
 )
 from dfo_analysis_engine.vocabulary.place_type import TYPED_ROLES, enrichment_role, type_column
-from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
+from dfo_apis.datasets.analysis.builds.plan import Call, Read, named
+from dfo_apis.datasets.analysis.builds.tree import InputVersion, calculation_plan
 from dfo_apis.datasets.analysis.recipes.replay_verdict import Replayable, Verdict
 from dfo_apis.datasets.analysis.recipes.root_options import (
     RootRendering,
@@ -110,7 +109,6 @@ from dfo_apis.datasets.analysis.recipes.root_options import (
     mint_options,
     stated_options,
 )
-from dfo_apis.datasets.analysis.runner.planning import column_for
 from dfo_apis.datasets.analysis.runner.requests import SLOTS
 from dfo_apis.stores.specs.derived import canonical_pairing, canonical_period
 from dfo_apis.stores.specs.v2 import IdentityRules, prepare_definition
@@ -723,23 +721,24 @@ def compiled_recipe(
             tree empties, and `role_ambiguous`, for a word on an axis two of an input's columns
             sit on.
     """
-    request = derived_request(definition, versions=versions, lines=lines)
+    plan = calculation_plan(definition, versions=versions, lines=lines)
     by_dataset = {versions[name].dataset_id: tuple(read) for name, read in (columns or {}).items()}
     framed = {
         versions[name].dataset_id: tuple(read) for name, read in (frame_columns or {}).items()
     }
-    body = request.model_dump(mode="json", exclude_none=True)
     rolling: list[dict[str, Any]] = []
     roots: list[dict[str, Any]] = []
     numbered: dict[bytes, int] = {}
 
-    def root(node: Mapping[str, Any]) -> dict[str, Any]:
-        rendering = RootRendering.model_validate(node.get("rendering") or {})
+    def root(read: Read) -> dict[str, Any]:
+        rendering = RootRendering.model_validate(
+            {} if read.groupby is None else {"groupby": read.groupby}
+        )
         # A read resolves `enrichment` to the version's columns (`frame_refs.record_options`),
         # which the comparison leaves out.
         options = {k: v for k, v in mint_options(rendering).items() if k != "enrichment"}
         record = {
-            "dataset": {"spec_id": node["spec_id"], "content_version": node["content_version"]},
+            "dataset": {"spec_id": read.dataset_id, "content_version": read.version_id},
             "options": options,
         }
         key = rfc8785.dumps(record)
@@ -748,21 +747,13 @@ def compiled_recipe(
             roots.append(record)
         return {"root": numbered[key]}
 
-    def walk(node: Mapping[str, Any]) -> dict[str, Any]:
-        if "verb" not in node:
+    def walk(node: Call | Read) -> dict[str, Any]:
+        if isinstance(node, Read):
             return root(node)
-        verb = Verb(node["verb"])
-        data_slot, other_slot = SLOTS[verb]
-        inputs = node["inputs"]
-        slots = {data_slot if "other" in inputs else "frame_ref": walk(inputs["data"])}
-        if "other" in inputs:
-            assert other_slot is not None
-            slots[other_slot] = walk(inputs["other"])
-        sides = {
-            slot: by_dataset.get(_first_root(inputs[side]), ())
-            for slot, side in zip(slots, ("data", "other"), strict=False)
-        }
-        parameters = _named(verb, node["arguments"], sides)
+        verb = node.verb
+        slots = {slot: walk(child) for slot, child in node.inputs.items()}
+        first, *second = (by_dataset.get(_first_read(child), ()) for child in node.inputs.values())
+        parameters = named(node.parameters, first, second[0] if second else first)
         if lift_relative_years(parameters, verb=verb):
             overlay = parameters[_ROLLING]
             for bound in _BOUNDS:
@@ -784,15 +775,15 @@ def compiled_recipe(
         inputs = {slot: built(child) for slot, child in slots.items()}
         return {"op_spec": build_op_spec_preimage(spec), "inputs": inputs}
 
-    planned = walk(body["tree"])
+    planned = walk(plan.top)
     if rolling:
         root_columns = [framed.get(record["dataset"]["spec_id"], ()) for record in roots]
         populations = _tree_populations(planned, roots, root_columns)
         for overlay in rolling:
             overlay[_POPULATION] = populations
     tree = built(planned)
-    if anchors := body.get(_ANCHOR_ROOTS):
-        tree[_ANCHOR_ROOTS] = [root(anchor) for anchor in anchors]
+    if plan.anchors:
+        tree[_ANCHOR_ROOTS] = [root(read) for read in plan.anchors]
     return {"tree": tree, "roots": roots}
 
 
@@ -821,44 +812,10 @@ def _tree_populations(
         ) from exc
 
 
-def _named(
-    verb: Verb, arguments: Mapping[str, Any], sides: Mapping[str, Sequence[str]]
-) -> dict[str, Any]:
-    """`arguments` with each column word named by the role columns of its slot in `sides`,
-    as the runner's planner names them (`planning._translated`, which reads frames): a column
-    list, a predicate and a `leave_out` entry on the `frame_ref` slot, and a pairing's keys on the `data` slot and
-    its values on the other."""
-    data_slot, other_slot = SLOTS[verb]
-
-    def name(slot: str, word: str, parameter: str) -> str:
-        return column_for(word, sides.get(slot, sides["frame_ref"]), parameter=parameter)
-
-    named = copy.deepcopy(dict(arguments))
-    for parameter in _COLUMN_LISTS:
-        if parameter in named:
-            named[parameter] = [name("frame_ref", word, parameter) for word in named[parameter]]
-    if "on" in named:
-        named["on"] = {
-            name(data_slot, key, "on"): name(other_slot or data_slot, value, "on")
-            for key, value in pairs_of(named["on"]).items()
-        }
-    for parameter in ("denominator_by", "right_keys"):
-        if parameter in named:
-            named[parameter] = {
-                name("frame_ref", key, parameter): name(other_slot or data_slot, value, parameter)
-                for key, value in named[parameter].items()
-            }
-    for predicate in named.get("predicates") or ():
-        predicate["column"] = name("frame_ref", predicate["column"], "predicates")
-    for entry in named.get(_LEAVE_OUT) or ():
-        entry["column"] = name("frame_ref", entry["column"], _LEAVE_OUT)
-    return named
-
-
-def _first_root(node: Mapping[str, Any]) -> str:
-    while "verb" in node:
-        node = node["inputs"]["data"]
-    return cast("str", node["spec_id"])
+def _first_read(node: Call | Read) -> str:
+    while isinstance(node, Call):
+        node = next(iter(node.inputs.values()))
+    return node.dataset_id
 
 
 def structural_proof(

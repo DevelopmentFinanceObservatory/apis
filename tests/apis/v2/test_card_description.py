@@ -26,6 +26,7 @@ from dfo_data_tools.description.records.steps import (
 )
 from dfo_data_tools.description.text.compose import describe_card
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from tests.apis.datasets.support.stand_ins import version_stand_in
 from tests.apis.v2.support import contract, facts_of
 from tests.data_tools.description.text.test_accept_compose import (
     GNI,
@@ -71,7 +72,7 @@ def _card(
         reads=None,
         component_id="",
         revision=1,
-        version=SimpleNamespace(
+        version=version_stand_in(
             facts=facts_of(warnings=list(warnings), build=BuildFacts(findings=findings)),
             manifest={"trace": trace or {}},
             inputs={},

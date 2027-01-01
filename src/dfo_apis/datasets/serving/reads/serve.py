@@ -64,7 +64,7 @@ from dfo_data_tools.indexes.code_index.model.composites import (
 )
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration
-from dfo_data_tools.indexes.code_index.views.members import absent_reads_zero_in
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery, absent_reads_zero_in
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.materialise.facets.candidates import (
     CollectionFacetProbe,
@@ -343,7 +343,7 @@ def materialise_components(
         ]
         if not part:
             continue
-        with pinned_provenance_scope(component.identity, code_index=code_index):
+        with pinned_provenance_scope(MemberQuery(component.identity), code_index=code_index):
             result, un_blocked = materialise(part, ceiling=remaining, precomputed_probe=None)
         runs.append(
             _ComponentRun(
@@ -371,7 +371,7 @@ def materialise_components(
         composed = compose_components(
             results,
             composite=composite,
-            window=identity_requested_window(stored.identity),
+            window=identity_requested_window(MemberQuery(stored.identity)),
             role_columns=requests[0].declared_roles,
             parties=code_index.parties,
             digest=composite_digest(composite, index=code_index),
@@ -393,7 +393,7 @@ def component_findings(
     warnings: list[WarningModel] = []
     gaps: list[OriginGap] = []
     for run in runs:
-        with pinned_provenance_scope(run.identity, code_index=code_index):
+        with pinned_provenance_scope(MemberQuery(run.identity), code_index=code_index):
             findings = origin_findings(
                 run.requests,
                 probe_empty=run.probe_empty,
@@ -447,7 +447,7 @@ def materialise_definition(
     build (`dfo_apis.datasets.serving.builds.build`) starts here. A result whose facet probe was
     empty refuses when the UN could not serve its places, the registry withholds their data, or
     the read that would tell failed (`origin.refuse_unserved_empty_probe`)."""
-    components = composite_components(stored.identity, code_index=deps.code_index)
+    components = composite_components(MemberQuery(stored.identity), code_index=deps.code_index)
     materialise = partial(
         materialise_scoped,
         sdmx=deps.sdmx,
@@ -462,7 +462,7 @@ def materialise_definition(
         code_index=deps.code_index,
     )
     if components is None:
-        with pinned_provenance_scope(stored.identity, code_index=deps.code_index):
+        with pinned_provenance_scope(MemberQuery(stored.identity), code_index=deps.code_index):
             result, un_blocked = materialise(
                 requests, ceiling=ceiling, precomputed_probe=precomputed_probe
             )

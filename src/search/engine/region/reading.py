@@ -73,9 +73,9 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.scope_conventions import BILATERAL_SOURCES
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.members import (
+    MemberQuery,
     SourceNotInFamily,
     canonical_identity,
-    identity_family_query,
     index_family,
 )
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
@@ -967,7 +967,8 @@ def _elected_dataset(identity: BaseIdentity, index: CodeIndex) -> str | None:
     the answer's provenance facet names it after the read."""
     try:
         family = index_family(
-            index, identity_family_query(index, identity.model_dump(mode="json", exclude_none=True))
+            index,
+            MemberQuery(identity.model_dump(mode="json", exclude_none=True)).family_query(index),
         )
     except SourceNotInFamily:
         return None

@@ -36,10 +36,10 @@ from dfo_apis.maintenance.upkeep import run_over_artifacts
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
 from dfo_apis.stores.artifacts.store import ArtifactStore, Tier
 from dfo_apis.stores.database.store import DatasetStore
+from dfo_apis.stores.database.version_facts import ManifestFacts
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
     LiveSnapshotReader,
-    ManifestFacts,
     StoredArtifactLocation,
     StoredVersion,
 )

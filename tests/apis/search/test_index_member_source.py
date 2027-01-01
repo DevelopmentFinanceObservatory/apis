@@ -50,7 +50,7 @@ from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
 from dfo_data_tools.indexes.code_index.exchange.loader_checks import content_hash
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
-from dfo_data_tools.indexes.code_index.views.members import FamilyQuery
+from dfo_data_tools.indexes.code_index.views.members import FamilyQuery, MemberQuery
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from search.engine.options.population import options_population
@@ -308,7 +308,7 @@ def _mint_family(identity: dict) -> set[str]:
     """The members the Datasets mint resolves for `identity`, as bare dcids."""
     graph = FakeMintGraphReader(arcs={})
     resolved = resolve_definition_members(
-        identity,
+        MemberQuery(identity),
         spec_id=mint_identity(identity)[0],
         graph=graph,
         enumerator=MemberEnumerator(),

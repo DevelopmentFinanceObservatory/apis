@@ -5,6 +5,7 @@
 resolves pinned or described identities from the graph or code index.
 `check_reproducible` validates roles with a resolved shape.
 `rehydrate_definition` combines resolution and validation for stored definitions.
+`MemberQuery` is the parsed identity that each function here reads.
 A composite identity (`dfo_data_tools.indexes.code_index.model.composites`) resolves as the union of its component
 identities' members, each shape tagged with its component (`composite_components`), and no
 reader here takes its provenance pin as a table.
@@ -53,7 +54,6 @@ from dfo_data_tools.indexes.code_index.model.composites import (
     CompositeNotServable,
     PopulationUnavailable,
     component_identities,
-    composite_ref,
     destination_population,
     reads_one_line,
 )
@@ -61,14 +61,13 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import ComponentRole, CompositeDeclaration
 from dfo_data_tools.indexes.code_index.views.members import (
     FamilyQuery,
+    MemberQuery,
     SourceNotInFamily,
     absent_readings,
     antichain_minimal_rows,
-    identity_family_query,
     index_decides,
     index_family,
     listed_group,
-    pinned_refs,
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.stat_type_units import unit_for_stat_type
 from dfo_data_tools.indexes.statvar_members.cache import (
@@ -227,7 +226,7 @@ def _unit_request_to_identity(binding: FacetUnitRequestBinding) -> dict[str, obj
 
 
 def to_materialisation_request(
-    identity: Mapping[str, object], *, shape: StatVarShape, code_index: CodeIndex
+    query: MemberQuery, *, shape: StatVarShape, code_index: CodeIndex
 ) -> MaterialisationRequest:
     """Convert an identity document and resolved shape to a materialisation request.
 
@@ -256,13 +255,12 @@ def to_materialisation_request(
     component = shape.component
     populations = component.populations if component is not None else {}
     if component is not None:
-        identity = component.identity
-    entities = cast("Mapping[str, list[str]]", identity.get("entities", {}))
+        query = MemberQuery(component.identity)
     role_bindings: dict[str, EntityFilter] = {}
-    for role, refs in entities.items():
+    for role, refs in query.places.items():
         declared_role = declared_role_for(role, shape.declared_roles)
         assert declared_role is not None, (
-            f"identity {identity!r} binds entity role {role!r} that shape "
+            f"identity {query.document!r} binds entity role {role!r} that shape "
             f"declared_roles {shape.declared_roles!r} no longer declares; "
             "check_reproducible runs before materialisation and refuses this"
         )
@@ -272,9 +270,8 @@ def to_materialisation_request(
             if population is not None
             else list(refs)
         )
-    facets = cast("Mapping[str, Mapping[str, object]]", identity.get("facets", {}))
     facet_bindings: dict[str, FacetBinding] = {}
-    for axis, binding in facets.items():
+    for axis, binding in query.facets.items():
         has_ref = "ref" in binding
         has_request = "request" in binding
         has_national_currency = "national_currency" in binding
@@ -322,15 +319,11 @@ def to_materialisation_request(
                 "schema_violation",
                 f"{axis} facet binding requires 'ref', 'request' or 'national_currency'",
             )
-    window = identity_requested_window(identity)
+    window = identity_requested_window(query)
     # A described identity names these arcs itself, except a denominator it leaves unresolved.
     # One that the graph does not name either stays unstated: the trace would say there is none.
-    stated = cast("Mapping[str, object]", identity.get("shape", {}))
-    denominator = stated.get("measurement_denominator")
-    read_from_graph = stated.get("kind") == "stat_var" or (
-        isinstance(denominator, Mapping)
-        and denominator.get("unresolved") is True
-        and shape.measurement_denominator is not None
+    read_from_graph = query.variable is not None or (
+        query.five_tuple.denominator_unresolved and shape.measurement_denominator is not None
     )
     return MaterialisationRequest(
         stat_var=shape.stat_var,
@@ -338,9 +331,9 @@ def to_materialisation_request(
         declared_roles=shape.declared_roles,
         facet_bindings=facet_bindings,
         window=window,
-        index_sourced=_identity_is_index_sourced(identity, code_index=code_index),
+        index_sourced=_index_sourced(query, code_index=code_index),
         dataset=shape.dataset,
-        family=admitted_family(identity, shape),
+        family=admitted_family(query, shape),
         stub_candidates=shape.stub_candidates,
         multi_valued_candidates=shape.multi_valued_candidates,
         component=component.role if component is not None else None,
@@ -351,37 +344,32 @@ def to_materialisation_request(
 
 
 def identity_requested_window(
-    identity: Mapping[str, object], *, clock_year: int | None = None
+    query: MemberQuery, *, clock_year: int | None = None
 ) -> RequestedWindow:
     """The window a request reads for `identity`'s `requested_window` (`requested_window`),
     an open end closed at `clock_year`, the current year when None."""
     return requested_window(
-        cast("Mapping[str, object]", identity.get("requested_window", {"kind": "all"})),
+        query.window,
         clock_year=clock_year,
     )
 
 
-def provenance_pin(
-    identity: Mapping[str, object], *, code_index: CodeIndex
-) -> frozenset[str] | None:
+def provenance_pin(query: MemberQuery, *, code_index: CodeIndex) -> frozenset[str] | None:
     """The provenances `identity`'s `facets.provenance` binds, as a `ref` or a set of
     `refs` (`dfo_data_tools.indexes.code_index.views.members.pinned_refs`), or `None` when it binds none, whose facets the
     catalogue admits, as Search scopes a ref (`dfo_apis.search.scope.sources.read_provenances`).
     A declared dataset's id binds every member provenance (`CodeIndex.provenances_of`), and a
     member provenance or a plain table's provenance binds itself alone."""
-    facets = cast("Mapping[str, Mapping[str, object]]", identity.get("facets", {}))
     return (
         frozenset(
-            provenance
-            for ref in pinned_refs(facets)
-            for provenance in code_index.provenances_of(ref)
+            provenance for ref in query.provenances for provenance in code_index.provenances_of(ref)
         )
         or None
     )
 
 
 def pinned_provenance_scope(
-    identity: Mapping[str, object], *, code_index: CodeIndex
+    query: MemberQuery, *, code_index: CodeIndex
 ) -> AbstractContextManager[object]:
     """Bind the request's catalogue narrowed to `identity`'s pinned provenances
     (`provenance_pin`, `dfo_data_tools.indexes.binding.catalogue.scoped_reads`) for every read of a mint of it, so
@@ -393,11 +381,11 @@ def pinned_provenance_scope(
     A composite identity's pin names no table, so a caller derives its components first
     (`composite_components`) and scopes each component's reads by its component identity.
     Handed a composite, `provenance_pin` raises `dfo_data_tools.indexes.code_index.model.composites.CompositeProvenanceRead`."""
-    return scoped_reads(provenance_pin(identity, code_index=code_index))
+    return scoped_reads(provenance_pin(query, code_index=code_index))
 
 
 def composite_components(
-    identity: Mapping[str, object], *, code_index: CodeIndex
+    query: MemberQuery, *, code_index: CodeIndex
 ) -> tuple[ComponentIdentity, ...] | None:
     """The component identities of a composite `identity`
     (`dfo_data_tools.indexes.code_index.model.composites.component_identities`), or `None` for a plain identity. Every
@@ -408,7 +396,7 @@ def composite_components(
     components cannot be derived otherwise, and `DestinationUnclassifiedError` where the
     side's population is unavailable."""
     try:
-        return component_identities(code_index, identity)
+        return component_identities(code_index, query.document)
     except PopulationUnavailable as exc:
         raise DestinationUnclassifiedError(
             destinations=exc.unclassified.destinations, dataset=exc.unclassified.dataset
@@ -499,34 +487,29 @@ def _off_side_refusal(
     )
 
 
-def identity_composite(
-    identity: Mapping[str, object], *, code_index: CodeIndex
-) -> CompositeDeclaration | None:
+def identity_composite(query: MemberQuery, *, code_index: CodeIndex) -> CompositeDeclaration | None:
     """The composite `identity` binds as its provenance (`CodeIndex.composite`), or `None` for a
     plain identity."""
-    ref = composite_ref(identity)
+    ref = query.composite
     return code_index.composite(ref) if ref is not None else None
 
 
-def admitted_family(identity: Mapping[str, object], shape: StatVarShape) -> MemberFamily | None:
+def admitted_family(query: MemberQuery, shape: StatVarShape) -> MemberFamily | None:
     """Return the population `identity` admits, as the trace states it. A pinned identity
     admits its one `StatVar`. A described identity admits the family member resolution stated on `shape`."""
-    if cast("Mapping[str, object]", identity.get("shape", {})).get("kind") == "stat_var":
+    if query.variable is not None:
         return member_family_of(frozenset((shape.stat_var.removeprefix(_STAT_VAR_PREFIX),)))
     return shape.family
 
 
-def _identity_is_index_sourced(identity: Mapping[str, object], *, code_index: CodeIndex) -> bool:
+def _index_sourced(query: MemberQuery, *, code_index: CodeIndex) -> bool:
     """Return whether `resolve_definition_members` resolves a described arm from `dfo_data_tools.indexes.code_index`.
 
     The test is `index_decides` on the identity's query, the one `index_family` applies.
     Pinned arms resolve against the graph. `identity` is a plain identity or one component's
     (`to_materialisation_request` reads a composite's component identity in its place).
     """
-    shape_member = cast("Mapping[str, object]", identity.get("shape", {}))
-    if shape_member.get("kind") == "stat_var":
-        return False
-    return index_decides(code_index, identity_family_query(code_index, identity))
+    return query.variable is None and index_decides(code_index, query.family_query(code_index))
 
 
 def _unit_request_from_identity(
@@ -597,14 +580,6 @@ def requested_window(
         ),
         clock_year=clock_year,
     )
-
-
-def shape_measurement_qualifier(identity: Mapping[str, object]) -> str | None:
-    """The `measurementQualifier` dcid a described identity's shape states, which every member
-    shares, or `None` when the shape states none or the identity is pinned."""
-    shape_member = cast("Mapping[str, object]", identity.get("shape", {}))
-    qualifier = shape_member.get("measurement_qualifier")
-    return qualifier if isinstance(qualifier, str) else None
 
 
 @dataclass(frozen=True)
@@ -690,15 +665,15 @@ def _resolve_index_members(
     return ResolvedMembers(shapes=shapes, family=family_dcids)
 
 
-def require_legacy_data_path(identity: Mapping[str, object], *, spec_id: str) -> None:
+def require_legacy_data_path(query: MemberQuery, *, spec_id: str) -> None:
     """Refuse a v2 build before any legacy member resolution or registry write."""
-    if identity.get("identity_version") == 2:
+    if query.document.get("identity_version") == 2:
         # The legacy member resolver cannot honour family, absence and party totals.
         raise SpecNotExportable(spec_id=spec_id, detail="Version 2 requires the v2 data path")
 
 
 def resolve_definition_members(
-    identity: Mapping[str, object],
+    query: MemberQuery,
     *,
     spec_id: str,
     graph: GraphReader,
@@ -803,12 +778,12 @@ def resolve_definition_members(
     component resolves off the code index, from another table than its recipe names, or to a
     member of another component.
     """
-    require_legacy_data_path(identity, spec_id=spec_id)
-    validate_identity_core(identity)
-    components = composite_components(identity, code_index=code_index)
+    require_legacy_data_path(query, spec_id=spec_id)
+    validate_identity_core(query.document)
+    components = composite_components(query, code_index=code_index)
     if components is not None:
         return _resolve_composite_members(
-            identity,
+            query,
             components,
             spec_id=spec_id,
             graph=graph,
@@ -819,9 +794,8 @@ def resolve_definition_members(
             open_role_keys=open_role_keys,
             elects_latest=elects_latest,
         )
-    shape_member = cast("Mapping[str, object]", identity.get("shape", {}))
-    if shape_member.get("kind") == "stat_var":
-        ref = f"{_STAT_VAR_PREFIX}{shape_member['id']}"
+    if query.variable is not None:
+        ref = f"{_STAT_VAR_PREFIX}{query.variable}"
         try:
             shape = resolve_shape(ref, graph=graph)
         except MemberNotResolvable as exc:
@@ -830,13 +804,13 @@ def resolve_definition_members(
             shapes=(shape,), family=frozenset((shape.stat_var.removeprefix(_STAT_VAR_PREFIX),))
         )
 
-    query = identity_family_query(code_index, identity)
+    asked = query.family_query(code_index)
     if role_keys is not None:
-        query = dataclasses.replace(query, role_keys=frozenset(role_keys))
+        asked = dataclasses.replace(asked, role_keys=frozenset(role_keys))
     if open_role_keys is not None:
-        query = dataclasses.replace(query, open_role_keys=frozenset(open_role_keys))
-    five_tuple, slots = query.five_tuple, query.slots
-    resolved = _resolve_index_members(query, spec_id=spec_id, code_index=code_index)
+        asked = dataclasses.replace(asked, open_role_keys=frozenset(open_role_keys))
+    five_tuple, slots = asked.five_tuple, asked.slots
+    resolved = _resolve_index_members(asked, spec_id=spec_id, code_index=code_index)
     if resolved is not None:
         logger.debug(
             "datasets.member_resolution path=index spec_id=%s member_count=%d "
@@ -847,7 +821,7 @@ def resolve_definition_members(
         )
         return resolved
     try:
-        group = listed_group(code_index, query, member_cap=enumerator.member_cap)
+        group = listed_group(code_index, asked, member_cap=enumerator.member_cap)
         path = "listed"
         if group is None:
             path = "walk"
@@ -857,8 +831,8 @@ def resolve_definition_members(
                 five_tuple=five_tuple,
                 slots=slots,
                 readings=absent_readings(code_index),
-                role_keys=query.role_keys,
-                open_role_keys=query.open_role_keys,
+                role_keys=asked.role_keys,
+                open_role_keys=asked.open_role_keys,
                 subject_ceiling=bounds.subject_ceiling,
                 deadline=bounds.deadline,
                 spec_id=spec_id,
@@ -952,7 +926,7 @@ def resolve_definition_members(
 
 
 def _resolve_composite_members(
-    identity: Mapping[str, object],
+    query: MemberQuery,
     components: Sequence[ComponentIdentity],
     *,
     spec_id: str,
@@ -965,9 +939,8 @@ def _resolve_composite_members(
     elects_latest: bool,
 ) -> ResolvedMembers:
     """`resolve_definition_members` for a composite `identity` and its `components`."""
-    ref = cast(str, composite_ref(identity))
-    window = cast("Mapping[str, object]", identity.get("requested_window", {}))
-    if window.get("kind") == "latest" and not (
+    ref = cast(str, query.composite)
+    if query.window.get("kind") == "latest" and not (
         elects_latest and reads_one_line(DECLARED_COMPOSITES[ref])
     ):
         raise CompositeWindowUnsupported(composite=ref)
@@ -976,7 +949,7 @@ def _resolve_composite_members(
     owners: dict[str, ComponentRole] = {}
     for component in components:
         resolved = resolve_definition_members(
-            component.identity,
+            MemberQuery(component.identity),
             spec_id=spec_id,
             graph=graph,
             enumerator=enumerator,
@@ -1004,9 +977,7 @@ def _resolve_composite_members(
     return ResolvedMembers(shapes=tuple(shapes), family=frozenset(family))
 
 
-def check_reproducible(
-    identity: Mapping[str, object], *, spec_id: str, shape: StatVarShape
-) -> None:
+def check_reproducible(query: MemberQuery, *, spec_id: str, shape: StatVarShape) -> None:
     """Check identity role keys and open roles against the resolved shape without graph
     access.
 
@@ -1016,16 +987,13 @@ def check_reproducible(
     An open role must be declared too, since the identity asks for every member
     on it. Raises `DefinitionNotReproducible` with `spec_id` and unsupported roles.
     """
-    roles = [
-        *cast("Mapping[str, object]", identity.get("entities", {})),
-        *cast("Sequence[str]", identity.get("open_roles", ())),
-    ]
+    roles = [*query.places, *query.open_roles]
     undeclared = sorted(
         role for role in roles if declared_role_for(role, shape.declared_roles) is None
     )
     if undeclared:
         # An identity version 2 caller names the public roles.
-        public = ROLES if str(identity.get("identity_version")) == "2" else {}
+        public = ROLES if str(query.document.get("identity_version")) == "2" else {}
         named = ", ".join(sorted(public.get(role, role) for role in undeclared))
         raise DefinitionNotReproducible(
             spec_ids=(spec_id,),
@@ -1054,8 +1022,9 @@ def rehydrate_definition(
     `resolve_definition_members`. A version 2 definition of a composite of one line elects its
     `latest` year at each build, and a version 1 one refuses.
     """
+    query = MemberQuery(stored.identity)
     shapes = resolve_definition_members(
-        stored.identity,
+        query,
         spec_id=stored.spec_id,
         graph=graph,
         enumerator=enumerator,
@@ -1063,9 +1032,8 @@ def rehydrate_definition(
         bounds=bounds,
         elects_latest=stored.identity_version == "2",
     ).shapes
-    check_reproducible(stored.identity, spec_id=stored.spec_id, shape=shapes[0])
+    check_reproducible(query, spec_id=stored.spec_id, shape=shapes[0])
     requests = tuple(
-        to_materialisation_request(stored.identity, shape=shape, code_index=code_index)
-        for shape in shapes
+        to_materialisation_request(query, shape=shape, code_index=code_index) for shape in shapes
     )
     return shapes, requests

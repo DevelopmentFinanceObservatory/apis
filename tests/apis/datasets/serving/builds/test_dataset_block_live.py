@@ -40,10 +40,10 @@ from dfo_apis.stores.database import (
     v2_versions,
 )
 from dfo_apis.stores.database.v2_versions import VersionSource
+from dfo_apis.stores.database.version_facts import FrameLineage
 from dfo_apis.stores.database.version_id import base_version_id
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
-    FrameLineage,
     LiveSnapshotReader,
 )
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate

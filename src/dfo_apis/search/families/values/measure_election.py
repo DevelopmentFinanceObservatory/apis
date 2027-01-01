@@ -43,7 +43,7 @@ from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.specs.runtime import (
     family_datasets,
     import_search_query,
-    legacy_member_document,
+    member_query,
 )
 from dfo_data_tools.indexes.code_index.model.composites import PopulationUnavailable, table_identity
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -58,6 +58,7 @@ from dfo_data_tools.indexes.code_index.views.members import (
     DatasetFamily,
     DatasetScope,
     FamilyQuery,
+    MemberQuery,
     ProvenanceScope,
     SourceNotInFamily,
     antichain_minimal_rows,
@@ -66,7 +67,6 @@ from dfo_data_tools.indexes.code_index.views.members import (
     eligible_datasets,
     family_among,
     five_tuple_rows,
-    identity_family_query,
     index_decides,
     index_family,
     is_opt_in,
@@ -352,7 +352,7 @@ def mint_sibling_identity(
     )
 
     measure_axis_names = {axis.axis for axis in axes}
-    base = dict(legacy_member_document(elected.model_dump(exclude_none=True)))
+    base = dict(member_query(elected.model_dump(exclude_none=True)).document)
     base.pop("open_roles", None)
     sibling_slots = [slot for slot in base["slots"] if slot["property"] not in measure_axis_names]
     if shape is not None:
@@ -669,7 +669,7 @@ def identity_document(identity: BaseIdentity) -> Mapping[str, object]:
     unavailable as Search's doors refuse it (`identity_edit.population_refusal`)."""
     document = identity.model_dump(mode="json", exclude_none=True)
     try:
-        return table_identity(get_index(), legacy_member_document(document)).identity
+        return table_identity(get_index(), member_query(document).document).identity
     except PopulationUnavailable as exc:
         raise population_refusal(exc, pointer="/input/identity") from exc
 
@@ -677,12 +677,12 @@ def identity_document(identity: BaseIdentity) -> Mapping[str, object]:
 def identity_query(identity: BaseIdentity) -> FamilyQuery:
     """Return the `FamilyQuery` of a described `identity`.
 
-    The reader is the Datasets mint's, `dfo_data_tools.indexes.code_index.views.members.identity_family_query`, over the
+    The reader is the Datasets mint's, `dfo_data_tools.indexes.code_index.views.members.MemberQuery`, over the
     document the mint reads: the identity's five-tuple, its slots widened to their
     descendants, and the dataset its provenance facet names. A composite reads the family of
     the identity its option was set on (`identity_document`).
     """
-    return identity_family_query(get_index(), identity_document(identity))
+    return MemberQuery(identity_document(identity)).family_query(get_index())
 
 
 class PartNotServed(Exception):

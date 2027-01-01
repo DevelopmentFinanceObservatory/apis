@@ -266,8 +266,8 @@ def import_refusal(
 
 def sources_read(version: Version) -> list[str]:
     """The sources `version` was read from, by its manifest, none where it records no trace."""
-    trace = (version.manifest or {}).get("trace")
-    return [] if trace is None else source_refs_of(cast("Mapping[str, object]", trace))
+    trace = version.record.trace
+    return [] if trace is None else source_refs_of(trace)
 
 
 class DatasetUnregistered(LookupError):

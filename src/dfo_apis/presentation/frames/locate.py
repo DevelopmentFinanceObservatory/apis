@@ -8,7 +8,7 @@ A v1 ref resolves through the version record and the artefact locations linked t
 (`read_servable_version`), and its bytes are read by digest.
 
 A v2 ref resolves from its row: its `manifest` gives the version's facts as v1's version record
-stores them (`snapshot.manifest_facts_from_document`), and its canonical Parquet, read by object
+stores them (`BuildRecord.facts`), and its canonical Parquet, read by object
 name from the bucket `keeping.file_location` gives, is its stored frame (`NamedFileLocation`). A
 `withdrawal` row refuses `revoked`, and a version past its `expires_at`, or whose Parquet has
 gone, refuses `expired`. A failed keyed read refuses `io`.
@@ -40,7 +40,6 @@ from dfo_apis.stores.dataset_records.snapshot import (
     SnapshotRevoked,
     StoredArtifactLocation,
     StoredVersion,
-    manifest_facts_from_document,
     read_servable_version,
 )
 from dfo_apis.stores.specs.errors import IdentityQuarantined
@@ -289,9 +288,7 @@ def v2_location(
         subject_kind="spec",
         content_version=version.version_id,
         schema_version=_V2_SCHEMA_VERSION,
-        facts=manifest_facts_from_document(
-            version.manifest, subject_id=version.dataset_id, content_version=version.version_id
-        ),
+        facts=version.record.facts(dataset_id=version.dataset_id, version_id=version.version_id),
         frame_sha256=_rows_sha256(version),
     )
     tier, object_name = keeping.file_location(version, "parquet")

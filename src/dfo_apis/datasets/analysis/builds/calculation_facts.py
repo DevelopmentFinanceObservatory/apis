@@ -178,8 +178,7 @@ def _citation(base: Version) -> Iterator[tuple[bool, Mapping[str, Any]]]:
     The two list the same sources in one order (`facts.citation_facts`), so an entry from before
     citations had a ref gets the one that the manifest records."""
     entries = cast("_Stated", base.facts["citation"])
-    manifest = cast("Mapping[str, Any]", base.manifest or {})
-    recorded = manifest.get("citation", {}).get("sources", ())
+    recorded = base.record.sources
     if len(recorded) != len(entries):
         recorded = [{}] * len(entries)
     for entry, source in zip(entries, recorded, strict=True):

@@ -35,7 +35,7 @@ The graph read is the author's step, and no CI job runs it. It covers the names 
 
 Ids also hash definitions canonicalised under the two taxonomy files, so those follow the same rule. `taxonomy/cutover.json.gz` is frozen: once committed, its content never changes. `taxonomy/working.json.gz` only grows: a family may gain members and datasets as `Taxonomy.check_extension` allows, and no family or binding it states changes or goes. `scripts/identity_taxonomy.py --write` writes both files on the first export, and after that replaces the working file alone. The same CI check (`contract/tools/validate_identity_rules.py`) refuses a cutover file whose content differs from the base's, a working file that does not extend the base's, and a checkout missing any of the three files.
 
-A definition that states a family reads the family's members from the working taxonomy when it builds (`runtime.legacy_member_document`), so a taxonomy change to that family changes the rows of a base built after it, by design.
+A definition that states a family reads the family's members from the working taxonomy when it builds (`runtime.member_query`), so a taxonomy change to that family changes the rows of a base built after it, by design.
 
 ## Storage contracts
 

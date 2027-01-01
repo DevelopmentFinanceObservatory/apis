@@ -70,15 +70,17 @@ from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.migrate import MIGRATIONS_DIR, apply_pending
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.stores.database.version_facts import (
+    VERSION_FACT_COLUMNS,
+    FrameLineage,
+    VersionFactsMissing,
+)
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
     NO_FACTS,
-    VERSION_FACT_COLUMNS,
     ArtifactNotFound,
-    FrameLineage,
     LiveSnapshotReader,
     SnapshotRevoked,
-    VersionFactsMissing,
     read_servable_version,
 )
 from dfo_apis.stores.specs.errors import (

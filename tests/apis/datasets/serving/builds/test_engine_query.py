@@ -17,7 +17,7 @@ from dfo_apis.datasets.execution.v2_jobs import not_buildable_problem
 from dfo_apis.datasets.identities.import_v1 import Reference, import_base
 from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,
-    legacy_build_definition,
+    definition_to_build,
     scope_to_family,
     sharing_years,
 )
@@ -95,9 +95,9 @@ def test_the_build_reads_the_version_1_query_of_every_imported_vector():
         stored = _stored(json.loads(canonical))
         if name == "limit-schema-roles-at-limit":  # Its roles are made up.
             with pytest.raises(DefinitionNotBuildable, match="a role other than"):
-                legacy_build_definition(stored)
+                definition_to_build(stored)
             continue
-        assert legacy_build_definition(stored).identity == project_v1(document, _RULES), name
+        assert definition_to_build(stored).identity == project_v1(document, _RULES), name
 
 
 def test_a_version_1_definition_is_its_own_query():
@@ -108,7 +108,7 @@ def test_a_version_1_definition_is_its_own_query():
         identity_bytes=b"{}",
         identity_digest="sha256:test",
     )
-    assert legacy_build_definition(stored) is stored
+    assert definition_to_build(stored) is stored
 
 
 def test_a_definition_the_build_cannot_read_refuses():
@@ -120,7 +120,7 @@ def test_a_definition_the_build_cannot_read_refuses():
         "window": {"kind": "all"},
     }
     with pytest.raises(DefinitionNotBuildable) as refusal:
-        legacy_build_definition(_stored(definition))
+        definition_to_build(_stored(definition))
     assert not_buildable_problem(refusal.value)["code"] == "requested_option_unavailable"
 
 
@@ -134,11 +134,10 @@ def test_a_definition_leaving_party_totals_out_reads_the_query_of_its_kept_twin(
         "window": {"kind": "all"},
     }
     stored = _stored(left_out)
-    query = legacy_build_definition(stored)
+    query = definition_to_build(stored)
     assert query.spec_id == stored.spec_id
     assert (
-        query.identity
-        == legacy_build_definition(_stored(left_out | {"party_totals": "kept"})).identity
+        query.identity == definition_to_build(_stored(left_out | {"party_totals": "kept"})).identity
     )
 
 
@@ -273,7 +272,7 @@ def test_a_searched_base_family_builds_from_its_graph_read_members():
             identity_digest="sha256:test",
             identity_version="2",
         )
-        legacy_build_definition(stored)
+        definition_to_build(stored)
         (scoped,) = scope_to_family(stored, [_request(None)])
     assert scoped.candidate_filter is not None
     assert scoped.candidate_filter(_facet("dc/base/WorldDevelopmentIndicators"))
@@ -288,7 +287,7 @@ def test_a_family_the_taxonomy_no_longer_states_refuses_the_build():
         patch.object(runtime, "runtime_rules", return_value=rules),
         pytest.raises(DefinitionNotBuildable) as refusal,
     ):
-        legacy_build_definition(stored)
+        definition_to_build(stored)
     assert not_buildable_problem(refusal.value)["code"] == "requested_option_unavailable"
 
 

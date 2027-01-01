@@ -16,6 +16,7 @@ from dfo_apis.datasets.identities.adapter import (
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.materialise.facets.candidates import FacetBinding
 from dfo_data_tools.materialise.frames.content_version import mint_version
@@ -945,7 +946,7 @@ def test_a_growth_rate_mints_its_rows_in_percent_however_its_member_resolved(
         "requested_window": {"kind": "all"},
     }
     (shape,) = resolve_definition_members(
-        identity,
+        MemberQuery(identity),
         spec_id="spec_test",
         graph=FakeMintGraphReader(
             arcs={
@@ -962,7 +963,7 @@ def test_a_growth_rate_mints_its_rows_in_percent_however_its_member_resolved(
         code_index=index,
         bounds=mint_bounds(),
     ).shapes
-    request = to_materialisation_request(identity, shape=shape, code_index=index)
+    request = to_materialisation_request(MemberQuery(identity), shape=shape, code_index=index)
     sdmx, _requests = sdmx_client_for(
         {
             BARE_A: CSV_HEADER

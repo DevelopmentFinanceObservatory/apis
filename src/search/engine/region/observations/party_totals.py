@@ -133,7 +133,7 @@ def definition_party_totals(identity: BaseIdentity) -> LeftOutTotals | None:
 def plan_party_totals(plan: DefinitionPlan) -> LeftOutTotals | None:
     """The cut a build under `plan` makes: on the axes its member query binds no entity on
     (`LeftOutTotals.of_identity`) where it leaves party totals out, else `None`."""
-    return LeftOutTotals.of_identity(plan.query) if plan.party_totals_left_out else None
+    return LeftOutTotals.of_identity(plan.query.document) if plan.party_totals_left_out else None
 
 
 @dataclass(frozen=True, slots=True)

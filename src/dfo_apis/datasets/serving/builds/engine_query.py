@@ -1,10 +1,10 @@
 """The query a version build hands the legacy build core, and the checks that make it the
 definition's.
 
-A version 1 definition is the query (`legacy_build_definition` returns it unchanged). A version
+A version 1 definition is the query (`definition_to_build` returns it unchanged). A version
 2 definition is read through its definition plan
 (`stores.specs.definition_plan.definition_plan`), the plan its describe reads too, whose query
-`legacy_member_document` translates once: the
+`member_query` translates once: the
 family's fixed bindings become value slots, every family property the definition omits becomes
 an unbound slot, `absent` slots are dropped and `family` and `party_totals` are removed. The
 result is a version 1 shaped identity under the version 2 id, so the build core reads the
@@ -43,7 +43,7 @@ from dfo_data_tools.materialise.run.request import MaterialisationRequest
 
 __all__ = [
     "DefinitionNotBuildable",
-    "legacy_build_definition",
+    "definition_to_build",
     "scope_to_family",
     "sharing_years",
 ]
@@ -58,9 +58,9 @@ class DefinitionNotBuildable(Exception):
         super().__init__(detail)
 
 
-def legacy_build_definition(stored: StoredDefinition) -> StoredDefinition:
+def definition_to_build(stored: StoredDefinition) -> StoredDefinition:
     """The definition the build core reads for `stored`: `stored` itself at version 1, else a
-    copy whose identity is the translated query (`legacy_member_document`), with the same id.
+    copy whose identity is the translated query (`member_query`), with the same id.
 
     Raises:
         DefinitionNotBuildable: `stored` is a version 2 definition whose registry form is its
@@ -76,7 +76,7 @@ def legacy_build_definition(stored: StoredDefinition) -> StoredDefinition:
             "recipient, or a null provenance, which versions cannot build yet."
         )
     query = _plan(stored).query
-    return replace(stored, identity=query)
+    return replace(stored, identity=query.document)
 
 
 def _plan(stored: StoredDefinition) -> DefinitionPlan:

@@ -12,9 +12,9 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
 from dfo_data_tools.indexes.code_index.views.members import (
     FamilyQuery,
+    MemberQuery,
     antichain_minimal_rows,
     family_for_five_tuple,
-    identity_family_query,
     index_covers_slot_keys,
     listed_group,
 )
@@ -346,7 +346,7 @@ def test_an_identitys_open_creditor_resolves_the_twins_to_the_breakdown(open_rol
     if open_roles:
         identity["open_roles"] = list(open_roles)
 
-    family = family_for_five_tuple(index, identity_family_query(index, identity))
+    family = family_for_five_tuple(index, MemberQuery(identity).family_query(index))
 
     assert [row.dcid for row in family.rows] == expected
 

@@ -174,11 +174,11 @@ from dfo_data_tools.indexes.code_index.model.types import (
 from dfo_data_tools.indexes.code_index.views import members as members_module
 from dfo_data_tools.indexes.code_index.views.members import (
     FamilyQuery,
+    MemberQuery,
     canonical_identity,
     elected_pins,
     eligible_datasets,
     family_for_five_tuple,
-    identity_family_query,
     invariant_bindings,
     option_families,
 )
@@ -715,7 +715,7 @@ def _admitted(
 def _mint(identity: BaseIdentity, index: CodeIndex) -> dict[str, ElectedDataset | None]:
     graph = FakeMintGraphReader(arcs={})
     resolved = resolve_definition_members(
-        identity.model_dump(mode="json", exclude_none=True),
+        MemberQuery(identity.model_dump(mode="json", exclude_none=True)),
         spec_id="spec_test",
         graph=graph,
         enumerator=MemberEnumerator(),
@@ -2829,7 +2829,7 @@ def test_every_binding_of_the_pins_that_elects_one_family_reaches_one_spec_id(mo
     use_index(monkeypatch, index)
     document = _two_pin_document(source, **bound)
     expected_id, expected = mint_identity(_two_pin_document(source, basis="G", flow="F3"))
-    family = family_for_five_tuple(index, identity_family_query(index, document))
+    family = family_for_five_tuple(index, MemberQuery(document).family_query(index))
 
     canonical = canonical_identity(index, document)
     described = canonicalise_identity(mint_identity(document)[1])
@@ -2899,7 +2899,7 @@ def test_an_invariant_with_descendants_binds_as_a_value_binding_spells_it(sector
         ],
     }
 
-    family = family_for_five_tuple(index, identity_family_query(index, document))
+    family = family_for_five_tuple(index, MemberQuery(document).family_query(index))
     canonical = canonical_identity(index, document)
 
     assert [row.dcid for row in family.rows] == ["parent_g", "parent_h"]

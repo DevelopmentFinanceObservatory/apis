@@ -16,9 +16,9 @@ from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.op_spec import OrderedThresholdPredicate
 from dfo_apis.datasets.analysis.builds import description
 from dfo_apis.datasets.analysis.builds.description import calculation_description
-from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
+from dfo_apis.datasets.analysis.builds.plan import compute_plan
+from dfo_apis.datasets.analysis.builds.tree import InputVersion, calculation_plan
 from dfo_apis.datasets.analysis.builds.version_descriptions import with_sums
-from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.analysis.runner.planning import described_steps
 from dfo_apis.datasets.analysis.runner.requests import ResolvedRoot
 from dfo_apis.datasets.versions.manifests import stored_description
@@ -119,7 +119,7 @@ def _build(
     keys: Mapping[str, frozenset[str]] | None = None,
 ) -> tuple[StoredDescription, Frame, list[Step]]:
     """The description stored for `steps` over `inputs`, the rows, and the steps of the run."""
-    request = derived_request(
+    request = calculation_plan(
         canonical_definition(
             {
                 "identity_version": 2,
@@ -133,7 +133,7 @@ def _build(
             for name, held in inputs.items()
         },
     )
-    computed = compute_analysis(request, source=_Frames(frames))
+    computed = compute_plan(request, source=_Frames(frames))
     own = described_steps(computed.evaluation, computed.roots)
     assert own is not None
     stored = calculation_description(

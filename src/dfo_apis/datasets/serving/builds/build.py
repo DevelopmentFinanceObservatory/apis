@@ -20,7 +20,7 @@ the build as v1 describes a version (`facts.describe_build`) and computes the ve
 freed before the reservation's bytes go back to the ledger. Publication then runs on that
 value alone: `publication.refuse_withdrawn` for a withdrawn `cv_`, else
 `publication.publish_version` with the v1 manifest facts the description gives, encoded as
-v1's version record stores them (`snapshot.manifest_facts_document`), which Presentation's v1
+v1's version record stores them (`build_record.BuildRecord`), which Presentation's v1
 doors load the version from, and with the version's description record under its `cv_`
 (`BuiltVersion.description`).
 
@@ -90,7 +90,7 @@ from dfo_apis.datasets.models.manifest import PartyTotalsLeftOutModel
 from dfo_apis.datasets.runtime.config import container_memory_limit
 from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.serving.builds.dataset_sentence import definition_refs
-from dfo_apis.datasets.serving.builds.engine_query import legacy_build_definition
+from dfo_apis.datasets.serving.builds.engine_query import definition_to_build
 from dfo_apis.datasets.serving.builds.facts import (
     Described,
     describe_build,
@@ -152,19 +152,20 @@ from dfo_apis.datasets.versions.manifests.stored_description import StoredDescri
 from dfo_apis.stores.artifacts.named import NamedCopies, NamedObjects, NamedReads, ObjectNameTaken
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import takedown_causes, v2_versions, withheld_rows, write_grants
+from dfo_apis.stores.database.build_record import BuildRecord
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.stored_facts import SERVED_PERIODS
 from dfo_apis.stores.database.v2_versions import VersionSource
 from dfo_apis.stores.database.version_id import base_version_id, other_party_totals
 from dfo_apis.stores.database.withdrawals import block_of_rows
 from dfo_apis.stores.database.withheld_rows import WithheldRows
-from dfo_apis.stores.dataset_records.snapshot import manifest_facts_document
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
 from dfo_apis.stores.specs.definition import public_definition
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, current_catalogue
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
@@ -336,7 +337,7 @@ def build_and_publish(
     `job`'s claimed attempt, and publish it (`publication.publish_version`), replacing the files of
     a row that lost one (`keeping.lost_files`). `stored` is the job's dataset's definition, served
     at version 1 and registered at version 2, whose id the `cv_` hashes. The build core reads its
-    query (`engine_query.legacy_build_definition`), and the v1 manifest facts record that query
+    query (`engine_query.definition_to_build`), and the v1 manifest facts record that query
     under `stored`'s id, the form v1 readers parse. A definition stating `party_totals: left_out`
     builds the frame `leave_party_totals_out` cuts.
 
@@ -347,12 +348,12 @@ def build_and_publish(
     release = current_release()
     read_at = began_reading_at(services.store, job)
     snapshot = deps.coverage.snapshot()
-    query = legacy_build_definition(stored)
+    query = definition_to_build(stored)
     estimate = sync_estimate(
         requests,
         index=snapshot.index,
         member_concurrency=deps.member_concurrency,
-        composite=identity_composite(query.identity, code_index=deps.code_index),
+        composite=identity_composite(MemberQuery(query.identity), code_index=deps.code_index),
     )
     if progress is not None:
         progress.estimate(estimate.rows)
@@ -705,7 +706,7 @@ def _build_version(
         window_end=None if dependencies.window is None else {"window": encoded["window"]},
         resolved_periods=_resolved_periods(dependencies, fields=fields, left_out=lacking_year),
         inputs=_recorded_inputs(job),
-        manifest=manifest_facts_document(described.facts),
+        manifest=BuildRecord.of(described.facts).document,
         description=(
             None
             if record is None

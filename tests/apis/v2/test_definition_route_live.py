@@ -27,7 +27,7 @@ from dfo_apis.contract import code_rules, document, input_bounds, minute_rates
 from dfo_apis.datasets.analysis.builds.stored_inputs import input_lines
 from dfo_apis.datasets.execution.v2_jobs import step_refused_problem
 from dfo_apis.datasets.identities.import_v1 import Reference, import_base
-from dfo_apis.datasets.serving.builds.engine_query import legacy_build_definition
+from dfo_apis.datasets.serving.builds.engine_query import definition_to_build
 from dfo_apis.stores.database import pinned_map
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.definition_rows import (
@@ -397,7 +397,7 @@ def test_every_reader_reads_each_definition_the_route_accepts(
     with store.transaction() as tx:
         stored = known_definition(tx, dataset_id).stored
     assert stored is not None
-    assert legacy_build_definition(stored).spec_id == dataset_id
+    assert definition_to_build(stored).spec_id == dataset_id
     # A pinned variable has no question to describe.
     expected = pytest.raises(PinnedVariable) if "variable" in definition["shape"] else nullcontext()
     with expected:

@@ -26,15 +26,14 @@ from dfo_apis.datasets.analysis.builds.ops_decompile import (
     decompile,
     structural_proof,
 )
-from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
+from dfo_apis.datasets.analysis.builds.plan import Read, compute_plan
+from dfo_apis.datasets.analysis.builds.tree import InputVersion, calculation_plan
 from dfo_apis.datasets.analysis.recipes.replay_verdict import (
     Frozen,
     FrozenReason,
     Replayable,
     Settleable,
 )
-from dfo_apis.datasets.analysis.recipes.root_options import mint_options
-from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.analysis.runner.planning import recipe_body
 from dfo_apis.datasets.analysis.runner.requests import (
     DatasetRoot,
@@ -693,8 +692,18 @@ class _Frames:
 
     def resolve(self, root: SpecRoot | DatasetRoot, **_: object) -> ResolvedRoot:
         assert isinstance(root, DatasetRoot)
-        pair = FrameRef(spec_id=root.spec_id, content_version=root.content_version)
-        options = {k: v for k, v in mint_options(root.rendering).items() if k != "enrichment"}
+        groupby = root.rendering.groupby
+        return self.resolve_read(
+            Read(
+                root.spec_id,
+                root.content_version,
+                None if groupby is None else groupby.model_dump(exclude_none=True),
+            )
+        )
+
+    def resolve_read(self, read: Read) -> ResolvedRoot:
+        pair = FrameRef(spec_id=read.dataset_id, content_version=read.version_id)
+        options = {} if read.groupby is None else {"groupby": dict(read.groupby)}
         record = {
             "schema_version": 1,
             "frame": pair.model_dump(),
@@ -758,7 +767,7 @@ def test_a_recipe_the_runner_records_decompiles_and_proves():
             ]
         ),
     }
-    request = derived_request(
+    request = calculation_plan(
         definition,
         versions={
             name: InputVersion(dataset_id=dataset, version_id="cv_" + "c" * 32)
@@ -766,7 +775,7 @@ def test_a_recipe_the_runner_records_decompiles_and_proves():
         },
         lines=dict.fromkeys(definition["inputs"], _BY_RECIPIENT),
     )
-    computed = compute_analysis(request, source=_Frames(frames))
+    computed = compute_plan(request, source=_Frames(frames))
     recipe = recipe_body(computed.evaluation, computed.roots)
     assert "population" in _params(dict(recipe))["rolling"]
     root_map = {
@@ -786,12 +795,12 @@ def _recorded_rank(rows: Sequence[tuple[str, str, float]]) -> dict[str, Any]:
     definition = _canonical(
         _definition({"as": "step0", "op": "rank", "input": "in0", "by": "value", "limit": 1})
     )
-    request = derived_request(
+    request = calculation_plan(
         definition,
         versions={"in0": InputVersion(dataset_id=A, version_id="cv_" + "c" * 32)},
         lines={"in0": _BY_RECIPIENT},
     )
-    computed = compute_analysis(request, source=_Frames({A: _frame(rows)}))
+    computed = compute_plan(request, source=_Frames({A: _frame(rows)}))
     return copy.deepcopy(dict(recipe_body(computed.evaluation, computed.roots)))
 
 

@@ -3,7 +3,7 @@ version's manifest from its facts at read time.
 
 `assemble_manifest` combines registry records, materialisation results, artefacts, citations,
 warnings, and output options. `manifest_facts` builds the facts a version stores
-(`dfo_apis.stores.dataset_records.snapshot.ManifestFacts`). Every read of a stored
+(`dfo_apis.stores.dataset_records.version_facts.ManifestFacts`). Every read of a stored
 version assembles its wire manifest from those facts in `stored_manifest`, so a wire change is a
 read-side change.
 
@@ -85,11 +85,11 @@ from dfo_apis.datasets.wire.records.versions import (
 from dfo_apis.datasets.wire.warnings import (
     served_reporter_verdict,
 )
-from dfo_apis.stores.dataset_records.snapshot import (
+from dfo_apis.stores.database.version_facts import (
     FrameLineage,
     ManifestFacts,
-    StoredVersion,
 )
+from dfo_apis.stores.dataset_records.snapshot import StoredVersion
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.description.text.citation import citation_line, figures_processed

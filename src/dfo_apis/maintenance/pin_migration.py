@@ -163,21 +163,21 @@ from dfo_apis.stores.artifacts.named import (
 )
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
 from dfo_apis.stores.database import pinned_map, v2_versions, write_grants
+from dfo_apis.stores.database.build_record import BuildRecord
 from dfo_apis.stores.database.pinned_map import PinnedMapping
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
 from dfo_apis.stores.database.stored_facts import BuildFacts, stored_facts
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, Version
+from dfo_apis.stores.database.version_facts import ManifestFacts
 from dfo_apis.stores.database.version_id import base_version_id
 from dfo_apis.stores.database.write_grants import WriteGrant
 from dfo_apis.stores.dataset_records.snapshot import (
     NO_FACTS,
     LiveSnapshotReader,
-    ManifestFacts,
     SnapshotReader,
     StoredArtifactLocation,
     StoredVersion,
-    manifest_facts_document,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.frames.statistics import (
@@ -768,7 +768,7 @@ def planned_keep(
             basis.stored, frame, dataset_id=basis.dataset_id, rows_sha256=rows_sha256, files=files
         ),
         files=files,
-        manifest=manifest_facts_document(facts),
+        manifest=BuildRecord.of(facts).document,
     )
     mapping = PinnedMapping(
         old_dataset=pin.subject_id,

@@ -11,9 +11,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Protocol
 
-from dfo_apis.stores.dataset_records.snapshot import (
-    VersionFacts,
-)
+from dfo_apis.stores.database.version_facts import VersionFacts
 from dfo_data_tools.materialise.reads.enrichment import PARTY_FIELDS, is_party_role
 from dfo_data_tools.platform.vocabulary import roles
 

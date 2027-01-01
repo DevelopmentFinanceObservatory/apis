@@ -19,6 +19,7 @@ from dfo_apis.datasets.wire.warnings import (
 )
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration
+from dfo_data_tools.indexes.code_index.views.members import MemberQuery
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.materialise.output.formats import ArrowRows, Table
 from dfo_data_tools.materialise.output.groupby_codes import CodesCollapse
@@ -125,9 +126,11 @@ def member_coverage(
     identity pins no member, so it reads every member. None without `index`."""
     if index is None:
         return None
-    if identity_composite(identity, code_index=code_index) is not None:
+    if identity_composite(MemberQuery(identity), code_index=code_index) is not None:
         return MemberCoverage(index=index)
-    return MemberCoverage(index=index, scope=provenance_pin(identity, code_index=code_index))
+    return MemberCoverage(
+        index=index, scope=provenance_pin(MemberQuery(identity), code_index=code_index)
+    )
 
 
 def reporter_warnings(*, summed: int, framed: int) -> list[MaterialisationWarning]:

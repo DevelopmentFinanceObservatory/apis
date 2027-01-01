@@ -15,6 +15,7 @@ import pytest
 from dfo_frame_grammar import Frame
 
 from dfo_analysis_engine.definition.lines import Lines
+from dfo_analysis_engine.kernel.memberships import Memberships, PartyCells
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.spec.recipe import (
     derived_nodes,
@@ -33,11 +34,11 @@ from dfo_apis.datasets.analysis.builds.ops_proof import (
     live_recipe,
     rows_digests,
 )
+from dfo_apis.datasets.analysis.builds.plan import compute_plan
 from dfo_apis.datasets.analysis.builds.run import Shared
 from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
-from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
+from dfo_apis.datasets.analysis.builds.tree import InputVersion, calculation_plan
 from dfo_apis.datasets.analysis.recipes.forms import FROZEN_MARK, PINNED_FILE, RECIPE_FORM
-from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.analysis.runner.planning import recipe_body
 from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisTooLarge,
@@ -118,7 +119,7 @@ _INPUTS = Inputs(
 
 def _legacy_recipe() -> dict:
     """The recipe the runner records for `_DEFINITION` read from the legacy roots `A`, `B`."""
-    request = derived_request(
+    request = calculation_plan(
         _DEFINITION,
         versions={
             name: InputVersion(dataset_id=dataset, version_id=_LEGACY_CV)
@@ -127,7 +128,7 @@ def _legacy_recipe() -> dict:
         lines=dict.fromkeys(_DEFINITION["inputs"], _BY_RECIPIENT),
     )
     frames = {A: _frame(_ROWS["A"]), B: _frame(_ROWS["B"])}
-    computed = compute_analysis(request, source=_Frames(frames))
+    computed = compute_plan(request, source=_Frames(frames))
     return dict(recipe_body(computed.evaluation, computed.roots))
 
 
@@ -139,6 +140,14 @@ class _Reread(CellRules, _Frames):
     moved: dict[str, Frame] | None = None
     moves: int = 0
     latest_asked: LatestAsked | None = None
+    memberships = Memberships(
+        parties=lambda _ref: None,
+        places=lambda _refs: (),
+        party=lambda *_: PartyCells(),
+        series=None,
+        single=lambda _role, _ref: False,
+        inside=lambda _role, _ref, _total: False,
+    )
 
     def read(self, root: LocatedRoot) -> Frame:
         self.reads.append(root.dataset.spec_id)
@@ -283,14 +292,14 @@ def test_check_2_reads_the_columns_the_recipe_asked_for_and_no_other(columns, ag
             inputs={"in0": A2},
         )
     )
-    request = derived_request(
+    request = calculation_plan(
         definition,
         versions={"in0": InputVersion(dataset_id=A, version_id=_LEGACY_CV)},
         lines={"in0": by_provider},
     )
     root = cast(Any, SimpleNamespace(source="cv", rendering={}))
     frames = {A: source.asked_for(root, columns, without_party_totals=False)}
-    computed = compute_analysis(request, source=_Frames(frames))
+    computed = compute_plan(request, source=_Frames(frames))
     recipe = dict(recipe_body(computed.evaluation, computed.roots))
     for root in recipe["roots"]:
         root["options"] = {"columns": columns}
@@ -320,7 +329,7 @@ def test_check_2_counts_a_year_without_aid_as_zero_where_the_build_does(operatio
         _definition({**step, "period": "all", "operation": operation}, inputs={"in0": A})
     )
     lines = Lines(keys=frozenset({"provider", "recipient"}), base=True)
-    request = derived_request(
+    request = calculation_plan(
         definition,
         versions={"in0": InputVersion(dataset_id=A, version_id=_LEGACY_CV)},
         lines={"in0": lines},
@@ -328,7 +337,7 @@ def test_check_2_counts_a_year_without_aid_as_zero_where_the_build_does(operatio
     columns = ["party_class", "party_kind", "party_whole"]
     root = cast(Any, SimpleNamespace(source="cv", rendering={}))
     frames = {A: source.asked_for(root, columns, without_party_totals=False)}
-    computed = compute_analysis(request, source=_Frames(frames))
+    computed = compute_plan(request, source=_Frames(frames))
     recipe = dict(recipe_body(computed.evaluation, computed.roots))
     for record in recipe["roots"]:
         record["options"] = {"columns": columns}
@@ -365,7 +374,7 @@ def test_a_recipe_that_keeps_a_level_of_place_is_proven_where_the_types_are_read
             {"as": "step1", "op": "rank", "input": "step0", "by": "value"},
         )
     )
-    request = derived_request(
+    request = calculation_plan(
         definition,
         versions={"in0": InputVersion(dataset_id=A, version_id=_LEGACY_CV)},
         lines={"in0": _BY_RECIPIENT},
@@ -373,7 +382,7 @@ def test_a_recipe_that_keeps_a_level_of_place_is_proven_where_the_types_are_read
     root = cast(Any, SimpleNamespace(source="cv", rendering={}))
     columns = ["financingRecipient_type", "party_class", "party_kind", "party_whole"]
     frames = {A: source.asked_for(root, columns, without_party_totals=False)}
-    computed = compute_analysis(request, source=_Frames(frames))
+    computed = compute_plan(request, source=_Frames(frames))
     assert [row["value"] for row in computed.evaluation.frame.table.to_pylist()] == [30.0]
     body = {**recipe_body(computed.evaluation, computed.roots), "schema_version": RECIPE_FORM}
     for record in body["roots"]:

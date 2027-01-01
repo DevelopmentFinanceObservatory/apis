@@ -68,7 +68,8 @@ from dfo_apis.datasets.wire.records.versions import (
 )
 from dfo_apis.stores.artifacts.store import ArtifactStore
 from dfo_apis.stores.database.store import DatasetStore
-from dfo_apis.stores.dataset_records.snapshot import FrameLineage, StoredVersion
+from dfo_apis.stores.database.version_facts import FrameLineage
+from dfo_apis.stores.dataset_records.snapshot import StoredVersion
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient

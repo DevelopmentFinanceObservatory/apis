@@ -2,7 +2,7 @@
 lines of its input have a value (`half_start`).
 
 The period is read from that input's rows before the tree is computed. An input is read as the
-tree's root reads it (`tree.input_root`), and a step as the subtree under it computes it. Each line
+tree's root reads it (`tree.input_read`), and a step as the subtree under it computes it. Each line
 is counted by the frame column the planner reads its role word as (`planning.column_for`). The read
 is priced and held separately, before the tree is priced, so a tree past the cap whose `growth`
 input fits reads that input first. The start's reservation ends before the tree's begins.
@@ -26,18 +26,18 @@ from dfo_analysis_engine.definition.lines import Lines
 from dfo_analysis_engine.refusal import AnalysisRefused, PeriodReversed, Refusal
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.ledger import ByteLedger
+from dfo_apis.datasets.analysis.builds.plan import compute_plan
 from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
 from dfo_apis.datasets.analysis.builds.tree import (
     InputVersion,
     growth_inputs,
-    input_root,
+    input_read,
     path_to,
-    subtree_request,
+    subtree_plan,
 )
 from dfo_apis.datasets.analysis.runner.computing import (
     DEFAULT_BOUNDS,
     Permit,
-    compute_analysis,
 )
 from dfo_apis.datasets.analysis.runner.planning import column_for, role_columns
 from dfo_apis.datasets.serving.builds.engine_query import DefinitionNotBuildable
@@ -104,7 +104,7 @@ def _start(
     """The period a `growth` over `input_name` with no `from` starts at (`half_start`).
 
     The read is held under the `permit` of its own analysis price. The input's root frame
-    (`tree.input_root`) is priced as one root by the rows its version records, a summed root as a
+    (`tree.input_read`) is priced as one root by the rows its version records, a summed root as a
     fold. A step is read as the subtree under it, priced as a run. Each line of `input_name` is
     counted by the frame column the planner reads each of its role words as
     (`planning.column_for`). The reservation ends before the main run's begins.
@@ -126,12 +126,12 @@ def _start(
             )
         return half_start(frame, keys)
 
-    request = subtree_request(definition, input_name, versions=versions, lines=lines)
-    if request is None:
+    plan = subtree_plan(definition, input_name, versions=versions, lines=lines)
+    if plan is None:
         version = source.version(versions[input_name].version_id)
         rows = source.rows(version)
-        root = input_root(definition, input_name, versions=versions, lines=lines)
-        groupby = root.get("rendering", {}).get("groupby")
+        root = input_read(definition, input_name, versions=versions, lines=lines)
+        groupby = root.groupby
         held = source.read_bytes(version, groupby=groupby, rows=rows)
         price = pricing.analysis(
             roots=[pricing.RootRead(rows=rows, held=held)],
@@ -144,8 +144,8 @@ def _start(
             start = start_of(source.root_frame(version, groupby=groupby))
     else:
         try:
-            start = compute_analysis(
-                request,
+            start = compute_plan(
+                plan,
                 source=replace(source, compares=False, adds=False),
                 permit=permit,
                 ledger=ledger,

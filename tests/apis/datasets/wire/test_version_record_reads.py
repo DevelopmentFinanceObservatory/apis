@@ -6,12 +6,8 @@ from datetime import UTC, datetime
 
 import pytest
 
-from dfo_apis.stores.dataset_records.snapshot import (
-    EVERY_FACTS_ROW,
-    FrameLineage,
-    LiveSnapshotReader,
-    VersionFactsMissing,
-)
+from dfo_apis.stores.database.version_facts import FrameLineage, VersionFactsMissing
+from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from tests.apis.datasets._v1_rows import V1Version, store_version
 from tests.apis.datasets._version_facts import facts_from_body, golden_cases
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore

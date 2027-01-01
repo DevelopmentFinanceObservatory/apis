@@ -16,7 +16,7 @@ from dfo_frame_grammar import mint_content_version
 from dfo_apis.maintenance import cli, takedown_command, takedown_reports
 from dfo_apis.maintenance.takedown_reports import command_line
 from dfo_apis.stores.database import dataset_blocks, v2_versions
-from dfo_apis.stores.dataset_records.snapshot import FrameLineage
+from dfo_apis.stores.database.version_facts import FrameLineage
 from tests.apis.datasets._v1_rows import store_version
 from tests.apis.datasets.serving.builds._support import _built_facts
 from tests.apis.datasets.serving.builds.test_build_live import _sql
