@@ -59,7 +59,7 @@ class MissingYears:
     `rows` are the rows of zero to read beside those of its input, `None` for none, and `at_zero`
     the sorted keys they are for by year. `lines` has the years to count beside those with a row,
     and `window` the first and last year asked for, `None` where the rows say them. `added` are the
-    years, sorted, that a sum covers though no row is in them."""
+    years, sorted, that a sum covers, or a mean counts for every line, though no row is in them."""
 
     rows: pa.Table | None = None
     at_zero: Mapping[str, tuple[KeyPairs, ...]] = field(default_factory=dict)
