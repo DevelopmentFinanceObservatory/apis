@@ -1,5 +1,3 @@
-"""Private journey measurements use only in-process HTTP doubles."""
-
 import asyncio
 import json
 
@@ -34,7 +32,7 @@ _STORAGE = "https://storage.googleapis.com/bucket/file?signature=secret"
 
 @pytest.fixture(autouse=True)
 def waits(monkeypatch):
-    """Runs pause on a clock that only pacing moves, so a wait inside a measure shows."""
+    """Only pacing moves the clock, so a wait inside a measure shows."""
     kinds, clock = [], [0.0]
 
     async def pause(kind):
@@ -48,10 +46,7 @@ def waits(monkeypatch):
 
 
 def _service(log, *, commits=("abc", "abc"), search_status=200, statuses=None, new=("b",)):
-    """A stub of /v2. Datasets named in ``new`` build, others are stored.
-
-    ``statuses`` maps a question to its answer status.
-    """
+    """Datasets in `new` build; others are stored."""
     served = iter(commits)
     statuses = statuses or {}
     facts = {"coverage": {"rows": 1}}
@@ -190,7 +185,7 @@ def test_measure_times_only_the_questions_answered(status):
 
 @pytest.mark.parametrize("header", ["location", "content-location"])
 def test_rejects_external_redirects_without_disclosing_urls(header):
-    """A build's job link and a file's storage link both stay on their named hosts."""
+    """A build's job link and a file's storage link stay on their named hosts."""
 
     def handler(request):
         assert request.url.host == "localhost"

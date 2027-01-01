@@ -1,5 +1,3 @@
-"""A catalogue tick can wait or defer, but must never commit outside the lease."""
-
 from __future__ import annotations
 
 import time

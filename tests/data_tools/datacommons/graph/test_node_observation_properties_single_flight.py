@@ -1,7 +1,3 @@
-"""Concurrent cold reads share one POST per chunk and respect each caller's deadline.
-The fake transport keeps these tests offline.
-"""
-
 from __future__ import annotations
 
 import threading
@@ -22,7 +18,6 @@ _CHUNK_SIZE = DEFAULT_NODE_ARC_BATCH_CHUNK_SIZE
 
 
 def _fake_post_body(dcids: list[str]) -> dict:
-    """Return one resolving arc per dcid so tests can count chunk calls."""
     return {
         "data": {
             d: {"arcs": {"observationProperties": {"nodes": [{"dcid": "observationAbout"}]}}}
@@ -34,7 +29,6 @@ def _fake_post_body(dcids: list[str]) -> dict:
 def test_two_concurrent_cold_reads_issue_one_post_per_chunk_and_both_get_the_full_result(
     monkeypatch,
 ) -> None:
-    """Two cold reads share 3 POSTs, one for each of the 3 chunks."""
     client = GraphClient(base_url="http://fake/core/api")
 
     dcids = [f"dcid/{i}" for i in range(3 * _CHUNK_SIZE)]
@@ -79,7 +73,7 @@ def test_two_concurrent_cold_reads_issue_one_post_per_chunk_and_both_get_the_ful
 
 
 def test_waiter_with_a_short_deadline_times_out_while_the_leader_completes(monkeypatch) -> None:
-    """The waiter's 0.3s deadline expires without cancelling the leader's fetch."""
+    """The waiter's deadline expires without cancelling the leader's fetch."""
     client = GraphClient(base_url="http://fake/core/api")
 
     leader_may_finish = threading.Event()

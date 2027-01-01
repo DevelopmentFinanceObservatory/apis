@@ -1,5 +1,3 @@
-"""Checks validation error pointers and the 400/422 refusal split."""
-
 from __future__ import annotations
 
 import logging
@@ -62,10 +60,7 @@ def _identity() -> dict:
 
 
 def _errors_for(model: type, body: dict) -> list[dict]:
-    """Return real Pydantic errors with FastAPI's `body` location prefix.
-
-    Real errors preserve discriminator locations that hand-written tuples miss.
-    """
+    """Real Pydantic errors keep the discriminator locations that hand-written tuples miss."""
     try:
         model.model_validate(body)
     except ValidationError as exc:
@@ -82,7 +77,6 @@ def test_pointer_strips_discriminated_union_tag_from_path():
 
 
 def test_pointer_keeps_terminal_segment_for_missing_required_field():
-    # Keep the missing terminal segment so the pointer names the absent field.
     body = {"input": {"kind": "raw_text"}}
     exc = RequestValidationError([], body=body)
     error = {"loc": ("body", "input", "query"), "type": "missing"}
@@ -90,7 +84,7 @@ def test_pointer_keeps_terminal_segment_for_missing_required_field():
 
 
 def test_pointer_resolves_tag_colliding_with_a_real_sibling_field():
-    # #581: The `spec_id` union tag collides with a sibling field and hides `scope`.
+    # #581: the `spec_id` union tag collides with a sibling field and hides `scope`.
     body = {
         "input": {
             "kind": "spec_id",
@@ -129,8 +123,8 @@ class _EntriesRequest(StrictModel):
 
 
 def test_pointer_resolves_tag_colliding_with_a_same_named_list_field():
-    # #628: Pydantic repeats the `candidates` union tag and list key in `loc`.
-    # The pointer must treat `max_candidates` as a sibling, not a list member.
+    # #628: Pydantic repeats the `candidates` tag and list key in `loc`; `max_candidates` is a
+    # sibling.
     body = {
         "input": {
             "kind": "entries",
@@ -154,10 +148,9 @@ def test_pointer_resolves_tag_colliding_with_a_same_named_list_field():
 
 
 def test_pointer_keeps_missing_field_matching_the_discriminator_tag_name():
-    # Valid control: confirm this union arm accepts `spec_id` before testing its omission.
     _BuildRequest.model_validate({"input": {"kind": "spec_id", "spec_id": "spec_abc123"}})
 
-    # #581: `loc` repeats the `spec_id` tag and missing field; keep the terminal field.
+    # #581: `loc` repeats the `spec_id` tag and missing field.
     body = {"input": {"kind": "spec_id"}}
     errors = _errors_for(_BuildRequest, body)
     exc = RequestValidationError(errors, body=body)
@@ -165,7 +158,7 @@ def test_pointer_keeps_missing_field_matching_the_discriminator_tag_name():
 
 
 def test_pointer_does_not_misalign_a_genuine_error_onto_the_wrong_entry():
-    # #581/#628: Two entries expose index drift; the genuine error is under entry 1.
+    # #581/#628: two entries expose index drift.
     bad_identity = _identity()
     bad_identity["slots"] = "not-a-list"
     body = {
@@ -193,7 +186,7 @@ def test_pointer_does_not_misalign_a_genuine_error_onto_the_wrong_entry():
 
 
 def test_pointer_drops_union_type_tag_on_search_identity_currency():
-    # Pydantic adds the failed union arm name to `loc`, though `usd` has no such key.
+    # Pydantic adds the failed union arm name to `loc`.
     body = {"currency": "usd", "prices": "current"}
     errors = _errors_for(IdentityUnitRequest, body)
     exc = RequestValidationError(errors, body=body)
@@ -201,7 +194,7 @@ def test_pointer_drops_union_type_tag_on_search_identity_currency():
 
 
 def test_pointer_drops_union_type_tag_when_the_posted_value_is_an_object():
-    # Drop the synthetic string-arm tag when the posted currency is an object.
+    # The string-arm tag is synthetic when the posted currency is an object.
     body = {"currency": {"role": "nowhere"}, "prices": "current"}
     errors = _errors_for(IdentityUnitRequest, body)
     exc = RequestValidationError(errors, body=body)
@@ -209,7 +202,6 @@ def test_pointer_drops_union_type_tag_when_the_posted_value_is_an_object():
 
 
 def test_pointer_drops_union_type_tag_when_the_posted_value_is_an_object_nested():
-    # The same synthetic tag occurs one level deeper under `request`.
     body = {"state": "value", "request": {"currency": {"role": "nowhere"}, "prices": "current"}}
     errors = _errors_for(IdentityFacetValueRequest, body)
     exc = RequestValidationError(errors, body=body)
@@ -245,7 +237,7 @@ class _PatternStrOrModelWithCollidingField(BaseModel):
 
 
 def test_pointer_keeps_a_real_member_literally_named_like_a_union_member_class():
-    # Keep the missing top-level `RoleMember` field despite the matching union class name.
+    # The missing `RoleMember` field stays despite the matching union class name.
     body = {"currency": "USD"}
     errors = _errors_for(_PatternStrOrModelWithCollidingField, body)
     exc = RequestValidationError(errors, body=body)
@@ -267,7 +259,7 @@ class _FacetBearingBody(BaseModel):
 
 
 def test_pointer_drops_callable_discriminator_tag_from_a_dict_value():
-    # #666: The callable discriminator injects `ref` into `loc`; it is not a facet key.
+    # #666: the callable discriminator injects `ref` into `loc`.
     body = {"facets": {"provenance": {"state": "value", "ref": "ok", "bogus": 1}}}
     errors = _errors_for(_FacetBearingBody, body)
     exc = RequestValidationError(errors, body=body)
@@ -276,7 +268,7 @@ def test_pointer_drops_callable_discriminator_tag_from_a_dict_value():
 
 
 def test_pointer_drops_callable_discriminator_tag_for_the_unit_request_arm():
-    # `unit_request` and `constrained-str` are synthetic tags in this location.
+    # `unit_request` and `constrained-str` are synthetic tags.
     body = {
         "facets": {
             "provenance": {"state": "value", "request": {"currency": "usd", "prices": "current"}}
@@ -291,7 +283,7 @@ def test_pointer_drops_callable_discriminator_tag_for_the_unit_request_arm():
 
 
 def test_pointer_drops_callable_discriminator_tag_for_the_set_arm():
-    # Drop the `set` arm tag while keeping the real `refs` field.
+    # The `set` arm tag goes and the real `refs` field stays.
     body = {"facets": {"provenance": {"state": "set", "refs": []}}}
     errors = _errors_for(_FacetBearingBody, body)
     exc = RequestValidationError(errors, body=body)
@@ -300,7 +292,6 @@ def test_pointer_drops_callable_discriminator_tag_for_the_set_arm():
 
 
 def test_pointer_keeps_a_real_facet_key_named_like_an_arm_tag():
-    # Here `ref` is a real facet key, not a discriminator tag.
     body = {"facets": {"ref": {"state": "value", "ref": "ok"}}, "bogus": 1}
     errors = _errors_for(_FacetBearingBody, body)
     exc = RequestValidationError(errors, body=body)
@@ -309,7 +300,6 @@ def test_pointer_keeps_a_real_facet_key_named_like_an_arm_tag():
 
 
 def test_pointer_without_a_model_falls_back_to_the_body_walk_alone():
-    # Without union metadata, the body walk follows `ref` as a real key.
     body = {"facets": {"provenance": {"state": "value", "ref": "ok", "bogus": 1}}}
     errors = _errors_for(_FacetBearingBody, body)
     exc = RequestValidationError(errors, body=body)
@@ -317,9 +307,8 @@ def test_pointer_without_a_model_falls_back_to_the_body_walk_alone():
 
 
 def test_pointer_reads_the_model_from_request_body_model_when_none_is_passed():
-    # The same body, with the model bound through the contextvar the way
-    # `dfo_data_tools.platform.web.app`'s dispatch binds it, resolves identically to the
-    # explicit `model=` call.
+    # The model bound through the contextvar, as the app's dispatch binds it, resolves as `model=`
+    # does.
     body = {"facets": {"provenance": {"state": "value", "ref": "ok", "bogus": 1}}}
     errors = _errors_for(_FacetBearingBody, body)
     exc = RequestValidationError(errors, body=body)
@@ -377,7 +366,7 @@ def test_pointer_is_none_for_non_body_location():
 
 
 def test_pointer_is_none_for_malformed_json_body():
-    # Malformed JSON leaves raw text in `exc.body`, with no object to walk.
+    # Malformed JSON leaves raw text in `exc.body`.
     exc = RequestValidationError([], body="{not valid json")
     error = {"loc": ("body",), "type": "json_invalid"}
     assert pointer_for_error(exc, error) is None
@@ -428,8 +417,7 @@ def test_validation_problem_detail_carries_extra_field_message():
     ids=["at-the-bound", "past-the-bound"],
 )
 def test_pointer_ends_at_the_object_holding_an_oversized_key(key_chars: int, kept: bool):
-    """A key within the bound is a pointer segment as posted. A longer one, and every
-    segment under it, is left out, so the pointer names the object that holds the key."""
+    """A key past the bound, and all under it, is left out of the pointer."""
     key = "k" * key_chars
     body = {"input": {"entries": [{key: {"nested": 1}}]}}
     error = {"loc": ("body", "input", "entries", 0, key, "nested"), "type": "int_type"}
@@ -452,7 +440,6 @@ def test_pointer_is_none_for_an_oversized_top_level_key():
     ids=["short", "at-the-bound", "long"],
 )
 def test_validation_problem_detail_cuts_a_posted_union_tag(tag_chars: int, cut_mark: str):
-    """An unknown discriminator tag is quoted whole up to the bound and cut past it."""
     tag = "k" * tag_chars
     body = {"input": {"kind": tag}}
     errors = _errors_for(ResolveRequest, body)
@@ -488,8 +475,6 @@ def test_validation_problem_detail_cuts_a_posted_union_tag(tag_chars: int, cut_m
 def test_validation_problem_detail_names_a_non_string_union_tag_by_its_json_type(
     build, tag: object, json_type: str
 ):
-    """A discriminator posted as a list, object, number, boolean or null is named by its
-    JSON type, and the detail carries no repr of it."""
     body = build(tag)
     errors = _errors_for(_EntriesRequest, body)
 
@@ -554,7 +539,7 @@ def _client(router: APIRouter) -> TestClient:
 
 
 def test_embedded_second_body_param_pointer_uses_that_params_own_model():
-    # #666: Use the failing parameter's annotation; the first parameter lacks this `bogus` key.
+    # #666: the failing parameter's annotation must be used, not the first's.
     router = APIRouter()
 
     @router.post("/api/probe/pair")
@@ -573,7 +558,6 @@ def test_embedded_second_body_param_pointer_uses_that_params_own_model():
 
 
 def test_single_non_embedded_body_pointer_still_names_the_real_path():
-    """A non-embedded body has no parameter name in `loc` and resolves via `BodyParams.fallback`."""
     router = APIRouter()
 
     @router.post("/api/probe/one")
@@ -612,7 +596,7 @@ class _SelfNamedFieldBody(BaseModel):
 
 
 def test_single_non_embedded_body_param_named_like_its_own_field_still_resolves():
-    # The parameter and field share `x`; only `BodyParams.fallback` reaches the union correctly.
+    # The parameter and field share `x`, so only `BodyParams.fallback` reaches the union.
     router = APIRouter()
 
     @router.post("/api/probe/self_named")
@@ -628,7 +612,6 @@ def test_single_non_embedded_body_param_named_like_its_own_field_still_resolves(
 
 
 def test_list_body_pointer_walks_the_element_model():
-    # The pointer includes the JSON array's element index.
     router = APIRouter()
 
     @router.post("/api/probe/items")
@@ -644,7 +627,7 @@ def test_list_body_pointer_walks_the_element_model():
 
 
 def test_embedded_body_with_no_walkable_annotation_warns_once_and_still_400s(caplog):
-    # An `Any` annotation logs once and still returns a 400 with a body-walk pointer.
+    # An `Any` annotation logs once and still returns a 400.
     router = APIRouter()
 
     @router.post("/api/probe/opaque")

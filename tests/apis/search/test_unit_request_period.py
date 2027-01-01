@@ -1,7 +1,3 @@
-"""The period a unit request shows when its conversion tables cover only part of the years
-an answer serves (`convertibility.unit_request_period`), read from the answer's plan and the
-loaded conversion catalogue, and the plan read over it (`ReadPlan.windowed`)."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -79,8 +75,6 @@ def _catalogue(dac: RecipeTables, ids: RecipeTables | None = None) -> Conversion
 def _plan(
     first: int, last: int, *, provenance: str = _CRS, without: frozenset[int] = frozenset()
 ) -> PairPlan:
-    """German dollar flows to Guatemala, one point a year from `first` to `last` but in those
-    `without`."""
     years = [str(year) for year in range(first, last + 1) if year not in without]
     facet = Facet(
         obs_count=len(years),
@@ -109,8 +103,6 @@ def _plan(
 def _elected(
     request: IdentityUnitRequest | None, provenance: str = _CRS
 ) -> dict[str, tuple[Mapping[str, FacetSelection], ...]]:
-    """`_SV`'s dollar facet, converted under `request`, or read as it is with None."""
-
     def selection(axis: str, ref: str, unit: UnitRequest | None = None) -> FacetSelection:
         return FacetSelection(
             axis=axis,
@@ -196,8 +188,8 @@ _EUR_2024 = IdentityUnitRequest(currency="EUR", prices="constant", base_year=202
             ConversionPeriod(served=(1970, 2024), years=(1990, 2024), limited_by="deflators"),
             id="donor-deflator-starts-later",
         ),
-        # The deflators lack 2022: a source publishing no row in it loses none, and one
-        # publishing a row shows the side with the most rows that convert.
+        # A source with no row in 2022 loses none; one with a row shows the side with most
+        # convertible rows.
         pytest.param(
             _plan(2015, 2024, without=frozenset({2022})),
             _EUR_2024,

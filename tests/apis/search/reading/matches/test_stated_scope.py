@@ -1,7 +1,6 @@
-"""The scope words a text states, and which text each part of a request is read from.
-
-The phrase cases are user messages from recorded Studio conversations, verbatim, beside a
-few written to pin a rule the recordings do not exercise."""
+"""The phrase cases are verbatim messages from recorded Studio conversations, beside a few written
+to pin rules the recordings do not exercise.
+"""
 
 from __future__ import annotations
 
@@ -83,16 +82,12 @@ _MULTILATERAL = "provider:multilateral"
             [_INCLUSIVE],
         ),
         ("total US ODA", [], True, []),
-        # A kind of provider names no option, even beside "bilateral".
         ("bilateral and multilateral development banks", [], False, []),
-        # A negated "multilateral" states bilateral; a negated "bilateral" states nothing.
         ("aid, excluding multilateral", [_BILATERAL], False, [_BILATERAL]),
         ("non-bilateral aid", [], False, []),
     ],
 )
 def test_read_stated_scope_entries_total_and_mentions(text, entries, total, mentions):
-    """`mentions` names every provider option read before the two-option collapse that
-    empties `entries`."""
     stated = read_stated_scope(text)
 
     assert [e.option_id for e in stated.entries if e.axis == "provider"] == entries
@@ -103,7 +98,6 @@ def test_read_stated_scope_entries_total_and_mentions(text, entries, total, ment
 @pytest.mark.parametrize(
     ("text", "stated", "total"),
     [
-        # Recorded messages.
         (
             "Net bilateral ODA for education to Kenya",
             [(_NET, "Net"), (_BILATERAL, "bilateral")],
@@ -139,9 +133,7 @@ def test_read_stated_scope_entries_total_and_mentions(text, entries, total, ment
         ),
         ("Total health ODA to the DRC in 2024", [], True),
         ("not per capita but total", [], True),
-        # A negated basis word states nothing.
         ("Show it as total UK ODA, not just gross disbursements", [], True),
-        # Two bases asked for together state neither.
         ("ODA inflow to ethiopia during 2024, both gross and net ODA", [], False),
         (
             "How much official finance did the United Kingdom provide to Kenya through private "
@@ -150,7 +142,6 @@ def test_read_stated_scope_entries_total_and_mentions(text, entries, total, ment
             [],
             False,
         ),
-        # "multilateral" naming a kind of provider beside "bilateral" leaves the axis unstated.
         (
             "Give me a breakdown of UK's ODA budget by type (bilateral/multilateral), recipient "
             "(income group, region) and sector. Data for latest available  year.",
@@ -164,12 +155,10 @@ def test_read_stated_scope_entries_total_and_mentions(text, entries, total, ment
             False,
         ),
         ("France's imputed multilateral ODA to Nigeria for health in 2024.", [], False),
-        # "net" as a verb, or heading another measure.
         ("Did you net the two together rather than showing two separate lines?", [], False),
         ("what is the net debt of kenya", [], False),
         # The singular "commitment" is a pledge, not a basis.
         ("Has the US kept its commitment on health aid", [], False),
-        # Written cases.
         (
             "health ODA to Kenya including multilateral",
             [(_INCLUSIVE, "including multilateral")],
@@ -191,12 +180,9 @@ def test_read_stated_scope_entries_total_and_mentions(text, entries, total, ment
             False,
         ),
         ("non-bilateral ODA to Kenya", [], False),
-        # "multilateral" heading a kind of provider after "including" or "plus" states no
-        # scope.
         ("ODA to Kenya including multilateral development banks", [], False),
         ("aid to Ghana plus multilateral lenders", [], False),
         ("aid incl. the multilateral agencies", [], False),
-        # Negated, it excludes that kind of provider, as "not multilateral institutions" does.
         (
             "aid from France not including multilateral institutions",
             [(_BILATERAL, "not including multilateral")],
@@ -204,8 +190,8 @@ def test_read_stated_scope_entries_total_and_mentions(text, entries, total, ment
         ),
         ("ODA to Kenya including multilaterals", [(_INCLUSIVE, "including multilaterals")], False),
         ("ODA as a share of gross national income", [], False),
-        # Words naming a donor's core contributions to the multilaterals state DAC1's
-        # multilateral ODA; the multilaterals as donors name a kind of provider.
+        # Words naming a donor's core contributions to the multilaterals state DAC1's multilateral
+        # ODA; the multilaterals as donors name a kind of provider.
         ("US multilateral ODA in 2022", [(_MULTILATERAL, "multilateral ODA")], False),
         (
             "what share of US ODA goes to multilaterals",
@@ -216,7 +202,6 @@ def test_read_stated_scope_entries_total_and_mentions(text, entries, total, ment
         ("ODA to multilateral development banks", [], False),
         ("bilateral and multilateral ODA from the UK", [], False),
         ("ODA net of debt relief", [], False),
-        # A reply's "no" closed by a clause or sentence mark negates nothing after it.
         (
             "no, count it including imputed multilateral aid",
             [(_INCLUSIVE, "including imputed multilateral")],
@@ -228,7 +213,6 @@ def test_read_stated_scope_entries_total_and_mentions(text, entries, total, ment
             False,
         ),
         ("no; gross ODA to Kenya", [(_GROSS, "gross")], False),
-        # A negator that reaches its word still negates it.
         ("aid to Kenya, not multilateral", [(_BILATERAL, "not multilateral")], False),
         ("no multilateral aid to Kenya", [(_BILATERAL, "no multilateral")], False),
         ("aid with no multilateral share", [(_BILATERAL, "no multilateral")], False),
@@ -307,16 +291,11 @@ def test_read_stated_scope(text, stated, total):
         ("ODA to Kenya, bilateral plus imputed multilateral, in 2020", "ODA to Kenya, , in 2020"),
         ("aid from France not including multilateral", "aid from France"),
         ("including imputed multilateral", ""),
-        # Scope words that also name measures and parties stay, and a text without a scope
-        # phrase stays as it is.
         ("net bilateral  ODA", "net bilateral  ODA"),
-        # Words stating two provider options state no entry, so the phrase stays for the
-        # binders and the dropped-qualifier warning.
         (
             "France's bilateral aid including imputed multilateral",
             "France's bilateral aid including imputed multilateral",
         ),
-        # A phrase naming a kind of provider states no scope and stays whole.
         (
             "ODA to Kenya including multilateral development banks",
             "ODA to Kenya including multilateral development banks",
@@ -337,8 +316,6 @@ _PHRASED = "France's health ODA including imputed multilateral"
     [
         pytest.param(None, _PHRASED, _PHRASED, id="no-intake"),
         pytest.param("France's health ODA", _PHRASED, _PHRASED, id="no-entry"),
-        # Only the entry a phrase reads licenses it: a bilateral entry leaves an inclusive
-        # phrase and an inclusive entry a negated one.
         pytest.param("France's bilateral health ODA", _PHRASED, _PHRASED, id="bilateral-entry"),
         pytest.param(
             "health ODA including multilateral",
@@ -365,8 +342,6 @@ def test_a_scope_phrase_goes_only_where_the_part_states_the_entry_it_reads(intak
 
 
 def test_a_carried_provider_entry_reads_no_phrase():
-    """A carried provider entry, or a switch, is no reading of the part's words, so the
-    phrase stays."""
     text = "France's health ODA including imputed multilateral"
     (carried,) = part_scope_intakes(message=None, part_texts=["health ODA"], carried=[_CARRIED])
 
@@ -374,8 +349,6 @@ def test_a_carried_provider_entry_reads_no_phrase():
 
 
 def test_the_provider_word_is_one_the_crs_states_of_its_rows():
-    """The word "bilateral" reads as the provider scope because the CRS states it of every row
-    (`DatasetDeclaration.stated_words`)."""
     crs = next(d for d in DATASETS if d.label.endswith("(CRS)"))
     assert "bilateral" in {stated.word for stated in crs.stated_words}
 
@@ -402,14 +375,12 @@ def test_one_part_reads_the_message_and_takes_every_carried_entry():
         ("APD nette au Kenya", "net ODA", [], [_NET]),
         ("Germany's ODA commitment to Kenya", "ODA commitments", [], ["measure_basis:commitments"]),
         ("AOD bilateral neta a Kenia", "net bilateral ODA", [], [_BILATERAL, _NET]),
-        # An axis the message speaks of is the message's, also where it states none.
         ("net or gross ODA to Kenya", "net ODA", [], []),
         ("ODA to Kenya, not net", "net ODA", [], []),
         ("ODA net of debt relief", "net ODA", [], []),
         ("aid from multilateral donors", "multilateral ODA", [], []),
-        # The choice the conversation made stands over the reader's words.
         ("et au Ghana ?", "ODA plus imputed multilateral", [_CARRIED], [_INCLUSIVE]),
-        # "Total" is often the reader's own word, and changes what a donor's aid counts.
+        # "Total" is often the reader's word, and changes what a donor's aid counts.
         ("ODA from Germany to Kenya", "total ODA", [], []),
     ],
 )
@@ -447,7 +418,6 @@ def test_one_part_without_a_message_reads_its_own_text():
 
 
 def test_several_parts_read_their_own_text_and_never_the_message():
-    """One part's words never reach another, and the message's reach none."""
     intakes = part_scope_intakes(
         message="total net bilateral aid to Kenya and GDP",
         part_texts=["net aid to Kenya", "GDP of Kenya"],
@@ -485,9 +455,6 @@ def test_several_parts_read_their_own_text_and_never_the_message():
     ],
 )
 def test_each_part_states_the_provider_row_its_own_words_pick(message, part_texts, stated):
-    """A part asking for what a donor pays the multilaterals states DAC1's multilateral ODA,
-    and a sibling part asking for another row states its own, so the two keep apart. The
-    multilaterals named as donors state no provider."""
     intakes = part_scope_intakes(message=message, part_texts=part_texts)
 
     assert [[e.option_id for e in i.entries if e.axis == "provider"] for i in intakes] == stated
@@ -503,8 +470,6 @@ def test_each_part_states_the_provider_row_its_own_words_pick(message, part_text
     ],
 )
 def test_words_summing_both_lines_with_no_imputed_share_are_marked(text, sums):
-    """Only "bilateral plus multilateral", naming no imputed share, leaves the sum to the
-    part's dataset (`ScopeIntake.sums_providers`); each still states its entry."""
     (intake,) = part_scope_intakes(message=None, part_texts=[text])
 
     assert intake.sums_providers is sums

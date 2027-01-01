@@ -1,11 +1,5 @@
-"""Replay the analysis rule vectors through a reference
-implementation of each rule.
-
-The rules are stated in `dfo_client_contract/rules/README.md`. DFO applies
-them on the server. A client reads their results and applies only the
-output comparison. Each function here is the shortest faithful reading of one
-rule, so a vector that disagrees with its rule fails here before the server
-or a client replays it.
+"""Replay the analysis rule vectors through the shortest faithful reading of each rule in
+`dfo_client_contract/rules/README.md`.
 """
 
 from __future__ import annotations
@@ -39,7 +33,6 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]
 if (_REPO_ROOT / "contract" / "registries").is_dir():
     _REPO_ROOT = _REPO_ROOT / "contract"
 
-# The kind of each typed unit ref, from the canonical unit registry.
 _UNIT_KINDS = {
     row["ref"]: row["kind"]
     for row in json.loads((_REPO_ROOT / "registries" / "units.json").read_text())[
@@ -63,7 +56,6 @@ def _ids(name: str) -> list[str]:
 
 
 def jcs(value: Any) -> str:
-    """The RFC 8785 serialisation of a JSON value."""
     return rfc8785.dumps(value).decode("utf-8")
 
 
@@ -76,8 +68,7 @@ def _without_recipe(unit: Any) -> Any:
 
 
 def output_digest(frame: dict[str, Any], variables: dict[str, str]) -> tuple[str, str]:
-    """The output digest document of a frame, and its token, with `variables`
-    naming each variable an operation wrote by its `ops_` id."""
+    """`variables` names each variable an operation wrote by its `ops_` id."""
     roles = [column for column in frame["columns"] if column not in _NOT_ROLES]
     columns = ["stat_var", *roles, "time_period", "value", "unit"]
     rows = []
@@ -97,7 +88,6 @@ _CUT_KEYS = ("party_totals", "without_party_totals")
 
 
 def _cut(rendering: dict[str, Any]) -> bool:
-    """Whether a rendering leaves out party totals, read from either key."""
     return (
         rendering.get("party_totals") is False
         or rendering.get("without_party_totals") is True
@@ -105,7 +95,7 @@ def _cut(rendering: dict[str, Any]) -> bool:
 
 
 def _selector(rendering: dict[str, Any]) -> dict[str, Any]:
-    """A rendering with the cut spelt one way, so either spelling matches."""
+    """Spells the cut one way, so either key matches."""
     kept = {k: v for k, v in rendering.items() if k not in _CUT_KEYS}
     return {**kept, "without_party_totals": True} if _cut(rendering) else kept
 
@@ -142,7 +132,6 @@ def same_data(left: dict[str, Any], right: dict[str, Any]) -> bool:
 def _paired(
     data: list[dict[str, Any]], other: list[dict[str, Any]], on: dict[str, str]
 ) -> list[tuple[dict[str, Any], dict[str, Any]]]:
-    """Each data row with the other row at its paired keys and period."""
     pairs = []
     for row in data:
         found = [
@@ -157,12 +146,7 @@ def _paired(
 
 
 def _growth(vector: dict[str, Any]) -> list[dict[str, Any]]:
-    """Each member's change over the window, a relative one a fraction of its start under
-    `RelativeChange`, an absolute one in the input's unit. Two rows of one member in one
-    period of the window refuse with `role_ambiguous`. A member is left out
-    without a value at both ends (`endpoint_missing`), for a relative change
-    with a zero or sign-crossing base (`zero_or_sign_crossing_base`), and
-    for a change that is not finite (`non_finite`)."""
+    """Two rows of one member in one period of the window refuse with `role_ambiguous`."""
     arguments = vector["arguments"]
     start, end = arguments["window"]
     by = arguments["by"]

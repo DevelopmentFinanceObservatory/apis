@@ -1,8 +1,4 @@
-"""The xlsx and the bundle a v2 version gets after publication (`builds.later_files`,
-`doors.worker.v2_jobs.run_file_job`) against a migrated Postgres clone: the publication's file
-jobs, the worker that writes and records each file, a kept version's pinned copy, the xlsx row
-ceiling, the licence deny-list, and a crash between the version's commit and the dispatch of its
-file jobs."""
+"""The xlsx and bundle a v2 version gets after publication, against a migrated Postgres clone."""
 
 from __future__ import annotations
 
@@ -99,8 +95,6 @@ _BUNDLE_MEMBERS = {
 
 
 class _Clock:
-    """The database clock's instant, moved forward by `ahead`."""
-
     def __init__(self) -> None:
         self.ahead = timedelta(0)
 
@@ -163,8 +157,6 @@ def _sql(statement: str, *params: object) -> list[tuple]:
 def _published(
     store, jobs: LiveJobStore, services: BuildServices, *, labels: dict[str, str] = LABELS
 ) -> tuple[str, str]:
-    """Build and publish the dataset's version through a worker job, reading `labels`, and
-    return the dataset and the `cv_`."""
     dataset = register_definition(build_deps(store))
     job, _ = jobs.create_or_join(
         kind="build",
@@ -262,9 +254,9 @@ def test_publication_leaves_one_pending_file_job_per_file_outside_the_caps(store
 
 
 def test_the_worker_writes_each_file_and_records_it(store, jobs, objects, services):
-    """Each file job writes its file and records it. A file recorded after publication was
-    registered later than the build's names, so the version's expiry stands and stays within
-    the working objects' lifecycle."""
+    """A file recorded after publication was registered later than the build's names, so the
+    version's expiry stands.
+    """
     dataset, version_id = _published(store, jobs, services)
     rows = _file_jobs(dataset, version_id)
     published = _version(store, version_id).expires_at
@@ -297,8 +289,6 @@ def test_the_worker_writes_each_file_and_records_it(store, jobs, objects, servic
 def test_the_bundle_has_every_named_member_and_the_codes_the_rows_use(
     store, jobs, objects, services, set_aside
 ):
-    """The README also has the version's warnings about its figures, and no other. The bundle
-    links the latest data unless the dataset is one the importer set aside."""
     dataset, version_id = _published(store, jobs, services)
     if set_aside:
         with store.transaction() as tx:
@@ -512,7 +502,6 @@ def _take_down(store, objects: DirectoryObjects, copies: DirectoryCopies, versio
     [
         # The takedown commits before the attempt creates its object.
         pytest.param("write_later_file", id="before-the-upload"),
-        # The object is in the working bucket; the takedown commits before the record.
         pytest.param("record_later_file", id="between-upload-and-record"),
         pytest.param("copy", id="during-pinned-copy"),
     ],
@@ -541,7 +530,6 @@ def test_a_takedown_during_a_kept_version_s_xlsx_leaves_both_buckets_empty(
     )
     assert (objects.live_names(), copies.target.live_names()) == ([], [])
     assert "xlsx" not in _version(store, version_id).files
-    # The takedown ended the version's other file job too.
     assert _file_jobs(dataset, version_id)["bundle"][3] == "failed"
 
 
@@ -566,7 +554,6 @@ def test_a_file_job_of_a_withdrawn_version_fails_before_it_reads(
 ):
     dataset, version_id = _published(store, jobs, services)
     _take_down(store, objects, copies, version_id)
-    # A job a concurrent publication inserted after the takedown failed the live ones.
     with store.transaction() as tx:
         inserted = insert_file_job(tx, dataset=dataset, version_id=version_id, kind="bundle")
     assert inserted is not None and inserted.status == "queued"
@@ -864,8 +851,6 @@ def test_a_crash_after_the_version_commit_and_before_dispatch_ends_with_both_fil
 def _built_again(
     store, jobs: LiveJobStore, services: BuildServices, dataset: str, *, labels: dict[str, str]
 ) -> str:
-    """Build and publish the dataset again through a worker job, reading `labels`, and return
-    the `cv_`."""
     job, _ = jobs.create_or_join(
         kind="build",
         dataset=dataset,
@@ -936,8 +921,8 @@ def test_a_refresh_while_an_xlsx_renders_fails_its_job_and_the_new_job_writes_fr
 def test_a_file_job_records_nothing_on_a_row_another_build_rewrote_without_failing_it(
     store, jobs, copies, services, monkeypatch, before_copy
 ):
-    # An image that rewrites the build columns and fails no file job, such as one rolled back
-    # past the rewrite's job failure, leaves the old attempt live.
+    # An image that rewrites the build columns and fails no file job, such as one rolled back past
+    # the rewrite's job failure, leaves the old attempt live.
     dataset, version_id = _published(store, jobs, services)
     if before_copy:
         keep(store, copies, version_id=version_id, holder=Holder(kind="component", id="cmp_a"))
@@ -969,8 +954,6 @@ def test_a_file_job_records_nothing_on_a_row_another_build_rewrote_without_faili
 def _bundle_again(
     store, jobs: LiveJobStore, services: BuildServices, dataset: str, version_id: str, deps
 ) -> v2.Version:
-    """Drop the version's recorded bundle and write it again through a fresh file job read
-    under `deps`, and return the row."""
     _sql("UPDATE datasets.v2_version SET files = files - 'bundle' WHERE id = %s", version_id)
     _sql(
         "UPDATE datasets.operation SET state = 'failed' WHERE fingerprint = %s",
@@ -984,9 +967,6 @@ def _bundle_again(
 
 
 class _RenamingLookup:
-    """An `EnrichmentLookup` whose graph names every node `Renamed` and types it an
-    organisation."""
-
     def lookup(self, refs, *, deadline=None):
         return {ref: {"label": "Renamed", "type": "Organization"} for ref in refs}
 
@@ -995,8 +975,7 @@ def test_a_bundle_s_bytes_are_the_same_under_another_graph(store, jobs, objects,
     dataset, version_id = _published(store, jobs, services)
     _run_file(jobs, store, services, _file_jobs(dataset, version_id)["bundle"][0])
     first = _version(store, version_id).files["bundle"]
-    # The worker's graph now names every node otherwise and types each an organisation: a
-    # bundle read from it would label and kind its codes otherwise.
+    # A bundle read from the worker's graph would label and kind its codes otherwise.
     other = replace(build_deps(store), enrichment=_RenamingLookup())
 
     again = _bundle_again(store, jobs, services, dataset, version_id, other).files["bundle"]
@@ -1126,8 +1105,6 @@ def test_the_bundle_reads_the_parquet_footer_and_streams_the_csv(
 def test_recover_inserts_no_file_job_for_a_withdrawn_version(
     store, jobs, objects, services, withdrawn: str
 ):
-    """A version withdrawn itself, or inheriting the withdrawal of its input, as the takedown
-    of the input writes it, wants no file: recover inserts no job for it."""
     dataset, version_id = _published(store, jobs, services)
     _sql("DELETE FROM datasets.operation WHERE dataset = %s AND kind <> 'build'", dataset)
     with store.transaction() as tx:
@@ -1165,8 +1142,8 @@ def test_a_version_without_a_codebook_has_no_bundle_job_until_a_build_completes_
     store, jobs, objects, services
 ):
     dataset, version_id = _published(store, jobs, services)
-    # The row a build left before it wrote its codebook: both Parquet files and the CSV, no
-    # codebook and no source rows.
+    # The row a build left before it wrote its codebook: both Parquet files and the CSV, no codebook
+    # and no source rows.
     _sql("DELETE FROM datasets.operation WHERE dataset = %s AND kind <> 'build'", dataset)
     _sql(
         "UPDATE datasets.v2_version SET files = files - 'codes', "
@@ -1192,9 +1169,6 @@ def test_a_version_without_a_codebook_has_no_bundle_job_until_a_build_completes_
 
 
 class _FailingLookup:
-    """An `EnrichmentLookup` whose graph read fails, past its byte cap or upstream: its first
-    read, or, with `second`, its read by name alone of the nodes the first left unnamed."""
-
     def __init__(self, error: Exception, *, second: bool) -> None:
         self.error = error
         self.second = second

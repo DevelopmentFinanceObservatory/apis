@@ -1,7 +1,5 @@
-"""Tests for declared defaults, the label matching they share with bind, and a gendered
-query on a family whose gendered members have no data at the place.
-
-Synthetic properties isolate constraint matching.
+"""Declared defaults, label matching, and a gendered query whose gendered members have no data at
+the place. Synthetic properties isolate constraint matching.
 """
 
 from __future__ import annotations
@@ -56,9 +54,6 @@ pytestmark = pytest.mark.usefixtures(
 
 
 def _gender_arcs(gender: str | None) -> dict:
-    """Arcs for a Person/count member: `gender` is a real constraint value
-    when given, or the member is silent on the axis entirely (an ungendered
-    aggregate) when None."""
     if gender is None:
         return {"constraintProperties": {"nodes": []}}
     return {
@@ -74,7 +69,6 @@ class TestLabelNamedInTextCodeSystemValue:
         assert label_named_in_text("standard grant", "give me odf standard grant flows") is True
 
     def test_suffixed_graph_label_never_matches_the_same_query(self):
-        """The code-system suffix blocks a match to the plain query phrase."""
         assert (
             label_named_in_text("standard grant (CRS Finance)", "give me standard grant flows")
             is False
@@ -82,9 +76,9 @@ class TestLabelNamedInTextCodeSystemValue:
 
 
 class TestGenderedQueryWhereOnlyTheAggregateHasData:
-    """Only the ungendered aggregate has data in Togo. The bind menu still offers every
-    gender value, since availability narrows no taxonomy, so a female-population query
-    binds `Female` and the part refuses with the female member flagged."""
+    """The bind menu offers every gender value though only the aggregate has data in Togo, since
+    availability narrows no taxonomy.
+    """
 
     _AGGREGATE_SV = "Count_Person"
     _FEMALE_SV = "Count_Person_Female"
@@ -93,9 +87,6 @@ class TestGenderedQueryWhereOnlyTheAggregateHasData:
     _DETECT_QUERY = "population"
 
     class _BindFemaleLLM:
-        """Elects the sole shape and binds gender to the offered `Female` value; refuses a
-        menu whose gender taxonomy does not offer it."""
-
         async def generate_structured(self, *, prompt, system, schema):
             assert schema.__name__ == "_UniversalBindOutput"
             assert "'Female'" in prompt, "the gender taxonomy must offer Female"
@@ -114,7 +105,6 @@ class TestGenderedQueryWhereOnlyTheAggregateHasData:
 
     @staticmethod
     def _population_gender_arcs(gender: str | None) -> dict:
-        """Build Person/count arcs with an optional gender constraint."""
         arcs = {
             "populationType": {"nodes": [{"dcid": "Person"}]},
             "measuredProperty": {"nodes": [{"dcid": "count"}]},
@@ -185,16 +175,10 @@ class TestGenderedQueryWhereOnlyTheAggregateHasData:
         )
 
 
-# ---------------------------------------------------------------------------
-# apply_declared_defaults
-# ---------------------------------------------------------------------------
-
-
 def _grants_shape(
     *,
     crs_type_of_flow_taxonomy: list[str] | None = ("CRSTypeOfFlow10", "CRSTypeOfFlow21"),
 ) -> ShapeDraft:
-    """Build a CRS-flow shape with explicit slot taxonomies for default tests."""
     taxonomy: dict[str, list[str]] = {
         "how:crsTypeOfFinance": ["CRSTypeOfFinance110", "CRSTypeOfFinance421"],
     }
@@ -244,7 +228,6 @@ def _finance(
 
 
 def _imf_shape(*, labelled: bool = True) -> ShapeDraft:
-    """An IDS shape whose `includesIMFCredit` slot holds one value, labelled in the graph."""
     return shape_draft_from(
         shape_id="ids_debt",
         label="External debt",
@@ -381,7 +364,6 @@ class TestApplyDeclaredDefaultsFires:
         flow = next(b for b in repaired if b.property_dcid == "crsTypeOfFlow")
         assert flow.kind == "value"
         assert flow.value_dcids == ["CRSTypeOfFlow10"]
-        # crsTypeOfFinance is untouched.
         finance = next(b for b in repaired if b.property_dcid == "crsTypeOfFinance")
         assert finance.value_dcids == ["CRSTypeOfFinance110"]
 
@@ -412,9 +394,6 @@ class TestApplyDeclaredDefaultsFires:
         ],
     )
     def test_each_fired_default_states_its_trigger(self, bindings, shape, variable, trigger):
-        """A word that names the default fired it before a binding under its scope
-        (`bind_repair.DefaultTrigger`); an open slot fires a `when_open` default
-        (`TestOpenSlotDefault`)."""
         _repaired, defaulted = apply_declared_defaults(
             bindings, shape, index=get_index(), variable=variable
         )
@@ -422,7 +401,6 @@ class TestApplyDeclaredDefaultsFires:
         assert [fired.trigger for fired in defaulted] == [trigger]
 
     def test_fires_through_a_descendant_of_the_grant_row_not_only_the_row_itself(self):
-        """The real descendant CRSTypeOfFinance210 triggers the grant default through the index."""
         shape = _grants_shape()
         bindings = [_finance("CRSTypeOfFinance210"), _flow_unbound()]
 
@@ -433,7 +411,6 @@ class TestApplyDeclaredDefaultsFires:
 
 class TestApplyDeclaredDefaultsDoesNotFire:
     def test_shape_declares_no_crs_type_of_flow_slot(self):
-        # The shape has no crsTypeOfFlow slot.
         shape = shape_draft_from(
             shape_id="crs_finance_only",
             label="CRS finance",
@@ -475,7 +452,6 @@ class TestApplyDeclaredDefaultsDoesNotFire:
         assert defaulted == []
 
     def test_evidence_requested_all_suppresses_the_default(self):
-        """A requested-all flow slot stays open even when a grant instrument is bound."""
         shape = _grants_shape()
         bindings = [_finance(), _flow_unbound(evidence="requested_all")]
 
@@ -484,7 +460,6 @@ class TestApplyDeclaredDefaultsDoesNotFire:
         assert defaulted == []
 
     def test_a_flow_type_match_recognised_in_text_suppresses_the_default(self):
-        """A recognised flow-type match suppresses the default even when its binding is unbound."""
         shape = _grants_shape()
         bindings = [_finance(), _flow_unbound()]
         match = QualifierMatch(
@@ -516,7 +491,6 @@ class TestApplyDeclaredDefaultsDoesNotFire:
         assert defaulted == []
 
     def test_finance_bound_but_not_mentioned_does_not_fire(self):
-        """The grants default requires a text-derived finance binding."""
         shape = _grants_shape()
         bindings = [_finance(evidence="sole_option"), _flow_unbound()]
 
@@ -525,7 +499,6 @@ class TestApplyDeclaredDefaultsDoesNotFire:
         assert defaulted == []
 
     def test_finance_bound_to_a_loan_value_does_not_fire(self):
-        """The grants default applies to finance values in the grant subtree."""
         shape = _grants_shape()
         bindings = [_finance("CRSTypeOfFinance421"), _flow_unbound()]
 
@@ -545,7 +518,6 @@ class TestApplyDeclaredDefaultsDoesNotFire:
         assert defaulted == []
 
     def test_shape_never_carries_the_oda_flow_type(self):
-        """The default is skipped when CRSTypeOfFlow10 is absent from the shape taxonomy."""
         shape = _grants_shape(crs_type_of_flow_taxonomy=["CRSTypeOfFlow21", "CRSTypeOfFlow60"])
         bindings = [_finance(), _flow_unbound()]
 
@@ -554,7 +526,6 @@ class TestApplyDeclaredDefaultsDoesNotFire:
         assert defaulted == []
 
     def test_finance_bound_as_a_set_does_not_fire(self):
-        """A mixed set leaves the grants default inactive."""
         shape = _grants_shape()
         bindings = [
             SlotBindingDraft(
@@ -572,7 +543,6 @@ class TestApplyDeclaredDefaultsDoesNotFire:
         assert defaulted == []
 
     def test_finance_trigger_engine_authored_does_not_fire(self):
-        """Query-derived defaults require text-authored finance bindings."""
         shape = _grants_shape()
         bindings = [_finance(), _flow_unbound()]
 
@@ -591,8 +561,6 @@ _OOF = "CRSTypeOfFlow21"
 
 
 class TestApplyDeclaredDefaultsWhenNamed:
-    """The whole-word term "aid" can trigger the default in the variable or raw query."""
-
     def test_aid_as_the_whole_variable_fires(self):
         shape = _grants_shape()
         bindings = [_finance(kind="unbound", evidence="mentioned"), _flow_unbound()]
@@ -608,7 +576,6 @@ class TestApplyDeclaredDefaultsWhenNamed:
         assert flow.value_dcids == ["CRSTypeOfFlow10"]
 
     def test_aid_in_query_text_alone_fires(self):
-        """The raw query triggers the default when extraction omits "aid"."""
         shape = _grants_shape()
         bindings = [_finance(kind="unbound", evidence="mentioned"), _flow_unbound()]
 
@@ -623,7 +590,6 @@ class TestApplyDeclaredDefaultsWhenNamed:
         assert [fired.entry.property_dcid for fired in defaulted] == ["crsTypeOfFlow"]
 
     def test_negated_aid_in_query_text_does_not_fire(self):
-        """The raw query uses the same negation check as the extracted variable."""
         shape = _grants_shape()
         bindings = [_finance(kind="unbound", evidence="mentioned"), _flow_unbound()]
 
@@ -638,7 +604,6 @@ class TestApplyDeclaredDefaultsWhenNamed:
         assert defaulted == []
 
     def test_aid_inside_another_word_does_not_fire(self):
-        """Whole-word matching distinguishes "aid" from "paid" and "aided"."""
         shape = _grants_shape()
         for variable in ("who paid Kenya in 2020", "France aided Kenya in 2020"):
             bindings = [_finance(kind="unbound", evidence="mentioned"), _flow_unbound()]
@@ -650,7 +615,6 @@ class TestApplyDeclaredDefaultsWhenNamed:
             assert defaulted == [], variable
 
     def test_a_named_flow_type_blocks_the_named_trigger(self):
-        """A flow-type match suppresses the default even when the variable names "aid"."""
         shape = _grants_shape()
         bindings = [_finance(kind="unbound", evidence="mentioned"), _flow_unbound()]
         match = QualifierMatch(
@@ -672,7 +636,6 @@ class TestApplyDeclaredDefaultsWhenNamed:
         assert defaulted == []
 
     def test_a_requested_all_flow_slot_blocks_the_named_trigger(self):
-        """A requested-all flow slot stays open despite the "aid" trigger."""
         shape = _grants_shape()
         bindings = [
             _finance(kind="unbound", evidence="mentioned"),
@@ -699,7 +662,6 @@ class TestApplyDeclaredDefaultsWhenNamed:
         ],
     )
     def test_negated_or_excluded_aid_does_not_fire(self, variable: str):
-        """Negated or excluded "aid" must not trigger the ODA default."""
         shape = _grants_shape()
         bindings = [_finance(kind="unbound", evidence="mentioned"), _flow_unbound()]
 
@@ -754,9 +716,7 @@ class TestApplyDeclaredDefaultsWhenNamed:
     def test_a_bound_flow_slot_blocks_the_named_trigger(
         self, variable: str, flow: SlotBindingDraft
     ):
-        """ "aid" is a noun private and non-ODA flows take too, so a flow the reply bound
-        stays whatever "aid" names. CRS flows qualify the measure, and only a system whose
-        bound code names the measure lets its word replace the reply's value."""
+        """ "aid" also covers private and non-ODA flows, so a flow the reply bound stays."""
         bindings = [_finance(kind="unbound", evidence="mentioned"), flow]
 
         repaired, defaulted = apply_declared_defaults(
@@ -773,7 +733,7 @@ class TestApplyDeclaredDefaultsWhenNamed:
         ],
     )
     def test_aid_for_trade_fires_the_oda_default(self, variable: str):
-        """Aid for Trade is an OECD/DAC category within ODA, with or without a hyphen."""
+        """Aid for Trade is an OECD/DAC category within ODA."""
         shape = _grants_shape()
         bindings = [_finance(kind="unbound", evidence="mentioned"), _flow_unbound()]
 
@@ -786,8 +746,6 @@ class TestApplyDeclaredDefaultsWhenNamed:
 
 
 class TestDefaultedSlotsNamed:
-    """A fired default is reported only where a text names its slot's plain name."""
-
     @pytest.mark.parametrize(
         ("texts", "expected"),
         [
@@ -812,12 +770,10 @@ class TestDefaultedSlotsNamed:
         )
 
         assert defaulted_slots_named(defaulted, index=get_index(), texts=texts) == expected
-        # The CRS default declares no note, so it speaks only where the query names its slot.
         assert defaulted_slot_notes(defaulted, index=get_index()) == []
 
 
 def _dac1_shape() -> ShapeDraft:
-    """A DAC1 gross-disbursement shape whose aid-type slot offers total ODA and bilateral ODA."""
     return shape_draft_from(
         shape_id="dac1_gross",
         label="DAC1 gross disbursements",
@@ -848,9 +804,6 @@ def _aid_type(kind: DraftBindingKind = "unbound", value: str | None = None) -> S
 
 
 class TestOpenSlotDefault:
-    """`dac1AidType` declares total ODA as a default that fires on every open slot
-    (`DeclaredDefault.when_open`) and states its note."""
-
     def test_fires_on_a_question_naming_no_aid_type(self):
         repaired, defaulted = apply_declared_defaults(
             [_aid_type()], _dac1_shape(), index=get_index(), variable="aid from Japan"
@@ -903,7 +856,6 @@ class TestOpenSlotDefault:
         assert defaulted == []
 
     def test_the_crs_flow_default_still_needs_its_trigger(self):
-        """An open CRS flow slot with no grant bound and no "aid" in the text stays open."""
         _repaired, defaulted = apply_declared_defaults(
             [_finance(kind="unbound"), _flow_unbound()],
             _grants_shape(),
@@ -923,9 +875,6 @@ _IATI_DISBURSEMENTS_ALL = "IATITransactionTypeDisbursements"
 
 
 def _iati_shape(*codes: str) -> ShapeDraft:
-    """An IATI shape whose transaction-type slot holds `codes`, as the index's rows of one
-    five-tuple do: types 3, 4 and 8 under the gross disbursement measure, type 2 alone under
-    the commitment measure."""
     return shape_draft_from(
         shape_id="iati",
         label="IATI",
@@ -956,9 +905,9 @@ def _transaction_type(value: str | None = None) -> SlotBindingDraft:
 
 
 class TestIatiTransactionTypeDefaults:
-    """IATI declares two defaults, tried in order: "disbursements" binds the disbursements
-    parent of types 3, 4, 7 and 8 that no StatVar holds, and a part naming no transaction type
-    binds the same parent and states the note naming the types."""
+    """IATI declares two defaults, tried in order. Types 3, 4, 7 and 8 sit under a disbursements
+    parent that no `StatVar` records.
+    """
 
     @pytest.mark.parametrize(
         ("variable", "bound", "noted"),
@@ -987,9 +936,6 @@ class TestIatiTransactionTypeDefaults:
         assert defaulted_slot_notes(defaulted, index=index) == ([note] if noted else [])
 
     def test_a_named_type_or_a_shape_holding_neither_child_takes_no_default(self):
-        """Expenditure binds type 4 and keeps it, and a commitment shape, whose slot holds type
-        2 alone, takes neither default, while the same open slot on a disbursement shape
-        takes the disbursements parent."""
         index = get_index()
         disbursements = _iati_shape(_IATI_DISBURSEMENT, _IATI_EXPENDITURE, _IATI_EQUITY)
         expenditure = QualifierMatch(
@@ -1041,9 +987,6 @@ class TestIatiTransactionTypeDefaults:
     def test_a_default_word_joined_to_a_match_adds_its_code_to_the_slot(
         self, variable: str, bound: list[str]
     ):
-        """ "expenditure" binds type 4, and "disbursements" joined to it by a union
-        connective adds the disbursements parent, the code its default binds, beside it, as a
-        named code and no fired default. A default word the match does not join adds nothing."""
         index = get_index()
         shape = _iati_shape(_IATI_DISBURSEMENT, _IATI_EXPENDITURE, _IATI_EQUITY)
         expenditure = QualifierMatch(
@@ -1100,10 +1043,9 @@ class TestIatiTransactionTypeDefaults:
     def test_disbursements_replace_a_type_under_or_beside_the_parent_the_question_does_not_name(
         self, variable: str, reply: list[str], named: tuple[str, ...], bound: list[str]
     ):
-        """ "disbursements" names the disbursements parent, so a reply's expenditure (type 4),
-        a type under it, gives way to the parent unless the question names expenditure. A
-        reply's set is its reading of a union, so a leg beside the parent stays and a leg
-        under it reads the parent, in either order."""
+        """A reply's set is its reading of a union, so a leg beside the parent stays and a leg under
+        it reads the parent.
+        """
         index = get_index()
         shape = _iati_shape(_IATI_COMMITMENT, _IATI_DISBURSEMENT, _IATI_EXPENDITURE, _IATI_EQUITY)
         reply_binding = SlotBindingDraft(
@@ -1138,8 +1080,6 @@ class TestIatiTransactionTypeDefaults:
         ],
     )
     def test_the_frame_states_the_default_the_part_fires(self, variable: str, value: str):
-        """The frame's slot default for the transaction type is the one the part's words
-        fire, as `apply_declared_defaults` tries them."""
         shape = _iati_shape(_IATI_DISBURSEMENT, _IATI_EXPENDITURE, _IATI_EQUITY)
 
         defaults = _slot_defaults([shape], (variable, None))
@@ -1158,7 +1098,6 @@ _BILATERAL_ODA = QualifierMatch(
 
 
 def _dac1_shape_holding(*codes: str) -> ShapeDraft:
-    """`_dac1_shape` with an aid-type slot offering `codes`."""
     return dataclasses.replace(_dac1_shape(), slot_taxonomy={"how:dac1AidType": list(codes)})
 
 
@@ -1173,10 +1112,7 @@ _HOLDS_ROOT = (_ROOT_FLOWS, "DAC1AidType1010", "DAC1AidType1015", "DAC1AidType20
 
 
 class TestAReplyValueAboveTheDefault:
-    """A reply binding a value above the declared default that the question does not name
-    ("official and private flows" for "total aid") gives way to the default where the
-    default fires, and keeps its value wherever it does not, so no slot is left with
-    neither. In a set, the default replaces only such values and the reply's others stay."""
+    """In a set, the default replaces only the values above it and the reply's others stay."""
 
     @pytest.mark.parametrize(
         ("binding", "taxonomy", "default", "named", "matches", "ties", "binds"),
@@ -1353,7 +1289,6 @@ class TestAReplyValueAboveTheDefault:
         if binds is None:
             assert (repaired, defaulted) == ([binding], [])
         else:
-            # The default replaces the values above it alone, which the note names.
             replaced = tuple(value for value in binding.value_dcids if value not in binds)
             assert defaulted == [FiredDefault(entry=binding, default=fired, replaced=replaced)]
             assert repaired == [

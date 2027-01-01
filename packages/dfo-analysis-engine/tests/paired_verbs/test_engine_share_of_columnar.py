@@ -1,6 +1,3 @@
-"""`run_share_of` on `frame.table`: which overflowing sum it reports when
-more than one (key, period) overflows."""
-
 from __future__ import annotations
 
 import pytest
@@ -12,10 +9,9 @@ _NEAR_MAX = 1.0e308
 
 
 def test_first_overflow_is_found_key_by_key_in_first_row_order() -> None:
-    """Keys are summed in order of their first row, and each key's periods in
-    order of theirs. Sector B's first row comes first, so its overflowing
-    2011 sum is reported, although sector A's overflowing 2010 group starts
-    on an earlier row than sector B's 2011 group."""
+    """Keys are summed in order of their first row, and periods likewise. Sector B's 2011 overflow
+    is reported although sector A's 2010 group starts on an earlier row than it.
+    """
     frame = Frame.build(
         role_keys=["donor", "sector"],
         rows=[

@@ -1,10 +1,6 @@
-"""Crash recovery of v2 builds against a migrated Postgres clone. A child process
-(`_crash_child`) runs an attempt and kills itself with SIGKILL after the job is created (the
-`202` point), after the upload, or before the version row. Recovery then settles the lapsed
-lease and re-dispatches the job (`dispatch.claim_and_dispatch_job`), and a second delivery
-claims and builds it. Every case ends with one terminal job state and one version whose files
-are the winning attempt's. A last case runs a writer that loses its lease mid-upload and
-finishes after the winner commits."""
+"""Crash recovery of v2 builds against a migrated Postgres clone: every case ends with one terminal
+job state and one version whose files are the winning attempt's.
+"""
 
 from __future__ import annotations
 
@@ -72,7 +68,7 @@ def store() -> Iterator[LiveDatasetStore]:
 
 
 class _Clock:
-    """The database clock's instant, moved forward by `ahead`, so a lease ends at once."""
+    """Moved forward by `ahead`, so a lease ends at once."""
 
     def __init__(self) -> None:
         self.ahead = timedelta(0)
@@ -97,8 +93,6 @@ def objects(tmp_path: Path) -> DirectoryObjects:
 
 
 def _crash(objects: DirectoryObjects, point: str, dataset: str, *extra: str) -> str:
-    """Run `_crash_child` to its crash point and return what it printed. It must die by
-    SIGKILL."""
     child = subprocess.run(
         [
             sys.executable,
@@ -111,8 +105,8 @@ def _crash(objects: DirectoryObjects, point: str, dataset: str, *extra: str) -> 
             *extra,
         ],
         cwd=_REPO,
-        # Search's settings, which the worker's imports build, need a graph base. The child
-        # reads no graph.
+        # Search's settings, which the worker's imports build, need a graph base. The child reads no
+        # graph.
         env={"SEARCH_GRAPH_BASE": "https://graph.offline.invalid", **os.environ},
         capture_output=True,
         text=True,
@@ -138,8 +132,6 @@ def _worker_job(jobs: LiveJobStore, dataset: str) -> Job:
 def _recover_and_deliver(
     job_id: str, *, jobs: LiveJobStore, clock: _Clock, store, services: BuildServices
 ) -> Job:
-    """Lapse the lease, run the recovery a job read runs, then deliver the re-dispatched task:
-    claim the job and run its build."""
     clock.ahead = timedelta(minutes=10)
     tasks = FakeTaskClient()
     found = jobs.get(job_id)
@@ -221,9 +213,6 @@ def test_an_inline_job_whose_process_died_after_its_202_ends_as_one_version(
 
 
 class _PausingObjects:
-    """`DirectoryObjects` that, on attempt 1's CSV, signals `paused` after writing the bytes
-    and waits for `resume` before the object lands."""
-
     def __init__(self, inner: DirectoryObjects, *, on_pause: Callable[[], None]) -> None:
         self._inner = inner
         self._on_pause = on_pause
@@ -256,8 +245,8 @@ def test_a_writer_that_lost_its_lease_mid_upload_leaves_the_winners_files(
         paused.set()
         assert resume.wait(120)
 
-    # The late writer reads the database's own clock, so its progress writes renew its lease
-    # to the real instant, which the recovery's clock has passed.
+    # The late writer reads the database's clock, so its progress writes renew its lease to the real
+    # instant, which the recovery's clock has passed.
     slow = threading.Thread(
         # The thread runs in this test's context, which binds the release and catalogue.
         target=contextvars.copy_context().run,

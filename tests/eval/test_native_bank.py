@@ -1,5 +1,3 @@
-"""An answer bank names one API and replays its cases through it."""
-
 import asyncio
 from types import SimpleNamespace
 

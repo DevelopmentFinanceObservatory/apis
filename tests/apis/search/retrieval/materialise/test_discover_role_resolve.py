@@ -1,5 +1,3 @@
-"""Tests graph confirmation's entity probes, coverage labels, and binding filter."""
-
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -64,12 +62,9 @@ def _dated(years: range) -> dict:
 
 
 def test_a_standard_plan_reads_the_members_holding_a_point_in_its_years() -> None:
-    """The unconstrained member holds data at Kenya only in 2000 to 2004 and its Health part
-    for 2018 to 2020. Its arcs are unread, so its constraints are unknown and it dominates
-    no member. A 2015 to 2020 read plans the part, the one member with a point there; a
-    dateless read also plans the part, because a member whose constraints are known stands
-    in ahead of one whose constraints are not. A nearest-real relaxation of a standard shape
-    resolves through the same `standard_resolve`."""
+    """The unconstrained member has data for 2000 to 2004 only and its Health part for 2018 to 2020.
+    Its unread arcs leave its constraints unknown, so it dominates no member.
+    """
     total, health = "sv/WindowTotal", "sv/WindowHealth"
     shape = ShapeDraft(
         shape_id="test_window_antichain",
@@ -116,17 +111,14 @@ def test_a_standard_plan_reads_the_members_holding_a_point_in_its_years() -> Non
     assert plan_members(None) == (health,)
 
 
-# A debtor-only flow: the role graph confirmation reads coverage for.
 _DEBTOR = ("debtor",)
 
 
 def _debtor_arcs(arcs: dict) -> dict:
-    """`arcs` declaring the debtor role."""
     return {**arcs, "observationProperties": {"nodes": [{"dcid": "debtor"}]}}
 
 
 def _debtor_coverage(sv_dcid: str, recipient: str) -> CoverageSnapshot:
-    """Coverage holding `sv_dcid` at `recipient` for 2010 to 2020."""
     index = build_coverage_index(
         [(sv_dcid, "f1", ABSENT_ENTITY, recipient, list(range(2010, 2021)))],
         role_names={sv_dcid: RoleNames(donor=None, recipient="debtor")},
@@ -135,14 +127,7 @@ def _debtor_coverage(sv_dcid: str, recipient: str) -> CoverageSnapshot:
     return FakeCoverageService(index).snapshot()
 
 
-# ---------------------------------------------------------------------------
-# graph_confirm_resolve: coverage dimension labels
-# ---------------------------------------------------------------------------
-
-
 class TestGraphConfirmResolveLabels:
-    """Custom labels replace the default ``sources`` and ``observations`` dimensions."""
-
     def _shape_with_sv(self, sv_dcid: str) -> ShapeDraft:
         return ShapeDraft(
             shape_id="test_shape_with_custom_labels",
@@ -176,8 +161,6 @@ class TestGraphConfirmResolveLabels:
             within=None,
         )
         assert isinstance(result, Materialised)
-        # The variables dimension counts resolved members.
-        # Other dimensions count facets or observations.
         assert {d.label for d in dimensions_of(result.coverage)} == {"donors", "years", "variables"}
 
     def test_default_labels_are_sources_observations(self):
@@ -193,8 +176,6 @@ class TestGraphConfirmResolveLabels:
             within=None,
         )
         assert isinstance(result, Materialised)
-        # "variables" is a third, always-appended dimension -- see the
-        # custom-labels test above.
         assert {d.label for d in dimensions_of(result.coverage)} == {
             "sources",
             "observations",
@@ -202,24 +183,12 @@ class TestGraphConfirmResolveLabels:
         }
 
 
-# ---------------------------------------------------------------------------
-# graph_confirm_resolve: unresolved bound-constraint values fail closed
-# ---------------------------------------------------------------------------
-
 _UNRESOLVED_PURPOSE_NODE = {
     "nodes": [{"types": ["ProvisionalNode"], "provenanceId": "dc/base/Schema"}]
 }
 
 
 class TestGraphConfirmResolveUnresolvedConstraint:
-    """A member whose constraints do not all resolve is one the mint's walk does not admit
-    (`dfo_data_tools.indexes.statvar_members.role_elections.constraints_resolve`), and Search lists none. A bound purpose that
-    does not resolve refuses as ``binding_mismatch``, an unbound one as
-    ``variable_not_resolved``.
-
-    The shape is subject-only, and the rule applies to every shape. Fixtures keep the
-    schema tuple and recipient fixed."""
-
     _RECIPIENT = "country/ETH"
 
     def _arcs(self, *, purpose: dict | None) -> dict:
@@ -272,8 +241,6 @@ class TestGraphConfirmResolveUnresolvedConstraint:
             )
         ]
         result = self._resolve(sv, arcs, bindings)
-        # No unbinding admits a member whose constraint does not resolve, so the refusal
-        # names no conflict to relax.
         assert type(result) is NoDataDraft
         assert result.reason == "binding_mismatch", (
             "the filter emptied a real candidate set on a present-but-unresolved "
@@ -312,8 +279,6 @@ class TestGraphConfirmResolveUnresolvedConstraint:
         )
 
     def test_absent_bound_property_excludes_sv(self):
-        """A member silent on a bound property is not served under it, as on the
-        index path and at the mint and the resubmit."""
         sv = "Test_Confirm_AbsentPurpose"
         arcs = self._arcs(purpose=None)
         bindings = [
@@ -324,15 +289,11 @@ class TestGraphConfirmResolveUnresolvedConstraint:
         result = self._resolve(sv, arcs, bindings)
         assert isinstance(result, BoundValuesUnrealisable)
         assert result.reason == "binding_mismatch"
-        # Silence on a bound property is the member's conflict: unbinding it admits it.
         assert result.conflicts == (
             MemberConflict(properties=frozenset({PROP_PURPOSE}), fully_bound=False),
         )
 
     def test_unbound_property_unresolved_excludes_sv_as_the_mint_does(self):
-        """The mint's walk admits no member asserting an unresolved constraint, bound or not
-        (`dfo_data_tools.indexes.statvar_members.role_elections.constraints_resolve`), so Search lists none. With nothing bound,
-        no member is left to mismatch."""
         sv = "Test_Confirm_UnresolvedUnbound"
         arcs = self._arcs(purpose=_UNRESOLVED_PURPOSE_NODE)
         result = self._resolve(sv, arcs, bindings=[])
@@ -340,9 +301,6 @@ class TestGraphConfirmResolveUnresolvedConstraint:
         assert result.reason == "variable_not_resolved"
 
     def test_matching_bound_value_beside_an_unresolved_unbound_property_is_not_a_mismatch(self):
-        """The member asserts the bound scheme, so no bound value is mismatched. Its unbound
-        purpose does not resolve, so the mint's walk does not admit it, and the answer
-        refuses as for no member."""
         sv = "Test_Confirm_MatchingAndUnresolvedUnbound"
         arcs = self._arcs(purpose=_UNRESOLVED_PURPOSE_NODE)
         bindings = [
@@ -355,9 +313,9 @@ class TestGraphConfirmResolveUnresolvedConstraint:
         assert result.reason == "variable_not_resolved"
 
     def test_a_declared_property_with_no_value_arc_excludes_sv_as_the_mint_does(self):
-        """The member lists purpose in constraintProperties but carries no purpose arc. The
-        mint's walk rejects it for the absent value (`dfo_data_tools.indexes.statvar_members.role_elections.constraints_resolve`),
-        so Search lists it under no binding."""
+        """The member lists purpose in constraintProperties but has no purpose arc, which the mint's
+        walk rejects.
+        """
         sv = "Test_Confirm_DeclaredWithoutValue"
         arcs = self._arcs(purpose=None)
         arcs["constraintProperties"]["nodes"].append({"dcid": PROP_PURPOSE})
@@ -366,7 +324,6 @@ class TestGraphConfirmResolveUnresolvedConstraint:
         assert result.reason == "variable_not_resolved"
 
     def test_matching_and_unresolved_bound_properties_excludes_sv(self):
-        """A matching scheme cannot hide an unresolved bound purpose."""
         sv = "Test_Confirm_MatchingAndUnresolved"
         arcs = self._arcs(purpose=_UNRESOLVED_PURPOSE_NODE)
         bindings = [
@@ -385,7 +342,6 @@ class TestGraphConfirmResolveUnresolvedConstraint:
         )
 
     def test_no_recipient_still_reports_variable_not_resolved(self):
-        """No recipient returns ``variable_not_resolved`` before filtering."""
         result = graph_confirm_resolve(
             shape=self._shape("Test_Confirm_NoRecipient", self._arcs(purpose=None)),
             bindings=[],
@@ -400,7 +356,6 @@ class TestGraphConfirmResolveUnresolvedConstraint:
         assert result.reason == "variable_not_resolved"
 
     def test_no_arc_facts_still_reports_variable_not_resolved(self):
-        """An empty candidate set returns ``variable_not_resolved`` before filtering."""
         empty_shape = ShapeDraft(
             shape_id="test_confirm_no_candidates_shape",
             label="test shape",

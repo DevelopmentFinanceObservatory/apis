@@ -1,5 +1,3 @@
-"""Parse SDMX-CSV fixtures matching the mixer's formatter cases."""
-
 from __future__ import annotations
 
 import pytest
@@ -41,7 +39,7 @@ def test_na_fallback_maps_dimension_cells_to_none():
     result = parse_data_csv(read_fixture_text("data_single_entity_na.csv"))
     populated, empty = result.rows
 
-    # Dimension columns map the wire's `NotApplicable` sentinel to `None`.
+    # `NotApplicable` maps to None.
     assert populated.unit is None
     assert populated.measurement_method is None
     assert populated.observation_period is None
@@ -50,14 +48,12 @@ def test_na_fallback_maps_dimension_cells_to_none():
     assert populated.scaling_factor == "0"
     assert populated.facet_id == "stored-facet-id"
 
-    # `NotApplicable` maps TIME_PERIOD to None. Empty OBS_VALUE stays `""`;
-    # empty scaling and facet cells map to None.
+    # An empty OBS_VALUE stays `""`; empty scaling and facet cells map to None.
     assert empty.time_period is None
     assert empty.value == ""
     assert empty.value_as_float() is None
     assert empty.scaling_factor is None
     assert empty.facet_id is None
-    # The role itself is bound -- only the observation-scoped fields are absent.
     assert empty.role_values == {"observationAbout": "country/USA"}
 
 
@@ -89,7 +85,7 @@ def test_csv_escaping_round_trips_quotes_and_commas():
 def test_malformed_header_raises_response_error():
     with pytest.raises(SdmxResponseError, match="unexpected SDMX-CSV header") as excinfo:
         parse_data_csv("not,a,valid,header\r\n")
-    # upstream_status is None -- this call has no live response to source it from.
+    # No live response to take a status from.
     assert excinfo.value.upstream_status is None
 
 
@@ -99,9 +95,7 @@ def test_empty_body_raises_response_error():
 
 
 def test_unrecognized_trailing_column_raises_response_error():
-    # A role name would never legitimately collide with a known trailing
-    # column, but an unrecognized name appearing where a trailing column is
-    # expected (after the first known trailing column) can't be interpreted.
+    # An unknown name after the first known trailing column cannot be a role.
     with pytest.raises(SdmxResponseError, match="unrecognized SDMX-CSV trailing column"):
         parse_data_csv(
             "STRUCTURE,STRUCTURE_ID,ACTION,variableMeasured,observationAbout,unit,bogus\r\n"
@@ -109,7 +103,7 @@ def test_unrecognized_trailing_column_raises_response_error():
 
 
 def test_header_missing_a_required_trailing_column_raises_response_error():
-    # Only `facetId` is optional; missing another trailing column misaligns rows.
+    # Only `facetId` is optional; another missing trailing column misaligns rows.
     with pytest.raises(SdmxResponseError, match="missing required column"):
         parse_data_csv(
             "STRUCTURE,STRUCTURE_ID,ACTION,variableMeasured,observationAbout,unit,OBS_VALUE\r\n"
@@ -124,7 +118,7 @@ _SINGLE_ENTITY_HEADER = (
 
 
 def test_truncated_row_raises_response_error_naming_row_and_counts():
-    # 10 cells cannot map safely to the 13-column header.
+    # 10 cells cannot map to the 13-column header.
     truncated_row = (
         "dataflow,DC:DF_OBS(1.0.0),I,Count_Person,country/USA,Person,Census,P1Y,dc/base,2020\r\n"
     )
@@ -150,7 +144,7 @@ def test_malformed_row_index_counts_only_data_rows():
 
 
 def test_header_missing_facet_id_column_omits_it_as_none():
-    # Some deployments omit `facetId`; name-based parsing leaves `facet_id` null.
+    # Some deployments omit `facetId`.
     result = parse_data_csv(read_fixture_text("data_no_facet_id_column.csv"))
     assert result.roles == ("observationAbout",)
     (row,) = result.rows

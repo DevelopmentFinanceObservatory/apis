@@ -1,5 +1,3 @@
-"""Test time-window binding and slot value kinds by axis."""
-
 from __future__ import annotations
 
 import pytest
@@ -30,11 +28,7 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# bind_when_slot
-
-
 def _bare_slot(axis: Axis) -> Slot:
-    """Build an unbound slot for the given axis."""
     return Slot(
         key=SlotKey(axis=axis, property=None, label=axis),
         binding=BindingUnbound(),
@@ -83,9 +77,6 @@ def test_bind_when_slot_preserves_order_and_other_bindings():
     for s in result:
         if s.key.axis != "when":
             assert isinstance(s.binding, BindingUnbound)
-
-
-# build_slot value_kind dispatch by axis
 
 
 def _sdk(axis: Axis, prop: str) -> SlotKeyDraft:

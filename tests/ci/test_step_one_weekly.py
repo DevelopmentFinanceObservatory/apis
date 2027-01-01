@@ -1,5 +1,3 @@
-"""Exercise the gate predicates offline with the same scalar inputs as BigQuery."""
-
 import sqlite3
 from contextlib import closing
 from pathlib import Path

@@ -1,5 +1,3 @@
-"""`aggregate`'s `leave_out`, run as a recipe step through `evaluate`."""
-
 from __future__ import annotations
 
 import json
@@ -27,7 +25,6 @@ type _Row = tuple[str, str, float]
 
 
 def _donors(*rows: tuple[str, str, float, str, str, str]) -> Frame:
-    """A frame of `(donor, year, value, kind, class, whole)` rows."""
     return Frame.build(
         role_keys=[_DONOR, *(f"{_DONOR}_party_{cell}" for cell in ("kind", "class", "whole"))],
         rows=[
@@ -54,7 +51,6 @@ def _total(name: str, year: str, value: float, *, whole: str, of_class: str = "o
 
 
 def _cells(column: str, *rows: _Row) -> Frame:
-    """A frame of `(cell, year, value)` rows whose one role is `column`."""
     return Frame.build(
         role_keys=[column],
         rows=[
@@ -65,7 +61,6 @@ def _cells(column: str, *rows: _Row) -> Frame:
 
 
 def _by_sector(*rows: tuple[str, str, float], kind: str | None = None) -> Frame:
-    """A frame of `(donor, sector, value)` rows of 2024, each donor of `kind` when given."""
     kinds = {} if kind is None else {f"{_DONOR}_party_kind": kind}
     return Frame.build(
         role_keys=[_DONOR, _SECTOR, *kinds],
@@ -359,8 +354,9 @@ def test_a_sum_leaves_out_all_a_name_covers(
 def test_a_sum_that_lists_a_column_lists_every_member_but_those_named(
     frame: Frame, column: str, name: str, covered: Covered, cells: set[str], kept: dict[str, int]
 ) -> None:
-    """Each row is its own cell's figure, so a total stays beside those it includes, and a
-    member not listed is reported as no gap. The stored sum lists the same rows again."""
+    """Each row is its cell's figure, so a total stays beside those it includes, and a member not
+    listed is no gap.
+    """
     covers = _covering({name: covered})
     listed = {"group_by": [column, "time_period"]}
     stated = with_coverage([{"column": column, "values": [name]}], covers, grouped=[column])
@@ -416,7 +412,7 @@ def test_a_year_only_a_member_not_listed_fills_is_no_gap_of_one_the_sum_adds_up_
 
 
 def test_a_year_or_a_gap_of_a_member_not_listed_lowers_no_coverage() -> None:
-    """The one figure of the United States is alone in its year, which fills half the grid."""
+    """The one figure of the United States is alone in its year."""
     frame = _donors(_UK, _FRANCE, _member("dcid:USA", "2023", 100))
     stated = with_coverage([{"column": _DONOR, "values": ["dcid:USA"]}], _NONE, grouped=[_DONOR])
     op_spec = build_op_spec(
@@ -443,7 +439,6 @@ def test_a_year_or_a_gap_of_a_member_not_listed_lowers_no_coverage() -> None:
 
 @pytest.mark.parametrize("group_by", [["time_period"], [_DONOR, "time_period"]])
 def test_a_name_with_no_row_takes_nothing_out_and_is_named_once(group_by: list[str]) -> None:
-    """France has no figure in 2025, Japan none at all. The stored sum states the same again."""
     frame = _donors(_UK, _FRANCE, _member("dcid:GBR", "2025", 20))
     covers = _covering({one: Covered(classes={one: "official"}) for one in ("dcid:JPN",)})
     stated = with_coverage([{"column": _DONOR, "values": ["dcid:JPN", "dcid:FRA"]}], covers)
@@ -504,7 +499,7 @@ def test_a_group_whose_members_have_no_row_leaves_by_its_own(
     refs: tuple[str, ...],
     group: bool,
 ) -> None:
-    """A name's own row covers it where its members have none, and it is no group then."""
+    """A name's row covers it where its members have none, and it is no group then."""
     evaluation = _run(frame, column, [name], _covering({name: covered}))
 
     assert _yearly(evaluation) == sums
@@ -515,8 +510,7 @@ def test_a_group_whose_members_have_no_row_leaves_by_its_own(
 
 
 def test_a_sum_counts_the_codes_that_name_no_code_and_a_stored_sum_counts_them_again() -> None:
-    """The codes a system declares for amounts with no stated code stay in the sum and are
-    counted, by the coverage a step stores as by the code index's."""
+    """These are the codes a system declares for amounts with no stated code."""
     frame = _cells(_SECTOR, ("120", "2024", 1), ("998", "2024", 2), ("110", "2024", 4))
     covers = _covering({"120": Covered(unstated=frozenset({"998", "997"}))})
     first = _run(frame, _SECTOR, ["120"], covers)
@@ -555,8 +549,7 @@ def test_a_leave_out_names_at_most_a_hundred_members() -> None:
 def test_two_sums_of_one_variable_join_only_where_they_leave_out_the_same_members(
     other: list[str], covered: tuple[str, ...], refused: bool
 ) -> None:
-    """Two units of one variable join, and a joined row cannot say who its side leaves out. A
-    name covers `covered` too on the side that names `other`."""
+    """A joined row cannot say whom its side leaves out."""
 
     def priced(unit: str) -> Frame:
         return Frame.build(
@@ -874,8 +867,6 @@ def test_a_summed_rank_of_a_list_is_refused_only_where_it_pools_the_member_left_
 
 
 def _listed_then_pooled(frame: Frame, column: str, name: str, listed: Covers, now: Covers) -> Any:
-    """The sum over `frame` listed by `column` without `name`, which covers what `listed` says,
-    then pooled across `column` where the index says `now`."""
     ref = _ROOT.model_dump(mode="json")
     leave_out = with_coverage([{"column": column, "values": [name]}], listed, grouped=[column])
     tree: dict[str, Any] = {"root": 0}

@@ -1,7 +1,6 @@
-"""A same-shape merged answer previews as a resubmit of its identity previews it: one read of
-the merged identity, embedded under the merged spec_id, in place of the previews its members read for themselves. Where the merge rebuilds
-its read plan, the read is of that plan (`composite_answer.PlanPreview`); elsewhere it is a
-resubmit (`composite_answer.IdentityPreview`)."""
+"""A same-shape merged answer previews as a resubmit of its identity does, in place of its members'
+previews.
+"""
 
 from __future__ import annotations
 
@@ -108,9 +107,8 @@ def _preview(*series: ObservationSeries) -> SpecObservations:
     )
 
 
-# Each member elects for itself: Kenya its private source and both years, Uganda the shared
-# source and 2021. The merged identity's read elects the shared source and the latest year
-# at both places, so a union of the members' previews differs from it in source and period.
+# Each member elects for itself, so a union of the member previews differs from the merged read in
+# source and period.
 _KEN_OWN = _preview(_series("country/KEN", _PRIVATE, (2020, 2021)))
 _UGA_OWN = _preview(_series("country/UGA", _SHARED, (2021,)))
 _MERGED_READ = _preview(
@@ -120,10 +118,6 @@ _MERGED_READ = _preview(
 
 
 class _Resubmits:
-    """`resolve_definition`: records each payload and answers it with a region of
-    `status` embedding `_MERGED_READ`, `degraded` when set, and warning under a preview code
-    and a resolve code, or raises `failure`."""
-
     def __init__(self) -> None:
         self.calls: list[DefinitionPayload] = []
         self.failure: Exception | None = None
@@ -177,8 +171,6 @@ def _spec(spec_id: str, observations: SpecObservations | None = None) -> Spec:
 
 
 def _member(name: str, index: int, own: SpecObservations) -> RegionResult:
-    """A member that embeds `own`, its own preview, with that preview's warnings keyed to
-    the member."""
     own_warnings = (
         Warning(code=DEFLATOR_PROJECTED, severity="warn", message=name, spec_id=name),
         Warning(code=OBSERVATIONS_PROBE_FAILED, severity="warn", message=name, spec_id=name),
@@ -230,8 +222,6 @@ def test_a_merge_is_unfinished_where_a_member_or_the_merge_lost_a_read_it_rests_
 
 
 def _preview_of() -> tuple[SpecObservations, list[tuple[str, str | None]]]:
-    """The preview of Kenya's and Uganda's merged answer and its warnings by
-    `(code, spec_id)`."""
     members = [
         _member("kenya", 0, _KEN_OWN),
         _member("uganda", 1, _UGA_OWN),
@@ -244,10 +234,6 @@ def _preview_of() -> tuple[SpecObservations, list[tuple[str, str | None]]]:
 
 
 def test_a_merged_answer_previews_the_read_of_its_identity(resubmits):
-    """The merged answer reads its identity once and shows what that read embeds: the shared
-    source and the latest year at both places, where its members elected otherwise. Its
-    preview warnings are that read's, keyed to it, with one `deflator_projected` over it. The
-    members' own preview warnings and the read's resolve warnings stay out."""
     observations, warnings = _preview_of()
 
     assert observations == _MERGED_READ
@@ -272,7 +258,6 @@ def test_a_merged_answer_previews_the_read_of_its_identity(resubmits):
     ],
 )
 def test_a_lost_merged_read_omits_the_preview_and_warns(resubmits, failure, status, code, caplog):
-    """A failed read is logged by the merged spec_id, without the identity's own text."""
     resubmits.failure = failure
     resubmits.status = status
 
@@ -291,8 +276,6 @@ def test_a_lost_merged_read_omits_the_preview_and_warns(resubmits, failure, stat
 
 
 def test_a_merge_with_no_plan_names_its_per_series_variables_from_its_preview(resubmits):
-    """The members' plans can serve a variable the merged answer does not, at the latest year.
-    The preview names what the merged answer serves, and with it lost the list stands."""
     listed = [GraphRef(ref=ref, label=ref) for ref in ("oda", "stale")]
 
     def named() -> list[GraphRef] | None:
@@ -350,10 +333,6 @@ def test_members_previewing_nothing_merge_into_an_answer_that_reads_nothing(resu
 
 
 class _PlanReads:
-    """`composite_answer.PreviewReader` for the merged answer's plan read: reads as the real
-    reader does and records each read, noting a swallowed read when `outcome` is
-    `degraded`, or raises `GraphInfraError` when it is `lost`."""
-
     def __init__(self, outcome: str) -> None:
         self.outcome = outcome
         self.calls = 0
@@ -377,11 +356,6 @@ class _PlanReads:
     ("outcome", "degraded_leg"), [("whole", False), ("degraded", True), ("lost", True)]
 )
 def test_a_degraded_merged_read_marks_the_leg_degraded(monkeypatch, path, outcome, degraded_leg):
-    """Two described datasets fold on the parsed door. Their merged
-    read, through the door's clients, reads the plan the merge rebuilt, or is a resubmit of
-    the merged identity where the merge rebuilds none. When that read stands on a read it
-    swallowed, or is itself lost, `done` reports a degraded leg, so no cache stores the
-    answer; with a whole read the leg is whole."""
     real = composite_answer.resolve_definition
     merged_reads: list[DefinitionPayload] = []
 
@@ -418,8 +392,6 @@ def test_a_degraded_merged_read_marks_the_leg_degraded(monkeypatch, path, outcom
 
 
 def test_merges_read_their_previews_together(monkeypatch):
-    """Two merge groups' reads run at once: each read waits until both have started, which
-    reads one after the other would never reach."""
     both = threading.Barrier(2, timeout=5)
 
     def waiting(*, inp: DefinitionPayload, **_clients: object) -> RegionResult:
@@ -455,12 +427,9 @@ def test_merges_read_their_previews_together(monkeypatch):
 def test_a_merged_read_runs_to_its_deadline_past_the_fail_open_budget(
     monkeypatch, resubmits, deadline_s, cut
 ):
-    """The merged preview is the answer's own preview, so it reads to the reads'
-    deadline less the combine's tail, as a single answer's does, however short the fail-open
-    budget of label and type reads. A read slower than that budget embeds its preview whole.
-    One still running at the deadline is cut: the preview is omitted
-    `observations_timed_out`, and the region is degraded, so no cache stores it. The read
-    takes 0.3 s on the real clock."""
+    """The merged preview is the answer's preview, so it reads to the reads' deadline, not the short
+    fail-open budget of label and type reads. The read takes 0.3 s on the real clock.
+    """
     monkeypatch.setattr(settings(), "fail_open_read_budget_s", 0.05)
 
     def slow(**kwargs: Any) -> RegionResult:
@@ -525,17 +494,12 @@ _KENYA_READ = dispatch.PreviewRead(
     ],
 )
 def test_members_whose_reads_disagree_preview_no_plan(other):
-    """A member without a preview read, or one naming other roles, another facet filter,
-    another bulk scope, another unit request or another election, leaves the merge no plan
-    read, so it previews by a resubmit."""
     group = [_previewing("kenya", _KENYA_READ), _previewing("uganda", other)]
 
     assert same_shape._merged_preview_read(group, cast(Any, "plan")) is None
 
 
 def test_members_reads_union_into_the_plan_read():
-    """The merged plan read unions the members' StatVars and their entities by role, each in
-    group order, over the merged plan."""
     uganda = dataclasses.replace(
         _KENYA_READ,
         sv_dcids=("oda_b", "oda_a"),
@@ -555,10 +519,6 @@ def test_members_reads_union_into_the_plan_read():
 
 @pytest.mark.parametrize("refused", [(), ("country/KEN",)], ids=["served", "un-refused"])
 def test_a_plan_read_refused_un_places_warns_un_system_unavailable(monkeypatch, refused):
-    """A plan read the UN System Data Commons refuses places to, in its worker thread, warns
-    `un_system_unavailable` beside the read's own warnings, so the merged answer states it
-    and no cache stores it; a read refused nothing adds no warning."""
-
     def reader(**_fields: Any) -> Any:
         def observations() -> tuple[SpecObservations, Warning | None]:
             note_un_blocked_places(refused)

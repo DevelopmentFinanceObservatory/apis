@@ -1,8 +1,5 @@
-"""An unavailable-place carrier must pass through the bound-unit filter so the resolver can return
-`NO_MEMBER_HAS_DATA_AT_PLACE`, not the generic `facet_not_available` refusal.
-
-Two distinct shapes drive the candidates path. Neither has data, and the unavailable carrier alone
-survives deduplication.
+"""The bound-unit filter must keep an unavailable-place carrier, so the answer refuses
+`NO_MEMBER_HAS_DATA_AT_PLACE` and not `facet_not_available`.
 """
 
 from __future__ import annotations
@@ -69,8 +66,6 @@ _DETECT: dict = {_DETECT_QUERY: {"svs": [_SV_A, _SV_B], "cosine_scores": [0.9, 0
 
 
 class _CandidatesBindLLM:
-    """Elect shape 0 and send shape 1 through the candidates path, leaving `unplaced` out."""
-
     def __init__(self, unplaced: list[str]) -> None:
         self.unplaced = unplaced
 
@@ -123,12 +118,9 @@ def _run(unplaced: list[str]):
 def test_the_flagged_unavailable_carrier_still_reports_no_member_has_data_at_place(
     unplaced, reason, gate, trace
 ):
-    """The bound-unit filter must preserve the unavailable carrier so its specific refusal
-    fires, with the carrier flagged. The refusal is judged on the carrier, and nothing
-    departs. A word the carrier leaves unmet refuses `qualifier_not_bound` naming it, with
-    no gate: definite assembly judges the answer before its no-data gates
-    (`phase_answer._assemble_carve_outs`), as `NO_DATA_RESOLUTION_ORDER` ranks
-    `qualifier_not_bound` before `no_observations`."""
+    """A word the carrier leaves unmet refuses `qualifier_not_bound` with no gate, since definite
+    assembly judges it before the no-data gates.
+    """
     result = _run(unplaced)
     assert result.status == "no_data", result
     assert (result.no_data_reason, result.gate) == (reason, gate)

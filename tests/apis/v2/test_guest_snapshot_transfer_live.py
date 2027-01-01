@@ -1,5 +1,3 @@
-"""A guest page retains its frozen frame when the account takes it over."""
-
 from __future__ import annotations
 
 import pytest

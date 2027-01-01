@@ -1,5 +1,4 @@
-"""`staleness`: whether a dataset's head is stale, and why, and whether a build of it is due. What
-each caller does about it is in `test_judgement`."""
+"""`staleness`: whether a dataset's head is stale, why, and whether a build of it is due."""
 
 import contextlib
 import json
@@ -114,8 +113,6 @@ _DAY = timedelta(days=1)
 def _serving(
     revisions: dict[str, str] | None, *, activation: int | None = _ACTIVATION + 1
 ) -> ServingRelease | None:
-    """The serving release giving each source its revision in `revisions`, activated after the
-    head's release unless `activation` says otherwise."""
     return None if revisions is None else ServingRelease(activation, revisions.__getitem__)
 
 
@@ -291,7 +288,6 @@ def _open(tries: int) -> dict[str, Any]:
 
 
 def _tried(tries: int) -> dict[str, Any]:
-    """A check under earlier rules, with tries under today's of which the last failed at `_RETRY`."""
     before = AmountsCheck(rules=SHARED_AMOUNTS_RULES - 1, tries=tries, tried_at=_READ + _RETRY)
     return facts_of(build=BuildFacts(check=before.stated))
 
@@ -421,13 +417,11 @@ def test_a_version_of_earlier_build_rules_is_stale(monkeypatch, rules, stale_at,
 
 
 def _defined(steps: list[dict[str, Any]]) -> tuple[None, dict[str, Any]]:
-    """What the registry answers for the one derived dataset of `_calculated`, of `steps`."""
     stored = SimpleNamespace(identity_bytes=json.dumps({"inputs": {}, "steps": steps}).encode())
     return None, {"spec_" + "a" * 32: stored}
 
 
 def _calculated(monkeypatch, facts: dict[str, Any], steps: list[dict[str, Any]]) -> Head:
-    """The head of a calculation of `steps` over one base version."""
     dataset = _dataset()
     latest = dataset.latest_version
     assert latest is not None
@@ -634,7 +628,8 @@ def test_the_rows_of_a_version_are_those_of_a_release_by_what_either_read(
     monkeypatch, built, latest, activation, own
 ):
     """`built` are the sources as the version was built, `latest` as the head found its rows last,
-    `None` where the dataset has another version by now. The release has `crs-1`."""
+    `None` where the dataset has another version by now. The release has `crs-1`.
+    """
     dataset = _dataset()
     version = replace(_version("cv_read"), dataset_id=dataset.dataset_id)
     if latest is not None:
@@ -653,14 +648,11 @@ _UNLABELLED = {"code": LABELS_UNREAD, "severity": "info", "detail": "Some labels
 
 
 def _cautioned(*warnings: dict[str, Any], **build: Any) -> dict[str, Any]:
-    """The facts of a version with `warnings`, passed on where the `build` is of a calculation."""
     check = CheckFacts(rules=SHARED_AMOUNTS_RULES)
     return facts_of(build=BuildFacts(check=check, **build), warnings=list(warnings))
 
 
 def _over(*inputs: dict[str, Any], warnings: tuple[dict[str, Any], ...] = ()) -> dict[str, Any]:
-    """The facts of a calculation that read an input with each of `inputs` as its facts, and passes
-    `warnings` on. The inputs are `cv_0`, `cv_1` and so on."""
     read = {f"cv_{at}": cautions_digest(facts) for at, facts in enumerate(inputs)}
     passed = tuple(FindingFacts(kind=FindingKind.CODED, passed_on=True) for _ in warnings)
     return _cautioned(
@@ -671,8 +663,6 @@ def _over(*inputs: dict[str, Any], warnings: tuple[dict[str, Any], ...] = ()) ->
 
 
 def _chain(monkeypatch, *facts: dict[str, Any]) -> list[Head]:
-    """The heads of a chain of datasets, the base first, each at the version with its `facts` and
-    each calculation following the one before it."""
     heads, versions = {}, {}
     for at, stored in enumerate(facts):
         dataset = replace(_dataset(), dataset_id=f"spec_{at}", latest_version=f"cv_{at}")
@@ -705,7 +695,6 @@ def _chain(monkeypatch, *facts: dict[str, Any]) -> list[Head]:
 
 
 def _reasons(heads: list[Head]) -> list[StaleReason | None]:
-    """Why each calculation of a chain is stale, as the walk of one head and that of many say."""
     tx, now = cast(Any, None), _READ + _SECOND
     alone = [dataset_stale_reason(tx, head, serving=None, now=now) for head in heads[1:]]
     together = dataset_stale_reasons(tx, heads[1:], serving=None, now=now)
@@ -768,7 +757,6 @@ def test_a_changed_caution_reaches_each_calculation_above_it_by_one_build_of_eac
 
 
 def _restating(top: str, *, after: timedelta) -> StaleReason | None:
-    """Why the version `top` of a `_chain` is to be stated again."""
     versions = VersionReads(cast(Any, None))
     version = versions.many([top])[0]
     return restating_reason(version, versions=versions, now=_READ + after)
@@ -791,8 +779,6 @@ _FAILED = TriedFacts(tries=1, tried_at=_READ)
 def test_a_calculation_is_due_while_one_anywhere_under_it_is_and_none_between_waits(
     monkeypatch, tried, after, due
 ):
-    """Three calculations over a base that states other cautions since. Each one above the lowest
-    still agrees with the one it reads."""
     read = _cautioned()
     calculations = [_over(read), _over(read, read), _over(read, read, read)]
     for facts, record in zip(calculations, tried, strict=True):
@@ -812,8 +798,9 @@ def test_a_calculation_is_due_while_one_anywhere_under_it_is_and_none_between_wa
 def test_a_calculation_rebuilt_to_equal_rows_is_fresh_and_states_the_new_caution(
     monkeypatch, settled
 ):
-    """Its row takes the statement of the build, or where the build left the check of the amounts
-    open, the settled one with what the inputs pass on now, which a later build states again."""
+    """Where the build left the check of the amounts open, the row takes the settled statement with
+    what the inputs pass on now, which a later build states again.
+    """
     own = {"code": "amounts_overlap", "severity": "warn", "detail": "Counted twice."}
     gone = {**_PARTIAL, "detail": "2024 is partial."}
     findings = (
@@ -863,8 +850,9 @@ def test_a_build_that_left_its_check_open_adds_no_caution_where_no_input_states_
 def test_a_caution_is_passed_on_unless_the_calculation_that_is_kept_states_it_itself(
     monkeypatch, stored_names, built_names, left_open
 ):
-    """The build passes on an overlap of its input. Where it left its check open, the row keeps the
-    own cautions of the stored version, and none that the build states itself."""
+    """Where the build left its check open, the row keeps the stored version's cautions and none
+    that the build states itself.
+    """
     params = {"check": "series", "members": [{"id": "a"}, {"id": "b"}]}
     overlap = {"code": "amounts_overlap", "severity": "warn", "detail": "Own.", "params": params}
     findings = (FindingFacts(kind=FindingKind.SERIES_FAULT),)
@@ -900,8 +888,6 @@ def test_a_version_given_again_with_its_check_open_records_when(monkeypatch):
 
 
 def _written_over(monkeypatch, stored: dict[str, Any], built: dict[str, Any]) -> Statement:
-    """What publication states a day later of the row with the `stored` facts, whose rows a build
-    with the facts `built` gave again."""
     row = replace(_version("cv_0"), facts=stored, release="release")
     stated: list[Statement] = []
     for name, answer in {
@@ -1024,7 +1010,6 @@ _TODAY = SHARED_AMOUNTS_RULES
 def _rows_of_a_job(
     monkeypatch, *facts: dict[str, Any], now: Callable[[], datetime]
 ) -> dict[str, Version]:
-    """The rows of a `_chain`, which the end of a job locks and states again."""
     _chain(monkeypatch, *facts)
     tx = cast(Any, None)
     rows = {f"cv_{at}": v2_versions.get_version(tx, f"cv_{at}") for at in range(len(facts))}
@@ -1071,8 +1056,6 @@ _ENDED = _QUEUED + _SECOND
 def test_a_rebuild_ends_with_the_stored_version_where_only_one_under_it_is_stuck(
     monkeypatch, state, ends, tried
 ):
-    """The top of two calculations, once its inputs were taken. The one under it is stuck where the
-    base states a caution that its rebuild did not state."""
     base = _cautioned() if state == "input-given-again" else _cautioned(_PARTIAL)
     middle = _over(_cautioned())
     failed = {"input-waits": _QUEUED - _SECOND, "input-not-tried": _READ}.get(state, _QUEUED)
@@ -1174,9 +1157,9 @@ def test_the_heads_of_tried_versions_that_inputs_are_fixed_to_are_read_with_the_
 def test_a_rebuild_that_fails_ends_the_check_by_its_cause_and_the_cautions_are_tried_again(
     monkeypatch, check, retryable, ends, unmade
 ):
-    """Its input states a caution since. A settled check stays settled, and one that cannot be made
-    says so. The cautions are never given up, since an operator can lift what refused the
-    rebuild."""
+    """A settled check stays settled, and the cautions are never given up, since an operator can
+    lift what refused the rebuild.
+    """
     stored = facts_of(build=BuildFacts(check=check, input_cautions={}))
     failed_at = [_READ]
     rows = _rows_of_a_job(monkeypatch, _cautioned(_PARTIAL), stored, now=lambda: failed_at[-1])

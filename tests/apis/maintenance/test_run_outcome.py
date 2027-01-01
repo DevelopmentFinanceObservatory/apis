@@ -1,8 +1,3 @@
-"""The exit rule of a one-shot maintenance run (`dfo_apis.maintenance.run_outcome.RunOutcome`),
-the list of codes `--accept-shortfall` takes, and the commands that end with one,
-`admin migrate-pins`, `admin backfill-cited-frames` and `admin cited-frames-gate`, judged from
-their results with no database."""
-
 from __future__ import annotations
 
 import json
@@ -41,8 +36,6 @@ _OFF_THE_LIST = (
     "id_map_empty",
     "no_pins",
 )
-"""Codes no `--accept-shortfall` takes: the classes of lost or unverifiable data and every
-refusal."""
 
 
 @pytest.mark.parametrize(
@@ -152,7 +145,6 @@ _COMMANDS = {
 @pytest.mark.parametrize("code", _OFF_THE_LIST)
 @pytest.mark.parametrize("command", sorted(_COMMANDS))
 def test_no_command_takes_a_code_off_the_shared_list(capsys, command, code):
-    """argparse refuses the flag before the command runs."""
     with pytest.raises(SystemExit) as exited:
         cli.main([*_COMMANDS[command], "--accept-shortfall", code])
 
@@ -163,8 +155,6 @@ def test_no_command_takes_a_code_off_the_shared_list(capsys, command, code):
 @pytest.mark.parametrize("code", _OFF_THE_LIST)
 @pytest.mark.parametrize("entry", ["migrate-pins", "backfill-cited-frames", "cited-frames-gate"])
 def test_no_entry_point_takes_a_code_off_the_shared_list(entry, code):
-    """Each command's function refuses the code before it reads anything: the stores and
-    buckets passed are `None`."""
     calls = {
         "migrate-pins": lambda: report_migration(
             _migration(migrated=1), dry_run=False, accepted=(code,)

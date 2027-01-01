@@ -1,7 +1,3 @@
-"""Tests graph and SDMX client construction, facet chunking, and semaphore limits.
-
-No network access is required."""
-
 from __future__ import annotations
 
 import gc
@@ -74,7 +70,6 @@ class TestLiveGraphClientFromSearchSettings:
             client.close()
 
     def test_max_attempts_defaults_to_one_no_retry(self, search_settings):
-        # Search sets one attempt; `dfo_data_tools.datacommons.graph.client.GraphClient` defaults to three.
         search_settings(graph_base="http://localhost:9999")
 
         client = LiveGraphClient.from_search_settings()
@@ -84,13 +79,10 @@ class TestLiveGraphClientFromSearchSettings:
             client.close()
 
     def test_a_transport_failure_raises_an_error_in_both_families(self, search_settings):
-        """`dfo_data_tools.datacommons.graph.client.GraphClient`'s own read failure, substituted through
-        `read_error_cls`/`deadline_error_cls` (see `graph_client.py`'s own
-        module docstring), must be an instance of Search's own
-        `GraphInfraError` (every search fail-open `except GraphInfraError`
-        site) AND `dfo_data_tools.datacommons.graph.errors.GraphReadError` (every `dfo_data_tools.materialise`-driven
-        `except GraphReadError` site sharing this same client), never one
-        family at the other's expense."""
+        """The substituted error must be both Search's `GraphInfraError` and `GraphReadError`, since
+        search and `dfo_data_tools.materialise` sites each catch one of them on the shared
+        client.
+        """
         search_settings(graph_base="http://localhost:9999")
 
         client = LiveGraphClient.from_search_settings()
@@ -152,7 +144,6 @@ class TestBuildMaterialiseSdmxClient:
             client.close()
 
     def test_shares_the_process_wide_total_semaphore_with_config(self):
-        # Both builders must share this semaphore instance, not just its capacity.
         client = build_materialise_sdmx_client()
         try:
             assert client._total_semaphore is materialise_bridge.SDMX_TOTAL_SEMAPHORE
@@ -165,7 +156,6 @@ class TestBuildMaterialiseSdmxClient:
 
 
 def test_live_sdmx_client_and_materialise_client_share_one_semaphore():
-    # The two clients must share one semaphore to enforce the process-wide GET cap.
     from dfo_apis.search.retrieval.clients.sdmx import SDMX_TOTAL_SEMAPHORE, LiveSdmxClient
 
     live = LiveSdmxClient()
@@ -180,7 +170,6 @@ def test_live_sdmx_client_and_materialise_client_share_one_semaphore():
 
 class TestObservationFacetsViaMaterialise:
     def test_one_call_covers_a_grid_under_the_pair_budget(self):
-        """A grid within the pair budget uses one `observation_facets_batch_many` POST."""
         graph = FakeGraphReader(
             facets={
                 ("sv/A", "country/USA"): [
@@ -224,11 +213,10 @@ class TestObservationFacetsViaMaterialise:
     def test_grid_larger_than_one_chunk_issues_multiple_posts_matching_pair_arithmetic(
         self, monkeypatch
     ):
-        """POST count follows `max(1, budget // entities)` chunking exactly."""
         monkeypatch.setattr(materialise_bridge, "FACET_PROBE_MAX_PAIRS_PER_POST", 10)
         stat_vars = [f"sv/{i}" for i in range(7)]
         entities = [f"country/{i}" for i in range(5)]
-        # chunk = max(1, 10 // 5) = 2 StatVars/POST; 7 StatVars -> ceil(7/2) = 4 POSTs.
+        # chunk = max(1, 10 // 5) = 2 StatVars per POST, so 7 StatVars take 4 POSTs.
         graph = FakeGraphReader(facets={})
 
         result = observation_facets_via_materialise(
@@ -241,7 +229,6 @@ class TestObservationFacetsViaMaterialise:
             assert set(result[sv]) == set(entities)
 
     def test_entity_count_drives_chunk_size_not_stat_var_count(self, monkeypatch):
-        """Entity count determines chunk size for a fixed StatVar count."""
         monkeypatch.setattr(materialise_bridge, "FACET_PROBE_MAX_PAIRS_PER_POST", 12)
         stat_vars = [f"sv/{i}" for i in range(6)]
 
@@ -249,7 +236,7 @@ class TestObservationFacetsViaMaterialise:
         observation_facets_via_materialise(
             stat_vars=stat_vars, entities=["e1", "e2"], materialise_graph=few_entities_graph
         )
-        # chunk = max(1, 12 // 2) = 6 -> all 6 StatVars fit in one POST.
+        # chunk = max(1, 12 // 2) = 6, so all 6 StatVars fit in one POST.
         assert few_entities_graph.calls["observation_facets_batch_many"] == 1
 
         many_entities_graph = FakeGraphReader(facets={})
@@ -258,11 +245,10 @@ class TestObservationFacetsViaMaterialise:
             entities=["e1", "e2", "e3", "e4"],
             materialise_graph=many_entities_graph,
         )
-        # chunk = max(1, 12 // 4) = 3 -> 6 StatVars / 3 per chunk = 2 POSTs.
+        # chunk = max(1, 12 // 4) = 3, so 6 StatVars take 2 POSTs.
         assert many_entities_graph.calls["observation_facets_batch_many"] == 2
 
     def test_chunked_merge_matches_the_per_stat_var_assembly(self, monkeypatch):
-        """Chunked output matches independent per-StatVar facet reads."""
         monkeypatch.setattr(materialise_bridge, "FACET_PROBE_MAX_PAIRS_PER_POST", 4)
         facets = {
             ("sv/A", "country/USA"): [
@@ -296,8 +282,7 @@ class TestObservationFacetsViaMaterialise:
         graph = FakeGraphReader(facets=facets)
         stat_vars = ["sv/A", "sv/B", "sv/C"]
         entities = ["country/USA", "country/FRA"]
-        # chunk = max(1, 4 // 2) = 2 -> 3 StatVars split across 2 POSTs, so
-        # this genuinely exercises the merge across chunk boundaries.
+        # chunk = max(1, 4 // 2) = 2, so 3 StatVars span 2 POSTs and exercise the merge.
         chunked = observation_facets_via_materialise(
             stat_vars=stat_vars, entities=entities, materialise_graph=graph
         )
@@ -309,7 +294,6 @@ class TestObservationFacetsViaMaterialise:
         assert chunked == expected
 
     def test_probed_facet_carries_no_per_observation_dates_or_values(self):
-        """Probed facets carry summary metadata and empty observation data."""
         graph = FakeGraphReader(
             facets={
                 ("sv/A", "country/USA"): [
@@ -335,8 +319,6 @@ class TestObservationFacetsViaMaterialise:
         assert facet.provenance_id == "dc/base/Src"
 
     def test_graph_read_error_translates_to_graph_infra_error(self):
-        """Translate `GraphReadError` to `GraphInfraError` and preserve `upstream_status`."""
-
         class _RaisingGraphReader(FakeGraphReader):
             def observation_facets_batch_many(
                 self,
@@ -398,15 +380,11 @@ class TestObservationFacetsViaMaterialise:
 
 
 class TestFacetProbeSemaphore:
-    """Pins the process-wide POST limit with rendezvous tests instead of elapsed-time guesses.
-
-    The module attribute is patched because `BoundedSemaphore` has no public resize."""
+    """The module attribute is patched because `BoundedSemaphore` has no public resize."""
 
     def test_concurrent_chunk_posts_bounded_by_semaphore_capacity(
         self, monkeypatch, search_settings
     ):
-        """With pool concurrency 8 and semaphore capacity 2, six chunks reach the limit.
-        No more than two POSTs run concurrently."""
         cap = 2
         search_settings(facet_probe_total_concurrency=8)
         monkeypatch.setattr(
@@ -436,7 +414,7 @@ class TestFacetProbeSemaphore:
 
         stat_vars = [f"sv/{i}" for i in range(6)]
         graph = _BlockingGraphReader(facets={})
-        # chunk_size = max(1, 1 // 1) = 1 -> 6 StatVars split into 6 chunks.
+        # chunk_size = max(1, 1 // 1) = 1, so 6 StatVars make 6 chunks.
         result = observation_facets_via_materialise(
             stat_vars=stat_vars, entities=["country/USA"], materialise_graph=graph
         )
@@ -448,7 +426,6 @@ class TestFacetProbeSemaphore:
     def test_exhausted_semaphore_raises_graph_infra_error_past_timeout(
         self, monkeypatch, search_settings
     ):
-        """With the sole permit held, a 0.05-second wait raises `GraphInfraError` before the POST."""
         search_settings(graph_timeout_s=0.05)
         held = threading.BoundedSemaphore(1)
         held.acquire()  # the process-wide permit is already held elsewhere
@@ -474,8 +451,6 @@ class TestFacetProbeSemaphore:
     def test_permit_wait_bounds_on_the_deadline_not_the_configured_timeout(
         self, monkeypatch, search_settings, bound
     ):
-        """A deadline 0.2 seconds away, the caller's or the bound request's, sizes the permit
-        wait in place of the 30-second configured timeout."""
         search_settings(graph_timeout_s=30.0)
         waits: list[float] = []
 
@@ -509,7 +484,6 @@ class TestFacetProbeSemaphore:
         assert 0 < wait <= 0.2
 
     def test_already_expired_deadline_raises_without_attempting_the_acquire(self, search_settings):
-        """An expired deadline raises `GraphInfraError` before acquiring an available permit."""
         search_settings(graph_timeout_s=30.0)
 
         class _UnreachedGraphReader(FakeGraphReader):
@@ -541,9 +515,6 @@ class TestFacetProbeSemaphore:
 def test_waited_gets_reach_the_configured_total_once_unwaited_claims_hold_the_ordinary_slots(
     total: int, chunk: int
 ) -> None:
-    """Reads whose callers left hold every ordinary slot, and GETs a caller waits on take the
-    reserve past them. The most in flight is the configured total, for the small setting and
-    the default alike: the cap is reachable, and no GET is admitted past it."""
     from dfo_apis.search.retrieval.clients.sdmx import total_slots
     from dfo_data_tools.datacommons.sdmx.slots import GetClaim, claiming
 
@@ -567,8 +538,6 @@ def test_waited_gets_reach_the_configured_total_once_unwaited_claims_hold_the_or
 
 @pytest.mark.parametrize("total", [9, 10, 12, 20])
 def test_ordinary_sdmx_gets_keep_the_chunk_width(total: int) -> None:
-    """GETs under no claim take every ordinary slot, and that is never fewer than one chunked
-    call's width."""
     from dfo_apis.search.retrieval.clients.sdmx import total_slots
 
     chunk = 8
@@ -582,8 +551,6 @@ def test_ordinary_sdmx_gets_keep_the_chunk_width(total: int) -> None:
 
 @pytest.mark.parametrize(("total", "chunk"), [(9, 8), (12, 8), (20, 8), (6, 2), (5, 1)])
 def test_unwaited_sdmx_gets_cannot_take_the_reserve(total: int, chunk: int) -> None:
-    """GETs no caller waits on stop a reserve short of the ordinary slots, so the reserve stays
-    free, and a GET a caller waits on still gets a slot."""
     from dfo_apis.search.retrieval.clients.sdmx import total_slots
     from dfo_data_tools.datacommons.sdmx.slots import GetClaim, claiming
     from dfo_data_tools.materialise.reads.place_scope import AWAITED_RESERVE

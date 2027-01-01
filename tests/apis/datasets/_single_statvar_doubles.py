@@ -1,5 +1,3 @@
-"""Shared test data and doubles for Dataset readers."""
-
 from __future__ import annotations
 
 import httpx
@@ -80,7 +78,6 @@ _HAPPY_PATH_BODY = {
 
 
 def _coverage_service() -> FakeCoverageService:
-    """Builds `_STAT_VAR` coverage for the 2015 and 2016 CSV rows."""
     index = build_coverage_index(
         [(_STAT_VAR, "facet1", ABSENT_ENTITY, "country/KEN", [2015, 2016])],
         role_names={_STAT_VAR: RoleNames(donor=None, recipient="recipient")},

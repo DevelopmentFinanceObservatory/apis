@@ -1,5 +1,3 @@
-"""Pin changed-field disclosure and reply summaries, including units, sources, and token caps."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -45,7 +43,6 @@ _COMPONENT_ID = "cmp_0123456789abcdef"
 
 
 def _envelope(minted, *, release):
-    """Stamp the envelope that `build_reply` reads."""
     return stamp_envelope(minted=minted, component_id=_COMPONENT_ID, revision=1, release=release)
 
 
@@ -54,7 +51,6 @@ def _select():
 
 
 def _series_coordinates(series):
-    """Build stored `{id, coordinates}` entries without the write pipeline."""
     return tuple({"id": one.id, "coordinates": dict(one.coordinates)} for one in series)
 
 
@@ -66,9 +62,6 @@ def _resolve_and_bind(*, window=None):
     return resolved_frame, series, bound
 
 
-# -- build_changed_fields -----------------------------------------------------
-
-
 def test_scalar_fields_carry_prior_and_new():
     changed = build_changed_fields(
         current_intent={"title": "old", "window": {"start": "2015", "end": "2024"}},
@@ -78,7 +71,6 @@ def test_scalar_fields_carry_prior_and_new():
 
 
 def test_select_field_carries_name_only():
-    """Object-valued selections disclose the field name without prior or new values."""
     changed = build_changed_fields(
         current_intent={"select": {"recipient": "country/ETH"}},
         patch={"select": {"recipient": ["country/ETH", "country/GHA"]}},
@@ -92,7 +84,6 @@ def test_select_field_carries_name_only():
 
 def test_cleared_scalar_field_carries_the_genuine_prior_and_new_none():
     changed = build_changed_fields(current_intent={"title": "Old title"}, patch={"title": None})
-    # A cleared scalar discloses its real `None` value.
     assert changed[0].disclosed is True
     assert changed[0].prior == "Old title"
     assert changed[0].new is None
@@ -102,13 +93,9 @@ def test_window_field_cleared_to_null_carries_name_only():
     changed = build_changed_fields(
         current_intent={"window": {"start": "2015", "end": "2024"}}, patch={"window": None}
     )
-    # Object fields disclose by name, even when cleared with `null`.
     assert changed[0].disclosed is False
     assert changed[0].prior is None
     assert changed[0].new is None
-
-
-# -- build_reply / fact summary -----------------------------------------------
 
 
 def test_fact_summary_series_shape_and_no_cut_below_cap(release):
@@ -176,7 +163,7 @@ def _ethiopia_resolved_frame_with_unit(unit, *, build=build_resolved_frame):
 
 
 def test_table_and_line_chart_fact_summary_unit_agree_for_the_same_series(release):
-    """Table and line-chart summaries report the same unit for identical series (#585)."""
+    """#585."""
     resolved_frame = _ethiopia_resolved_frame_with_unit("Year")
     window = {"start": "2020", "end": "2022"}
     series = resolve_selectors(resolved_frame=resolved_frame, selectors=_selectors(), window=window)
@@ -273,7 +260,6 @@ _PAYLOAD_UNIT_OF = {
 def test_a_composed_unit_reaches_the_payload_and_the_fact_summary_in_the_catalogue_shape(
     release, member
 ):
-    """`mint_component` validates the payload against the member's component schema."""
     resolved_frame = dataclasses.replace(
         _ethiopia_resolved_frame_with_unit(
             {"numerator": "USDollar", "denominator": {"stat_var": "dcid:Count_Person"}},
@@ -320,10 +306,9 @@ def test_a_composed_unit_reaches_the_payload_and_the_fact_summary_in_the_catalog
 
 
 def test_a_table_words_each_composed_unit_in_its_unit_column(release):
-    """One StatVar under several composed units varies in `unit`, so the table shows it as a
-    column: each cell names both sides within 200 characters, where the coordinate is the
-    unit's JCS key text. Two units sharing a 200-character numerator keep their own
-    denominators."""
+    """The coordinate is the unit's JCS key text, and units sharing a 200-character numerator must
+    keep their denominators.
+    """
     long_ref = "R" * 304
     long_numerator = "N" * 250
     units = {
@@ -442,7 +427,7 @@ _PER_WOMAN = {"stat_var": "dcid:Count_Person_Female", "label": "Female populatio
     ],
 )
 def test_table_fact_summary_unit_matches_row_units(release, first_unit, second_unit, expected):
-    """A table reports a unit only when every row agrees (#585, #646)."""
+    """#585, #646."""
     component = {
         "type": "table",
         "rows": [
@@ -504,12 +489,7 @@ def _entity_mode_resolved_frame():
 
 
 def test_entity_mode_bar_chart_fact_summary_agrees_with_a_readback_of_the_minted_payload(release):
-    """A create reply's per-series stats must describe only what the
-    stored component carries. Entity-mode bar_chart mints one point per
-    series at the shared observed period. The summary drawn from that
-    minted `series[]` must equal what a later `get_component` readback
-    rebuilds from the same stored payload (mirrored here via
-    `series_entry`, the function both builds share)."""
+    """The reply's stats must equal what a later readback rebuilds from the stored payload."""
     resolved_frame = _entity_mode_resolved_frame()
     selectors = [
         {
@@ -552,10 +532,7 @@ def test_entity_mode_bar_chart_fact_summary_agrees_with_a_readback_of_the_minted
         formatter_profile=release.formatter_profile,
     )
 
-    # Draws each series entry from the stored payload's own `series[]`
-    # alone -- the point_count/first_value/last_value agreement this test
-    # checks, independent of `coordinates` (covered separately in
-    # `tests/data_tools/assembler/intents/test_readback.py`'s write-vs-readback tests).
+    # Reads the stored payload's `series[]` alone; `coordinates` is checked in test_readback.py.
     readback_series = [
         series_entry(
             id=one["id"],
@@ -574,10 +551,6 @@ def test_entity_mode_bar_chart_fact_summary_agrees_with_a_readback_of_the_minted
 
 
 def test_write_reply_carries_no_affordance_field():
-    """The assembler pipeline is door-agnostic. `WriteReply` names no
-    door's verb names, so it carries no `affordance` field. Each door
-    renders its own affordance line over the reply's `component_id` (the
-    REST door's own line lives in `dfo_apis.presentation.wire.reply`)."""
     assert "affordance" not in {field.name for field in dataclasses.fields(WriteReply)}
 
 

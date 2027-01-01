@@ -1,10 +1,6 @@
-"""The document size ceiling, the nesting limit, and linear-time soft wraps.
-
-The soft-wrap bounds sit well above a linear join of a document at the ceiling
-and well below a regex that backtracks over a run of spaces, which takes about
-2.4 s at the ceiling. markdown-it-py 4.2.0 is quadratic on a run of `&`, and
-its cost at the ceiling depends on the machine, so the ceiling test checks that
-the limit is applied before parsing and the `&` test checks only the result.
+"""The soft-wrap bounds sit between a linear join and a backtracking regex. markdown-it-py 4.2.0 is
+quadratic on a run of `&`, at a machine-dependent cost, so the ceiling test checks that the limit
+applies before parsing and the `&` test only the result.
 """
 
 from __future__ import annotations
@@ -64,7 +60,6 @@ def test_the_ceiling_counts_utf8_bytes(character: str, count: int) -> None:
 
 
 def test_the_ceiling_is_checked_before_parsing() -> None:
-    """A document far past the ceiling is refused without being parsed."""
     start = time.perf_counter()
     with pytest.raises(DocumentError) as excinfo:
         parse_prose("&" * (16 * MAX_DOCUMENT_BYTES))
@@ -73,11 +68,8 @@ def test_the_ceiling_is_checked_before_parsing() -> None:
 
 
 def test_the_nesting_limit_stays_below_the_parser_cutoff() -> None:
-    """The container that breaks the limit opens below markdown-it's cutoff.
-
-    A list item adds two token levels, so the opener of container
-    `MAX_CONTAINER_DEPTH + 1` sits at level `2 * MAX_CONTAINER_DEPTH + 1` at
-    most, and markdown-it tokenises every block below `maxNesting`.
+    """A list item adds two token levels, so the opener of the first container over the limit is
+    still below markdown-it's `maxNesting`.
     """
     assert _PARSER.options["maxNesting"] > 2 * MAX_CONTAINER_DEPTH + 1
     levels = [

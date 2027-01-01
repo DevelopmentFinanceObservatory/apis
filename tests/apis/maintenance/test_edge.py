@@ -1,5 +1,3 @@
-"""Cloudflare dataset purge requests are scoped to one zone and bounded tag batches."""
-
 from __future__ import annotations
 
 import json

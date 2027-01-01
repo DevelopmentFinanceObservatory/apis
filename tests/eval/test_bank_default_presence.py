@@ -1,5 +1,3 @@
-"""Settled variables must not change the Graph batches for another case."""
-
 import json
 from unittest.mock import patch
 

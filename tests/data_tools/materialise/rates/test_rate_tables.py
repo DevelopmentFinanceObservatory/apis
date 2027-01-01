@@ -1,5 +1,3 @@
-"""Tests rate-table loading, projection precedence, version checks, and caching."""
-
 from __future__ import annotations
 
 import pyarrow as pa
@@ -55,10 +53,8 @@ def _rate_row(
 
 
 class _SequencedRefreshGraphReader(FakeGraphReader):
-    """`FakeGraphReader` subclass (so it stays a structural `GraphReader`)
-    whose `node_arcs_many` pops the next value off `versions` on every call.
-    `versions` entries are `str | None`; `None` mimics a provenance holding no
-    `lastDataRefreshDate` at all.
+    """`versions` are the successive refresh dates `node_arcs_many` returns; `None` is a provenance
+    without `lastDataRefreshDate`.
     """
 
     def __init__(self, versions: list[str | None]) -> None:
@@ -103,11 +99,6 @@ def _usd_and_kes(kes: str = "110.5") -> str:
     )
 
 
-# ---------------------------------------------------------------------------
-# Whole-table load: availability, then one data read over every entity
-# ---------------------------------------------------------------------------
-
-
 def test_load_lists_entities_then_fetches_them_all_in_one_data_read():
     server = RateTableServer({_STAT_VAR: _usd_and_kes()})
 
@@ -146,11 +137,6 @@ def test_an_entity_list_over_the_url_budget_refuses_without_a_data_read():
     assert "200 entities" in str(exc_info.value)
     assert len(server.availability_requests()) == 1
     assert server.data_requests() == []
-
-
-# ---------------------------------------------------------------------------
-# Projection union and its precedence
-# ---------------------------------------------------------------------------
 
 
 def test_union_prefers_actual_over_projection_for_the_same_entity_year():
@@ -193,11 +179,6 @@ def test_missing_value_cell_is_a_coverage_gap_not_a_validation_failure():
     assert result.table.to_pylist()[0]["entity"] == "CurrencyUSD"
 
 
-# ---------------------------------------------------------------------------
-# Admission validation
-# ---------------------------------------------------------------------------
-
-
 def test_duplicate_actual_entity_year_refuses():
     csv = rate_csv(
         _rate_row(entity="CurrencyUSD", year="2020", value="1"),
@@ -213,9 +194,6 @@ def test_duplicate_actual_entity_year_refuses():
 
 
 def test_duplicate_from_a_different_provenance_resolves_to_the_load_s_own_provenance():
-    # A re-import can leave a stale row from a prior provenance alongside
-    # the load's own current row for the same entity-year. The stale row
-    # (a different provenance) is dropped in favour of the load's own.
     csv = rate_csv(
         _rate_row(entity="CurrencyUSD", year="2020", value="1"),
         _rate_row(entity="CurrencyKES", year="2020", value="108.0", facet_id="facet-current"),
@@ -246,7 +224,6 @@ def test_non_annual_period_refuses():
 
 
 def test_non_annual_time_period_without_a_declared_period_also_refuses():
-    # TIME_PERIOD's quarter suffix triggers the annual-shape check when observationPeriod is NA.
     csv = rate_csv(
         _rate_row(entity="CurrencyUSD", year="2020", value="1"),
         _rate_row(entity="CurrencyKES", year="2020-Q1", value="108.0"),
@@ -308,7 +285,6 @@ def test_usd_anchor_within_tolerance_of_unity_admits():
 
 
 def test_usd_anchor_check_does_not_apply_to_a_deflator_table():
-    # Deflator rows are about countries, so the table has no currency anchor.
     csv = rate_csv(
         _rate_row(stat_var=_DEFLATOR_VAR, entity="country/FRA", year="2020", value="102.5")
     )
@@ -349,11 +325,6 @@ def test_admitted_table_matches_the_declared_schema():
     )
 
 
-# ---------------------------------------------------------------------------
-# Version guard: both reads sit between the two refresh-date reads
-# ---------------------------------------------------------------------------
-
-
 def test_a_moved_refresh_date_retries_both_reads_and_admits_the_second_round():
     first = rate_csv(_rate_row(entity="CurrencyUSD", year="2020", value="1"))
     server = RateTableServer({_STAT_VAR: [first, _usd_and_kes()]})
@@ -365,7 +336,6 @@ def test_a_moved_refresh_date_retries_both_reads_and_admits_the_second_round():
     assert len(server.availability_requests()) == 2
     data = server.data_requests()
     assert len(data) == 2
-    # The retry lists entities afresh, so its data read names the new entity.
     assert query_params(data[0])["c[observationAbout]"] == "CurrencyUSD"
     assert query_params(data[1])["c[observationAbout]"] == "CurrencyUSD,CurrencyKES"
     assert result.table.num_rows == 2
@@ -373,7 +343,6 @@ def test_a_moved_refresh_date_retries_both_reads_and_admits_the_second_round():
 
 def test_refresh_date_still_moving_after_the_retry_refuses():
     server = RateTableServer({_STAT_VAR: _usd_and_kes()})
-    # Reads v1/v2 then v2/v3; the retry also detects drift.
     graph = _SequencedRefreshGraphReader(["v1", "v2", "v3"])
 
     with pytest.raises(UpstreamVersionChangedError):
@@ -386,11 +355,6 @@ def test_no_refresh_date_at_all_refuses_as_an_invalid_table():
     with pytest.raises(RateTableInvalidError) as exc_info:
         _load(server=RateTableServer({_STAT_VAR: _usd_and_kes()}), graph=_graph(version=None))
     assert "lastDataRefreshDate" in str(exc_info.value)
-
-
-# ---------------------------------------------------------------------------
-# Version: a digest of every row, values included
-# ---------------------------------------------------------------------------
 
 
 def test_the_version_is_a_sha256_hex_digest_not_the_refresh_date():
@@ -456,11 +420,6 @@ def test_an_added_row_moves_the_version():
     assert narrow.version != wide.version
 
 
-# ---------------------------------------------------------------------------
-# Cache: keyed on StatVar, table provenance, and refresh date
-# ---------------------------------------------------------------------------
-
-
 def test_cache_identity_across_two_loads_at_one_refresh_date():
     server = RateTableServer({_STAT_VAR: _usd_and_kes()})
     cache = RateTableCache()
@@ -491,8 +450,9 @@ def test_a_moved_refresh_date_loads_a_new_table_and_keeps_the_old_one():
 
 
 def test_a_same_day_reimport_loads_a_new_table_and_keeps_the_old_one():
-    """A second import on one UTC day leaves `lastDataRefreshDate` where it was, and moves only
-    the bound release's import key."""
+    """A second import on one UTC day leaves `lastDataRefreshDate` unchanged and moves only the
+    release's import key.
+    """
     corrected = _usd_and_kes(kes="111.0")
     server = RateTableServer({_STAT_VAR: [_usd_and_kes(), corrected]})
     cache = RateTableCache()
@@ -570,7 +530,6 @@ def test_a_request_view_returns_its_pinned_table_after_the_refresh_date_moves():
     assert second is first
     assert graph.calls["node_arcs_many"] == reads_before
     assert len(server.data_requests()) == 1
-    # The process cache spans requests, so a new request sees the moved table.
     fresh = _load(server=server, graph=graph, cache=shared.for_request())
     assert fresh.version != first.version
     assert fresh.refresh_date == "2026-10-01"

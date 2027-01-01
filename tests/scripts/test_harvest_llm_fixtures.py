@@ -1,5 +1,3 @@
-"""Pins fixture harvesting with fake callers and in-memory banks."""
-
 from __future__ import annotations
 
 import asyncio
@@ -27,7 +25,6 @@ from tests.fixtures.keys import fixture_key, schema_fingerprint
 
 
 def _answer(index: int) -> StatedWordsOutput:
-    """A distinct recorded answer, one per `index`."""
     return StatedWordsOutput(words=[StatedWord(index=index, stated=True)])
 
 
@@ -39,13 +36,10 @@ def _miss(schema: type[BaseModel], system: str, prompt: str) -> m.Miss:
 def _obs(
     misses: dict[str, m.Miss], *, requested: frozenset[str] | None = None
 ) -> m.PassObservations:
-    """Builds fake pass observations, defaulting requested keys to the misses."""
     return m.PassObservations(misses=misses, requested=requested or frozenset(misses))
 
 
 class _FakeCaller:
-    """Returns a scripted result by key and raises for configured failures."""
-
     def __init__(self, results: dict[str, object], raise_for: frozenset[str] = frozenset()):
         self._results = results
         self._raise_for = raise_for
@@ -59,13 +53,7 @@ class _FakeCaller:
         return self._results[key], {"input_tokens": 0, "output_tokens": 0, "cached_tokens": 0}
 
 
-# ---------------------------------------------------------------------------
-# _parse_miss_lines / _parse_requested_keys
-# ---------------------------------------------------------------------------
-
-
 def _miss_line(path: Path, miss: m.Miss) -> str:
-    """Writes and returns one miss line in the production format."""
     _append_harvest_line(
         str(path),
         outcome="miss",
@@ -83,8 +71,6 @@ def _hit_line(path: Path, key: str) -> str:
 
 
 def test_parse_miss_lines_dedupes_same_key_from_two_sources(tmp_path):
-    """Two collectors can append the same StatedWordsOutput miss to the same file in
-    one pass; that is one Miss, not two."""
     miss = _miss(StatedWordsOutput, "sys", "prompt")
     line = _miss_line(tmp_path / "misses.jsonl", miss)
 
@@ -103,7 +89,6 @@ def test_parse_miss_lines_skips_blank_lines(tmp_path):
 
 
 def test_parse_miss_lines_ignores_hit_lines(tmp_path):
-    """Hit lines lack miss fields and must be skipped."""
     miss = _miss(StatedWordsOutput, "sys", "prompt")
     path = tmp_path / "misses.jsonl"
 
@@ -115,7 +100,6 @@ def test_parse_miss_lines_ignores_hit_lines(tmp_path):
 
 
 def test_parse_requested_keys_includes_both_hits_and_misses(tmp_path):
-    """The reached set includes hit and miss keys, including after convergence."""
     miss = _miss(StatedWordsOutput, "sys", "prompt")
     hit_key = "StatedWordsOutput:hit-only-key"
     path = tmp_path / "misses.jsonl"
@@ -135,7 +119,6 @@ def test_parse_requested_keys_skips_blank_lines(tmp_path):
 
 
 def test_parse_miss_lines_reports_a_truncated_line_with_its_file_and_number(tmp_path):
-    """A truncated JSON line raises `HarvestError` with its file and line number."""
     path = tmp_path / "misses.jsonl"
     miss = _miss(StatedWordsOutput, "sys", "prompt")
     good = _miss_line(path, miss)
@@ -146,8 +129,6 @@ def test_parse_miss_lines_reports_a_truncated_line_with_its_file_and_number(tmp_
 
 
 def test_parse_requested_keys_reports_a_non_object_line_with_its_file_and_number(tmp_path):
-    """A JSON line that parses but is not an object (a bare number, a list)
-    names no key, so it can only be a foreign or corrupted file."""
     path = tmp_path / "misses.jsonl"
     path.write_text('["not", "a", "record"]\n')
 
@@ -156,7 +137,6 @@ def test_parse_requested_keys_reports_a_non_object_line_with_its_file_and_number
 
 
 def test_read_harvest_lines_reports_an_unreadable_path(tmp_path):
-    """A directory at the harvest path raises `HarvestError` as an unreadable file."""
     unreadable = tmp_path / "misses.jsonl"
     unreadable.mkdir()
     try:
@@ -167,9 +147,6 @@ def test_read_harvest_lines_reports_an_unreadable_path(tmp_path):
 
 
 def test_read_harvest_lines_reports_a_file_the_process_cannot_open(tmp_path):
-    """The mode-000 shape of the same axis, for a filesystem that does not
-    let a directory stand in (root, or a platform where the directory read
-    succeeds)."""
     path = tmp_path / "misses.jsonl"
     path.write_text("")
     path.chmod(0o000)
@@ -181,7 +158,6 @@ def test_read_harvest_lines_reports_a_file_the_process_cannot_open(tmp_path):
 
 
 def test_check_pytest_outcome_reports_an_unreadable_harvest_file(tmp_path):
-    """An rc-1 summary needs the harvest file; unreadable files raise `HarvestError`."""
     outcome_path = tmp_path / "pytest_outcome.json"
     _write_outcome(
         outcome_path,
@@ -208,11 +184,6 @@ def test_check_pytest_outcome_reports_an_unreadable_harvest_file(tmp_path):
         harvest_path.rmdir()
 
 
-# ---------------------------------------------------------------------------
-# _schema_and_stage
-# ---------------------------------------------------------------------------
-
-
 def test_schema_and_stage_known_schemas():
     assert m._schema_and_stage("_UniversalBindOutput") == (_UniversalBindOutput, "bind")
     assert m._schema_and_stage("StatedWordsOutput") == (StatedWordsOutput, "stated_words")
@@ -220,8 +191,6 @@ def test_schema_and_stage_known_schemas():
 
 
 def test_a_target_miss_is_harvested_and_kept_by_the_stale_fingerprint_pass(tmp_path):
-    """A raw_text test's missing fallback reading is answered under the `Target` schema and
-    recorded, and the stale-fingerprint pass keeps the recorded key."""
     miss = _miss(Target, "sys", "aid to Kenya")
     answer = Target(kind="resolution", parts=[{"measure": "aid"}])
     caller = _FakeCaller(results={miss.key: answer})
@@ -247,11 +216,6 @@ def test_schema_and_stage_unknown_name_fails_closed():
         m._schema_and_stage("NotARealSchema")
 
 
-# ---------------------------------------------------------------------------
-# harvest()
-# ---------------------------------------------------------------------------
-
-
 def test_harvest_stops_immediately_when_first_pass_finds_nothing_new():
     caller = _FakeCaller(results={})
     writes: list[dict] = []
@@ -275,7 +239,6 @@ def test_harvest_stops_immediately_when_first_pass_finds_nothing_new():
 
 
 def test_harvest_reaches_fixed_point_after_resolving_new_keys():
-    """The repeated misses on pass 2 are already in the bank, so harvesting stops."""
     miss_a = _miss(StatedWordsOutput, "sys", "prompt a")
     miss_b = _miss(StatedWordsOutput, "sys", "prompt b")
     misses = {miss_a.key: miss_a, miss_b.key: miss_b}
@@ -307,16 +270,12 @@ def test_harvest_reaches_fixed_point_after_resolving_new_keys():
     assert result.bank[miss_a.key] == _answer(0).model_dump(mode="json")
     assert result.bank[miss_b.key] == _answer(1).model_dump(mode="json")
     assert result.final_pass_keys == frozenset(misses)
-    # Committed once, after pass 1's resolution -- not once per pass.
     assert len(writes) == 1
     assert writes[0] == result.bank
     assert calls["n"] == 2
 
 
 def test_harvest_final_pass_keys_is_requested_not_misses():
-    """The fixed-point pass's PassObservations.requested can carry hits the
-    miss set never saw -- final_pass_keys must come from `requested`, not be
-    re-derived from `misses` (which converged to empty)."""
     miss = _miss(StatedWordsOutput, "sys", "prompt")
     hit_only_key = "StatedWordsOutput:already-in-bank"
     caller = _FakeCaller(results={miss.key: _answer(23)})
@@ -326,8 +285,6 @@ def test_harvest_final_pass_keys_is_requested_not_misses():
         calls["n"] += 1
         if calls["n"] == 1:
             return _obs({miss.key: miss}, requested=frozenset({miss.key}))
-        # Pass 2: the key is now in the bank, so nothing misses -- but a hit
-        # for it, and for a second key already known, are still requested.
         return _obs({}, requested=frozenset({miss.key, hit_only_key}))
 
     result = asyncio.run(
@@ -347,9 +304,6 @@ def test_harvest_two_sources_reporting_same_key_produce_one_llm_call():
     miss = _miss(StatedWordsOutput, "sys", "prompt")
 
     def collect_pass():
-        # Simulates two collectors writing the same miss to the harvest file
-        # in one pass; _parse_miss_lines already collapsed it to one entry by
-        # the time collect_pass returns.
         return _obs({miss.key: miss})
 
     caller = _FakeCaller(results={miss.key: _answer(23)})
@@ -381,8 +335,6 @@ def test_harvest_aborts_and_leaves_bank_unmodified_when_schema_rejects_response(
 
 
 def test_a_spent_budget_writes_what_it_paid_for_and_stops():
-    """A harvest at its call cap starts no further call, writes the answers it has, and
-    raises with the spend."""
     first, second = (_miss(StatedWordsOutput, "sys", f"prompt {n}") for n in (1, 2))
     caller = _FakeCaller(results={first.key: _answer(0), second.key: _answer(1)})
     writes: list[dict] = []
@@ -403,8 +355,6 @@ def test_a_spent_budget_writes_what_it_paid_for_and_stops():
 
 
 def test_a_key_refused_on_every_attempt_is_set_aside_and_the_rest_converge():
-    """An answer the schema refuses is asked again under the next seed; a key refused on
-    every attempt is set aside, the others are written, and the run converges without it."""
     from dfo_apis.search.runtime.errors import LLMInfraError
 
     good, bad = (_miss(StatedWordsOutput, "sys", f"prompt {n}") for n in (1, 2))
@@ -452,9 +402,6 @@ def _client_error(code: int, status: str) -> Exception:
     ],
 )
 def test_a_call_failing_for_every_key_stops_the_harvest(cause, calls):
-    """A refusal every request would meet stops the harvest on its first call, and a run of
-    failed calls with no answer between them stops it at the bound, before the remaining
-    keys are asked."""
     from dfo_apis.search.runtime.errors import LLMInfraError
 
     misses = {
@@ -489,15 +436,12 @@ def test_a_call_failing_for_every_key_stops_the_harvest(cause, calls):
 
 
 def test_harvest_bound_exceeded_fails_loudly_without_writing():
-    """A new key on every pass raises at `--max-passes` without a call or write."""
     caller = _FakeCaller(results={})
     writes: list[dict] = []
     pass_count = {"n": 0}
 
     def collect_pass():
         pass_count["n"] += 1
-        # A distinct key every call -> collect_pass never repeats, so harvest()
-        # can never see a pass with nothing new.
         fresh = _miss(StatedWordsOutput, "sys", f"prompt {pass_count['n']}")
         return _obs({fresh.key: fresh})
 
@@ -516,21 +460,9 @@ def test_harvest_bound_exceeded_fails_loudly_without_writing():
     assert caller.calls == []
 
 
-# ---------------------------------------------------------------------------
-# _check_pytest_outcome / _live_collect_pass
-#
-# pytest is a subprocess and reports only an exit code, so a suite that
-# failed on missing fixtures (the misses a pass exists to collect) and one
-# broken by an unrelated edit both exit 1. _check_pytest_outcome reads the
-# plugin's own summary and refuses anything but an unambiguously converged
-# pass -- see tests/_harvest_outcome_plugin.py.
-# ---------------------------------------------------------------------------
-
-
 def _write_outcome(
     path, failures: list[dict], *, collected: int = 1, reported: int | None = None
 ) -> None:
-    """Write a summary whose run reported every collected test unless `reported` says fewer."""
     Path(path).write_text(
         json.dumps(
             {
@@ -545,7 +477,6 @@ def _write_outcome(
 
 
 def _write_miss_line(harvest_path, key: str) -> None:
-    """One FakeLLM miss line as _append_harvest_line writes it."""
     _append_harvest_line(
         str(harvest_path),
         outcome="miss",
@@ -565,11 +496,6 @@ def _check(
     summary_json: str | None = None,
     accept_failures: bool = False,
 ):
-    """_check_pytest_outcome over a summary and harvest file built from
-    `failures` -- `harvest_keys` names the keys the same pass wrote miss
-    lines for. `summary_json` writes the summary file verbatim instead, for
-    the shapes `_write_outcome` cannot build (malformed JSON, a non-object).
-    Returns None on a converged pass, raises otherwise."""
     outcome_path = tmp_path / "pytest_outcome.json"
     harvest_path = tmp_path / "misses.jsonl"
     harvest_path.write_text("")
@@ -593,7 +519,6 @@ def test_check_pytest_outcome_accepts_a_clean_run(tmp_path):
 
 
 def test_check_pytest_outcome_accepts_failures_that_are_all_captured_misses(tmp_path):
-    """A run with only captured fixture misses is a converged collection pass."""
     failures = [
         {
             "nodeid": "tests/x.py::test_a",
@@ -621,8 +546,6 @@ def test_check_pytest_outcome_accepts_failures_that_are_all_captured_misses(tmp_
 
 
 def test_check_pytest_outcome_refuses_every_unrelated_failure_in_one_error(tmp_path):
-    """Unrelated failures refuse collection before an LLM call or bank write, and one error
-    names every such test so a single run shows all of them."""
     failures = [
         {
             "nodeid": "tests/x.py::test_a",
@@ -654,7 +577,6 @@ def test_check_pytest_outcome_refuses_every_unrelated_failure_in_one_error(tmp_p
 
 
 def test_accepted_failures_are_listed_and_the_pass_goes_on(tmp_path, capsys):
-    """Under `accept_failures` a test failing without a miss is listed, not refused."""
     failures = [
         {
             "nodeid": "tests/x.py::test_a",
@@ -669,7 +591,6 @@ def test_accepted_failures_are_listed_and_the_pass_goes_on(tmp_path, capsys):
 
 
 def test_check_pytest_outcome_accepts_a_failure_that_followed_a_logged_miss(tmp_path):
-    """An app test turns a miss into a 500, so its assertion fails after the miss was captured."""
     failures = [
         {
             "nodeid": "tests/x.py::test_a",
@@ -684,7 +605,6 @@ def test_check_pytest_outcome_accepts_a_failure_that_followed_a_logged_miss(tmp_
 
 
 def test_check_pytest_outcome_refuses_a_failure_with_no_miss_during_its_test(tmp_path):
-    """A zero `misses_during` leaves an assertion failure unexplained."""
     failures = [
         {
             "nodeid": "tests/x.py::test_a",
@@ -700,7 +620,6 @@ def test_check_pytest_outcome_refuses_a_failure_with_no_miss_during_its_test(tmp
 
 
 def test_check_pytest_outcome_refuses_a_missing_fixture_with_no_harvest_key(tmp_path):
-    """A missing fixture key absent from the harvest file blocks convergence."""
     failures = [
         {
             "nodeid": "tests/x.py::test_a",
@@ -721,7 +640,6 @@ def test_check_pytest_outcome_refuses_a_missing_fixture_with_no_harvest_key(tmp_
 
 @pytest.mark.parametrize("returncode", [2, 3, 4, 5])
 def test_check_pytest_outcome_refuses_a_returncode_other_than_zero_or_one(tmp_path, returncode):
-    """Exit codes 2-5 do not establish a completed collection pass."""
     failures = [
         {
             "nodeid": "tests/x.py::test_a",
@@ -741,7 +659,6 @@ def test_check_pytest_outcome_refuses_a_returncode_other_than_zero_or_one(tmp_pa
 
 
 def test_check_pytest_outcome_refuses_an_absent_summary(tmp_path):
-    """A missing outcome summary refuses the pass."""
     outcome_path = tmp_path / "pytest_outcome.json"
     harvest_path = tmp_path / "misses.jsonl"
     harvest_path.write_text("")
@@ -771,7 +688,6 @@ def test_check_pytest_outcome_refuses_a_summary_at_an_unknown_schema_version(tmp
 
 
 def test_check_pytest_outcome_refuses_a_summary_that_is_not_valid_json(tmp_path):
-    """A truncated outcome summary refuses the pass."""
     with pytest.raises(m.HarvestError, match="missing or unreadable"):
         _check(
             tmp_path,
@@ -782,14 +698,11 @@ def test_check_pytest_outcome_refuses_a_summary_that_is_not_valid_json(tmp_path)
 
 
 def test_check_pytest_outcome_refuses_a_summary_that_is_not_an_object(tmp_path):
-    """A JSON list where the summary object belongs carries no
-    schema_version, so it is refused rather than read field by field."""
     with pytest.raises(m.HarvestError, match="not a JSON object"):
         _check(tmp_path, returncode=1, failures=[], summary_json="[]")
 
 
 def test_check_pytest_outcome_refuses_a_failures_field_that_is_not_a_list(tmp_path):
-    """The outcome requires a `failures` list for either accepted exit code."""
     for returncode in (0, 1):
         with pytest.raises(m.HarvestError, match="no `failures` list"):
             _check(
@@ -804,9 +717,9 @@ def test_check_pytest_outcome_refuses_a_failures_field_that_is_not_a_list(tmp_pa
 def test_check_pytest_outcome_refuses_a_run_that_reported_fewer_tests_than_it_collected(
     tmp_path, returncode
 ):
-    """Tests that never ran, as after xdist exhausts `--max-worker-restart`, requested no keys,
-    so a short run is refused whatever its exit code. The summary is built by hand because a
-    worker that keeps dying outside a test is impractical to stage in pytester."""
+    """Tests that never ran, as after xdist exhausts `--max-worker-restart`, requested no keys. The
+    summary is hand-built as that is impractical to stage.
+    """
     outcome_path = tmp_path / "pytest_outcome.json"
     harvest_path = tmp_path / "misses.jsonl"
     harvest_path.write_text("")
@@ -861,7 +774,6 @@ def test_worker_harvest_paths_matches_only_xdist_worker_suffixes(tmp_path):
 
 
 def test_check_pytest_outcome_refuses_a_zero_exit_that_records_failures(tmp_path):
-    """An exit code of 0 conflicts with a recorded failure."""
     failures = [
         {
             "nodeid": "tests/x.py::test_a",
@@ -881,13 +793,11 @@ def test_check_pytest_outcome_refuses_a_zero_exit_that_records_failures(tmp_path
 
 
 def test_check_pytest_outcome_refuses_a_one_exit_that_records_no_failure(tmp_path):
-    """Exit code 1 without a recorded failure does not establish convergence."""
     with pytest.raises(m.HarvestError, match="no failing test"):
         _check(tmp_path, returncode=1, failures=[])
 
 
 def test_check_pytest_outcome_refuses_a_teardown_only_failure(tmp_path):
-    """A teardown failure is recorded and refuses convergence."""
     failures = [
         {
             "nodeid": "tests/x.py::test_a",
@@ -902,7 +812,6 @@ def test_check_pytest_outcome_refuses_a_teardown_only_failure(tmp_path):
 
 
 def test_check_pytest_outcome_refuses_a_captured_miss_mixed_with_a_teardown_error(tmp_path):
-    """A captured miss plus a teardown error still refuses convergence."""
     failures = [
         {
             "nodeid": "tests/x.py::test_a",
@@ -928,9 +837,6 @@ def test_check_pytest_outcome_refuses_a_captured_miss_mixed_with_a_teardown_erro
 
 
 class _FakePassRunner:
-    """Records commands and writes a fake pytest outcome, logging each miss to an xdist worker's
-    harvest file in turn."""
-
     def __init__(self, *, pytest_returncode: int, miss_keys: list[str], failure_type: str):
         self.pytest_returncode = pytest_returncode
         self.miss_keys = miss_keys
@@ -944,9 +850,6 @@ class _FakePassRunner:
         harvest_path = Path(env[m.HARVEST_MISS_PATH_ENV])
         for i, key in enumerate(self.miss_keys):
             _write_miss_line(worker_harvest_path(harvest_path, f"gw{i % 2}"), key)
-        # A green run records no failure, matching the exit code the caller
-        # asked for -- a summary that disagrees with its own rc is read as a
-        # disagreement by _check_pytest_outcome, which is a different test.
         failures = (
             [
                 {
@@ -964,8 +867,6 @@ class _FakePassRunner:
 
 
 def test_live_collect_pass_reads_the_misses_off_a_converged_pytest_run(tmp_path, monkeypatch):
-    """The pass the harvest expects: pytest exited 1 on missing fixtures, which two xdist
-    workers logged to their own files, so the pass merges them and reports both misses."""
     runner = _FakePassRunner(
         pytest_returncode=1,
         miss_keys=["StatedWordsOutput:aaa", "StatedWordsOutput:bbb"],
@@ -979,10 +880,6 @@ def test_live_collect_pass_reads_the_misses_off_a_converged_pytest_run(tmp_path,
     assert set(obs.misses) == {"StatedWordsOutput:aaa", "StatedWordsOutput:bbb"}
     assert obs.requested == frozenset({"StatedWordsOutput:aaa", "StatedWordsOutput:bbb"})
     assert worker_harvest_paths(harvest_path) == []
-    # pytest ran with the outcome plugin loaded, on the requested xdist workers, with its own
-    # summary path. `python -m pytest`, because the plugin's dotted path is resolved before any
-    # conftest runs and only `python -m` puts the subprocess's working directory (this repo's
-    # root) on sys.path.
     pytest_cmd = next(cmd for cmd in runner.commands if "pytest" in cmd)
     assert pytest_cmd[:6] == ["uv", "run", "python", "-m", "pytest", "-q"]
     assert pytest_cmd[6:8] == ["-n", "3"]
@@ -994,7 +891,6 @@ def test_live_collect_pass_reads_the_misses_off_a_converged_pytest_run(tmp_path,
     "var", ["SEARCH_RECORD_REQUESTS", "SEARCH_RECORD_SCENARIOS", "SEARCH_RECORD_BASELINE_DEPTH"]
 )
 def test_live_collect_pass_runs_serially_while_recording(tmp_path, monkeypatch, var):
-    """The engine's recording modes fail under xdist, so the collector disables it for them."""
     runner = _FakePassRunner(pytest_returncode=0, miss_keys=[], failure_type="")
     monkeypatch.setattr(m, "_run_pass_subprocess", runner)
     monkeypatch.setenv(var, "1")
@@ -1010,12 +906,9 @@ def test_live_collect_pass_runs_serially_while_recording(tmp_path, monkeypatch, 
 def test_live_collect_pass_strips_inherited_pytest_collection_env(
     tmp_path, monkeypatch, capsys, var, value
 ):
-    """PYTEST_ADDOPTS and PYTEST_PLUGINS narrow or otherwise change pytest
-    collection independent of any CLI argument, but main()'s decision to
-    skip pruning trusts `--pytest-args` alone to know whether a run was
-    narrowed. An inherited value for either must not reach the collector
-    subprocess, and the caller is told it was dropped rather than losing
-    effect silently."""
+    """PYTEST_ADDOPTS and PYTEST_PLUGINS can narrow collection, which pruning would not know about,
+    so they are stripped and reported.
+    """
     runner = _FakePassRunner(pytest_returncode=0, miss_keys=[], failure_type="")
     monkeypatch.setattr(m, "_run_pass_subprocess", runner)
     monkeypatch.setenv(var, value)
@@ -1029,9 +922,9 @@ def test_live_collect_pass_strips_inherited_pytest_collection_env(
 
 
 def test_live_collect_pass_refuses_a_run_broken_by_an_unrelated_failure(tmp_path, monkeypatch):
-    """An AssertionError in the suite exits 1 and writes no miss line, which
-    the old exit-code check read as a converged pass. It must raise here,
-    before any LLM call."""
+    """An AssertionError exits 1 with no miss line, which an exit-code check alone would read as
+    converged.
+    """
     runner = _FakePassRunner(pytest_returncode=1, miss_keys=[], failure_type="AssertionError")
     monkeypatch.setattr(m, "_run_pass_subprocess", runner)
 
@@ -1040,10 +933,7 @@ def test_live_collect_pass_refuses_a_run_broken_by_an_unrelated_failure(tmp_path
 
 
 def test_live_collect_pass_refuses_a_pytest_exit_code_other_than_zero_or_one(tmp_path, monkeypatch):
-    """rc 2 (interrupted) never reached the old ok_returncodes=(0, 1) check
-    either, but the point here is that it is refused for the pass's own
-    reason -- the suite did not complete -- and not by the subprocess
-    wrapper's generic exit-code message."""
+    """rc 2 must be refused as an incomplete suite, not by the subprocess wrapper's generic message."""
     runner = _FakePassRunner(
         pytest_returncode=2,
         miss_keys=["StatedWordsOutput:aaa"],
@@ -1056,7 +946,7 @@ def test_live_collect_pass_refuses_a_pytest_exit_code_other_than_zero_or_one(tmp
 
 
 def test_harvest_runs_the_collector_off_the_event_loop():
-    """A collector may call `asyncio.run`, which fails on a thread with a running loop."""
+    """A collector may call `asyncio.run`, which fails under a running loop."""
     miss = _miss(StatedWordsOutput, "sys", "prompt")
     passes = iter([_obs({miss.key: miss}), _obs({})])
 
@@ -1091,7 +981,6 @@ def test_collector_env_removes_credentials_and_sets_the_harvest_path(tmp_path, m
 
 
 def test_script_imports_without_a_graph_base_or_dotenv(tmp_path):
-    """The parent reads no live graph, so a bare environment must reach `--help`."""
     env = {
         k: v
         for k, v in os.environ.items()
@@ -1112,11 +1001,7 @@ def test_script_imports_without_a_graph_base_or_dotenv(tmp_path):
 
 
 def test_importing_the_script_leaves_the_graph_base_absent():
-    """A pytest process that collects the harvest tests must not enable the live graph tests.
-
-    The child mirrors `tests/conftest.py`: import the engine config under a placeholder, remove
-    it, then import the script.
-    """
+    """A pytest process collecting these tests must not enable the live graph tests."""
     code = (
         "import os, sys\n"
         "os.environ['SEARCH_GRAPH_BASE'] = 'https://graph.offline.invalid'\n"
@@ -1141,15 +1026,8 @@ def test_importing_the_script_leaves_the_graph_base_absent():
     assert result.returncode == 0, result.stderr
 
 
-# ---------------------------------------------------------------------------
-# _prune_bank / _prune_with_safeguards
-#
-# A fake bank and fake pass results throughout -- no live call, no
-# dependence on the real tests/fixtures/llm_responses.json. These pin the
-# fix for the run that emptied the real bank down to one key: the reachable
-# set must be what a pass REQUESTED (hit + miss), never the pass's miss set
-# alone, which is empty by definition once a harvest has converged.
-# ---------------------------------------------------------------------------
+# A fake bank and pass results throughout. The reachable set must be what a pass requested (hit and
+# miss): a converged pass's miss set is empty, and pruning to it once emptied the bank.
 
 
 def _fake_bank(n: int, *, schema: str = "StatedWordsOutput") -> dict[str, dict]:
@@ -1176,9 +1054,7 @@ def test_prune_bank_drops_exactly_the_unreached_complement():
 
 
 def test_prune_bank_never_drops_a_key_with_no_colon():
-    """The bank's own "_comment" metadata string names no schema/prompt
-    pair, so nothing "reaches" it -- it must survive an empty reached set,
-    the exact scenario that wiped the real bank when this was still wrong."""
+    """The `_comment` entry is reached by nothing and must survive an empty reached set."""
     bank = {"_comment": "metadata", **_fake_bank(2)}
 
     pruned, dropped = m._prune_bank(bank, reached=frozenset())
@@ -1198,11 +1074,7 @@ def test_prune_with_safeguards_drops_nothing_when_reached_covers_the_bank(tmp_pa
 
 
 def test_prune_with_safeguards_proceeds_on_a_legitimate_large_drop(tmp_path):
-    """A real prompt change orphans most of the bank -- 8 of 10 keys here,
-    an 80% drop -- with the reachable set correctly small and nothing newly
-    recorded among the dropped keys. This must proceed, not refuse: this is
-    exactly the case the old 25%-ceiling design got backwards (it refused
-    twice on real harvests where the drop was entirely correct)."""
+    """A real prompt change orphans most of the bank, so a large drop must proceed."""
     bank_path = tmp_path / "llm_responses.json"
     bank = _fake_bank(10)
     reached = frozenset({"StatedWordsOutput:000", "StatedWordsOutput:001"})
@@ -1214,30 +1086,23 @@ def test_prune_with_safeguards_proceeds_on_a_legitimate_large_drop(tmp_path):
 
 
 def test_prune_with_safeguards_empty_reached_set_refuses_rather_than_emptying_the_bank(tmp_path):
-    """The exact scenario that shipped: a converged pass's miss set is empty
-    by definition, so if that were ever passed as `reached` again, this must
-    refuse instead of writing an empty bank."""
+    """A converged pass's miss set as `reached` must refuse, not empty the bank."""
     bank_path = tmp_path / "llm_responses.json"
     bank = _fake_bank(6)
 
     with pytest.raises(m.PruneRefused, match="empty"):
         m._prune_with_safeguards(bank, reached=frozenset(), bank_path=bank_path)
 
-    # Refusing must not have touched the real bank path.
     assert not bank_path.exists()
 
 
 def test_prune_with_safeguards_refuses_when_a_newly_recorded_key_would_be_dropped(tmp_path):
-    """The invariant that replaces the percentage ceiling: a key THIS run
-    just resolved and paid for can never legitimately be in the drop set,
-    since resolving it required it to have been requested (a miss) on the
-    very pass that became `reached`. If it ends up dropped anyway, the
-    reachable-set accounting itself is broken -- refuse rather than
-    silently discarding paid-for work, regardless of how small the drop is."""
+    """A key this run resolved must have been requested, so dropping it means the reachable set is
+    broken.
+    """
     bank_path = tmp_path / "llm_responses.json"
     bank = _fake_bank(4)
-    # StatedWordsOutput:000 is reached (survives on its own) but NOT in `reached`
-    # here, simulating a bug in how `reached` was assembled.
+    # Simulates a bug in how `reached` was assembled.
     reached = frozenset({"StatedWordsOutput:001", "StatedWordsOutput:002", "StatedWordsOutput:003"})
     newly_recorded = frozenset({"StatedWordsOutput:000"})
 
@@ -1248,11 +1113,7 @@ def test_prune_with_safeguards_refuses_when_a_newly_recorded_key_would_be_droppe
 
 
 def test_prune_with_safeguards_refuses_past_the_sanity_bound(tmp_path):
-    """20 keys, only 1 reached -> a 95% drop, past the much-higher 90%
-    backstop -- refuses even though no newly-recorded key is involved,
-    covering the one gap the two invariant predicates cannot: a run that
-    resolves nothing new (so the newly-recorded check is a no-op) whose
-    collection scope was accidentally narrowed."""
+    """A 95% drop passes the 90% backstop, which covers a narrowed run that resolves nothing new."""
     bank_path = tmp_path / "llm_responses.json"
     bank = _fake_bank(20)
 
@@ -1265,7 +1126,6 @@ def test_prune_with_safeguards_refuses_past_the_sanity_bound(tmp_path):
 def test_prune_with_safeguards_writes_a_sidecar_holding_the_pre_prune_bank(tmp_path):
     bank_path = tmp_path / "llm_responses.json"
     bank = _fake_bank(4)
-    # Drop 1 of 4 (25%, comfortably under every bound) -- no refusal here.
     reached = frozenset({"StatedWordsOutput:000", "StatedWordsOutput:001", "StatedWordsOutput:002"})
 
     m._prune_with_safeguards(bank, reached=reached, bank_path=bank_path)
@@ -1276,9 +1136,7 @@ def test_prune_with_safeguards_writes_a_sidecar_holding_the_pre_prune_bank(tmp_p
 
 
 def test_prune_with_safeguards_writes_the_sidecar_even_when_it_refuses(tmp_path):
-    """The pre-prune bank must be recoverable from the sidecar even when the
-    prune itself refuses -- the sidecar is the safety net for exactly the
-    case where the reachable set turns out to be wrong."""
+    """The sidecar is the safety net when the reachable set is wrong."""
     bank_path = tmp_path / "llm_responses.json"
     bank = _fake_bank(6)
 
@@ -1347,7 +1205,6 @@ def test_drop_stale_fingerprints_leaves_a_bank_with_nothing_stale_unwritten(tmp_
 
 
 def test_main_skips_pruning_when_pytest_args_narrows_collection(tmp_path, monkeypatch, capsys):
-    """Filtered pytest arguments make `final_pass_keys` incomplete, so `main()` skips pruning."""
     bank_path = tmp_path / "llm_responses.json"
     current = sorted(m._current_fingerprints())[0]
     bank = _fake_bank(2, schema=current)

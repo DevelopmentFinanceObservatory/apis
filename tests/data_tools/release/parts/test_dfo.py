@@ -1,11 +1,5 @@
-"""Pins the DFO layer: the release-backed graph reader, the base parties, the DFO parts and the
-declarations.
-
-The reader is checked against the dev mixer's recorded `/v2/node` answer for five IDS variables
-(`tests/fixtures/dc_graph/visible_arcs/ids_variables.json`). The parts are built from the
-recorded slice with `tests.data_tools.release.recorded`'s declarations and parties: two the release
-holds by edges, and countries only the mixer answers, one of them a placeholder `Node` row typed
-`Thing` that an edge names.
+"""The DFO layer: release-backed graph reader, base parties, DFO parts and declarations, checked
+against recorded dev answers.
 """
 
 from __future__ import annotations
@@ -255,8 +249,6 @@ def test_base_parties_refuse_a_party_the_mixer_answers_with_no_node() -> None:
 
 
 class _PopulationMixer(RecordedMixer):
-    """`RecordedMixer` with one organisation no dataset holds, typed `Organization`."""
-
     def __init__(self, *, truncated: bool = False) -> None:
         super().__init__()
         self.truncated = truncated
@@ -280,9 +272,6 @@ class _PopulationMixer(RecordedMixer):
 
 
 def test_entities_hold_an_organisation_no_dataset_holds() -> None:
-    """The base-party read takes the graph's entity populations, so the `entities` part names an
-    organisation whether or not a dataset carries it, and the DFO parts rebuild from the stored
-    answer alone."""
     inputs = dfo_inputs(slice_platform_parts(), SLICE_DECLARATIONS)
     base = read_base_parties(base_party_ids(inputs), graph=_PopulationMixer())
 
@@ -357,10 +346,6 @@ def test_dfo_parts_rebuild_byte_for_byte_and_join_coverage(tmp_path: Path) -> No
 
 
 def test_dfo_parts_list_a_listed_datasets_statvar_that_declares_no_role() -> None:
-    """The slice's WEO output gap declares no `observationProperties` role, so it has no
-    coverage row, and its series still give it WEO's provenance: it is a listed row with its
-    series code. The slice's IDS StatVars share five-tuples with DAC StatVars the slice does not
-    export, so only WEO is listed here."""
     parts = slice_platform_parts()
     declarations = dataclasses.replace(SLICE_DECLARATIONS, listed_datasets=(_WEO,))
 
@@ -380,7 +365,6 @@ def _build_with_pins(pins: dict) -> object:
 
 
 def test_dfo_parts_write_a_declared_code_unit_the_release_facets_hold() -> None:
-    """The output gap's WEO facet has unit `Percent`: a pin of that unit builds and loads."""
     built = _build_with_pins({(_WEO, "NGAP_NPGDP"): "Percent"})
     index = parse_index(json.loads(gzip.decompress(built.code_index_blocks)))
     assert index.source_code_unit(_WEO, "NGAP_NPGDP") == "Percent"
@@ -427,8 +411,7 @@ def test_variable_facets_group_each_variable_s_facet_units_by_provenance() -> No
         "A": {"d/X": frozenset({"CurrencyUSD", None})},
         "B": {"d/Y": frozenset({"Percent"})},
     }
-    # Places are grouped for a variable only once it is asked for, as a national-currency
-    # pin asks for its code's StatVars alone.
+    # Places are grouped for a variable only once asked for.
     assert place_units.grouped == frozenset()
     assert place_units["A"] == {
         "d/X": frozenset({("country/KEN", "CurrencyUSD"), ("country/KEN", None)})
@@ -442,8 +425,6 @@ def test_variable_facets_group_each_variable_s_facet_units_by_provenance() -> No
 
 
 def test_variable_facets_read_series_chunks_with_their_own_dictionaries() -> None:
-    """A loaded release's `series` holds one chunk per file, each with its own dictionaries."""
-
     def chunk(variables: list[str], facets: list[str]) -> pa.Table:
         return pa.table(
             {
@@ -471,9 +452,6 @@ def test_variable_facets_read_series_chunks_with_their_own_dictionaries() -> Non
 
 
 def test_parties_publish_each_dataset_between_its_first_and_last_year() -> None:
-    # `Donor` is on two facets of one dataset, whose spans merge, and on a facet of a second
-    # dataset with its own span. `Other` sits on a facet of a dataset the call leaves out.
-    # `Recipient` is a donor in the second dataset alone.
     inputs = dataclasses.replace(
         dfo_inputs(slice_platform_parts(), SLICE_DECLARATIONS),
         coverage=pa.table(
@@ -536,8 +514,8 @@ def test_dfo_parts_carry_the_export_refusals_code_and_rows() -> None:
 
 
 def test_dfo_parts_read_a_base_partys_donor_code_from_the_mixer() -> None:
-    # The placeholder country stands in for a foundation the base graph alone holds: its listed
-    # code reaches `export_parties` only through `read_base_parties`.
+    # The placeholder country stands for a foundation only the base graph has, reaching
+    # `export_parties` through `read_base_parties` alone.
     answers = {
         **MIXER_PARTIES,
         PLACEHOLDER_PARTY: {**MIXER_PARTIES[PLACEHOLDER_PARTY], "dacCode": ("1601",)},
@@ -565,8 +543,6 @@ def test_dfo_parts_read_a_base_partys_donor_code_from_the_mixer() -> None:
 
 
 def test_dfo_parts_give_a_base_party_its_parent_through_an_unpublished_mixer_node() -> None:
-    # Only the mixer answers either party, and the chain runs through a node no dataset
-    # publishes, as the Foreign, Commonwealth and Development Office's would through a ministry.
     answers = {
         **MIXER_PARTIES,
         UNHELD_PARTY: {**MIXER_PARTIES[UNHELD_PARTY], "parentEntity": ("Ministry",)},
@@ -601,8 +577,6 @@ def test_dfo_parts_give_a_base_party_its_parent_through_an_unpublished_mixer_nod
 
 
 def test_dfo_parts_carry_the_ratio_base_shape_slot_defaults_and_broad_readings() -> None:
-    """The code index the release serves reads the declarations back, and a dataset that
-    declares no ratio base writes no key."""
     crs, imputed = SLICE_DECLARATIONS.datasets
     declarations = dataclasses.replace(
         SLICE_DECLARATIONS,
@@ -636,11 +610,6 @@ def _ledger_release(
     shared_series: bool = False,
     shared_place_series: bool = False,
 ) -> tuple[PlatformParts, Declarations]:
-    """The slice with its CRS series split between two provenances, `_NORTH` and `_SOUTH` (the
-    second half of its variables), the `isPartOf` edges `part_of` and a `Dataset` node
-    `_LEDGER`, and the CRS declaration declared as `_LEDGER`. `shared_series` puts one
-    `_NORTH` series under `_SOUTH` as well, and `shared_place_series` puts one series of a
-    variable that declares no roles (so outside the coverage view, its place in `entity1`) under both."""
     parts = slice_platform_parts()
     facets = parts.facets.to_pylist()
     (crs_facet,) = [row for row in facets if row["provenance"] == _CRS]
@@ -706,8 +675,6 @@ def _ledger_release(
 
 
 def test_dfo_parts_key_a_declared_dataset_by_the_provenances_part_of_it() -> None:
-    """A declared Dataset owns the provenances whose `isPartOf` names it: its StatVar rows and
-    parties carry the Dataset's id, and its row lists both members."""
     parts, declarations = _ledger_release(part_of=((_NORTH, _LEDGER), (_SOUTH, _LEDGER)))
 
     built = build_dfo_parts(dfo_inputs(parts, declarations), SLICE_BASE_PARTIES)
@@ -790,9 +757,9 @@ _KEYS = 50_000
     ],
 )
 def test_member_series_reads_back_at_most_the_witness_cap(shared: bool, conflicts: int) -> None:
-    """A fault filing every series under two members of one dataset gives a refusal that counts
-    every conflict and lists at most `MEMBER_SERIES_WITNESSES` of them, and `member_series`
-    returns no more keys than that, so the rest never become Python values."""
+    """The refusal counts every conflict but lists at most `MEMBER_SERIES_WITNESSES`, so the rest
+    never become Python values.
+    """
     key = pa.array([f"Amount_{at:05d}" for at in range(_KEYS)]).cast(
         pa.dictionary(pa.int32(), pa.string())
     )
@@ -890,8 +857,6 @@ def _codes(
 def test_member_series_reads_any_series_table_as_strings(
     variables: pa.Array, entity2: pa.Array, facets: list[str | None], conflicts: int
 ) -> None:
-    """`member_series` finds the conflicts the string path finds for a table whose dictionary
-    repeats or nulls a value, whose indices are unsigned, or whose facet id is null."""
     absent = pa.array([""] * len(variables)).cast(_STRINGS)
     series = pa.table(
         {

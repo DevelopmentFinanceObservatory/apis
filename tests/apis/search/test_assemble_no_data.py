@@ -1,5 +1,3 @@
-"""Test no-data match composition and NoData gate validation."""
-
 from __future__ import annotations
 
 import pytest
@@ -46,9 +44,6 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# nearest_real suggestions carry their own sentences.
-
-
 def _to_nearest_real(spec, *, dropped_property: str) -> NearestRealSpec:
     return NearestRealSpec(
         spec_id=spec.spec_id,
@@ -61,10 +56,9 @@ def _to_nearest_real(spec, *, dropped_property: str) -> NearestRealSpec:
 
 
 def test_build_no_data_part_keeps_how_property_that_distinguishes_nearest_real_suggestions():
-    """nearest_real siblings can collapse the same way build_candidates_part's
-    clamped list can. _suggest_nearest_real relaxes one binding at a time
-    to unbound, so a bound-vs-unbound pair between two suggestions is exactly
-    the shape the guard exists to keep distinct."""
+    """`_suggest_nearest_real` unbinds one binding at a time, so suggestions can differ only as
+    bound against unbound.
+    """
     spec_bound = make_promoting_spec(purpose_dcid="Health", place_dcid="country/ETH")
     spec_unbound = make_promoting_spec(purpose_dcid=None, place_dcid="country/ETH")
     nearest_real = [
@@ -85,9 +79,6 @@ def test_build_no_data_part_keeps_how_property_that_distinguishes_nearest_real_s
     assert first.resolved.rendered_sentence != second.resolved.rendered_sentence
 
 
-# Compose flagged and alternate matches into the no-data sentence.
-
-
 def _with_slot_filter(spec: Spec, slot_filter: ResolvedFilter) -> Spec:
     trace = spec.resolved.trace.model_copy(
         update={"slot_filters": [*spec.resolved.trace.slot_filters, slot_filter]}
@@ -96,13 +87,10 @@ def _with_slot_filter(spec: Spec, slot_filter: ResolvedFilter) -> Spec:
 
 
 def _heading(part: NoDataPart) -> str:
-    """The part's sentence before its limits and departures."""
     return "".join(t.text for t in part.sentence_plan or [] if t.segment != "departure")
 
 
 def test_build_no_data_part_composes_no_member_has_data_at_place_gate():
-    """The claim states the checked series, then the sentence naming the flow type the
-    engine filled by its declared default, which the request never named."""
     spec = _with_slot_filter(
         make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH"),
         ResolvedFilter(
@@ -137,7 +125,6 @@ def test_build_no_data_part_composes_no_member_has_data_at_place_gate():
 
 
 def test_build_no_data_part_no_member_has_data_at_place_names_recipient_not_donor():
-    """The claim names the donor and the recipient the availability gate checked."""
     spec = make_spec(
         sv_dcid="Count_Person",
         purpose_dcid="DAC/Health",
@@ -162,7 +149,6 @@ def test_build_no_data_part_no_member_has_data_at_place_names_recipient_not_dono
 
 
 def test_build_no_data_part_no_member_has_data_at_place_donor_only_falls_back():
-    """Without a recipient, the claim names the donor and the checked place."""
     spec = make_spec(
         sv_dcid="Count_Person",
         purpose_dcid="DAC/Health",
@@ -193,8 +179,6 @@ def test_build_no_data_part_no_member_has_data_at_place_donor_only_falls_back():
 def test_build_no_data_part_composes_only_alternate_has_data_gate(
     variable_text: str, departs: bool
 ):
-    """The alternate's sentence follows the verdict. It departs as `closest_match` only
-    when the closest-match rule fires on its reading; no note token is written."""
     spec = make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH")
     near_sentence = render_sentence(spec)
 
@@ -233,7 +217,6 @@ def test_build_no_data_part_composes_only_alternate_has_data_gate(
 
 
 def test_build_no_data_part_calls_elected_kenya_debt_match_matching_series():
-    """A bound-property refusal keeps the elected debt series as the match."""
     spec = make_promoting_spec(purpose_dcid="Debt", place_dcid="country/KEN")
     spec.resolved.members[0].ref.label = "External debt stocks"
 
@@ -253,7 +236,6 @@ def test_build_no_data_part_calls_elected_kenya_debt_match_matching_series():
 
 
 def test_build_no_data_part_counts_the_elected_stat_vars_on_the_wire():
-    """Count the elected StatVars beside the alternate match."""
     spec = make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH")
     elected = [GraphRef(ref="Count_MedicalConditionIncident_ConditionHIVAIDS", label="HIV cases")]
 
@@ -270,7 +252,6 @@ def test_build_no_data_part_counts_the_elected_stat_vars_on_the_wire():
 
 
 def test_build_no_data_part_carries_gate_and_alternate_match_onto_the_wire():
-    """Carry the gate and render the alternate match's own sentence."""
     alternate = make_spec(
         sv_dcid="sdg/SH_HIV_INCD", purpose_dcid="DAC/Health", place_dcid="country/ETH"
     )
@@ -291,7 +272,6 @@ def test_build_no_data_part_carries_gate_and_alternate_match_onto_the_wire():
 
 
 def test_build_no_data_part_composes_no_member_asserts_bound_properties_gate():
-    """This gate uses the no_matching_slice reason."""
     spec = make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH")
     near_sentence = render_sentence(spec)
 
@@ -333,7 +313,6 @@ def test_build_no_data_part_composes_nearest_real_lead_in_when_no_flagged_match(
 
 
 def test_build_no_data_part_bare_phrase_when_neither_flagged_match_nor_nearest_real():
-    """A bare no_observations envelope carries generic guidance."""
     part = build_no_data_part(
         "no_observations",
         variable_text=None,
@@ -369,7 +348,6 @@ def test_build_no_data_part_bare_phrase_when_neither_flagged_match_nor_nearest_r
 def test_build_no_data_part_variable_text(
     variable_text: str | None, expected_sentence: str
 ) -> None:
-    """Use the supplied variable text as-is."""
     part = build_no_data_part(
         "variable_not_resolved",
         variable_text=variable_text,
@@ -382,11 +360,7 @@ def test_build_no_data_part_variable_text(
     assert part.sentence_plan[0].text == expected_sentence
 
 
-# NoData gate and match validation.
-
-
 def test_no_data_alternate_match_requires_explicit_gate():
-    """An alternate match requires an explicit gate."""
     spec = make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH")
 
     outcome = NoData(
@@ -401,7 +375,6 @@ def test_no_data_alternate_match_requires_explicit_gate():
 
 
 def test_no_data_flagged_match_requires_explicit_gate():
-    """A flagged match requires an explicit gate."""
     spec = make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH")
 
     outcome = NoData(
@@ -439,7 +412,6 @@ def test_no_data_spec_present_without_gate_is_rejected():
 
 
 def test_no_data_role_incompatible_allows_its_pre_materialise_flagged_match():
-    """A role-incompatible refusal can carry a match without a gate."""
     spec = make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH")
 
     outcome = NoData(reason="role_incompatible", flagged_match=spec)
@@ -475,9 +447,6 @@ def test_no_data_rejects_unknown_gate():
 
     with pytest.raises(ValidationError):
         NoData(reason="no_observations", gate="unknown_gate", flagged_match=spec)
-
-
-# role_axis supplies the open flow axis to no_observations phrasing.
 
 
 @pytest.mark.parametrize(
@@ -531,8 +500,6 @@ def test_build_no_data_part_role_axis(
 def test_a_window_answer_departs_as_year_unavailable_with_no_note(
     label: str, year: int, span: tuple[str, str], departure: str
 ):
-    """A recorded no-data answer for a year its series holds no point in: the verdict, then
-    the `year_unavailable` departure, and no note token."""
     gap = WindowGap(years=TimeWindow(start_year=year, end_year=year), first=span[0], last=span[1])
     part = build_no_data_part(
         "no_observations",
@@ -562,7 +529,6 @@ def test_a_window_answer_departs_as_year_unavailable_with_no_note(
     ],
 )
 def test_build_no_data_part_message_is_its_bare_sentence(reason, terms):
-    """`no_data.message` equals the part's sentence when no near match is named."""
     part = build_no_data_part(reason, variable_text="atlantis gdp", warnings=[], **terms)
 
     assert part.no_data.message == part.rendered_sentence

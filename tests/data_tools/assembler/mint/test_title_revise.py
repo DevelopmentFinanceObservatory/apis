@@ -1,7 +1,3 @@
-"""A title-only PATCH mints a new revision and reports `title` in
-`changed` for every member whose grammar carries a `title`.
-"""
-
 from __future__ import annotations
 
 import jsonschema

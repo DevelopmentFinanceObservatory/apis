@@ -1,5 +1,3 @@
-"""Checks no-data envelopes, near-match continuations, and requested-window notes."""
-
 from __future__ import annotations
 
 from typing import cast
@@ -59,11 +57,6 @@ from tests.apis.search.render._helpers import (
     assert_round_trip,
 )
 
-# ---------------------------------------------------------------------------
-# no_data_sentence_plan: a no-data envelope composed around a near-match's
-# own already-rendered sentence
-# ---------------------------------------------------------------------------
-
 
 def _matched_spec(spec: Spec) -> Spec:
     return with_sentence(spec)
@@ -111,9 +104,6 @@ def _nearest_real(spec: Spec, *, dropped_property: str) -> NearestRealSpec:
     ],
 )
 def test_no_data_sentence_plan_no_member_has_data_at_place(slots, entities, expected: str):
-    """A place gap states the checked series' heading in claim form, naming the entity,
-    measure, and counterpart that were checked, as text tokens with the entity's case
-    kept; nothing follows without departures."""
     flagged = _matched_spec(_spec(slots=slots, entities=entities))
     plan = no_data_sentence_plan(
         "no_observations", gate="no_member_has_data_at_place", flagged_match=flagged
@@ -123,8 +113,6 @@ def test_no_data_sentence_plan_no_member_has_data_at_place(slots, entities, expe
 
 
 def test_a_no_data_plan_ends_with_its_departures():
-    """crs-010: the claim heading, then the part's departures in the departure segment,
-    the `scope_limited` one naming what the check covered."""
     flagged = _matched_spec(
         _spec(
             entities=[
@@ -159,9 +147,6 @@ def test_a_no_data_plan_ends_with_its_departures():
 
 
 def test_a_place_gap_on_a_discarded_direction_leads_with_the_missing_flow_end():
-    """ "climate finance to Bangladesh" on a provider-side series with no declared side: the
-    sentence says the measure has no recipients before it says Bangladesh holds no data, in
-    place of the heading's "No data for Bangladesh's ...", and the other departures follow."""
     flagged = _matched_spec(_spec(entities=[_entity_subject("country/BGD", "Bangladesh")]))
     discarded = DepartureFact(
         code="direction_discarded", binding_ref="where:", asked="Bangladesh", over="destination"
@@ -209,7 +194,6 @@ def test_a_place_gap_on_a_discarded_direction_leads_with_the_missing_flow_end():
 def test_no_data_sentence_plan_only_alternate_has_data_composes_nearest_series(
     reason: str, variable_term: str, expected: str, unexpected_caution: str | None
 ):
-    """A reason-specific imperative replaces the generic alternate caution."""
     alt = _matched_spec(_spec())
     plan = no_data_sentence_plan(
         reason,
@@ -244,12 +228,10 @@ def test_no_data_sentence_plan_only_alternate_has_data_composes_nearest_series(
     ],
 )
 def test_no_data_sentence_plan_flagged_match_fallback(gate: str, variable_term: str, expected: str):
-    """Known and unknown gates retain the flagged-match envelope."""
     flagged = _matched_spec(_spec())
     plan = no_data_sentence_plan(
         "no_matching_slice",
-        # The future-gate row deliberately exercises the runtime fallback for
-        # a code outside the frozen public Literal.
+        # The future-gate row exercises the runtime fallback for a code outside the public Literal.
         gate=cast(NoDataGate, gate),
         flagged_match=flagged,
         variable_term=variable_term,
@@ -258,7 +240,6 @@ def test_no_data_sentence_plan_flagged_match_fallback(gate: str, variable_term: 
 
 
 def test_no_data_sentence_plan_only_alternate_has_data_names_elected_concept_first():
-    """Name the graph-confirmed empty concept before its substitute."""
     alt = _matched_spec(_spec())
     plan = no_data_sentence_plan(
         "no_observations",
@@ -283,7 +264,6 @@ def test_no_data_sentence_plan_only_alternate_has_data_names_elected_concept_fir
 
 
 def test_no_data_sentence_plan_bare_phrase_names_elected_concept_when_confirmed():
-    """The bare no-data phrase names a confirmed concept before generic guidance."""
     plan = no_data_sentence_plan(
         "no_observations",
         elected_stat_vars=[GraphRef(ref="Count_Person", label="Total population")],
@@ -311,8 +291,6 @@ def test_no_data_sentence_plan_nearest_real_names_nearest_series_when_no_flagged
 
 
 def test_no_data_sentence_plan_role_incompatible_drops_directional_flagged_match():
-    """A retained flagged identity can confirm the resolved entities without
-    contradicting a refusal to publish that directional flow."""
     flagged = _matched_spec(
         _spec(
             entities=[
@@ -338,7 +316,6 @@ def test_no_data_sentence_plan_role_incompatible_drops_directional_flagged_match
 
 
 def test_no_data_sentence_plan_qualifier_not_bound_drops_widened_flagged_match():
-    """A widened flagged match stays out of the `qualifier_not_bound` response."""
     flagged = _matched_spec(_spec())
     qualifier = ResolvedQualifier(text="budget support", named=[], slot=None, disposition="unbound")
 
@@ -383,8 +360,6 @@ _GNI_REF = GraphRef(ref="Amount_EconomicActivity_GNI", label="Gross national inc
 def test_a_denominator_refusal_names_the_denominators_and_offers_the_flagged_match(
     denominator: NoDataDenominator, said: str
 ):
-    """The phrase stays first, for the envelope to reframe; the denominators compared, the
-    elected flagged match as the closest series and the level nearest_real follow."""
     plan = no_data_sentence_plan(
         "denominator_not_available",
         flagged_match=_matched_spec(_spec()),
@@ -409,8 +384,7 @@ def test_a_denominator_refusal_names_the_denominators_and_offers_the_flagged_mat
 def test_a_denominator_refusal_that_elected_nothing_describes_no_closest_series(
     offers_level: bool, said: str
 ):
-    """The flagged match is the binder's nearest guess, which no check read for data, so the
-    sentence leaves it out and reads as the plain refusal where nothing else is offered."""
+    """The flagged match is a guess no check read for data, so the sentence leaves it out."""
     level = _nearest_real(_spec(), dropped_property="measurementDenominator")
     plan = no_data_sentence_plan(
         "denominator_not_available",
@@ -424,7 +398,6 @@ def test_a_denominator_refusal_that_elected_nothing_describes_no_closest_series(
 
 
 def test_no_data_sentence_plan_bare_phrase_when_no_near_match():
-    """A bare no-observations response includes its generic guidance."""
     plan = no_data_sentence_plan("no_observations")
     assert plan == [
         SentenceToken(
@@ -435,7 +408,6 @@ def test_no_data_sentence_plan_bare_phrase_when_no_near_match():
 
 
 def test_no_data_sentence_plan_flattens_near_match_token_metadata():
-    """Near-match tokens lose editable slot and entity metadata."""
     near_match = _spec(
         slots=[_what_slot("Total population"), _where_place_slot("country/KEN", "Kenya")],
         entities=[_entity_subject("country/KEN", "Kenya")],
@@ -465,8 +437,6 @@ def test_no_data_sentence_plan_flattens_near_match_token_metadata():
 
 
 def _stating_nothing() -> Spec:
-    """A Spec whose heading and byline state nothing: no measure, StatVar or shape
-    name, no place, period or source."""
     spec = _spec(stat_vars=[])
     shape = spec.resolved.shape.model_copy(
         update={"label": "", "population_type": None, "measured_property": None, "stat_type": None}
@@ -504,8 +474,6 @@ def _stating_nothing() -> Spec:
 def test_a_near_match_whose_heading_states_nothing_leaves_the_bare_phrase(
     reason: NoDataReason, gate: NoDataGate | None, alternate: bool, expected: str
 ):
-    """A near-match whose heading has no text names nothing, so the verdict stands
-    alone."""
     match = _stating_nothing()
     assert sentence_from_plan(render_sentence_plan(match)) == ""
     plan = no_data_sentence_plan(
@@ -537,9 +505,7 @@ def test_a_near_match_whose_heading_states_nothing_leaves_the_bare_phrase(
     ],
 )
 def test_no_data_sentence_plan_head_is_always_no_data_phrase(reason: str, gate: str):
-    """Every gate starts with the full no-data phrase for its reason and variable, which
-    the envelope swaps for its own framing of a reason that quotes the variable. A place
-    gap for any other reason opens with its claim instead."""
+    """The envelope swaps the opening phrase for its framing of a reason that quotes the variable."""
     variable_term = "unemployment rate"
     near_match = _matched_spec(
         _spec(entities=[_entity_subject("country/KEN", "Kenya")])
@@ -558,9 +524,6 @@ def test_no_data_sentence_plan_head_is_always_no_data_phrase(reason: str, gate: 
     if gate == "no_member_has_data_at_place" and composed_variable_outcome(reason) is None:
         expected_head = "No data for "
     assert plan[0] == SentenceToken(kind="text", text=expected_head)
-
-
-# Requested windows outside the confirmed date range.
 
 
 def _population_stat_var(start: str, end: str) -> StatVar:
@@ -609,9 +572,6 @@ def _window_note_spec(
 def test_a_named_window_states_the_served_span_and_no_note(
     ask_start: int, ask_end: int, available_at_place: bool | None
 ):
-    """The spec sentence holds its heading and byline only: the period is the span the
-    answer serves, and a gap against the years asked is a `year_unavailable` departure on
-    the part, never a note here."""
     spec = _window_note_spec(
         ask_start=ask_start, ask_end=ask_end, available_at_place=available_at_place
     )
@@ -635,8 +595,6 @@ def test_a_latest_request_states_the_served_year_and_opens_the_byline_with_its_l
     assert (label.kind, label.segment) == ("text", "byline")
 
 
-# Recorded queries: each no-data heading in claim form.
-
 _MLS_020_STAT_VAR = (
     "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_"
     "CRSPurposeCode11110_Nominal"
@@ -644,8 +602,6 @@ _MLS_020_STAT_VAR = (
 
 
 def test_mls_020_quotes_the_users_words_and_never_a_stat_var_dcid():
-    """mls-020: the elected StatVar has no graph name (its label is its dcid), so the
-    heading names the variable in the user's own words."""
     year = "You asked for 2010. The data covers only 2011 to 2024."
     plan = no_data_sentence_plan(
         "no_observations",
@@ -660,9 +616,6 @@ def test_mls_020_quotes_the_users_words_and_never_a_stat_var_dcid():
 
 
 def test_crs_020_names_the_series_with_data_in_claim_form():
-    """crs-020: the elected series has no data at the place and an alternate does. The
-    heading names the checked measure by its graph name, then the series that holds
-    data."""
     alternate = _matched_spec(
         _spec(
             slots=[_where_place_slot("africa/SSA", "Sub-Saharan Africa")],
@@ -731,11 +684,10 @@ def test_ids_028_a_role_refusal_is_a_claim():
 def test_a_role_refusal_naming_misdirected_populations_closes_on_them(
     entity_terms: list[str], side: str | None, closing: str
 ):
-    """A role_incompatible refusal naming the whole populations the request directs to the
-    other side keeps its claim as the first token, which a composed envelope reframes, and
-    names them in a token of their own, which it keeps: what they name and the side they
-    cannot be, with no swap advice, since "aid from developing countries to Africa" asks
-    about aid they give, which no swap answers."""
+    """The first token is the claim, which a composed envelope reframes. There is no swap advice,
+    since "aid from developing countries to Africa" asks about aid they give, which no swap
+    answers.
+    """
     plan = no_data_sentence_plan(
         "role_incompatible",
         variable_term="debt share",

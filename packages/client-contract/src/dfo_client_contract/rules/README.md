@@ -1,6 +1,12 @@
 # Client rules
 
-Clients implement these rules for the capabilities available in their runtime. The first nine rules, from credentials path to role keys, are client rules, and Python implements all nine. TypeScript implements the key, credentials and base-URL rules in Node, the `timeout-and-retries` arguments in every runtime and its variables in Node, where it reads the environment, and the reading-order, client-identity and role-keys rules in every runtime; browser runtimes use the key sources available there. Clients implementing the same capability use the same rules and formats. The last three rules, from output digest to operation outputs, are DFO's: dfo-apis applies them where it computes and stores, and a client reads their results. Of these, a client implements only the output comparison, over the digests DFO gives it, as `==` and `same_data` in Python and `equals` and `sameData` in TypeScript. Each rule's vectors are in `<rule>.json`, validated by `rules.schema.json`. In a vector, `env` lists the environment variables set, and an empty value counts as unset everywhere below.
+The rules that every DFO client follows, and the analysis rules whose results a client reads. Each rule's vectors are in `<rule>.json`, validated by `rules.schema.json`, which describes their members.
+
+A client implements the rules for what its runtime can do. Python implements all the client rules, from `credentials-path` to `role-keys`. TypeScript implements the key, credentials and base URL rules in Node, the variables of `timeout-and-retries` in Node and its arguments everywhere, and `reading-order`, `client-identity` and `role-keys` everywhere. A browser uses the key sources it has.
+
+DFO applies the last three rules, `output-digest`, `output-comparison` and `operation-outputs`. Of these a client implements only `output-comparison`, over the digests DFO gives it.
+
+An environment variable with an empty value counts as unset in every rule.
 
 ## Credentials path (`credentials-path`)
 
@@ -8,122 +14,179 @@ The credentials file is the first of:
 
 1. `$DFO_CREDENTIALS_FILE`, as given;
 1. on Linux and macOS, `$XDG_CONFIG_HOME/dfo/credentials.toml`, else `~/.config/dfo/credentials.toml`;
-1. on Windows, `%APPDATA%\dfo\credentials.toml`, else `<home>\AppData\Roaming\dfo\credentials.toml`.
-
-Windows ignores `XDG_CONFIG_HOME`.
+1. on Windows, `%APPDATA%\dfo\credentials.toml`, else `<home>\AppData\Roaming\dfo\credentials.toml`. Windows ignores `XDG_CONFIG_HOME`.
 
 ## Credentials file (`credentials-file`)
 
-The file is UTF-8 text in a subset of TOML, so any TOML reader reads the same profiles. Lines split on `\n`, and a line drops a final `\r` and its surrounding spaces and tabs. A line is then one of:
+The file is UTF-8 text in a subset of TOML. Lines split on `\n`, and a line drops a final `\r` and its surrounding spaces and tabs. A line is one of:
 
-- empty, or a comment starting with `#`;
+- empty, or a comment that starts with `#`;
 - a table header `[name]`, which opens the profile `name`;
 - an entry `name = "value"`, with spaces or tabs allowed around `=`, which sets `name` in the open profile.
 
-A name is one or more of `A-Z`, `a-z`, `0-9`, `_` and `-`. A value holds no `"`, no `\` and no control character, so it needs no escape. A profile keeps every entry it holds; a client reads `key`. The first broken line refuses the file with its 1-based line number and a reason: `outside_table` for an entry before any header, `duplicate_table` for a header seen before, `duplicate_key` for a name its profile already holds, and `invalid_line` for anything else, a trailing comment included. Only the Python CLI writes the file, readable by its owner only.
+A name is one or more of `A-Z`, `a-z`, `0-9`, `_` and `-`. A value has no `"`, no `\` and no control character. A profile keeps every entry, and a client reads `key`.
+
+The first broken line refuses the file with its 1-based line number and a reason: `outside_table` for an entry before any header, `duplicate_table`, `duplicate_key` within a profile, and `invalid_line` for anything else, a trailing comment included. Only the Python CLI writes the file, readable by its owner only.
 
 ## Key lookup (`key-lookup`)
 
 A client resolves its key when it is built, and again after a 401. The first source found wins:
 
-1. the `api_key` argument: a key, or `false` to force anonymous use; an empty string raises `key_empty`;
+1. the `api_key` argument: a key, or `false` to force anonymous use. An empty string raises `key_empty`. The argument may also be a callable or a key object, called or unwrapped when the key is resolved;
 1. `DFO_API_KEY`;
-1. the credentials file at the credentials path, profile `$DFO_PROFILE`, else `default`;
+1. the credentials file, profile `$DFO_PROFILE`, else `default`;
 1. inside Colab, a notebook secret named `DFO_API_KEY`;
 1. otherwise, anonymous.
 
-A missing file goes on to the next source, and so does a missing `default` profile. A file that fails to parse raises `credentials_file_invalid`, a profile named by `DFO_PROFILE` that the file lacks raises `profile_not_found`, and a chosen profile with no `key`, or an empty one, raises `profile_without_key`. The file is read only when no earlier source wins. The argument may also be a callable or a key object, called or unwrapped when the client resolves the key. The vectors pass strings, and the Colab source has no vectors.
+The file is read only when no earlier source wins. A missing file or a missing `default` profile goes on to the next source. A file that does not parse raises `credentials_file_invalid`, a profile that `DFO_PROFILE` names and the file lacks raises `profile_not_found`, and a chosen profile without a `key`, or with an empty one, raises `profile_without_key`.
 
 ## Base URL (`base-url`)
 
-A client resolves its base URL when it is built. The first source found wins:
+A client resolves its base URL when it is built. The first source found wins, and only that source is checked:
 
-1. the `base_url` argument of the call or constructor, as given;
+1. the `base_url` argument of the call or constructor;
 1. `DFO_BASE_URL`;
 1. the public default, `https://developmentfinance.org/v2`.
 
-Only the chosen source is checked. A base URL is valid when it is an absolute `http` or `https` URL with a host and none of these: userinfo, an empty one as in `https://@host/api` included; a query; a fragment; a `.` or `..` path segment, with any of its dots written `%2e` or `%2E` included; a backslash; a port that is not 1 to 65535 in decimal digits, an empty port after a `:` included; a character outside visible ASCII, a control character, a space or a non-ASCII character; a host written as an IPv4 address in any form but four decimal numbers, such as `127.1`, `0x7f.1` or `2130706433`; or a path whose last segments are `/api` or `/api/v1`, trailing slashes aside, which DFO does not serve. The message for such a path names the `/v2` URL of the same host. An invalid one raises `base_url_invalid`, so an empty `base_url` argument raises it where an empty `DFO_BASE_URL` counts as unset. A relative URL is invalid, except in a TypeScript client inside a browser page, which resolves a relative base URL against the page's address. A valid value with no path gets `/v2`, so `http://localhost:8000` reads `http://localhost:8000/v2`. Any other is used as given, less its trailing slashes, so the client's base URL reads `https://developmentfinance.org/v2` for `https://developmentfinance.org/v2/`; the rule fixes the source and the validity, and leaves the rest of the URL's form to the client. A key sent over plain `http` to a host that is not loopback is refused by `insecure_transport`, which this rule does not decide.
+It must be an absolute `http` or `https` URL with a host, and have none of these:
+
+- userinfo, an empty one as in `https://@host/api` included;
+- a query or a fragment;
+- a `.` or `..` path segment, also with a dot written `%2e` or `%2E`;
+- a backslash, or a character outside visible ASCII;
+- a port that is not 1 to 65535 in decimal digits, an empty port after `:` included;
+- an IPv4 host in any form but four decimal numbers, such as `127.1` or `0x7f.1`;
+- a path that ends in `/api` or `/api/v1`, trailing slashes aside. The message names the `/v2` URL of the same host.
+
+An invalid value raises `base_url_invalid`, and so does an empty argument. A relative URL is invalid, except in a TypeScript client inside a browser page, which resolves it against the page's address.
+
+A valid value with no path gets `/v2`. Any other is used as given, less its trailing slashes. A key sent over plain `http` to a host that is not loopback is refused by `insecure_transport`, outside this rule.
 
 ## Timeout and retries (`timeout-and-retries`)
 
-Two settings bound a call: `timeout`, the seconds a whole call may take, and `max_retries`, the retries a refused or failed request may spend. Each is the first of:
+`timeout` is the seconds a whole call may take, and `max_retries` the retries a refused or failed request may spend. Each is the first of:
 
-1. for `timeout` only, the call's own `timeout` argument;
+1. for `timeout` only, the call's argument;
 1. the client's argument, `timeout` or `max_retries`;
-1. the variable, `DFO_TIMEOUT` or `DFO_MAX_RETRIES`;
-1. the default: for `timeout`, each call's own bound, so `search` and `choose` stop after 60 seconds and `fetch`, an answer's fetch and the analysis calls wait as long as the server takes; for `max_retries`, 2.
+1. `DFO_TIMEOUT` or `DFO_MAX_RETRIES`;
+1. the default. `max_retries` is 2. For `timeout` each call has its default: `search` and `choose` stop after 60 seconds, and `fetch`, an answer's fetch and the analysis calls wait as long as the server takes.
 
-A client resolves its own value from its argument, the variable and the default when it is built, and checks only the source it chose, so an invalid variable raises when the client is built and goes unread under a client argument. A call then takes its own `timeout` when it passes one. A `timeout` of null at the call waits without a bound, and at the client sets no client bound, so each call keeps its own default whatever `DFO_TIMEOUT` holds. `with_options`, `withOptions` in TypeScript, takes its arguments as the client's argument, keeps the parent's resolved value for any setting it leaves out, and reads no variable.
-
-A `timeout` is null or a finite number of seconds above 0, and `DFO_TIMEOUT` is ASCII text matching `[0-9]+(\.[0-9]+)?`, such as `300` or `2.5`, naming a value above 0. A `max_retries` is an integer from 0 to 10, and `DFO_MAX_RETRIES` is ASCII text matching `[0-9]+` naming one. A boolean argument is refused, and so is a variable with a sign, an exponent, a leading or trailing point, an underscore, a hexadecimal prefix, a space or any other character. An invalid value raises `InvalidRequestError` `invalid_argument` before any request, and the message names the argument or variable that held it. A vector gives the `variable` of the setting it resolves, the `env`, the client's `argument`, absent when the caller passes none, and, for a timeout, the `call` that runs and its `call_argument`, absent when the call passes none, then the `source` and the `resolved` value, null for no bound, or the `error` with its `class`, `code` and the `source` refused. The vectors give a timeout in seconds. A TypeScript client takes its timeout arguments in milliseconds, and `DFO_TIMEOUT` is in seconds in every client. In TypeScript a `timeout` of null at the client is Python's null, so each call keeps its own default, and `Infinity` at the client or at a call sets no bound.
+- A client checks only the source it chose, when it is built. An invalid variable then raises, and goes unread under a client argument.
+- A `timeout` of null at the call waits without a bound. At the client it sets no bound, so each call keeps its default whatever `DFO_TIMEOUT` is.
+- `with_options`, `withOptions` in TypeScript, takes its arguments as the client's, keeps the parent's resolved value for any setting it leaves out, and reads no variable.
+- A `timeout` is null or a finite number above 0. `DFO_TIMEOUT` matches `[0-9]+(\.[0-9]+)?` in ASCII, above 0.
+- `max_retries` is an integer from 0 to 10. `DFO_MAX_RETRIES` matches `[0-9]+` in ASCII, within the same bounds.
+- A boolean argument is refused. An invalid value raises `InvalidRequestError` `invalid_argument` before any request, and the message names the argument or variable.
+- A TypeScript client takes its timeout arguments in milliseconds, and `Infinity` there sets no bound. `DFO_TIMEOUT` is in seconds in every client, and so are the vectors.
 
 ## Key format (`key-format`)
 
-A secret key is `dfo_k_`, then a base62 body, then a 6-character checksum; `dfo_p_` marks a browser-safe key. Base62 is `0-9A-Za-z` in that order. The checksum is the CRC32 (ISO-HDLC, as zlib computes it) of the body's ASCII bytes, written in base62 and left-padded with `0` to six characters. Issued keys have a 32-character body, 44 characters in all, but the check ignores length. The last six characters after the prefix are the checksum and the rest is the body.
+A secret key is `dfo_k_`, then a base62 body, then a 6-character checksum. `dfo_p_` marks a key that is safe in a browser. Base62 is `0-9A-Za-z` in that order. The checksum is the CRC32 (ISO-HDLC, as zlib computes it) of the body's ASCII bytes, in base62, left-padded with `0` to six characters. Issued keys have a 32-character body, and the check ignores length.
 
-The check runs in order and reports the first failure: `unknown_prefix` when the key starts with neither prefix, `not_base62` when a character after the prefix is outside base62, and `checksum_mismatch` when the body is empty or its checksum differs. A failure warns with the code `key_<reason>` from `warning-codes.json`, such as `key_checksum_mismatch`, and the client sends the key anyway, so a change of key format forces no upgrade.
+The check reports the first failure: `unknown_prefix`, `not_base62` for a character after the prefix, and `checksum_mismatch` when the body is empty or its checksum differs. **A failure only warns**, with the code `key_<reason>`, and the client sends the key anyway, so a change of key format forces no upgrade.
 
 ## Reading order (`reading-order`)
 
-A client presents a dataset's columns and rows in reading order, in every table it returns. `reading_columns` in `reading-order.json` lists nine slots in order: the time period, the provider, the recipient, the subject, the purpose, the value, the unit, the flow type and the provenance. Each slot names the long layout's label column, then the frame layout's code column, and the provider slot names the provider pair, then the extender pair (`financingExtender`, the IATI extending agency, which a frame holds in place of `financingProvider`), and the flow type slot names the CRS pair, then the DAC2a aid type pair. The first name of a slot that the dataset holds fills the slot, and a slot whose names it holds none of stays empty.
+A client presents a dataset's columns and rows in reading order, in every table it returns. The order moves columns and rows and changes no value. A client hashes a downloaded file before it orders anything, so the digest and the ref keep the server's file.
 
-| Slot        | Long layout                                               | Frame layout                                           |
-| ----------- | --------------------------------------------------------- | ------------------------------------------------------ |
-| Time period | `time_period`                                             | `time_period`                                          |
-| Provider    | `financingProvider_label`, else `financingExtender_label` | `financingProvider`, else `financingExtender`          |
-| Recipient   | `financingRecipient_label`                                | `financingRecipient`                                   |
-| Subject     | `observationAbout_label`                                  | `observationAbout`                                     |
-| Purpose     | `crsPurpose_label`                                        | `stat_var_crsPurpose`                                  |
-| Value       | `value`                                                   | `value`                                                |
-| Unit        | `unit_label`                                              | `unit`                                                 |
+**Slots.** `reading_columns` in `reading-order.json` lists nine slots. The first name of a slot that the dataset has fills the slot, and a slot with no name present stays empty. `financingExtender`, the IATI extending agency, takes the place of `financingProvider`.
+
+| Slot        | Long layout                                               | Frame layout                                          |
+| ----------- | --------------------------------------------------------- | ----------------------------------------------------- |
+| Time period | `time_period`                                             | `time_period`                                         |
+| Provider    | `financingProvider_label`, else `financingExtender_label` | `financingProvider`, else `financingExtender`         |
+| Recipient   | `financingRecipient_label`                                | `financingRecipient`                                  |
+| Subject     | `observationAbout_label`                                  | `observationAbout`                                    |
+| Purpose     | `crsPurpose_label`                                        | `stat_var_crsPurpose`                                 |
+| Value       | `value`                                                   | `value`                                               |
+| Unit        | `unit_label`                                              | `unit`                                                |
 | Flow type   | `crsTypeOfFlow_label`, else `dac2aAidType_label`          | `stat_var_crsTypeOfFlow`, else `stat_var_dac2aAidType` |
-| Provenance  | `provenance_label`                                        | `provenance`                                           |
+| Provenance  | `provenance_label`                                        | `provenance`                                          |
 
-The columns come in four groups:
+**Columns** come in four groups:
 
 1. the filled slots, in slot order;
-1. the other columns whose values differ between rows, in the order the server wrote them;
-1. the other columns that hold one value in every row, null included, in the order the server wrote them;
+1. the other columns whose values differ between rows, in the server's order;
+1. the other columns with one value in every row, null included, in the server's order;
 1. `stat_var`, last whether or not it varies.
 
-A table with no row or one row has no column that varies. Two cells hold the same value when they are equal as JSON values: numbers by value, so `1` and `1.0` are one value, booleans apart from numbers, so `true` and `1` differ, and null the same as null. NaN, which a Parquet double column can hold, is the same as NaN. A list cell is the same as another when their items are the same, in order, and a struct cell when it has the same fields with the same values, in any field order. A dataset of several members puts `part` first. Its cells hold the words of the question the row's member answers, joined by `; ` when it answers several parts, and the member's sentence when it answers none or when another member would get the same words. The rule judges the groups over the stacked table, where a member's rows hold null in a column that member lacks. So a CRS series of Germany's basic health ODA to Nigeria, split by co-operation modality, reads `time_period`, `financingProvider_label`, `financingRecipient_label`, `crsPurpose_label`, `value`, `unit_label`, `crsTypeOfFlow_label` and `provenance_label`, then `crsCooperationModality` and `crsCooperationModality_label`, which tell its rows apart, then its 15 constant columns, `stat_var` last.
+A table with no row or one row has no column that varies. Cells are equal as JSON values: `1` and `1.0` are one value, `true` and `1` are not, null equals null, and NaN equals NaN. Lists are equal item by item in order, and structs field by field in any order.
 
-The rows of each member are sorted by the filled slots in slot order, leaving out `value`, a measure, and the time period, then by the varying columns in presented order, `stat_var` after them when it varies, then by the time period, so each series' years read together. A column that holds lists or structs is no sort key, since the rule gives them no order. The keys of that series are the provider, recipient, purpose, unit, flow type and provenance labels, then `crsCooperationModality` and `crsCooperationModality_label`, then the time period, so it reads every A02 year, then every C01 year. Each key sorts ascending, numbers by value and strings by Unicode code point, with nulls last. Rows whose keys tie keep the order the server wrote them. The members follow one another in member order.
+**Several members.** `part` comes first: the words of the question the row's member answers, joined by `; ` when it answers several parts. It is the member's sentence when the member answers none or another member would get the same words. The groups are judged over the stacked table, where a column that a member lacks is null.
 
-A vector gives the dataset's `members`, each with its `part` when there are several, its `columns` and its `rows` as the server wrote them, and the `columns` and `rows` a client presents. Each row holds one cell per column, and the cells of a column, nulls aside, are all strings, all numbers, all booleans, all lists or all structs, since the rule orders no value against one of another type. The order moves columns and rows and changes no value. A client hashes a downloaded file before it orders anything, so the digest and the ref keep the server's file.
+**Rows** of each member are sorted by these keys, and the members follow one another in order:
+
+1. the filled slots in slot order, without `value` and the time period;
+1. the varying columns in presented order, then `stat_var` when it varies. A column of lists or structs is no sort key;
+1. the time period, so that the years of each series read together.
+
+Each key sorts ascending, numbers by value, strings by code point, nulls last. Rows that tie keep the server's order.
 
 ## Client identity (`client-identity`)
 
-Every request a client sends to the API carries `X-DFO-Client: <client>/<version> (<runtime>)`. `<client>` is `dfo-python` or `dfo-ts`, and `<version>` is the package version as the package states it. `<runtime>` names the runtime and its major and minor version. In Python it is the implementation as `platform.python_implementation()` names it, then the interpreter's major and minor version, such as `CPython 3.14`. In TypeScript it is `Node`, `Deno` or `Bun` with the major and minor of that runtime's version, such as `Node 22.18`, `browser` in a browser page or browser worker, and `other` in any other runtime, such as Cloudflare Workers. `pattern` in `client-identity.json` matches every well-formed value. A vector gives the `client`, the `version`, the `runtime` as its `name` and full `version`, or `browser` or `other` with no version, and the `value` the client sends.
+Every request to the API has `X-DFO-Client: <client>/<version> (<runtime>)`. `<client>` is `dfo-python` or `dfo-ts`, and `<version>` the package version as the package states it. `<runtime>` is:
 
-An API request is one to the base URL's origin. A request to any other origin, a signed storage URL included, carries no `X-DFO-Client`. In a browser, the files-route request the TypeScript client sends with `redirect: "follow"` carries the API key alone, because the browser forwards every other header to the storage host it is redirected to.
+- in Python, the name `platform.python_implementation()` gives and the major and minor version, such as `CPython 3.14`;
+- in TypeScript, `Node`, `Deno` or `Bun` with the major and minor version, `browser` in a browser page or worker, and `other` in any other runtime, such as Cloudflare Workers.
 
-A caller cannot replace or remove the header. A client checks the caller's `headers` argument before any request, and the headers a header provider returns each time the client calls it. A name equal to `X-DFO-Client` in any letter case raises `InvalidRequestError` `header_invalid`, whatever its value, the empty string included. A vector gives `via`, `argument` or `provider`, the caller's `headers`, and the `verdict`, `accept` or `refuse` with the `reason`. Every other header is the caller's to set, `User-Agent` included. Python sends `dfo-python/<version>`, TypeScript sends `dfo-ts/<version>` whenever it runs outside a browser page or browser worker (Node, Deno, Bun, or a server runtime such as Cloudflare Workers) and none inside one, where the browser forbids setting it, and a caller's `User-Agent` replaces the client's.
+`pattern` in `client-identity.json` matches every well-formed value.
+
+- An API request is one to the base URL's origin. A request to any other origin, a signed storage URL included, has no `X-DFO-Client`.
+- In a browser, the file request sent with `redirect: "follow"` has the API key alone, because the browser forwards every other header to the storage host.
+- A caller cannot replace or remove the header. A client checks the `headers` argument before any request, and what a header provider returns each time it is called. A name equal to `X-DFO-Client` in any letter case raises `InvalidRequestError` `header_invalid`, whatever its value.
+- Every other header is the caller's to set, `User-Agent` included. The default `User-Agent` is `dfo-python/<version>`, or `dfo-ts/<version>` outside a browser. A browser forbids setting it.
 
 ## Role keys (`role-keys`)
 
-A caller narrows a spec by its entity roles with `entities=`, keyed by the caller keys `keys` in `role-keys.json` lists: `place`, the place a measure is about, and the flow directions `origin` and `destination`. A client posts `place` as the wire role `observationAbout` and each direction as itself. `Spec.roles` in Python, `specRoles(spec)` in TypeScript, and every error a client raises name the caller key. Each role has one caller spelling, so `observationAbout` is a wire role and no caller key.
+A caller narrows a spec by its entity roles with `entities=`. The keys are `place`, the place a measure is about, and the flow directions `origin` and `destination`. A client posts `place` as the wire role `observationAbout` and each direction as itself. `Spec.roles`, `specRoles(spec)` in TypeScript, and every error name the caller key. `observationAbout` is no caller key.
 
-The roles a spec takes are those its `definition.identity` binds in `entities` or lists in `open_roles`, in that order, each under its caller key with the dcids the spec binds it to, or null when it binds none. A flow spec, one that names `origin` or `destination`, takes both, since a direction it neither binds nor opens reads as the total over it. The direction it leaves unnamed comes last. A spec that names no role takes `{}`.
+**The roles a spec takes** are those its `definition.identity` binds in `entities` or lists in `open_roles`, in that order, each with the dcids it is bound to or null. A spec that names one flow direction takes both, and the unnamed one comes last, since it reads as the total. A spec that names no role takes `{}`.
 
-A client checks each key the caller types before any request. A key outside the spec's roles raises `InvalidRequestError` `invalid_argument`, and the message names the key and the spec's roles. So GDP for Kenya refuses `origin` and `observationAbout` naming `place`, and a flow spec refuses `place` and a column name such as `financingRecipient` naming `origin` and `destination`. A spec that names no role leaves the check to the server, since the client cannot tell which roles it takes. Such a spec posts `place` as `observationAbout` and any other key as typed, and still refuses `observationAbout` naming `place`.
+**Checks.** A client checks each key before any request. A key outside the spec's roles raises `InvalidRequestError` `invalid_argument`, and the message names the key and the spec's roles. For a spec that names no role, a client posts `place` as `observationAbout` and any other key as typed, and the server checks them. It still refuses `observationAbout`, naming `place`.
 
-A party-totals entry names the frame column that holds its party role, such as `financingRecipient`. `columns` in `role-keys.json` maps that column to its role key, `provider`, `creditor`, `source`, `financingProvider` and `financingExtender` to `origin` and `recipient`, `debtor`, `target` and `financingRecipient` to `destination`, and a column the table does not name, such as `observationAbout`, has no role key. A vector for a column gives the `column` and its `role_key`, null when it has none.
+**Posting.** The server replaces the whole binding. So a client posts the spec's `identity.entities`, with each role the caller names replaced by its dcids and each role the caller sets to null dropped.
 
-The server replaces a spec's whole binding with the posted one, so a client posts the spec's own `identity.entities` with each role the caller names replaced by its dcids and each role the caller binds to null dropped. A vector gives the spec's `identity` and its `roles`. A vector that narrows adds the caller's `entities`, then either `posted`, the wire entities the build posts, or the `error` with its `reason` and the keys its message `names`, the typed key first.
+**Columns.** `columns` in `role-keys.json` maps the role column of a party-totals entry, such as `financingRecipient`, to its role key. A column it does not name, such as `observationAbout`, has none.
 
 ## Output digest (`output-digest`)
 
-A derived member's `output_digest` names the output of its frame: its values, with the variable, members, period and unit each belongs to, and nothing about how they were computed. DFO computes it when it stores a derived frame, and a client copies it from the server's answer.
+A derived member's `output_digest` names the output of its frame: the values, with the variable, members, period and unit of each, and nothing about how they were computed. DFO computes it when it stores the frame, and a client copies it.
 
-The digest is taken over a frame as `docs/frame-grammar-v1.md` defines it. Its document is the RFC 8785 (JCS) serialisation of `{"digest_version": "out2", "columns": [...], "rows": [...]}`. `columns` lists `stat_var`, then the frame's role columns in the frame's order, then `time_period`, `value` and `unit`. Each row holds the frame row's cells in those columns, with `recipe` dropped from every unit-request object, in a `unit` cell and in either part of a composed unit. The rows are sorted by the UTF-8 bytes of each row's own JCS serialisation, ascending, and a row that repeats another stays. The digest is `out_` followed by the first 32 lowercase hexadecimal characters of the SHA-256 of the document's UTF-8 bytes.
+The digest is `out_` and the first 32 lowercase hex characters of the SHA-256 of a document in UTF-8. The document is the RFC 8785 (JCS) serialisation of `{"digest_version": "out2", "columns": [...], "rows": [...]}`, over a frame as `contract/docs/frame-grammar-v1.md` defines it:
 
-The document leaves out `measurementMethod`, `provenance` and `status`, and a unit's `recipe`. These name the source an output came from and how its unit was converted, so they move when a source is imported again or a conversion recipe is revised while no number moves. A unit's `deflation_basis` stays in, since it says whose prices deflated a constant-price amount, which is part of what the number means. `stat_var` stays in, so two frames that hold the same values under different variables hold different outputs. A join writes each side's rows under that side's variable, so a join with its sides swapped holds the same rows and the same output, while a frame holding each side's values under the other side's variable holds another. `compare`, `sum_of`, `share_of` and `quotient_of` write rows under a variable of their own (`operation-outputs`), which a frame spells `dcid:` and the step's `ops_` id. That id hashes the versions the step read and, through their `ocv_` versions, the engine that computed them, so the document reads that variable under a name built from what was computed. The name is `mv_` and the first 32 hex digits of the SHA-256 of a name document, the JCS serialisation of an object holding `verb`, the step's verb, and one member per frame slot the step fills, keyed by the slot's name in the recipe tree (`frame_ref`, `right_frame_ref`, `denominator_frame_ref`), each the names of the variables that slot's input carries, sorted by their UTF-8 bytes. A root dataset carries its frame's `stat_var` values, `filter`, `aggregate`, `rank` and `growth` carry their input's variables, `join` the union of its inputs', and a step that writes its own variable carries that variable's `mv_` name. A name document thus holds the names of its inputs and not their documents, so every name is 35 characters however deep the recipe, and a name document grows only with the variables the roots under it hold. The prefix marks the name as computed, apart from a dataset's `dcid:` variable and an operation's `ops_` id, in the style of the `out_` digest. A one-step `quotient_of` of ODA by population has the name document `{"denominator_frame_ref":["dcid:Count_Person"],"frame_ref":["dcid:Amount_ODA"],"verb":"quotient_of"}` and names its variable `mv_d355e59c50ff8cf07e86a4da12b64297`. Equal computations over equal variables thus share a digest across recipes, engine releases and upstream rebuilds that move no number, and a step with its sides swapped holds another. A `filter` that narrows a root holding several variables leaves the name listing all of them, which errs towards two outputs differing. A vector gives the `frame`, the `variables` its operations wrote where it holds any, each name keyed by its `ops_` id, the `name_documents` of those names and of every `mv_` name their documents hold, each keyed by its name, the `document` as text and the `digest`. `quotient-of-a-sum-of` divides a `sum_of` by population, so its name document lists the `sum_of` step's `mv_` name. Vectors whose frames differ only in what the document leaves out, in row order, or in the `ops_` id of a variable named alike, share a digest.
+- `columns` lists `stat_var`, the frame's role columns in its order, `time_period`, `value` and `unit`.
+- Each row has the frame row's cells in those columns, with `recipe` dropped from every unit-request object, in a `unit` cell and in either part of a composed unit. `deflation_basis` stays, since it is part of what the number means.
+- The rows are sorted by the UTF-8 bytes of each row's JCS serialisation, and a repeated row stays.
+
+`measurementMethod`, `provenance`, `status` and `recipe` are left out because they move when a source is imported again or a recipe is revised while no number moves.
+
+**Computed variables.** `compare`, `sum_of`, `share_of` and `quotient_of` write rows under `dcid:` and the step's `ops_` id, which depends on the versions read and the engine. The document replaces that variable by a name built from what was computed: `mv_` and the first 32 hex digits of the SHA-256 of a name document. The name document is the JCS serialisation of an object with:
+
+- `verb`, the step's verb;
+- one member for each frame slot the step fills, keyed by the slot's name in the recipe tree (`frame_ref`, `right_frame_ref`, `denominator_frame_ref`), with the names of the variables of that slot's input, sorted by their UTF-8 bytes.
+
+A root dataset has the `stat_var` values of its frame. `filter`, `aggregate`, `rank` and `growth` have their input's variables, `join` the union of its inputs', and a step that writes its variable has that variable's `mv_` name. For example, a `quotient_of` of ODA by population has the name document `{"denominator_frame_ref":["dcid:Count_Person"],"frame_ref":["dcid:Amount_ODA"],"verb":"quotient_of"}` and the name `mv_d355e59c50ff8cf07e86a4da12b64297`.
+
+So equal computations share a digest across recipes, engine releases and upstream rebuilds that move no number, and a computation with its sides swapped has another. A `filter` that narrows a root of several variables leaves the name listing all of them, which errs towards two outputs differing.
 
 ## Output comparison (`output-comparison`)
 
-Two refs answer two questions. `==` in Python and `equals` in TypeScript say whether two refs name the same versions, recipes and renderings: they hold as many members, and each member matches the other ref's member at its position on its `spec_id`, its `content_version`, its artifact's `rendering`, with `party_totals: false` and `without_party_totals: true` read as one cut, and, for a derived member, its `recipe`. A rolling recipe and a fixed one therefore stay apart in a cache even when their rows match. `same_data` in Python and `sameData` in TypeScript say whether two refs hold the same output: they hold as many members, and at each position both members are derived members with the same `output_digest`, or both are dataset members with the same `content_version` and the same party totals cut, read from `without_party_totals: true` or `party_totals: false`. A dataset version's `content_version` already hashes its frame alone, so a dataset member needs no digest of its own, and its layout and file format hold the same rows and do not enter. A dataset member and a derived member never hold the same output. Both comparisons ignore `format_version`, `parts`, `sentence`, artifact digests, roots, execution identities and resolved periods. So an engine release or an upstream rebuild that moves no number keeps `same_data` true, and a pipeline that rebuilds on `not same_data` rebuilds only when an output moved. This holds for an output under a variable its operation wrote, since the digest names that variable by its verb and its inputs' variables (`output-digest`), so a one-step `quotient_of` and a `filter` that keeps every row followed by the same `quotient_of` hold the same data. A vector gives two refs, `left` and `right`, and the two verdicts, which hold either way round.
+- **`==`, `equals` in TypeScript**, says whether two refs name the same versions, recipes and renderings. They have as many members, and the members at each position have the same `spec_id`, `content_version`, `rendering` and, for a derived member, `recipe`. `party_totals: false` and `without_party_totals: true` are one cut. A rolling recipe and a fixed one therefore stay apart in a cache even when their rows match.
+- **`same_data`, `sameData` in TypeScript**, says whether two refs have the same output. They have as many members, and at each position both are derived members with the same `output_digest`, or both are dataset members with the same `content_version` and the same party-totals cut. A dataset member and a derived member never have the same output. A dataset's layout and file format do not count.
+
+Both ignore `format_version`, `parts`, `sentence`, artifact digests, roots, execution identities and resolved periods. A pipeline that rebuilds on `not same_data` then rebuilds only when an output moved.
 
 ## Operation outputs (`operation-outputs`)
 
-DFO's operations keep the units and shapes Studio's have. `share_of` gives a share in per cent, 100 times the ratio, under the unit `Percent`. With a second reading, each row of `data` is divided by the row of `other` that `on` pairs it with in the same period. With none, each member of `by` is divided by the total across every member in the same period, after its own rows add up. `join` returns the rows of both readings that `on` pairs, in long format: one row per side for each key and period both hold, told apart by `stat_var`, each keeping its own unit. `compare` gives `data` minus `other`, and `sum_of` gives `data` plus `other`, for each paired member and period both hold, in the unit both share. A relative `growth` is a fraction of the start value in the `value` column, 0.25 for 25 per cent, under the unit `RelativeChange`, and an absolute one is the change in the input's unit. A `share_of` or `quotient_of` refuses a side whose selected rows are in `RelativeChange`, or one derived from a share or a relative growth, with `quotient_of_side_unit_unsupported`; a row its selection leaves out takes no part. A growth row's period is the window as a span, such as `2018/2022`, and a member without a value at both ends has no row. A relative growth also leaves out a member whose start or end value is zero or whose values change sign (`zero_or_sign_crossing_base`), and either growth leaves out a change that is not finite (`non_finite`). Two rows of one member in one period of the window refuse the step with `role_ambiguous`. Each of these units is its own, so `compare` and `sum_of` refuse a growth rate beside a share, or a difference in percentage points beside a level, with `cross_frame_unit_mismatch`, as they refuse any two units. An output keeps `data`'s names for the roles `on` pairs. `share_of`, `compare` and `sum_of` write rows under a variable of their own, whose spelling is the operation's; `join` and `growth` keep their inputs' variables. A vector gives the `verb`, its `arguments`, the rows of `data` and of `other`, and either the output `rows`, in any order and leaving `stat_var` out of a row an operation writes under its own variable, or the `error`.
+| Operation  | Value                                                                                   | Unit                                                                       |
+| ---------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `share_of` | 100 times the ratio                                                                     | `Percent`                                                                  |
+| `compare`  | `data` minus `other`, for each pair and period both have                                | the one both share                                                         |
+| `sum_of`   | `data` plus `other`, for each pair and period both have                                 | the one both share                                                         |
+| `growth`   | relative: a fraction of the start value, 0.25 for 25 per cent. Absolute: the change     | relative: `RelativeChange`. Absolute: the input's                          |
+| `join`     | the rows of both readings that `on` pairs, one row per side for each key and period     | each row keeps its unit                                                    |
+
+- **`share_of`** with a second reading divides each row of `data` by the row of `other` that `on` pairs it with in the same period. With none, it divides each member of `by` by the total of every member in the period, after the member's rows add up.
+- **`growth`** has one row for each member, with the window as its period, such as `2018/2022`. A member without a value at both ends has no row. A relative growth also leaves out a start or end value of zero or a change of sign (`zero_or_sign_crossing_base`), and both leave out a change that is not finite (`non_finite`). Two rows of one member in one period refuse with `role_ambiguous`.
+- **Units do not mix.** `compare` and `sum_of` refuse two different units with `cross_frame_unit_mismatch`, so a growth rate does not meet a share, nor a difference in percentage points a level. `share_of` and `quotient_of` refuse a side whose selected rows are in `RelativeChange`, or that derives from a share or a relative growth, with `quotient_of_side_unit_unsupported`.
+- **Names.** An output keeps `data`'s names for the roles `on` pairs. `share_of`, `compare` and `sum_of` write rows under a variable of their own, and `join` and `growth` keep their inputs' variables. A vector leaves `stat_var` out of a row that an operation writes under its variable, and lists output rows in any order.

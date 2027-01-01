@@ -1,8 +1,6 @@
-"""Tests how unresolved markers differ from absent arcs in member enumeration.
-
-A concrete-dcid filter excludes candidates before enumeration, so its case calls
-`_matches_five_tuple` directly. A denominator target typed exactly `ProvisionalNode`
-reads as unresolved, as Search reads it; `PerCapita` is such a target on the graph.
+"""A concrete-dcid filter excludes candidates before enumeration, so its case calls
+`_matches_five_tuple` directly. A target typed exactly `ProvisionalNode`, such as `PerCapita`,
+reads as unresolved.
 """
 
 from __future__ import annotations
@@ -94,7 +92,7 @@ def test_no_denominator_ask_rejects_a_marker_denominator_member():
 
 
 def test_marker_constraint_value_under_an_unbound_slot_rejects_the_candidate():
-    """A marker value has no ref form for `Member.constraints`, so an `unbound` slot excludes it."""
+    """A marker value has no ref form for `Member.constraints`."""
     reader = FakeMemberArcReader(
         arcs={"Amount_Gendered": _arcs(constraintProperties=("gender",), gender=(UNRESOLVED_NODE,))}
     )
@@ -178,7 +176,7 @@ def test_a_provisional_node_denominator_is_not_a_member_of_a_resolved_ask(five_t
 
 
 def test_a_concrete_ask_naming_a_provisional_node_still_matches_its_dcid():
-    """Only an unresolved ask reads target types, so a stored `ref: PerCapita` keeps its members."""
+    """Only an unresolved ask reads target types."""
     reader = FakeMemberArcReader(
         arcs={
             "Amount_PerCapita": _arcs(measurementDenominator=("PerCapita",)),
@@ -212,9 +210,7 @@ def test_a_target_type_dropped_from_a_batch_read_is_read_again_alone():
 
 
 def _per_capita_family(no_denominator_siblings: int) -> dict[str, dict[str, tuple[str, ...]]]:
-    """A root per-capita member beside siblings whose denominator arc reads empty. Each
-    sibling is an absence suspect, and those past the `REPROBE_BUDGET` re-probe budget stay
-    unread."""
+    """Siblings past `REPROBE_BUDGET` stay unread."""
     arcs: dict[str, dict[str, tuple[str, ...]]] = {
         "Amount_GDP_PerCapita": _arcs(
             measurementDenominator=("PerCapita",),
@@ -277,8 +273,7 @@ def test_a_confirmed_root_still_checks_role_agreement_beside_unread_candidates()
     }
     reader = FakeMemberArcReader(arcs=arcs)
 
-    # Both roots place the destination with a different role, so the election cannot order
-    # them.
+    # The roots place the destination with different roles, so the election cannot order them.
     with pytest.raises(MemberRoleDisagreement):
         enumerate_members(
             five_tuple=_UNRESOLVED_ASK,

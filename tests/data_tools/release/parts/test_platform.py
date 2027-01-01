@@ -1,10 +1,5 @@
-"""Pins the builder's reads and platform parts on inputs recorded from dev Spanner.
-
-`raw_inputs.json` holds one snapshot's reads for twenty variables across every provenance; its
-`source` field names where, when and how the reads were scoped. It carries a second-hop edge the
-closure keeps (`..._CyclicallyAdjusted_RealValue measurementQualifier RealValue`, whose object a
-live variable's edge names) and ones it drops (`ConversionRecipeDAC isProvisional True`, whose
-object has no `Node` row).
+"""The builder's reads and platform parts on inputs recorded from dev Spanner (`raw_inputs.json`),
+with second-hop edges the closure keeps and drops.
 """
 
 from __future__ import annotations
@@ -113,13 +108,7 @@ def _edge_set(table: pa.Table) -> set[tuple[str, ...]]:
     return {tuple(row.values()) for row in table.cast(reads.RAW_EDGES).to_pylist()}
 
 
-# ---------------------------------------------------------------- reads
-
-
 class _RecordedSpanner:
-    """Answers each statement, by its request tag, from the recorded tables as Spanner would:
-    edge reads filter the recorded edges by their parameters."""
-
     def __init__(self, raw: RawInputs) -> None:
         self.raw = raw
         self.calls: list[tuple[str, dict | None]] = []
@@ -231,7 +220,6 @@ def test_read_inputs_walks_the_specialization_chain_to_its_top_and_stops_at_a_cy
     top = value
     while top in parents:
         top = parents[top]
-    # Ten levels above the chain's top, the last pointing back at the third.
     chain = [top, *(f"dfo/Ancestor{level}" for level in range(1, 11))]
     added = [
         (child, "specializationOf", parent, "provenance/DFOOntology")
@@ -252,9 +240,6 @@ def test_read_inputs_walks_the_specialization_chain_to_its_top_and_stops_at_a_cy
 
 
 def test_read_inputs_reads_the_isPartOf_edges_of_the_facets_provenances(raw):
-    """A facet provenance's `isPartOf` edge reaches the release reader with its Dataset's
-    type; its other edges stay out, as do the `isPartOf` edges of a provenance no facet
-    names."""
     crs = "provenance/OECDCreditorReportingSystem"
     ledger, unfaceted = "dataset/Ledger", "provenance/NoFacet"
     added = [
@@ -296,9 +281,9 @@ def test_read_inputs_reads_the_isPartOf_edges_of_the_facets_provenances(raw):
 
 
 def test_a_declared_dataset_no_provenance_is_part_of_reads_its_type_and_refuses(raw):
-    """The node read covers the declared ids, so a declared `Dataset` no faceted provenance
-    is part of keeps its `Node` row and the export refuses it by name; the row of a declared
-    id that is no `Dataset` stays out of the nodes part."""
+    """A declared Dataset nothing is part of keeps its `Node` row so the export can refuse it by
+    name.
+    """
     ledger, table = "dataset/Ledger", "provenance/DeclaredTable"
     nodes = pa.Table.from_pylist(
         [
@@ -342,9 +327,6 @@ def test_snapshot_at_refuses_a_naive_timestamp():
     }
     with pytest.raises(ValueError, match="timezone-aware"):
         snapshot_at(Database(), read_timestamp=_NOW.replace(tzinfo=None))
-
-
-# ---------------------------------------------------------------- platform parts
 
 
 def test_platform_parts_hold_the_format_schemas_in_key_order(raw):
@@ -453,7 +435,6 @@ _FACET = {"isDcAggregate": False, "provenance": "provenance/OECDDAC1", "unit": "
 
 
 def _role_counts(raw: RawInputs) -> dict[str, int]:
-    """Each variable's count of declared `observationProperties` roles."""
     roles: dict[str, set[str]] = {}
     for edge in raw.edges_raw.to_pylist():
         if edge["predicate"] == "observationProperties":
@@ -464,8 +445,6 @@ def _role_counts(raw: RawInputs) -> dict[str, int]:
 def _with_series_column(
     raw: RawInputs, name: str, value: object, *, variables: set[str] | None = None
 ) -> RawInputs:
-    """`raw` with `name` set to `value` on the series of `variables`, every series when
-    `None`."""
     summary = raw.series_summary
     rows = summary.to_pylist()
     for row in rows:
@@ -572,13 +551,10 @@ def test_platform_refuses_inputs_the_release_cannot_hold(raw, break_inputs, code
 
 
 def test_a_series_with_no_roles_keeps_years_outside_the_mask_and_same_year_dates(raw):
-    """Its dates and `observation_count` hold the observations; its mask and the part's columns
-    do not change."""
     declared = _role_counts(raw)
     live = set(raw.live_variables["variable_measured"].to_pylist())
     first, *rest = sorted(live - {v for v, count in declared.items() if count <= 2})
     assert rest, "the fixture must hold two variables declaring no role"
-    # `first` has a year outside the mask, the rest a second date in one year.
     unmasked = _with_series_column(raw, "outside_mask", True, variables={first})
     unmasked = _with_series_column(
         unmasked, "observation_count", lambda count: count + 1, variables={first, *rest}
@@ -609,9 +585,6 @@ def test_observation_dates_parse_years_and_months_and_refuse_other_forms(raw):
     with pytest.raises(PlatformRefusal, match="2001-Q1") as refused:
         build_platform_parts(dataclasses.replace(raw, series_summary=quarters), authored=AUTHORED)
     assert refused.value.code == "unsupported_observation_period"
-
-
-# ---------------------------------------------------------------- staging
 
 
 def _staged_tables(
@@ -651,13 +624,10 @@ def test_staged_files_hold_every_row_split_by_provenance(raw, tmp_path):
         assert ref.source == expected
 
 
-# ---------------------------------------------------------------- source revisions
-
 _DAC2A = "provenance/OECDDAC2A"
 
 
 def _fingerprinted(raw: RawInputs) -> RawInputs:
-    """`raw` with a `value_fingerprint` per series, as `reads.series_sql` reads it."""
     fingerprints = [
         int.from_bytes(hashlib.sha256(str(row).encode()).digest()[:8], "big", signed=True)
         for row in range(raw.series_summary.num_rows)
@@ -691,7 +661,6 @@ def _revisions(raw: RawInputs, staging_dir: Path) -> dict[str, str]:
     )
     (written,) = [part for part in staged if part.ref.name == SOURCE_REVISIONS_PART]
     assert (written.ref.layer, written.ref.suffix) == (PLATFORM, ".json")
-    # The gate reads the platform files back beside the JSON part.
     assert read_back(staged).series.num_rows == parts.series.num_rows
     return json.loads(written.path.read_bytes())["revisions"]
 
@@ -761,7 +730,7 @@ def _ref(name: str, content: str, provenance: str | None = None) -> PartRef:
 
 
 _SHARED_FACETS = pa.table({"facet_id": ["fa", "fb", "fc"], "provenance": ["dc/a", "dc/b", "dc/c"]})
-# `dc/a` and `dc/b` both hold `V1`, so facet election ranks each against the other.
+# `dc/a` and `dc/b` both have `V1`, so election ranks each against the other.
 _SHARED_VARIABLES = {"dc/a": ["V1"], "dc/b": ["V1", "V2"], "dc/c": ["V3"]}
 
 

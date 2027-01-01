@@ -1,9 +1,3 @@
-"""Checks that measure-election drops join member-fact inapplicable slots without duplicates.
-
-The real CRS fixture resolves an index-only member. A synthetic sibling adds `nettingBasis` to
-`slot_keys`, while `financialObligationType` reaches the response only through election drops.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -57,8 +51,6 @@ _PROP_NETTING = "nettingBasis"
 _NETTING_ONLY_VALUE = "TestGrossValue"
 _PROP_OBLIGATION_TYPE = "financialObligationType"
 
-# The destination-end role every fixture CRS row declares; "to Kenya" binds
-# Kenya under this role.
 _ROLE_RECIPIENT = "financingRecipient"
 _ROLES = ("financingProvider", "financingRecipient")
 
@@ -103,13 +95,11 @@ NODES = {
         "type": "StatisticalVariable",
         "arcs": _sv_arcs_from_real_row(_RECALLED_SV),
     },
-    # Grounding resolves this index-only member by name and reads its declared roles.
     EXTRA_SV: {
         "label": "test index-only sibling",
         "type": "StatisticalVariable",
         "arcs": _sv_arcs_from_real_row(EXTRA_SV),
     },
-    # Adds `nettingBasis` to the shape's slot keys without becoming place-available.
     _NETTING_ONLY_SV: {
         "label": "test netting-only sibling",
         "type": "StatisticalVariable",
@@ -129,20 +119,12 @@ DETECT = {
     }
 }
 
-# Only _EXTRA_SV carries observations, keyed under the role-bearing shape's
-# own destination role -- the crsPurpose binding already excludes
-# _RECALLED_SV and _NETTING_ONLY_SV before this role-keyed probe ever runs.
 OBS = {EXTRA_SV: {((_ROLE_RECIPIENT, KEN_DCID),): [_facet()]}}
-# Only _EXTRA_SV confirms against coverage: the destination axis binds
-# Kenya, the origin axis stays open, so the donor dcid here is a
-# placeholder no assertion depends on.
 ROLE_NAMES = RoleNames(donor=_ROLES[0], recipient=_ROLES[1])
 COVERAGE_ROWS = [(EXTRA_SV, "f1", "country/USA", KEN_DCID, [2018, 2019, 2020])]
 
 
 class BindPurposeToExtraLLM:
-    """Binds `crsPurpose` to `_EXTRA_SV`, leaving other constraint slots open."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(
@@ -185,7 +167,6 @@ def run(monkeypatch):
 
 
 def test_dropped_axis_absent_from_slot_keys_still_reaches_inapplicable_slots(monkeypatch):
-    """`financialObligationType` reaches inapplicable slots only through election drops."""
     result = run(monkeypatch)
     assert result.status == "definite"
     spec = result.specs[0]
@@ -197,7 +178,6 @@ def test_dropped_axis_absent_from_slot_keys_still_reaches_inapplicable_slots(mon
 
 
 def test_a_property_both_sources_report_appears_once(monkeypatch):
-    """Both member facts and the election drop `nettingBasis`; the union includes it once."""
     result = run(monkeypatch)
     assert result.status == "definite"
     spec = result.specs[0]
@@ -205,7 +185,6 @@ def test_a_property_both_sources_report_appears_once(monkeypatch):
 
 
 def test_forced_axis_is_never_reported_inapplicable(monkeypatch):
-    """The election forces `financialFlowType=Disbursement`; forced axes stay out of inapplicable slots."""
     result = run(monkeypatch)
     assert result.status == "definite"
     spec = result.specs[0]
@@ -226,7 +205,6 @@ def test_inapplicable_slots_order_is_stable_across_runs(monkeypatch):
 
 
 def test_the_served_measure_partition_reaches_the_definite_response(monkeypatch):
-    """The resolved grant-equivalent answer publishes its observed measure partition."""
     result = run(monkeypatch)
     assert result.status == "definite"
     spec = result.specs[0]

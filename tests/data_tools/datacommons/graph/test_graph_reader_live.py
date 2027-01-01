@@ -1,5 +1,3 @@
-"""Live `child_places_batch` smoke test. Set `SEARCH_GRAPH_BASE` and, if needed, `SEARCH_GRAPH_TOKEN`."""
-
 from __future__ import annotations
 
 import os
@@ -19,7 +17,7 @@ pytestmark = [
 
 
 def test_child_places_batch_two_costly_parents_each_return_members():
-    # Their combined containment closure times out against the dev mixer; query one parent per request.
+    # Their combined containment closure times out on the dev mixer, so one parent per request.
     reader = GraphClient(
         base_url=f"{_GRAPH_BASE}/core/api", token=os.environ.get("SEARCH_GRAPH_TOKEN")
     )

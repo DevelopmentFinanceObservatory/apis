@@ -1,6 +1,3 @@
-"""`latest_ends`: whether a change ends in the newest year its sources report, by the release that
-serves the request."""
-
 from __future__ import annotations
 
 from contextlib import nullcontext
@@ -42,7 +39,6 @@ _LINEAGES = {
 
 
 def _runtime(years: dict[str, int]) -> Any:
-    """A runtime whose release covers each variable of `years` to its year."""
     coverage = build_coverage_index(
         [(name, name, ABSENT_ENTITY, "country/KEN", [2015, last]) for name, last in years.items()],
         role_names={name: RoleNames(donor=None, recipient="recipient") for name in years},

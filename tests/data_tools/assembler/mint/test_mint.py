@@ -1,5 +1,3 @@
-"""Pin component defaults, values, source metadata, and schema validation."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -76,9 +74,6 @@ def _malaria_select():
     return {"stat_var": "dcid:MalariaGrantDisbursements", "recipient": "country/ETH"}
 
 
-# -- line_chart --------------------------------------------------------------
-
-
 def test_line_chart_mints_a_schema_valid_envelope(release, resolved_frame):
     series, bound = _resolve_and_bind(
         resolved_frame=resolved_frame,
@@ -114,8 +109,6 @@ def test_line_chart_mints_a_schema_valid_envelope(release, resolved_frame):
 def test_line_chart_defaults_to_linear_scale_and_unbounded_range_when_the_intent_omits_them(
     release, resolved_frame
 ):
-    """A line_chart mints `scale: "linear"` and an unbounded `range` when
-    the intent carries neither field itself."""
     series, bound = _resolve_and_bind(resolved_frame=resolved_frame, selectors=_malaria_selectors())
     intent = {
         "type": "line_chart",
@@ -139,9 +132,6 @@ def test_line_chart_defaults_to_linear_scale_and_unbounded_range_when_the_intent
 
 
 def test_line_chart_refuses_an_authored_range_with_min_above_max(release, resolved_frame):
-    """An inverted `range` refuses at `/range` before any constraint runs,
-    since `range_contains_visible_data`'s own detail names an excluded
-    value, not the inverted bound itself."""
     series, bound = _resolve_and_bind(resolved_frame=resolved_frame, selectors=_malaria_selectors())
     intent = {
         "type": "line_chart",
@@ -207,8 +197,7 @@ def test_y_axis_label_derived_from_stat_var_graph_label(release, resolved_frame)
         release=release,
         clock=_fixed_clock(),
     )
-    # `malaria_ethiopia_resolved_frame` carries no label for the stat_var
-    # ref itself, so the fallback (the raw ref) is what should surface.
+    # The frame has no label for the stat_var ref, so the raw ref shows.
     assert minted.component["y_axis"]["label"] == "dcid:MalariaGrantDisbursements"
 
 
@@ -288,11 +277,7 @@ def test_source_id_derivation_is_deterministic_for_a_non_conforming_raw_ref(rele
     assert source_id == second.component["series"][0]["source_ref"]
 
 
-# -- bar_chart -----------------------------------------------------------
-
-
 def _multi_recipient_rows(*, role="recipient"):
-    """Build data where Kenya's last observation (2021) precedes the window end (2022)."""
     data = {
         "country/ETH": {"2020": 100.0, "2021": 110.0, "2022": 120.0},
         "country/GHA": {"2020": 200.0, "2021": 210.0, "2022": 220.0},
@@ -364,7 +349,7 @@ def test_bar_chart_entity_mode_mints_the_shared_latest_observed_period(release):
         release=release,
         clock=_fixed_clock(),
     )
-    # Kenya's last observation is 2021, so all three series share that period.
+    # Kenya stops at 2021, so all three series share that period.
     assert minted.component["category_axis"] == {
         "mode": "entity",
         "category_dimension": "recipient",
@@ -479,12 +464,9 @@ _PROVIDERS = {f"org/P{index}": f"Provider {index}" for index in range(10)}
 
 
 def _provider_resolved_frame(*, extra_roles=(), periods=("2022",), gaps=None):
-    """One stat_var and ten providers, each observed in every one of `periods`.
-    `extra_roles` adds a second varying dimension as `(role, values)` cycled across the
-    providers. A provider's value rises with its index, so the last is the largest.
-
-    `gaps` maps a provider to the status its row in the last period carries, or to `None`
-    to drop that row."""
+    """A provider's value rises with its index. `gaps` maps a provider to the status of its row in
+    the last period, or to None to drop the row.
+    """
     gaps = gaps or {}
     rows = []
     for index, provider in enumerate(_PROVIDERS):
@@ -553,8 +535,6 @@ def _mint_bar_chart(*, release, resolved_frame, select, window=None):
 
 
 def test_bar_chart_draws_every_value_of_the_one_unbound_dimension_largest_first(release):
-    """Ten providers in one period and a select that binds only the stat_var leave the
-    provider as the one dimension to compare, so the chart draws all ten, largest first."""
     resolved_frame = _provider_resolved_frame()
     minted = _mint_bar_chart(
         release=release,
@@ -583,8 +563,6 @@ def test_bar_chart_listing_values_keeps_the_list_order(release):
 
 
 def _kenya_aid_resolved_frame(*, recipients=("country/KEN",), donor=None):
-    """Health and education aid to each of `recipients` in 2021 and 2022, one series per
-    stat_var and recipient. A `donor` adds a leading `donor` role every row shares."""
     return build_resolved_frame(
         frame_ref=malaria_ethiopia_frame_ref(),
         role_keys=("recipient",) if donor is None else ("donor", "recipient"),
@@ -624,8 +602,6 @@ def _kenya_aid_resolved_frame(*, recipients=("country/KEN",), donor=None):
     ids=["default", "listed"],
 )
 def test_bars_compared_on_stat_var_carry_the_stat_var_labels(release, select, window):
-    """Bars that differ only on stat_var are told apart by its labels, and the value axis
-    names no single stat_var."""
     minted = _mint_bar_chart(
         release=release, resolved_frame=_kenya_aid_resolved_frame(), select=select, window=window
     )
@@ -637,8 +613,6 @@ def test_bars_compared_on_stat_var_carry_the_stat_var_labels(release, select, wi
 
 
 def test_bar_chart_listing_values_refuses_when_two_bars_would_share_a_value(release):
-    """Listing the stat_vars while recipient stays unbound would draw two bars per stat_var
-    under one label, so the chart refuses naming the recipients to bind."""
     with pytest.raises(BindingInvalid) as excinfo:
         _mint_bar_chart(
             release=release,
@@ -694,8 +668,6 @@ def test_lines_that_differ_only_on_stat_var_lead_with_its_label(release, stat_va
 
 
 def test_line_labels_over_a_stat_var_and_two_roles_keep_every_part(release):
-    """Two StatVars, one donor and two recipients, with three 99-character labels, draw four
-    lines that read apart."""
     resolved_frame = _kenya_aid_resolved_frame(
         recipients=("country/KEN", "country/UGA"), donor="country/USA"
     )
@@ -773,8 +745,6 @@ def test_bar_chart_over_several_periods_refuses_naming_both_next_calls(release):
 def test_bar_chart_refuses_the_default_when_a_value_lacks_the_one_period(
     release, periods, gaps, window
 ):
-    """Two providers hold no value in the one period with data, so the default refuses naming
-    them, offers the eight observed there, and listing those draws them."""
     resolved_frame = _provider_resolved_frame(periods=periods, gaps=gaps)
     with pytest.raises(BindingInvalid) as excinfo:
         _mint_bar_chart(
@@ -818,15 +788,11 @@ def test_bar_chart_with_two_unbound_dimensions_refuses_listing_the_one_to_bind(r
     assert "'recipient' holds country/ETH, country/GHA" in refusal.detail
 
 
-# -- table -----------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("role", "header"),
     [
         ("recipient", "Recipient"),
         ("financingRecipient", "Recipient"),
-        # A creditor shares the provider's flow axis and keeps its own noun.
         ("creditor", "Creditor"),
     ],
     ids=["recipient", "crs", "ids-creditor"],
@@ -858,7 +824,6 @@ def test_table_builds_one_row_per_coordinate_by_period(release, role, header):
         clock=_fixed_clock(),
     )
     component = minted.component
-    # Two series of one measure: the title names the measure, by ref where unlabelled.
     assert component["title"]["text"] == "dcid:MalariaGrantDisbursements"
     assert len(component["rows"]) == 4
     assert "total_rows" not in component
@@ -886,10 +851,6 @@ def test_table_builds_one_row_per_coordinate_by_period(release, role, header):
 
 
 def test_table_select_naming_one_stat_var_over_multiple_entities_distinguishes_rows(release):
-    """An unbound entity role expands to separate series, which table rows must preserve.
-
-    `recipient` is an entity role, so its values expand into series without a binding.
-    """
     resolved_frame = _multi_recipient_resolved_frame()
     selectors = [
         {"bindings": [{"dimension": "stat_var", "values": ["dcid:MalariaGrantDisbursements"]}]}
@@ -939,10 +900,6 @@ def test_table_select_naming_one_stat_var_over_multiple_entities_distinguishes_r
 
 
 def test_table_row_unit_reflects_its_own_bound_series(release):
-    """Each table row carries its bound series' unit.
-
-    The series are built directly to give each a unit the frame does not carry.
-    """
     resolved_frame = _multi_recipient_resolved_frame()
     series = (
         ResolvedSeries(id="eth", coordinates=(("recipient", "country/ETH"),), rows=()),
@@ -982,7 +939,6 @@ def test_table_row_unit_reflects_its_own_bound_series(release):
         release=release,
         clock=_fixed_clock(),
     )
-    # Series with no stat_var dimension have no measure to name.
     assert minted.component["title"]["text"] == "Value"
     rows = minted.component["rows"]
     eth_row = next(r for r in rows if r["dimensions"]["recipient"] == "Ethiopia")
@@ -1045,10 +1001,7 @@ _STAT_VAR_UNIT_SERIES = (
 
 
 def _mixed_unit_resolved_frame(*, unit_series=_STAT_VAR_UNIT_SERIES, facet="unit"):
-    """One recipient with one series per `(stat_var, facet value, values)` entry,
-    the value set on `facet` (`unit` or `measurementMethod`) and the other facet
-    null. By default `GDP` reports in `USDollar` and `Population` carries a null
-    `unit`."""
+    """`GDP` reports in `USDollar` and `Population` has a null `unit` by default."""
     rows = tuple(
         {
             "stat_var": stat_var,
@@ -1120,10 +1073,7 @@ def _dimension_maps_by_series(component):
 
 
 def test_table_labels_a_dimension_one_series_leaves_null(release):
-    """Issue #992: `unit` is set on one series and null on the other, so it
-    varies across the table's series and becomes a column. The null series'
-    rows carry a defined label for it, and the two series keep distinct
-    `dimensions` maps."""
+    """#992."""
     minted, _ = _mint_gtm_table(
         release=release,
         resolved_frame=_mixed_unit_resolved_frame(),
@@ -1166,10 +1116,7 @@ def test_table_labels_a_dimension_one_series_leaves_null(release):
     [("unit", "USDollar", "US Dollar"), ("measurementMethod", "Survey", "Survey")],
 )
 def test_table_labels_the_facet_of_two_facets_of_one_stat_var(release, facet, value, label):
-    """Two facets of one stat_var share provenance and differ only in `facet` (set
-    on one, null on the other). `facet` is the only unselected column, and the two
-    series differ in `dimensions` by that key. The selectors name the series by id,
-    since bindings refuse a facet that splits one series."""
+    """The selectors name the series by id, since bindings refuse a facet that splits one series."""
     gdp_ids = [
         mint_series_id(
             coordinates=tuple(
@@ -1223,9 +1170,6 @@ def test_table_labels_the_facet_of_two_facets_of_one_stat_var(release, facet, va
     assert envelope["component"]["type"] == "table"
 
 
-# -- stat_card ---------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("change", "route"),
     [
@@ -1236,8 +1180,6 @@ def test_table_labels_the_facet_of_two_facets_of_one_stat_var(release, facet, va
     ],
 )
 def test_stat_card_mints_a_schema_valid_envelope(release, resolved_frame, change, route):
-    """The citation routes through the DFO as the card's figures say: a headline as the
-    dataset publishes it reads "via", and a change the card computes reads "processed by"."""
     series, bound = _resolve_and_bind(resolved_frame=resolved_frame, selectors=_malaria_selectors())
     intent = {
         "type": "stat_card",
@@ -1268,7 +1210,6 @@ def test_stat_card_mints_a_schema_valid_envelope(release, resolved_frame, change
 
 
 def test_stat_card_headline_value_is_the_latest_observed_point(release, resolved_frame):
-    """The headline uses the latest observed point; absent `change` stays absent."""
     series, bound = _resolve_and_bind(resolved_frame=resolved_frame, selectors=_malaria_selectors())
     intent = {
         "type": "stat_card",
@@ -1293,7 +1234,7 @@ def test_stat_card_headline_value_is_the_latest_observed_point(release, resolved
 
 
 def test_stat_card_period_tracks_the_headline_point_not_the_window_end(release, resolved_frame):
-    """The 2023 headline value carries period 2023 although the window ends in 2024."""
+    """The headline's period is 2023 although the window ends in 2024."""
     bound = (
         BoundSeries(
             id="eth",
@@ -1328,7 +1269,6 @@ def test_stat_card_period_tracks_the_headline_point_not_the_window_end(release, 
 
 
 def test_stat_card_with_no_valued_point_refuses_binding_invalid(release, resolved_frame):
-    """A status-only series has no headline value and raises `BindingInvalid`."""
     bound = (
         BoundSeries(
             id="eth",
@@ -1396,9 +1336,6 @@ def test_default_window_falls_back_to_frame_coverage(resolved_frame):
     assert window == {"start": "2015", "end": "2024"}
 
 
-# -- note_narration --------------------------------------------------------
-
-
 def test_note_narration_mints_a_schema_valid_envelope(release):
     intent = {"type": "note_narration", "text": "Disbursements rose each year after 2020."}
     minted = mint_component(
@@ -1422,7 +1359,6 @@ def test_note_narration_mints_a_schema_valid_envelope(release):
 
 
 def test_note_narration_provenance_names_no_inputs_and_no_sources(release):
-    """A note narration keeps lineage alone."""
     intent = {"type": "note_narration", "text": "No frame is resolved for this member."}
     minted = mint_component(
         member="note_narration",
@@ -1436,9 +1372,6 @@ def test_note_narration_provenance_names_no_inputs_and_no_sources(release):
     assert minted.provenance["inputs"] == []
     assert minted.drawn_periods == {}
     assert not set(DESCRIPTION_PROVENANCE_MEMBERS) & set(minted.provenance)
-
-
-# -- source_card -------------------------------------------------------------
 
 
 def test_source_card_mints_a_schema_valid_envelope(release, resolved_frame):
@@ -1467,7 +1400,6 @@ def test_source_card_mints_a_schema_valid_envelope(release, resolved_frame):
 
 
 def test_stamp_envelope_refuses_a_source_ref_no_listed_source_names(release, resolved_frame):
-    """`src_other` passes the envelope schema, and `provenance.sources` lists no such id."""
     minted = mint_component(
         member="source_card",
         merged_intent={
@@ -1494,7 +1426,6 @@ def test_stamp_envelope_refuses_a_source_ref_no_listed_source_names(release, res
 
 
 def test_source_card_names_every_source_the_frame_carries_not_just_a_series_subset(release):
-    """`source_card` lists distinct provenance refs from all frame rows."""
     rows = [
         {
             "stat_var": "dcid:X",
@@ -1537,8 +1468,6 @@ def test_source_card_names_every_source_the_frame_carries_not_just_a_series_subs
     assert set(minted.component["source_refs"]) == {"src_oecd_dac", "src_worldbank"}
     assert len(minted.provenance["sources"]) == 2
 
-
-# -- provenance sources and freshness --------------------------------------
 
 _WDI_REF = "dc/base/WorldDevelopmentIndicators"
 _UNCITED_REF = "dc/base/NotInTheCitation"
@@ -1607,11 +1536,7 @@ def _mint_source_card(*, resolved_frame, release):
 def test_sources_carry_the_manifest_citation_and_the_frame_s_retrieval_date(
     release, frame_ref, route
 ):
-    """Citation metadata comes from the manifest. `retrieved` uses the frame date, 2026-09-12.
-    The mint clock date is 2026-07-14. An unlisted ref is an unnamed source with an empty URL and
-    `Not stated` for licence, its dcid in `ref` alone. The citation credits the sources, "processed by" the DFO where
-    the frame is a computed version.
-    """
+    """`retrieved` takes the frame date, not the mint clock's. An unlisted ref is an unnamed source."""
     manifest = {
         "schema_version": 1,
         "citation": {
@@ -1679,7 +1604,6 @@ def test_source_keeps_ref_only_when_the_raw_ref_can_stand_for_a_dcid(release, ra
 
     (source,) = minted.provenance["sources"]
     assert (source.get("ref"), "ref" in source) == ((raw_ref, True) if kept else (None, False))
-    # Stamping validates the envelope against the schema.
     stamp_envelope(minted=minted, component_id="cmp_" + "s" * 20, revision=1, release=release)
 
 
@@ -1692,13 +1616,11 @@ _ROOTS_CITATION = {
         {"ref": _WDI_REF, "label": "World Development Indicators", "license": None, "url": ""},
     ],
 }
-"""The citation `datasets_api.derived.recipe_citation` gives a quotient of an OECD DAC2a root
-over a WDI root."""
+"""What `datasets_api.derived.recipe_citation` gives a quotient of a DAC2a root over a WDI root."""
 
 
 def _mint_on_a_quotient_frame(member, *, release, frame_ref=_DERIVED_FRAME_REF):
-    """`member` drawn on a frame at `frame_ref` whose rows name no provenance, as a quotient of
-    two roots' figures has no one source, under a citation of two sources."""
+    """A quotient's rows name no provenance, under a citation of two sources."""
     rows = [
         {
             "stat_var": "dcid:ops_quotient",
@@ -1749,9 +1671,7 @@ def _mint_on_a_quotient_frame(member, *, release, frame_ref=_DERIVED_FRAME_REF):
 
 @pytest.mark.parametrize("member", ["table", "line_chart", "source_card"])
 def test_a_card_on_a_derived_frame_cites_its_roots_sources(release, member):
-    """A row naming no provenance stands for every source its frame cites, so the card lists
-    the roots' sources and names one of them on each value, where it once named an
-    unattributed source."""
+    """A row naming no provenance stands for every source its frame cites."""
     minted = _mint_on_a_quotient_frame(member, release=release)
 
     sources = minted.provenance["sources"]
@@ -1772,8 +1692,6 @@ def test_a_card_on_a_derived_frame_cites_its_roots_sources(release, member):
 
 @pytest.mark.parametrize("member", ["table", "line_chart", "source_card"])
 def test_a_card_on_a_dataset_frame_leaves_a_row_with_no_provenance_unattributed(release, member):
-    """A dataset row with no provenance names none of its version's sources, so the card
-    names the unattributed source for it rather than the first source cited."""
     dataset_frame = FrameRef(spec_id="spec_" + "c" * 32, content_version="cv_" + "d" * 32)
 
     minted = _mint_on_a_quotient_frame(member, release=release, frame_ref=dataset_frame)
@@ -1782,9 +1700,6 @@ def test_a_card_on_a_dataset_frame_leaves_a_row_with_no_provenance_unattributed(
 
 
 def test_sources_carry_the_citation_s_source_and_data_commons_as_id_and_name(release):
-    """A citation entry's `source` and `data_commons` become the envelope source's
-    `{id, name}` members. A ref with no entry, like a version minted before the origin
-    catalogue, carries neither."""
     manifest = {
         "schema_version": 1,
         "citation": {
@@ -1822,8 +1737,6 @@ _INCLUSIVE = "provenance/ONEBilateralAndImputedMultilateral"
 
 
 def _incomplete(provenance, stat_vars, source, mark, *, status=None):
-    """An `incomplete_after` entry: `partial` from `mark`, else `status`, `unmarked` by
-    default."""
     return {
         "provenance": provenance,
         "stat_vars": list(stat_vars),
@@ -1838,8 +1751,6 @@ def _row(provenance, stat_var, period):
 
 
 def _judged(entries, rows):
-    """`partial_period` over `rows`, drawn from a frame whose version recorded `entries`
-    (`None` for a version that recorded none)."""
     manifest: dict[str, object] = {"schema_version": 1}
     if entries is not None:
         manifest["incomplete_after"] = entries
@@ -1920,15 +1831,12 @@ def _judged(entries, rows):
     ],
 )
 def test_partial_period_is_judged_on_each_row_s_own_cells(entries, rows, partial):
-    """A row is partial when its version recorded its own `(provenance, stat_var)` cells as
-    partial from a period the row's period reaches, at the mark's own grain. Each case asserts
-    its flagged control first."""
+    """Each case asserts its flagged control first."""
     assert _judged(entries, rows) is partial
 
 
 def test_freshness_data_through_is_the_manifest_window_s_end_year(release):
-    """`partial_period` reads the version's `incomplete_after`: both sources' rows of
-    `X` reach 2020, and the WDI source's import held only part of 2020."""
+    """Both sources reach 2020, and the WDI import had only part of 2020."""
     manifest = {
         "schema_version": 1,
         "coverage": {
@@ -1949,7 +1857,6 @@ def test_freshness_data_through_is_the_manifest_window_s_end_year(release):
 
 
 def test_partial_period_judges_the_rows_a_card_draws():
-    """A card drawing 2019 alone draws no row of the partial 2020."""
     frame = _two_source_frame(
         manifest={
             "schema_version": 1,
@@ -1969,9 +1876,6 @@ def test_partial_period_judges_the_rows_a_card_draws():
 
 
 def test_each_series_draws_its_own_observed_periods():
-    """A line chart observes 2021 and 2022 across its series. The series without a 2022 value
-    draws 2021 alone."""
-
     def bound(id_, **values):
         points = tuple(
             {"period": period, **({"value": value} if value is not None else {})}
@@ -2004,9 +1908,6 @@ _MALARIA_PARTIAL_2022 = {
     ],
 )
 def test_an_entity_bar_chart_is_judged_on_the_period_its_bars_stand_at(release, window, partial):
-    """Kenya ends at 2021, so a 2020-2022 window stands every bar at 2021, though Ethiopia's
-    and Ghana's 2022 rows are in the window and 2022 is partial. Kenya is left out of the
-    one-year control."""
     recipients = ["country/ETH", "country/GHA", "country/KEN"]
     if window["start"] == "2022":
         recipients = recipients[:2]
@@ -2049,8 +1950,6 @@ def test_an_entity_bar_chart_is_judged_on_the_period_its_bars_stand_at(release, 
     ],
 )
 def test_a_stat_card_is_judged_on_its_headline_and_change_periods(release, change, partial):
-    """Ethiopia's window reaches the partial 2022; a card whose change ends at 2021 shows
-    2021 and draws no 2022 row."""
     resolved_frame = dataclasses.replace(
         _multi_recipient_resolved_frame(), manifest={"schema_version": 1, **_MALARIA_PARTIAL_2022}
     )
@@ -2089,9 +1988,6 @@ def test_freshness_data_through_is_null_when_the_manifest_records_no_window(rele
     )
 
     assert minted.provenance["freshness"]["data_through"] is None
-
-
-# -- provenance warnings -------------------------------------------------
 
 
 def _resolved_frame_with_warnings(warnings, *, labels=()):
@@ -2151,10 +2047,7 @@ def test_provenance_warnings_translate_each_mapped_code_to_its_envelope_kind(
 
 
 def test_every_datasets_warning_catalogue_code_has_an_envelope_kind_entry():
-    """Every datasets warning code needs a `WARNING_KIND_BY_CODE` entry.
-
-    Translation raises `AssertionError` when a manifest carries an unknown code.
-    """
+    """Translation raises `AssertionError` on an unknown manifest code."""
     missing = sorted(set(DATASETS_WARNING_CATALOGUE) - set(WARNING_KIND_BY_CODE))
     assert missing == []
 
@@ -2193,16 +2086,14 @@ _LONG = {f"dcid:Long{i}": _long_label(i) for i in range(10)}
             "Short of scope. Under another source, unit or method: Water.",
             id="unserved-members",
         ),
-        # A member the labels hold no name for reads as its bare dcid, and the members the
-        # field counts past its refs as a count.
+        # A member with no name reads as its dcid; members past the refs read as a count.
         pytest.param(
             {"out_of_window_members": {"count": 7, "refs": ["dcid:Health", "dcid:Roads"]}},
             "Short of scope. No observations in the requested years: "
             "Basic health, Roads and 5 more.",
             id="out-of-window",
         ),
-        # Long names share the room the message leaves: each field names the whole labels
-        # that fit and counts the rest, and a field fitting none states its count alone.
+        # A field fitting no whole label states its count alone.
         pytest.param(
             {
                 "off_cadence_members": {"count": 6, "refs": [f"dcid:Long{i}" for i in range(5)]},
@@ -2215,8 +2106,7 @@ _LONG = {f"dcid:Long{i}": _long_label(i) for i in range(10)}
             "No observations in the requested years: 6 series.",
             id="both-long",
         ),
-        # Entities lead the members, as the message counts them first, and a field fitting
-        # no name counts them in its own noun.
+        # Entities lead, as the message counts them first.
         pytest.param(
             {
                 "unserved_entities": {"count": 1, "refs": ["dcid:country/KEN"]},
@@ -2280,7 +2170,7 @@ def test_a_coverage_warning_names_its_members_by_label(release, members, expecte
             ["dcid:country/KEN", "dcid:XYZ"],
             id="currency",
         ),
-        # Each entity's name carries the years its rows were left out.
+        # Each entity's name has the years its rows were left out.
         pytest.param(
             "deflator_missing_omitted",
             {
@@ -2335,8 +2225,7 @@ def test_a_counted_field_warning_names_what_it_counts_by_label(
 @pytest.mark.parametrize(
     ("count", "refs", "message", "detail"),
     [
-        # Provenances of one Dataset share its name, which a card gives once. The count leads
-        # with its noun, and "and others" stands for a ref the field counts but does not name.
+        # Provenances of one Dataset share its name, given once.
         pytest.param(
             8,
             ["A1", "A2", "A3", "B1", "B2"],
@@ -2383,9 +2272,9 @@ def test_a_counted_field_warning_names_what_it_counts_by_label(
             1, ["C1"], "The message.", "Withheld sources: 1 source.", id="one-no-label-names"
         ),
         pytest.param(1, ["A1"], "The message.", "Withheld sources: 1 source (Alpha).", id="one"),
-        # A label that is the source's own dcid names nothing.
+        # A label that is the source's dcid names nothing.
         pytest.param(1, ["D1"], "The message.", "Withheld sources: 1 source.", id="self-named"),
-        # A message that leaves no room for a name states the count alone, in the same words.
+        # A message that leaves no room for a name states the count alone.
         pytest.param(3, ["A1", "B1"], "M" * 470, "Withheld sources: 3 sources.", id="no-name-fits"),
     ],
 )
@@ -2420,8 +2309,7 @@ def test_a_withheld_provenance_field_states_its_count_and_each_distinct_name(
 
 
 def test_a_card_names_every_counted_field_a_stored_warning_holds():
-    """Each `WarningModel` field holding counted refs has a `REF_FIELDS` row, so the frame
-    store labels its refs and a card names them; a field without one would go unnamed."""
+    """A counted field without a `REF_FIELDS` row would go unnamed."""
     counted = {
         name
         for name, field in WarningModel.model_fields.items()
@@ -2432,15 +2320,11 @@ def test_a_card_names_every_counted_field_a_stored_warning_holds():
 
 
 def test_provenance_warnings_refuses_a_code_absent_from_the_translation_table(release):
-    """Unknown manifest codes raise `AssertionError` before minting an invalid envelope."""
     resolved_frame = _resolved_frame_with_warnings(
         [{"code": "not_a_real_code", "severity": "info", "message": "unexpected"}]
     )
     with pytest.raises(AssertionError, match="not_a_real_code"):
         _mint_line_chart_provenance(resolved_frame=resolved_frame, release=release)
-
-
-# -- default table title -----------------------------------------------------
 
 
 def _untitled_table(*, release, resolved_frame, select, series, bound):

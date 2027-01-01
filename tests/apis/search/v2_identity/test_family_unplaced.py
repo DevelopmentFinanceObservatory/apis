@@ -1,7 +1,3 @@
-"""An answer no one dataset family holds (`FamilyUnplaced`), placed by the identity rules
-themselves: a question's part answers no_data, an unplaced alternate is left out of its part,
-and a merge of two parts leaves them apart."""
-
 from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
@@ -69,8 +65,6 @@ def _listed_catalogue(bind_catalogue, serve_catalogue) -> None:
 
 @contextmanager
 def _families(*families: tuple[str, str, Sequence[str], Sequence[str]]) -> Iterator[None]:
-    """Rules with `families` alone, each an id, five-tuple, datasets and properties. A read of
-    any other five-tuple states no family."""
     taxonomy = Taxonomy.model_validate(
         {
             "families": [
@@ -85,14 +79,12 @@ def _families(*families: tuple[str, str, Sequence[str], Sequence[str]]) -> Itera
 
 
 def _unplaced(*five_tuples: str, datasets: Sequence[str] = ()) -> AbstractContextManager[None]:
-    """Rules under which a read of each of `five_tuples` falls in two families alike."""
     return _families(
         *((f"{n}@{key}", key, datasets, _PROPERTIES) for key in five_tuples for n in "ab")
     )
 
 
 def _two_candidates() -> RegionResult:
-    """The part of a question that elects `_ELECTED` and offers `_ALTERNATE` beside it."""
     return two_candidates.run(
         two_candidates.QUERY,
         two_candidates.ElectShape0AlsoPlausibleShape1LLM(),
@@ -118,13 +110,11 @@ def _population(**members: Any) -> dict[str, Any]:
 
 
 def _people(gender: str, **members: Any) -> dict[str, Any]:
-    """The spec1 identity of India's `gender` population."""
     slot = {"property": "gender", "binding": {"state": "value", "ref": gender}}
     return _population(identity_version="spec1", slots=[slot], **members)
 
 
 def _counted(source: str | None, first: int, last: int) -> dict[str, Any]:
-    """One yearly count of `source` over `first` to `last`, valued at the year."""
     years = [str(year) for year in range(first, last + 1)]
     return {
         "facetId": source or "unsourced",
@@ -146,9 +136,6 @@ def _counted(source: str | None, first: int, last: int) -> dict[str, Any]:
     ids=["outside-family", "in-family"],
 )
 def test_a_merge_reads_only_the_sources_its_family_publishes(datasets, source, years):
-    """The census counts women and the World Bank men, and Wikidata counts both over fewer
-    years. The two parts merged elect Wikidata, as the one source of both, only where their
-    family publishes it. A describe of the merged identity states the same answer."""
     served = {
         f"{sv}|country/IND": [_counted(own, 2000, 2009), _counted(_WIKIDATA, 2001, 2008)]
         for sv, own in ((resubmit.FEMALE_SV, _CENSUS), (resubmit.MALE_SV, _OTHER))
@@ -189,8 +176,6 @@ def test_a_merge_reads_only_the_sources_its_family_publishes(datasets, source, y
 
 @pytest.mark.parametrize("lost", [False, True], ids=["read", "lost"])
 def test_a_merge_that_loses_its_breadth_read_is_degraded(lost):
-    """Without Wikidata, which its family does not publish, the merge ties the census with the
-    World Bank, and only the variables' whole breadth settles it."""
     served = {
         f"{sv}|country/IND": [_counted(own, 2000, 2009), _counted(_WIKIDATA, 2001, 2008)]
         for sv, own in ((resubmit.FEMALE_SV, _CENSUS), (resubmit.MALE_SV, _OTHER))
@@ -244,7 +229,6 @@ def test_an_unplaced_alternate_leaves_the_elected_reading_standing():
 
 @pytest.mark.parametrize("unplaced", [(_ELECTED,), (_ELECTED, _ALTERNATE)], ids=["alone", "both"])
 def test_an_unplaced_elected_reading_refuses_the_part(unplaced):
-    """The alternate does not answer in its place."""
     with _unplaced(*unplaced):
         part = _two_candidates()
     assert (part.status, part.no_data_reason) == ("no_data", "facet_not_available")
@@ -261,8 +245,6 @@ def test_readings_left_out_beside_an_elected_one_without_data_answer_no_data():
 
 
 def test_an_engine_slot_outside_its_family_stays_a_fault():
-    """The family lacks the properties the engine read on the graph, a fault in the rules, so
-    the part does not answer no_data."""
     with (
         _families(("flows", _ELECTED, [], [])),
         pytest.raises(IdentityError, match="outside family") as raised,

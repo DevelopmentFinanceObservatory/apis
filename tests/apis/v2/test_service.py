@@ -1,5 +1,3 @@
-"""Routes 1 and 2, the packaged contract, and the cache-class validators they answer with."""
-
 from __future__ import annotations
 
 import asyncio
@@ -89,7 +87,6 @@ def test_the_service_document_names_the_release_and_the_contract_figures() -> No
     (format_parameter,) = [p for p in data_route["parameters"] if p.get("name") == "format"]
     assert document["formats"] == format_parameter["schema"]["enum"]
     assert document["caps"]["question_characters"] == search_settings().max_query_chars
-    # The engine refuses a tree of more nodes.
     assert document["caps"]["derive_nodes"] == DEFAULT_MAX_NODES
     assert document["caps"]["json_depth"] == contract()["x-input-bounds"]["json_depth"]
     assert set(document["limits"]) == {

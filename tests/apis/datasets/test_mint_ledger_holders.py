@@ -1,5 +1,3 @@
-"""What a build hands on once its ledger reservation ends."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -15,8 +13,6 @@ from dfo_apis.stores.artifacts.store import Tier
 from dfo_data_tools.materialise.frames.frame_build import ParquetFrameChunks
 from dfo_data_tools.materialise.run.request import ConcatenatedFrameChunks, MaterialisationResult
 
-# What holds a frame's rows: a frame, its table or batches, a result that holds its chunks, and
-# the chunk sources themselves.
 _FRAME_HOLDERS = (
     Frame,
     pa.Table,
@@ -27,15 +23,12 @@ _FRAME_HOLDERS = (
 )
 
 
-# Names a dataclass's module imports for type checking alone (`dfo_apis.stores.artifacts.inventory`).
+# Names a dataclass's module imports for type checking alone.
 _TYPE_CHECKING_NAMES = {"Tier": Tier}
 
 
 def _held_types(annotation: object, *, seen: set[object]) -> set[type]:
-    """Every class `annotation` names, through generic arguments and the fields of the
-    dataclasses it names."""
     if isinstance(annotation, list):
-        # A `Callable`'s parameter list.
         return set().union(*(_held_types(arg, seen=seen) for arg in annotation))
     if annotation in seen:
         return set()
@@ -59,9 +52,6 @@ def _held_types(annotation: object, *, seen: set[object]) -> set[type]:
 
 
 def test_a_built_version_holds_no_frame():
-    """`publication.BuiltVersion` names no type that holds a frame's rows, in any field or any
-    field of the dataclasses its fields name, while `MaterialisationResult`, which it is built
-    from, does."""
     built = _held_types(publication.BuiltVersion, seen=set())
     result = _held_types(MaterialisationResult, seen=set())
 

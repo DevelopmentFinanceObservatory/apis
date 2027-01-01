@@ -1,5 +1,3 @@
-"""Pins which UN variable stands for a superseded base variable."""
-
 from __future__ import annotations
 
 import pytest
@@ -97,7 +95,7 @@ def test_a_row_names_no_successor_for_an_excluded_series_and_dfo_keeps_its_own()
         dfo=("old/MORT.SEX--F",),
     )
 
-    # A variable DFO holds has no row, and one outside the prefix is not superseded.
+    # A variable of DFO has no row, and one outside the prefix is not superseded.
     assert found.rows == {"old/ODA.DONOR--X": None}
     assert (found.series_excluded, found.held_by_dfo) == (1, 1)
 

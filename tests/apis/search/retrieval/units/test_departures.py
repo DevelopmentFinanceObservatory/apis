@@ -1,5 +1,3 @@
-"""Departure facts read off the Spec a part answers with and the operations it carries."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -109,9 +107,6 @@ def served_spec(
     groups: dict[str, EntityGroup] | None = None,
     data_years: tuple[int, int] | None = None,
 ) -> Spec:
-    """A Spec whose StatVars serve `served`, asked over `window`, with `method` as its one
-    measurementMethod and `groups` as its entity groups. Its data holds `data_years`, by
-    default the years `served` spans, as an unclipped read serves them."""
     spec = make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH")
     members = [
         spec.resolved.members[0].model_copy(
@@ -157,10 +152,8 @@ _GAPPY = Facet(
 @pytest.mark.parametrize(
     ("start", "served", "expected"),
     [
-        # 2011 lies inside the data's years, so no year departs, though the read serves
-        # 2012 to 2015 and would otherwise say the data starts in 2012.
+        # 2011 lies inside the data's years, so no year departs though the read serves 2012 to 2015.
         (2011, ("2012", "2015"), []),
-        # 2005 lies before the data starts, in 2010.
         (
             2005,
             ("2010", "2015"),
@@ -178,8 +171,6 @@ _GAPPY = Facet(
     ],
 )
 def test_year_unavailable_states_where_the_data_starts_unclipped(start, served, expected):
-    """The read plan clips each StatVar's served span to the window (`served_dates`); the
-    years the data holds come from its unclipped span (`read_plan.data_years`)."""
     plan = plan_standard(
         {("Count_Person", "country/ETH"): [_GAPPY]},
         share_latest_year=False,
@@ -201,10 +192,7 @@ def test_year_unavailable_states_where_the_data_starts_unclipped(start, served, 
 @pytest.mark.parametrize(
     ("window", "served", "asked", "shown"),
     [
-        # A named year after the data ends shows the whole span.
         (IdentityWindowRange(start_year=2030, end_year=2030), [("1973", "2024")], "2030", None),
-        # A range reaching past the served span shows the years it overlaps; StatVars
-        # disagreeing on range give the earliest start to the latest end.
         (
             IdentityWindowRange(start_year=1960, end_year=2020),
             [("1973-01", "2020"), ("1980", "2024")],
@@ -240,8 +228,6 @@ def test_year_unavailable_for_a_named_window_outside_the_served_span(window, ser
     ],
 )
 def test_a_window_gap_is_year_unavailable_showing_nothing(years, first, last, asked, data_years):
-    """A no-data answer for years its series holds no point in departs as `year_unavailable`
-    with the years asked, the years the series runs, and nothing shown."""
     start, end = years
     gap = WindowGap(years=TimeWindow(start_year=start, end_year=end), first=first, last=last)
 
@@ -276,7 +262,6 @@ _FORECAST_NOT_RUN = DepartureFact(
 @pytest.mark.parametrize(
     ("served", "expected"),
     [
-        # The data ends in 2024: the year fact states the forecast's year.
         (
             (("1973", "2024"),),
             [
@@ -290,16 +275,12 @@ _FORECAST_NOT_RUN = DepartureFact(
                 )
             ],
         ),
-        # A candidates or no-data part reads no Spec, so no year fact states it.
         (None, [_FORECAST_NOT_RUN]),
-        # A target year inside the served span raises no year fact.
         ((("1973", "2035"),), [_FORECAST_NOT_RUN]),
-        # A Spec stating no served span raises no year fact.
         ((), [_FORECAST_NOT_RUN]),
     ],
 )
 def test_a_forecast_departs_as_its_year_only_when_a_year_fact_states_it(served, expected):
-    """`served` is the span of the part's Spec, `None` for a part with no Spec."""
     spec = served_spec(served=served) if served is not None else None
     forecast = Operation(verb="forecast", phrase="in 2030", target_year=2030)
 
@@ -337,13 +318,10 @@ def test_modelled_values_from_the_served_measurement_method(method, modelled):
     [
         (("Modelled", "Reported"), 0, True),
         (("Reported", None), 0, False),
-        # A conversion on a projected rate or deflator makes its points estimates.
         (("Reported", "Reported"), 2, True),
     ],
 )
 def test_modelled_values_when_some_series_are_modelled(methods, projected, modelled):
-    """Series that select different methods fire the departure as partial when any of
-    them is modelled, and so does a series holding points converted on projected rates."""
     conversion = ObservationSeriesConversion(
         recipe_id="recipe/Test",
         table_provenance=SeriesFacetRef(ref="provenance/TestRateTables"),
@@ -384,10 +362,6 @@ def test_modelled_values_when_some_series_are_modelled(methods, projected, model
 
 @pytest.mark.parametrize(("end_year", "modelled"), [(2027, True), (2023, False)])
 def test_modelled_values_when_estimates_continue_the_reported_series(end_year, modelled):
-    """Kenya's reported series runs to 2024 and an `Estimated` facet of its source to 2032
-    (`_recorded_and_estimated_obs`). A window from 2020 to 2027 serves the estimates for 2025
-    to 2027 under the reported facet, so the departure fires as partial. A window inside the
-    reported years serves no estimate and departs nothing."""
     materialise_graph, materialise_sdmx = materialise_double_from_obs(recorded_and_estimated_obs())
     observations, _warn = build_observations_planned(
         ["Count_Person"],
@@ -421,9 +395,9 @@ def test_modelled_values_when_estimates_continue_the_reported_series(end_year, m
 def test_modelled_values_follow_the_continuation_the_preview_s_reads_state(
     spec_continued, read_continued, modelled
 ):
-    """A composite's Spec reads its table identity's plan, while its preview's component
-    reads state the continuation each serves in its own years. The departure follows the
-    reads where they state one, and the Spec's own where they state none."""
+    """A composite's Spec reads its table identity's plan; the departure follows the preview's
+    component reads where they state a continuation, else the Spec's.
+    """
     spec = served_spec()
     observations = SpecObservations(series=[], total_obs=0, truncated=False)
     spec = spec.model_copy(
@@ -446,12 +420,8 @@ def test_modelled_values_follow_the_continuation_the_preview_s_reads_state(
 @pytest.mark.parametrize(
     ("entity_words", "asked"),
     [
-        # crs-006 "aid from EU institutions to Ethiopia": the request's own words.
         ({"European Union": "EU institutions"}, "EU institutions"),
-        # A request that named the group by its label.
         ({}, "European Union"),
-        # A door holding no words for any entity, as a resubmit, takes the label as asked.
-        # The part then leaves it out (`without_request_words`).
         (None, "European Union"),
     ],
 )
@@ -504,11 +474,7 @@ def test_group_read_as_members_asks_in_the_request_s_words(role, binding_ref, en
 def test_a_door_without_request_words_asks_only_for_what_the_spec_names(
     fact: DepartureFact, stated: DepartureFact
 ):
-    """A resubmit holds no words of the request, so its part states no `asked` the words
-    gave. `member_unavailable` asks for the Spec's own members, which no request words name,
-    so it keeps them."""
     assert without_request_words(fact) == stated
-    # Of a described dataset nobody asked for the members either.
     unasked = without_request_words(fact, unasked=True)
     assert unasked == dataclasses.replace(stated, asked=None, unasked=True)
 
@@ -522,8 +488,6 @@ def _served_from(spec: Spec, provenance: str) -> Spec:
 
 
 def _stated_left_out(spec: Spec, role: str) -> dict[str, object]:
-    """`left_out` and `sum_differs` as the wire states the group `spec` reads on `role` once
-    they are derived (`spec_build.with_members_left_out`), each absent when it is."""
     groups = with_members_left_out(spec).resolved.entity_groups
     assert groups is not None
     stated = groups[role].model_dump(mode="json")
@@ -548,7 +512,6 @@ def _stated_left_out(spec: Spec, role: str) -> dict[str, object]:
             id="a-flow-dataset-publishing-the-residuals",
         ),
         pytest.param("destination", "provenance/WorldBankIDS", (), id="a-dataset-publishing-none"),
-        # "aid from African countries to Kenya": DAC publishes the residuals as recipients.
         pytest.param(
             "origin", "provenance/OECDCreditorReportingSystem", (), id="a-role-publishing-none"
         ),
@@ -561,9 +524,6 @@ def _stated_left_out(spec: Spec, role: str) -> dict[str, object]:
     ],
 )
 def test_a_group_read_as_members_names_the_residuals_its_total_counts(role, provenance, excluded):
-    """Africa read as its members leaves out the regional amounts DAC's Africa total counts,
-    and names those the served dataset publishes on the role the group fills. The Spec's
-    group states the same labels (`EntityGroup.left_out`), absent where it leaves none out."""
     spec = _served_from(served_spec(groups={role: _AFRICA_GROUP}), provenance)
 
     (fact,) = spec_departure_facts(spec, operations=())
@@ -577,9 +537,9 @@ def test_a_group_read_as_members_names_the_residuals_its_total_counts(role, prov
 
 
 def test_a_summed_group_counts_its_members_alone_and_names_the_residuals_it_binds():
-    """Africa summed binds two of its residual buckets beside Ghana and Kenya. The group's
-    size counts the two members, the bound residuals are named as counted, the rest of its
-    total's residuals as left out, and an unserved residual departs as no member."""
+    """Two bound residual buckets are named as counted, and the group's size counts only the two
+    members.
+    """
     entities = [
         ResolvedEntity(ref="country/GHA", label="Ghana", role="destination"),
         ResolvedEntity(ref="country/KEN", label="Kenya", role="destination"),
@@ -642,8 +602,6 @@ def test_a_summed_group_counts_its_members_alone_and_names_the_residuals_it_bind
 def test_a_residual_beside_a_named_region_departs_only_where_the_request_named_it(
     named_alone, asked, entities
 ):
-    """Africa beside Ukraine binds Africa's residual buckets on a role with no group. An
-    unserved bucket is no place the request named, unless it named the bucket itself."""
     bound = {
         "country/GHA": "Ghana",
         "country/KEN": "Kenya",
@@ -676,9 +634,9 @@ def test_a_residual_beside_a_named_region_departs_only_where_the_request_named_i
 
 
 def test_a_group_with_no_node_names_the_residuals_of_the_total_its_role_keeps():
-    """A resolver group ("Asia (DAC)") has no node to find its total by, so the role reading
-    it as members keeps the total aside (`ResolvedSpec.group_totals`). CRS publishes every
-    residual DAC's Asia total counts but the Mekong Delta Project."""
+    """A resolver group has no node to find its total by. CRS publishes every residual of DAC's Asia
+    total but the Mekong Delta Project.
+    """
     spec = _served_from(
         served_spec(groups={"destination": EntityGroup(label="Asia (DAC)")}),
         "provenance/OECDCreditorReportingSystem",
@@ -718,9 +676,9 @@ def test_a_group_with_no_node_names_the_residuals_of_the_total_its_role_keeps():
 def test_a_group_whose_published_total_claims_no_sum_says_the_members_can_differ(
     role, provenance, sum_differs
 ):
-    """DAC1 publishes "DAC countries, total" as a donor, a figure the sum over the DAC's
-    members can differ from (`PartyRow.sums_members` false). The DAC read as its members on a
-    role a served dataset publishes that total on says so, and counts no residual."""
+    """DAC1's "DAC countries, total" can differ from the sum over the members
+    (`PartyRow.sums_members`).
+    """
     spec = _served_from(
         served_spec(groups={role: EntityGroup(ref="groups/OECD.DAC", label="DAC")}), provenance
     )
@@ -824,10 +782,6 @@ def test_member_unavailable_names_the_members_the_group_leaves_out(
     facets: dict[str, ResolvedFacet],
     fact: DepartureFact | None,
 ):
-    """The members holding data that the answer's one group leaves out, by label, else by
-    dcid, on the source slot where the answer binds one, else on the set binding naming
-    them, with the source and the unit the answer's served series carry: a currency by its
-    plural noun, another unit by label. A group serving every member departs nothing."""
     spec = served_spec()
     spec = spec.model_copy(
         update={
@@ -843,8 +797,6 @@ def test_member_unavailable_names_the_members_the_group_leaves_out(
 
 
 def test_entity_unavailable_names_each_role_s_unserved_entities_on_its_token():
-    """Unserved entities group by the token naming their role, in entity order; one with
-    no label is named by its dcid. A served entity is not named."""
     entities = [
         ResolvedEntity(ref="country/KEN", label="Kenya", role="destination"),
         ResolvedEntity(ref="country/SOM", label="Somaliland", role="destination"),
@@ -877,10 +829,8 @@ def test_entity_unavailable_names_each_role_s_unserved_entities_on_its_token():
 @pytest.mark.parametrize(
     ("window", "coverage_window", "latest_years"),
     [
-        # Ghana's series ends before 2024, the latest period Kenya's holds.
         (IdentityWindowLatest(), TimeWindow(start_year=2024, end_year=2024), (2024, 2024)),
         (IdentityWindowLatest(), TimeWindow(start_year=2019, end_year=2024), (2019, 2024)),
-        # Under a range the years asked are the requested window's, stated elsewhere.
         (
             IdentityWindowRange(start_year=2015, end_year=2020),
             TimeWindow(start_year=2015, end_year=2020),
@@ -917,8 +867,6 @@ def test_entity_unavailable_on_a_latest_request_names_the_latest_period(
 
 
 def test_entity_unavailable_on_a_group_asks_for_the_group_and_names_no_member():
-    """crs-006 "aid from EU institutions to Ethiopia": the request named the group, never
-    Bulgaria, Cyprus, or Latvia, so `asked` is the group and the fact counts the 27."""
     members = [
         ResolvedEntity(ref=f"country/{code}", label=label, role="origin")
         for code, label in (("AUT", "Austria"), ("BGR", "Bulgaria"), ("CYP", "Cyprus"))
@@ -944,9 +892,6 @@ def test_entity_unavailable_on_a_group_asks_for_the_group_and_names_no_member():
 
 
 def test_an_entity_unserved_inside_a_group_counts_toward_the_group_alone():
-    """mls-026 "How much does Norway give to the UN?": Norway gives to no one as a member
-    of the 193 United Nations members, and is served as the donor. The group's count holds
-    it; Norway the donor departs not at all."""
     members = [
         ResolvedEntity(ref=f"country/{code}", label=label, role="destination")
         for code, label in (("KEN", "Kenya"), ("NOR", "Norway"), ("SOM", "Somalia"))
@@ -1073,9 +1018,6 @@ _ASIAN = frozenset({"country/NPL", "country/JPN"})
 def test_entity_unavailable_counts_a_named_set_s_members_against_the_set(
     named_sets, bound, unserved, asked, entities, sets
 ):
-    """A role binding every member of a set the request named beside other places carries
-    no entity group. The set's members without values are counted under it, and only a
-    place the request named one by one is named as the ask."""
     spec = served_spec()
     resolved = (
         spec.resolved.model_copy(
@@ -1132,7 +1074,6 @@ def test_a_raised_fact_survives_only_while_the_part_holds_its_warning():
     measure = DepartureFact(code="measure_not_applied", binding_ref="how:nettingBasis")
     raised = {warning_key(kept): direction, warning_key(dropped): measure}
 
-    # A copy stamped with a spec id keeps its key.
     stamped = kept.model_copy(update={"spec_id": "spec_a"})
     assert surviving_facts(raised, [kept, stamped]) == (direction,)
 
@@ -1150,7 +1091,6 @@ def test_part_facts_join_raised_and_read_facts_in_precedence_order():
         "modelled_values",
         "direction_discarded",
     ]
-    # A part with no Spec reads only its operations.
     assert [fact.code for fact in part_departure_facts(None, raised=(), operations=[share])] == [
         "operation_not_applied"
     ]
@@ -1168,8 +1108,6 @@ def test_qualifier_property_is_the_one_code_system_the_rows_share(named, propert
     assert qualifier_property([GraphRef(ref=dcid, label=dcid) for dcid in named]) == property_dcid
 
 
-# The flagged match of crs-010 "Gates Foundation grants to Nigeria", as the panel recorded
-# it: its how slot filters and the axes its measure noun ("gross disbursements") states.
 _CRS_010_SLOT_FILTERS = [
     ("crsPurpose", "binder", []),
     ("crsTypeOfFinance", "binder", [("CRSTypeOfFinance100", "grant")]),
@@ -1188,7 +1126,6 @@ _CRS_010_MEASURE_LABEL_AXES = [
 
 
 def _crs_010_flagged() -> Spec:
-    """crs-010's flagged match: its how slot filters and its measure noun's axes."""
     spec = served_spec()
     trace = spec.resolved.trace.model_copy(
         update={
@@ -1210,17 +1147,15 @@ def _crs_010_flagged() -> Spec:
 
 
 def test_the_scope_limit_is_the_values_the_engine_supplied():
-    """crs-010: the declared ODA default is the one limit. "grant" is the bind call's
-    reading of "grants", and gross disbursements are the measure noun. The education
-    sector sits on the StatVar, with the purpose slot open, so it is no limit."""
+    """crs-010: "grant" is the bind call's reading of "grants", and the education sector is on the
+    StatVar, so only the ODA default is a limit.
+    """
     assert scope_limited_fact(_crs_010_flagged()) == DepartureFact(
         code="scope_limited", binding_ref="how:crsTypeOfFlow", limits=("ODA",)
     )
 
 
 def test_a_no_data_part_states_its_scope_limit_as_its_last_departure():
-    """crs-010: the limit is a `scope_limited` departure after the part's other ones, and
-    the plan's departure tokens are the `departures` texts."""
     part = build_no_data_part(
         "no_observations",
         variable_text="grants",
@@ -1242,8 +1177,6 @@ def test_a_no_data_part_states_its_scope_limit_as_its_last_departure():
 
 
 def test_a_limit_with_no_name_is_left_out():
-    """A declared default the code index does not hold and the graph gave no name, so its
-    label is its dcid, is no limit; a code-index short name still names one."""
     spec = served_spec()
     trace = spec.resolved.trace.model_copy(
         update={
@@ -1277,7 +1210,6 @@ def _asks(phrase: str) -> DepartureFact:
 _GROSS = measure_not_applied(asked="gross", property_dcid="nettingBasis")
 _NET = measure_not_applied(asked="net", property_dcid="nettingBasis")
 _CURRENT_PRICES = price_basis_not_applied(asked="current prices", shown=None)
-# The recorded sentences of weo-013 and mls-030.
 _WEO_013 = (
     "Sub-Saharan Africa's GDP, 1980 to 2025. Current US dollars · IMF World Economic Outlook (WEO)."
 )
@@ -1290,20 +1222,15 @@ _MLS_030 = (
 @pytest.mark.parametrize(
     ("facts", "sentences", "stated"),
     [
-        # weo-009: "gross" beside "Gross capital formation".
         ([_GROSS], ["Gross capital formation as a share of GDP in Ghana, 2000 to 2024."], []),
-        # weo-013: residue, the byline names the IMF.
         ([_asks("IMF")], [_WEO_013], []),
-        # mls-030: a request the sentence does not state.
         (
             [_asks("through regional development banks")],
             [_MLS_030],
             [_asks("through regional development banks")],
         ),
-        # crs-037: one reading of a candidates part states "net", so the part does.
         ([_NET], ["Net ODA disbursements.", "Gross ODA disbursements."], []),
         ([_NET], ["Gross ODA disbursements.", "ODA flows."], [_NET]),
-        # weo-004: one reading's byline names the IMF.
         (
             [_asks("IMF")],
             [
@@ -1312,21 +1239,17 @@ _MLS_030 = (
             ],
             [],
         ),
-        # A part with no sentence keeps the qualifier.
         ([_GROSS], [], [_GROSS]),
-        # A part stating "grants" shows what the request asked to leave out.
         (
             [exclusion_not_applied(asked="grants")],
             ["ODA grants to Kenya."],
             [exclusion_not_applied(asked="grants")],
         ),
-        # A measure shown in place of the default's names no request words.
         (
             [measure_shown_instead(read="net disbursements", shown="gross disbursements")],
             ["Gross disbursements to Kenya in 2026."],
             [measure_shown_instead(read="net disbursements", shown="gross disbursements")],
         ),
-        # weo-002, weo-045: a price basis the part's byline does not state.
         ([_CURRENT_PRICES], ["GDP."], []),
         (
             [dataclasses.replace(_CURRENT_PRICES, shown="current US dollars")],

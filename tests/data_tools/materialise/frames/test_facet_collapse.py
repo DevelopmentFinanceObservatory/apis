@@ -1,7 +1,3 @@
-"""Facet collapse resolves only duplicate `Frame.build` grain keys.
-Disjoint periods, entities, or facet identities remain separate.
-"""
-
 from __future__ import annotations
 
 import unicodedata
@@ -59,14 +55,8 @@ def _build(table):
     return build_frame_from_table(table, role_keys=_ROLES, stat_var=_STAT_VAR)
 
 
-# ---------------------------------------------------------------------------
-# A genuine grain collision resolves to one row, and Frame.build accepts the
-# result.
-# ---------------------------------------------------------------------------
-
-
 def test_kenya_shape_collapses_to_the_period_annotated_facet_and_frame_builds():
-    # `8600...` sorts after `7825...`. observationPeriod outranks facet id.
+    # `8600...` sorts after `7825...`; observationPeriod outranks facet id.
     period_row = _row(
         facet_id="8600821667449073091",
         observation_period="P1Y",
@@ -81,8 +71,7 @@ def test_kenya_shape_collapses_to_the_period_annotated_facet_and_frame_builds():
     )
     rows = (period_row, periodless_row)
 
-    # Uncollapsed, the two facets are downstream-identical. Frame.build
-    # refuses the grain collision this resolution works around.
+    # Uncollapsed, `Frame.build` refuses this grain collision.
     with pytest.raises(FrameError):
         _build(_table(rows))
 
@@ -96,7 +85,7 @@ def test_kenya_shape_collapses_to_the_period_annotated_facet_and_frame_builds():
 
 
 def test_genuine_duplicate_within_one_facet_raises_frame_error():
-    # Duplicate wire rows share one facet. `Frame.build` rejects them.
+    # Duplicate wire rows share one facet, and `Frame.build` rejects them.
     row = _row(
         facet_id="7825127397789950237",
         observation_period="P1Y",
@@ -119,8 +108,7 @@ def test_genuine_duplicate_within_one_facet_raises_frame_error():
 
 
 def test_same_facet_id_role_dropped_pair_still_raises_frame_error():
-    # Rows from one facet pass through unchanged. `Frame.build` rejects the
-    # omitted required role.
+    # Rows from one facet pass through; `Frame.build` rejects the omitted required role.
     present_row = _row(facet_id="f-shared", observation_period="P1Y", time_period="2020", value="1")
     omitted_row = SdmxObservation(
         variable=_STAT_VAR,
@@ -141,11 +129,6 @@ def test_same_facet_id_role_dropped_pair_still_raises_frame_error():
     assert collapsed.equals(_table(rows))
     with pytest.raises(FrameError):
         _build(collapsed)
-
-
-# ---------------------------------------------------------------------------
-# Facets with one identity survive when their grain keys differ.
-# ---------------------------------------------------------------------------
 
 
 def test_facets_on_the_same_identity_with_disjoint_years_both_survive():
@@ -224,8 +207,7 @@ def test_facets_differing_in_provenance_are_both_kept():
 
 
 def test_identity_equal_facets_with_partial_period_overlap_lose_only_the_contested_row():
-    # They contest 2015. f-wide wins by row count (3 vs 2), and
-    # f-narrow's uncontested 2016 row survives.
+    # f-wide wins by row count (3 against 2), and f-narrow's uncontested 2016 row survives.
     wide_rows = tuple(
         _row(facet_id="f-wide", observation_period=None, time_period=year, value="10")
         for year in ("2015", "2018", "2020")
@@ -238,14 +220,8 @@ def test_identity_equal_facets_with_partial_period_overlap_lose_only_the_contest
     assert collapsed.equals(_table((*wide_rows, narrow_2016)))
 
 
-# ---------------------------------------------------------------------------
-# Contests resolve per grain key. Uncontested rows survive.
-# ---------------------------------------------------------------------------
-
-
 def test_partial_overlap_drops_only_the_losing_row_at_the_contested_key():
-    # P and Q contest 2015. Q wins by row count (11 vs 6). P's 2001-2005
-    # rows survive because their grain keys are uncontested.
+    # P and Q contest 2015. Q wins by row count (11 against 6); P's 2001-2005 rows survive.
     p_rows = tuple(
         _row(facet_id="P", observation_period=None, time_period=year, value="1")
         for year in ("2015", "2001", "2002", "2003", "2004", "2005")
@@ -263,7 +239,7 @@ def test_partial_overlap_drops_only_the_losing_row_at_the_contested_key():
 
 
 def test_two_independent_contested_keys_resolve_independently():
-    # A/B contest 2015 and C/D contest 2020. Each key resolves independently.
+    # A/B contest 2015 and C/D 2020, independently.
     a_row = _row(facet_id="A", observation_period="P1Y", time_period="2015", value="1")
     b_row = _row(facet_id="B", observation_period=None, time_period="2015", value="2")
     c_row = _row(facet_id="C", observation_period="P1Y", time_period="2020", value="3")
@@ -275,8 +251,7 @@ def test_two_independent_contested_keys_resolve_independently():
 
 
 def test_transitive_chain_does_not_merge_facets_that_never_collided():
-    # B bridges A's 2015 row and C's 2020 row. A and C share no period, so
-    # B loses both contested rows while A and C keep theirs.
+    # B bridges A's 2015 row and C's 2020 row, so it loses both.
     a_rows = tuple(
         _row(facet_id="A", observation_period=None, time_period=year, value="1")
         for year in ("2001", "2002", "2003", "2004", "2005", "2015")
@@ -298,14 +273,11 @@ def test_transitive_chain_does_not_merge_facets_that_never_collided():
     assert set(forward["facetId"].to_pylist()) == {"A", "C"}
 
 
-# ---------------------------------------------------------------------------
-# Each ranking tier isolated: only the named tier decides the winner, so
-# deleting that tier flips the result and fails the test.
-# ---------------------------------------------------------------------------
+# Each tier isolated: deleting the named tier flips the result.
 
 
 def test_only_the_observation_period_tier_decides():
-    # Row count and span tie. Facet ids rank against the expected winner.
+    # Row count and span tie; facet ids rank against the expected winner.
     period_row = _row(facet_id="B-period", observation_period="P1Y", time_period="2020", value="1")
     periodless_row = _row(
         facet_id="A-periodless", observation_period=None, time_period="2020", value="2"
@@ -315,8 +287,7 @@ def test_only_the_observation_period_tier_decides():
 
 
 def test_only_the_row_count_tier_decides():
-    # Period presence and span tie. Both contest 2018 and 2020, so the
-    # three-row facet wins by count (3 vs 2).
+    # Period presence and span tie, so the three-row facet wins by count.
     many_rows = tuple(
         _row(facet_id="z-many", observation_period=None, time_period=year, value="1")
         for year in ("2018", "2019", "2020")
@@ -330,8 +301,7 @@ def test_only_the_row_count_tier_decides():
 
 
 def test_only_the_span_tier_decides():
-    # Both facets have 2 rows and `observation_period=None`. They contest 2020.
-    # Span selects wide. 2010 and 2021 are uncontested.
+    # Equal row counts and no period, so span selects the wide facet.
     wide_2010 = _row(facet_id="z-wide", observation_period=None, time_period="2010", value="1")
     wide_2020 = _row(facet_id="z-wide", observation_period=None, time_period="2020", value="1")
     narrow_2020 = _row(facet_id="a-narrow", observation_period=None, time_period="2020", value="2")
@@ -351,8 +321,8 @@ def test_real_facet_id_always_beats_the_none_pseudo_group():
 
 
 def test_tiebreak_by_smallest_facet_id_is_order_independent():
-    # Scores tie, leaving only facet id. The 18-, 19-, and 20-digit ids
-    # sort lexically opposite to numeric order.
+    # Only facet id is left, and these 18-, 19- and 20-digit ids sort lexically opposite to numeric
+    # order.
     row_a = _row(
         facet_id="200000000000000000",  # 18 digits, numerically smallest
         observation_period=None,
@@ -379,13 +349,8 @@ def test_tiebreak_by_smallest_facet_id_is_order_independent():
     assert backward.equals(_table((row_a,)))
 
 
-# ---------------------------------------------------------------------------
-# Facet-id ordering handles equal numeric values and unusual strings.
-# ---------------------------------------------------------------------------
-
-
 def test_facet_id_tiebreak_is_deterministic_for_numerically_equal_ids():
-    # "1" and "01" have equal numeric value, so lexical order breaks the tie.
+    # "1" and "01" are numerically equal, so lexical order breaks the tie.
     row_1 = _row(facet_id="1", observation_period=None, time_period="2020", value="1")
     row_01 = _row(facet_id="01", observation_period=None, time_period="2020", value="2")
 
@@ -397,7 +362,7 @@ def test_facet_id_tiebreak_is_deterministic_for_numerically_equal_ids():
 
 
 def test_non_decimal_facet_id_does_not_raise():
-    # Superscript ² passes `isdigit` but fails `isdecimal` and `int`. 9 wins.
+    # Superscript ² passes `isdigit` but fails `isdecimal` and `int`.
     weird_row = _row(facet_id="²", observation_period=None, time_period="2020", value="1")
     other_row = _row(facet_id="9", observation_period=None, time_period="2020", value="2")
 
@@ -405,8 +370,7 @@ def test_non_decimal_facet_id_does_not_raise():
 
 
 def test_huge_facet_id_does_not_raise():
-    # CPython 3.11 rejects `int()` inputs over 4,300 digits. This 4,301-digit
-    # id falls back to string ordering.
+    # CPython rejects `int()` inputs over 4,300 digits, so this id falls back to string ordering.
     huge_id = "9" * 4301
     huge_row = _row(facet_id=huge_id, observation_period=None, time_period="2020", value="1")
     other_row = _row(facet_id="9", observation_period=None, time_period="2020", value="2")
@@ -419,18 +383,12 @@ def test_facet_id_sort_key_handles_none_and_oversized_ids_without_raising():
     assert facet_id_sort_key("²") == (1, "²")
     assert facet_id_sort_key("9" * 4301) == (1, "9" * 4301)
     assert facet_id_sort_key("42") == (0, 42, "42")
-    # A real 19-digit Data Commons facet id sorts numerically.
+    # A real 19-digit Data Commons facet id.
     assert facet_id_sort_key("7825127397789950237") == (
         0,
         7825127397789950237,
         "7825127397789950237",
     )
-
-
-# ---------------------------------------------------------------------------
-# Grain-key normalisation matches Frame.build's own view: NFC form, the
-# canonical `dcid:`-prefixed stat_var spelling, and declared roles only.
-# ---------------------------------------------------------------------------
 
 
 def test_nfc_variant_entity_dcids_collapse_via_the_normalised_grain():
@@ -491,8 +449,7 @@ def test_bare_and_dcid_prefixed_variable_collapse_via_the_canonicalised_grain():
     )
     rows = (bare_row, prefixed_row)
 
-    # Both variable spellings canonicalise to the same `dcid:` form before
-    # `Frame.build`, creating a grain collision.
+    # Both variable spellings canonicalise to one `dcid:` form.
     with pytest.raises(FrameError):
         _build(_table(rows))
 
@@ -503,8 +460,7 @@ def test_bare_and_dcid_prefixed_variable_collapse_via_the_canonicalised_grain():
 
 
 def test_facets_differing_only_on_an_undeclared_role_collapse():
-    # `donor` is outside `_ROLES`, so it is absent from the frame grain.
-    # Real generation rejects undeclared SDMX roles before row parsing.
+    # `donor` is outside `_ROLES`, so outside the frame grain.
     row_a = SdmxObservation(
         variable=_STAT_VAR,
         role_values={"observationAbout": "country/KEN", "donor": "country/USA"},

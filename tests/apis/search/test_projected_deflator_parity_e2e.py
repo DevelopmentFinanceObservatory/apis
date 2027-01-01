@@ -1,6 +1,3 @@
-"""An answer reports projected exchange rates, as a warning and as the `modelled_values`
-departure. The EUR rate fixture uses the IMFProjection method."""
-
 from __future__ import annotations
 
 import asyncio
@@ -160,8 +157,6 @@ def _answered():
 
 
 def test_an_answer_carries_one_deflator_projected_warning():
-    """A `{EUR, current}` request whose exchange rate at the observation year has no actual
-    row for the target currency, only a projected (IMFProjection) one."""
     answered = _answered()
     assert answered.status == "definite", answered
     matches = [w for w in answered.warnings if w.code == DEFLATOR_PROJECTED]
@@ -169,7 +164,6 @@ def test_an_answer_carries_one_deflator_projected_warning():
 
 
 def test_an_answer_states_projected_values_as_modelled():
-    """Projected rates make some converted points estimates."""
     (part,) = assemble_region(
         _answered(),
         extra_warnings=[],

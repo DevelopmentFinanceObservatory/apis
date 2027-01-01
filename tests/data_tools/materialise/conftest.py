@@ -1,5 +1,3 @@
-"""Shared fixtures and graph and revision readers for materialisation tests."""
-
 from __future__ import annotations
 
 import itertools
@@ -25,54 +23,36 @@ FIXTURES_DIR = Path(__file__).parent / "fixtures"
 
 
 def read_fixture_text(name: str) -> str:
-    """Read a fixture file as text, without normalising its line endings."""
+    """Line endings are not normalised."""
     return (FIXTURES_DIR / name).read_bytes().decode("utf-8")
 
 
 def only_chunk(result: MaterialisationResult) -> Frame:
-    """Return the sole frame chunk, asserting the result has exactly one.
-    Fixtures contain fewer than the 100,000-row chunk target.
-    """
     chunks = list(result.frame_chunks())
     assert len(chunks) == 1, f"expected exactly one frame chunk, got {len(chunks)}"
     return chunks[0]
 
 
-# Each fake graph has a generation token of its own, so no fake shares another's memoised
-# default scopes (`dfo_data_tools.materialise.reads.place_scope`). The `fake-graph-reader-` prefix keeps these
-# tokens apart from `tests.fixtures.FakeGraph`'s `fake-graph-` ones, counted separately.
+# A generation token per fake, so no two share memoised default scopes; the prefix keeps them apart
+# from `tests.fixtures.FakeGraph`'s.
 _FAKE_GENERATIONS = itertools.count()
 
 _PLACE_NODE: Mapping[str, tuple[str, ...]] = {"typeOf": ("Place",)}
 
 
 def as_read(facets: Sequence[Facet], *, needs_dates: bool) -> list[Facet]:
-    """`facets` as a graph facet read returns them: with their dates and values only under
-    `needs_dates`, and without them complete, as the undated parse leaves a facet."""
+    """Without `needs_dates`, facets come complete but undated, as the graph's undated parse leaves
+    them.
+    """
     if needs_dates:
         return list(facets)
     return [replace(facet, dates=(), values=(), dates_complete=True) for facet in facets]
 
 
 class FakeGraphReader:
-    """Graph test double with per-entity facets and recorded read calls.
-
-    `facets` keys are `(stat_var, entity)`; `policies` use `(stat_var, axis)`.
-    `arcs` and `subjects` map their dcid/property keys to graph values.
-    `child_places` maps `(parent, child_type)` to the contained places. A StatVar has data at
-    the entities holding a facet for it, in the order the read names them, and
-    `presence_reads` records each presence read's `(stat_vars, entities)`.
-    A place `facets` names is a node typed `Place` unless `arcs` holds it, as
-    a live place holding observations is a graph node, so `scope_availability` scopes a
-    request binding no place at every place holding a facet. Each instance has its own
-    generation token (`generation_stamp`). Other missing nodes return `None`.
-    `node_subjects` returns the `subjects` page for `(dcid, property)` when one is
-    given, and otherwise scans `arcs` in reverse, in insertion order.
-    Facet reads return each facet's dates and values only under `needs_dates`, as the
-    graph's do (`as_read`), and `facet_reads` records each read's `(method, needs_dates)`.
-    Name reads combine `name` then `alternateName`, deduplicated. Calls are
-    lock-protected for concurrent collection tests. Probe budgets and each
-    `(dcids, properties)` read are recorded for assertions.
+    """`facets` keys are `(stat_var, entity)`, `policies` `(stat_var, axis)` and `child_places`
+    `(parent, child_type)`. A place in `facets` is a node typed `Place` unless `arcs` has it.
+    Without a `subjects` page, `node_subjects` scans `arcs` in reverse.
     """
 
     def __init__(
@@ -123,7 +103,6 @@ class FakeGraphReader:
         return None
 
     def scope_availability(self) -> ScopeAvailability:
-        """Availability for the default place scope that agrees with these facets."""
         return ScopeAvailability(data=[key for key, found in self._facets.items() if found])
 
     def _count(self, method: str) -> None:
@@ -269,7 +248,6 @@ class FakeGraphReader:
         *,
         deadline: float | None = None,
     ) -> dict[str, tuple[str, ...]]:
-        """Return deduplicated names, with `name` values before `alternateName`."""
         self._count("node_names_many")
         result: dict[str, tuple[str, ...]] = {}
         for dcid in dict.fromkeys(dcids):

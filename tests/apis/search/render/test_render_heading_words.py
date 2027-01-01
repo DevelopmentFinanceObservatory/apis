@@ -1,12 +1,5 @@
-"""Pins the heading's words on specs recorded on dev: group nouns, a unit the measure's
-name already states, IDS creditor types as the creditor role, how-value connectives,
-the flow 30 short name, and entity names in the graph label's case.
-
-`heading_words_specs.json` holds each recorded spec trimmed to the fields the renderer
-reads; every one renders the same text as its untrimmed original. A spec's `sentence_facts`
-holds what the renderer reads that the wire does not carry: its members' facts
-(`ResolvedSpec.sentence_facts`) and the code pairs its measure label names
-(`ResolvedSpec.measure_label_named_values`).
+"""`heading_words_specs.json` trims each Spec recorded on dev to what the renderer reads; its
+`sentence_facts` has what the wire does not carry.
 """
 
 from __future__ import annotations
@@ -58,8 +51,6 @@ def _spec_segments(recorded: dict) -> tuple[str, str]:
     ],
 )
 def test_a_group_reads_as_its_members(key: str, heading: str):
-    """A group reads "the {n} {label} members" unless its label already ends in a noun
-    for the members (`test_render_heading.py` pins "the 4 EU member states")."""
     assert _segments(key)[0] == heading
 
 
@@ -132,14 +123,10 @@ _UNIDO = "United Nations Industrial Development Organization (UNIDO)"
     ],
 )
 def test_a_unit_reads_once(key: str, heading: str, byline: str):
-    """An authored noun replaces a graph name carrying "(current US$)", and the byline
-    leaves out a US-dollar unit the graph name the heading uses already states."""
     assert _segments(key) == (heading, byline)
 
 
 def test_a_series_netting_servicing_payments_reads_net_transfers():
-    """dq-ids-047: the one series netting servicing payments off disbursements reads its
-    own noun, where the one netting principal repayments (`ids-031-1`) reads "net flows"."""
     net_flows = json.dumps(_recorded()["ids-031-1"])
     net_transfers = json.loads(
         net_flows.replace("PrincipalRepayment", "ServicingPayment")
@@ -196,12 +183,9 @@ def test_an_ids_creditor_type_reads_as_the_creditor_role(key: str, heading: str)
     ],
 )
 def test_how_values_take_their_property_connective(key: str, heading: str):
-    """A purpose reads "for", a finance type "as" with its code's short name, and the counterpart precedes both.
-    An entity keeps its graph label's case."""
     assert _segments(key)[0] == heading
 
 
-# Every IDSCreditorTypeEnum member's graph name, read on dev, and the phrase it reads as.
 _IDS_CREDITOR_TYPES = {
     "bilateral (IDS creditor type)": "bilateral creditors",
     "multilateral (IDS creditor type)": "multilateral creditors",
@@ -220,8 +204,7 @@ _IDS_CREDITOR_TYPES = {
 
 @pytest.mark.parametrize(("label", "phrase"), _IDS_CREDITOR_TYPES.items())
 def test_every_ids_creditor_type_names_its_creditors(label: str, phrase: str):
-    """The creditor-type rule matches a final "s" as text, so each of the ten graph
-    names is pinned."""
+    """The creditor-type rule matches a final "s" as text, so each of the ten graph names is pinned."""
     wording = role_wording("debt_service")
     bare = without_property_suffix(label, "IDS creditor type")
     assert role_class_text(bare, "idsCreditorType", wording) == phrase

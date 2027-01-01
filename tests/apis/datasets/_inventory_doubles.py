@@ -1,5 +1,3 @@
-"""Test doubles for the Dataset artefact stores."""
-
 from __future__ import annotations
 
 import contextvars
@@ -28,20 +26,15 @@ from dfo_apis.stores.dataset_records.snapshot import (
 )
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 
-# The batch a `deferred` view of `_InventoryRecordingArtifactStore` is writing for, if any.
 _deferred_batch: contextvars.ContextVar[InventoryBatch | None] = contextvars.ContextVar(
     "deferred_batch", default=None
 )
 
 
 class _InventoryRecordingArtifactStore(FakeArtifactStore):
-    """Records fake uploads and copies in the inventory tables that `LiveSnapshotReader` joins,
-    as the GCS store records each destination it writes. A `deferred` view adds those rows to
-    its batch, as `LiveArtifactStore.deferred` does, and shares this store's objects and
-    counters. A write of bytes whose working location is past retention renews it, as
-    `LiveArtifactStore` does: the location moves to `<digest>#r<n>` with a fresh `stored_at`.
-    A `renewing` view judges retention that far ahead, as `LiveArtifactStore.renewing` does,
-    and `renew` renews a location with no read, as `LiveArtifactStore.renew` does."""
+    """Records fake uploads in the inventory tables `LiveSnapshotReader` joins. It renews and defers
+    as `LiveArtifactStore` does: a location past retention moves to `<digest>#r<n>`.
+    """
 
     def __init__(self, *, inventory: LiveArtifactInventory) -> None:
         super().__init__()
@@ -74,8 +67,6 @@ class _InventoryRecordingArtifactStore(FakeArtifactStore):
         return stored
 
     def _renewal(self, stored: StoredArtifact) -> int | None:
-        """The renewal number a deduplicated working write takes when its location is past
-        retention, else `None`."""
         if not stored.deduplicated or stored.tier != Tier.working:
             return None
         location = self._inventory.get_location(stored.digest, tier=stored.tier)
@@ -96,10 +87,6 @@ class _InventoryRecordingArtifactStore(FakeArtifactStore):
     def renew(
         self, digest: str, *, size_bytes: int, within: timedelta = timedelta(0)
     ) -> StoredArtifact:
-        """Renew the working location of `digest` with no read, as `LiveArtifactStore.renew`
-        copies it server-side: `gets` records nothing, and the location moves to
-        `<digest>#r<n>` when it ends retention within `within`. Bytes that are gone, or other
-        than `size_bytes` long, refuse."""
         data = self._objects.get((digest, Tier.working.value))
         if data is None or self._inventory.get_location(digest, tier=Tier.working) is None:
             raise ArtifactNotFoundError(digest=digest, tier=Tier.working)
@@ -135,9 +122,6 @@ class _InventoryRecordingArtifactStore(FakeArtifactStore):
 
 
 class _DeferredRecordingView:
-    """`store`'s `ArtifactStore` methods, with `put` and `open_put` run under `batch` so
-    `_record` adds to it."""
-
     def __init__(self, store: _InventoryRecordingArtifactStore, *, batch: InventoryBatch) -> None:
         self._store = store
         self._batch = batch

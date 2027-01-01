@@ -1,5 +1,3 @@
-"""Shared intent and frame helpers for assembler pipeline tests."""
-
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
@@ -26,9 +24,9 @@ def stored_resolved_frame(
     rows: Iterable[Mapping[str, object]],
     labels: Mapping[str, str] | None = None,
 ) -> ResolvedFrame:
-    """Build a resolved frame whose `unit` cells are frame1 JSON, as a stored frame's are.
-
-    `Frame.build` holds a converted or composed unit as an object."""
+    """`Frame.build` takes a converted or composed unit as an object; a stored frame has frame1
+    JSON.
+    """
     doc = build_frame_doc(role_keys=role_keys, rows=rows)
     unit_index = cast("list[str]", doc["columns"]).index(UNIT_COLUMN)
     for row in cast("list[list[object]]", doc["rows"]):
@@ -143,7 +141,6 @@ def multi_recipient_frame():
 
 
 def donor_and_recipient_frame():
-    """Build rows with a constant donor and varying recipient for label tests."""
     data = {
         "country/ETH": {"2020": 100.0, "2021": 110.0},
         "country/GHA": {"2020": 200.0, "2021": 210.0},
@@ -176,8 +173,6 @@ def donor_and_recipient_frame():
 def computed_record(
     *, frame_ref: FrameRef, steps: Sequence[Mapping[str, object]]
 ) -> DescriptionRecord:
-    """The record Datasets writes for the `ops_` version `frame_ref` when it is published with
-    the malaria version retrieved, then `steps`."""
     malaria = malaria_ethiopia_frame_ref()
     return DescriptionRecord.model_validate(
         {

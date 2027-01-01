@@ -1,5 +1,3 @@
-"""Pins `ManifestTrace.to_dict()` fields against the trace wire contract."""
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -15,7 +13,6 @@ from dfo_data_tools.materialise.vocabulary.trace import (
     family_fields,
 )
 
-# `conversion` appears only when a recipe runs; the dedicated test covers that field set.
 _CONTRACT_TRACE_FIELDS = frozenset(
     {
         "applied_window",
@@ -83,19 +80,13 @@ def test_to_dict_omits_applied_window_when_none():
 
 
 def test_to_dict_omits_conversion_when_no_recipe_ran():
-    # A ref-form or unbound unit binding plans no conversion, so
-    # "conversion" stays off the wire.
     trace = _build_trace(applied_window=None)
 
     assert "conversion" not in trace.to_dict()
 
 
 def test_to_dict_omits_code_index_stamp_when_none():
-    # `_build_trace` leaves `code_index_stamp` at its default -- this
-    # package's own construction site (`finish.py`) never has a
-    # `CodeIndex` in scope, so this is the shape every trace it builds
-    # carries; `dfo_apis.datasets.versions.manifests.manifest.assemble_manifest` is the one caller
-    # that sets it.
+    # `finish.py` has no `CodeIndex`, so traces built there leave `code_index_stamp` at its default.
     trace = _build_trace(applied_window=None)
 
     assert "code_index_stamp" not in trace.to_dict()

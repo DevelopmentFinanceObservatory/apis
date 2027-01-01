@@ -1,10 +1,8 @@
-"""Running one schedule: operation A on a thread, parked or crashed at one step, operation B
-(or several, in order) run to completion meanwhile, then `recover`, then the invariant checks.
+"""Runs one schedule: operation A parked or crashed at one step, B run to completion meanwhile, then
+`recover` and the invariant checks.
 
-Because A is parked only between its transactions, B never waits on A's locks, so each
-schedule is deterministic. A crashed A is followed by B, `recover`, and a rerun of A unless
-the schedule says the process that ran A never comes back. Operations named `after` run once
-A has finished or crashed, before the last `recover`.
+A is parked only between its transactions, so B never waits on A's locks and each schedule is
+deterministic.
 """
 
 from __future__ import annotations
@@ -36,7 +34,6 @@ class Outcome:
     steps: list[Step] = field(default_factory=list)
     results: dict[str, object] = field(default_factory=dict)
     violations: list[str] = field(default_factory=list)
-    # The passed pairs invariant 12 read through the routes.
     gate_reads: int = 0
 
     def codes(self) -> list[str]:
@@ -65,7 +62,6 @@ def _run(world: World, root: Path, name: str, actor: Actor, outcome: Outcome) ->
 
 
 def step_count(world: World, tmp_path: Path, a: str) -> list[Step]:
-    """The steps operation `a` takes when it runs alone over the world."""
     with schedule_copy(world, tmp_path) as root:
         log: list[Step] = []
         _run(world, root, a, Actor(a, log), Outcome("count"))
@@ -73,11 +69,8 @@ def step_count(world: World, tmp_path: Path, a: str) -> list[Step]:
 
 
 def first_commit_where(world: World, tmp_path: Path, a: str, query: str, *params: object) -> int:
-    """The step of operation `a`'s first commit after which `query` returns a row, when `a`
-    runs alone over the world.
-
-    Raises:
-        AssertionError: No commit of `a` makes `query` return a row.
+    """Raises:
+    AssertionError: No commit of `a` makes `query` return a row.
     """
     found: list[int] = []
     with schedule_copy(world, tmp_path) as root:
@@ -113,10 +106,6 @@ def run_schedule(
     after: Sequence[str] = (),
     expect: Callable[[Checker, Outcome], list[str]] | None = None,
 ) -> Outcome:
-    """Run `a`, parked at step `park_at` or crashed at `crash_at`, with `b` run to completion
-    at that point, then `recover`, and check every invariant. A crashed `a` runs again after
-    that `recover` unless `rerun` is false. `after` runs once `a` has finished or crashed, and
-    `expect` names what the schedule's end state breaks of its own expectations."""
     during = () if b is None else (b,) if isinstance(b, str) else tuple(b)
     outcome = Outcome(schedule)
     with schedule_copy(world, tmp_path) as root:
@@ -184,8 +173,6 @@ def run_sequence(
     schedule: str = "",
     expect: Callable[[Checker, Outcome], list[str]] | None = None,
 ) -> Outcome:
-    """Run the operations `names` one after another, each to completion, then `recover`, and
-    check every invariant and `expect`."""
     outcome = Outcome(schedule)
     with schedule_copy(world, tmp_path) as root:
         checker = Checker(world, root)

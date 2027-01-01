@@ -1,8 +1,5 @@
-"""Raw `/v2/node` fixtures for duplicate-provenance tests.
-
-The India life-expectancy and Schema provenances return duplicate arc values.
-The constants below hold recorded StatVar arcs; `doubled_wire_arcs` emits
-one wire entry per provenance for selected values.
+"""The India life-expectancy and Schema provenances return duplicate arc values; these are recorded
+StatVar arcs.
 """
 
 from __future__ import annotations
@@ -17,7 +14,6 @@ def doubled_wire_arcs(
     *,
     provenances: tuple[str, str] = DUAL_PROVENANCES,
 ) -> dict[str, dict]:
-    """Build `/v2/node` arcs with each value repeated for every provenance."""
     return {
         prop: {
             "nodes": [
@@ -59,9 +55,7 @@ MORTALITY_INFANT_VALUES: dict[str, tuple[str, ...]] = {
     "measurementDenominator": ("Count_BirthEvent_LiveBirth",),
 }
 
-# Single-provenance control (`dc/base/Schema` only): every shape property
-# reports one entry, never doubled, so the shape must resolve identically
-# whether or not the dedup this module's fixtures exercise ever runs.
+# Single-provenance control: no property is doubled.
 HEALTH_SPENDING_CONTROL_VALUES: dict[str, tuple[str, ...]] = {
     "typeOf": ("StatisticalVariable",),
     "measuredProperty": ("amount",),

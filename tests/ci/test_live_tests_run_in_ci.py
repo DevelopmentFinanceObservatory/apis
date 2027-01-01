@@ -1,32 +1,9 @@
-"""Every live test file runs in some workflow step that gives it a database, every such step
-is in a workflow that ci.yml calls and nothing else starts, and no path filter holds ci.yml
-back.
+"""Every live test file must run, with its DSNs, in a workflow step that only ci.yml starts.
 
-A test without its DSN skips, so `pytest tests` in ci.yml passes a live file without running
-it. A skip reaches a test through a mark or a fixture, so a file is live when:
-
-- it reads a live DSN environment variable (`os.environ.get`, `os.environ[...]` or
-  `os.getenv` with a name ending `_LIVE_DSN`, given as a string or as a module-level name
-  bound to one), or imports the `live_database` helper, which reads
-  `DFO_DATASET_STORE_LIVE_DSN`;
-- it imports, absolutely or relatively, `pytestmark` or a fixture from a live `tests`
-  module, or a live module itself, so a file that takes another's `pytestmark` is live;
-- one of its functions takes, by parameter name, a fixture that a live `conftest.py` above
-  it defines.
-
-A file that imports only a plain helper from a live module is not live: no live mark or
-fixture reaches its tests, so without a database they fail or pass, and never skip.
-
-A step covers a file when its `run` passes pytest the file or a directory holding it, no
-`--ignore` drops it, neither the step nor its job is `if: false`, and the step's or its
-job's `env` sets every DSN the file and the `tests` modules it imports read.
-
-The check parses about 1,400 test modules, which takes about 5 s, once per run. It does
-not collect the tests: collecting the whole tree is slower, and a fixture's skip only shows
-when the fixture runs. It does not see a DSN
-named other than `*_LIVE_DSN`, a DSN name built at run time, a skip a plain helper raises,
-a fixture taken through `usefixtures` or `request.getfixturevalue`, a module reached by a
-plain `import tests...` statement, or a step that drops a file with `-k` or `--deselect`.
+A test without its DSN skips, so `pytest tests` passes a live file without running it. The check
+does not see a DSN named other than `*_LIVE_DSN` or built at run time, a skip a plain helper raises,
+a fixture taken through `usefixtures` or `getfixturevalue`, a plain `import tests...`, or a step
+that drops a file with `-k` or `--deselect`.
 """
 
 from __future__ import annotations
@@ -51,8 +28,7 @@ _ENVIRON_CALLS = {"os.environ.get", "environ.get", "os.getenv", "getenv"}
 
 @dataclass(frozen=True)
 class _Import:
-    """One import from a `tests` module, resolved to its file. `whole` marks a submodule
-    imported by name (`from tests.a import b`)."""
+    """`whole` marks a submodule imported by name (`from tests.a import b`)."""
 
     path: Path
     names: frozenset[str]
@@ -98,7 +74,6 @@ def _imports(root: Path, path: Path, nodes: list[ast.ImportFrom]) -> Iterator[_I
 
 
 def _environ_key(node: ast.AST) -> ast.Constant | ast.Name | None:
-    """The first argument of an environment read, or the key of an `os.environ` subscript."""
     key = None
     if isinstance(node, ast.Call) and node.args and ast.unparse(node.func) in _ENVIRON_CALLS:
         key = node.args[0]
@@ -168,7 +143,6 @@ def _module(root: Path, path: Path) -> _Module:
 
 
 def _reachable(root: Path, path: Path) -> set[Path]:
-    """The file and every `tests` module it imports, directly or through another."""
     seen, stack = set(), [path]
     while stack:
         current = stack.pop()
@@ -179,14 +153,13 @@ def _reachable(root: Path, path: Path) -> set[Path]:
 
 
 def _dsns_needed(root: Path, path: Path) -> frozenset[str]:
-    """The live DSNs the file and the `tests` modules it imports read."""
     return frozenset(name for found in _reachable(root, path) for name in _module(root, found).dsns)
 
 
 def _live_modules(root: Path, paths: list[Path]) -> set[Path]:
-    """The live modules among `paths` and the modules they import. A module is live when it
-    reads a live DSN, imports a live module, or imports a name that carries a live skip:
-    `pytestmark` or a fixture of a live module, or such a name that module imports."""
+    """A module is live when it reads a live DSN, imports a live module, or imports a name that
+    carries a live skip (`pytestmark` or a fixture).
+    """
     modules = set().union(*(_reachable(root, path) for path in paths)) if paths else set()
     live = {path for path in modules if _module(root, path).dsns}
     carried: dict[Path, frozenset[str]] = {path: frozenset() for path in modules}
@@ -216,12 +189,10 @@ def _live_modules(root: Path, paths: list[Path]) -> set[Path]:
 
 @functools.cache
 def _live_test_files(root: Path = _ROOT) -> dict[str, frozenset[str]]:
-    """Each live test file, relative to `root`, with the DSNs it needs."""
     found = [*root.glob("tests/**/test_*.py"), *root.glob("packages/*/tests/**/test_*.py")]
     conftests = [*root.glob("tests/**/conftest.py"), *root.glob("packages/*/tests/**/conftest.py")]
     live_conftests = _live_modules(root, conftests) & set(conftests)
-    # Parsing is the slow part: a file that names no DSN, imports no `tests` module and sits
-    # under no live conftest cannot be live.
+    # Parsing is the slow part, so files that cannot be live are skipped first.
     words = ("_LIVE_DSN", "live_database", "from tests", "from .")
     candidates = [
         path
@@ -245,8 +216,7 @@ def _live_test_files(root: Path = _ROOT) -> dict[str, frozenset[str]]:
 
 
 def _pytest_arguments(run: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """The path arguments of each `pytest` call in a step's `run` script, and the paths its
-    `--ignore` options drop."""
+    """Also returns the paths `--ignore` drops."""
     paths: list[str] = []
     ignored: list[str] = []
     for line in run.replace("\\\n", " ").splitlines():
@@ -285,7 +255,6 @@ def _disabled(condition: object) -> bool:
 
 
 def _covering_steps(root: Path = _ROOT) -> list[_Step]:
-    """Each enabled workflow step that runs pytest."""
     steps = []
     for workflow in sorted((root / ".github" / "workflows").glob("*.yml")):
         jobs = yaml.safe_load(workflow.read_text()).get("jobs", {})
@@ -317,7 +286,6 @@ def _covers(step: _Step, file: str) -> bool:
 
 
 def _events(workflow: str) -> dict[str, dict | None]:
-    """A workflow's triggers, each with its settings."""
     document = yaml.safe_load((_ROOT / ".github" / "workflows" / workflow).read_text())
     # YAML 1.1 reads a bare `on` key as true.
     return document[True]
@@ -338,8 +306,9 @@ def test_every_live_test_file_runs_in_a_step_that_sets_its_dsns():
 
 
 def test_ci_alone_starts_every_workflow_that_runs_live_tests():
-    """A workflow ci.yml does not call can fail and block nothing. One with a trigger of its
-    own as well runs twice."""
+    """A workflow ci.yml does not call blocks nothing, and one with a trigger of its own as well
+    runs twice.
+    """
     files = _live_test_files(_ROOT)
     running = {
         step.workflow
@@ -353,7 +322,7 @@ def test_ci_alone_starts_every_workflow_that_runs_live_tests():
 
 
 def test_no_path_filter_holds_ci_back():
-    """A change outside the filter would merge with no live test run."""
+    """A change outside a path filter would merge with no live test run."""
     events = _events("ci.yml")
     assert {"push", "pull_request"} <= set(events)
     assert not [event for event, settings in events.items() if "paths" in str(settings)]

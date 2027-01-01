@@ -1,5 +1,3 @@
-"""The retention a card states is that of the frame its load reads."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -19,7 +17,6 @@ _STORED_AT = datetime(2025, 10, 1, tzinfo=UTC)
 
 
 def _reader() -> FakeSnapshotReader:
-    """A collapse whose own frame aged out of the working tier, over a pinned raw base."""
     reader = FakeSnapshotReader()
     for frame, base, tier in ((_BASE, None, "pinned"), (_COLLAPSE, _BASE, "working")):
         key = (frame.spec_id, frame.content_version)
@@ -61,8 +58,6 @@ def test_a_revoked_base_leaves_its_collapse_with_no_retention():
 
 
 class _EmptyStore:
-    """A dataset store with no rows, which counts its transactions and statements."""
-
     def __init__(self) -> None:
         self.transactions = 0
         self.statements: list[str] = []

@@ -1,5 +1,3 @@
-"""The first-party saved-frame reference reads only exact stored pairs."""
-
 import json
 from datetime import timedelta
 from types import SimpleNamespace

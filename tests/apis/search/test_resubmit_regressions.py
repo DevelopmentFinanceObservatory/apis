@@ -1,7 +1,3 @@
-"""Standard promote resubmits preserve resolved sources and apply concrete
-requested windows to coverage, observations, and no-data responses.
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -57,19 +53,11 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-
-# GDP standard SV/shape constants (mirrors test_path_c.py)
 _GDP_SV_DCID = "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
 _GDP_ENTITY_DCID = "country/IND"
 
 
 def _when_slot_value(start: int, end: int) -> Slot:
-    """A posted when-slot Slot bound to a concrete TimeWindow (mirrors
-    test_path_c.py's own helper of the same name)."""
     return Slot(
         key=SlotKey(axis="when", property=None, label="time window"),
         binding=BindingValue(
@@ -82,31 +70,14 @@ def _when_slot_value(start: int, end: int) -> Slot:
     )
 
 
-# ---------------------------------------------------------------------------
-# Multi-recipient BindingSet
-# ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
-# resolved_sources propagated on resubmit
-# ---------------------------------------------------------------------------
-
-
 class TestResubmitResolvedSources:
-    """source_refs must be forwarded to build_spec in both resubmit functions."""
-
     def test_standard_promote_no_provenance_empty_sources(self):
-        """Standard promote: observations with no provenanceId → resolved_sources == [].
-
-        Amount_EconomicActivity_GrossDomesticProduction_Nominal|country/IND in
-        graph_obs.json has no provenanceId, so resolved_sources must be [].
-        """
+        """The graph observations for India's GDP have no `provenanceId`."""
         entities = [subject_entity(_GDP_ENTITY_DCID)]
         inp = DefinitionPayload(
             identity=make_identity(
                 GDP_SHAPE,
-                # activitySource is this SV's only shape-declared what/how
-                # slot key; required present (unbound is fine).
+                # `activitySource` must be present among the posted slots, unbound or not.
                 [_unbound_slot("how", "activitySource", "activity source")],
                 entities=entities,
             ),
@@ -125,13 +96,7 @@ class TestResubmitResolvedSources:
         )
 
 
-# ---------------------------------------------------------------------------
-# A concrete requested_window (not the "latest" sentinel) reaches retrieval
-# ---------------------------------------------------------------------------
-
-# Custom GDP observations spanning 2010-2020, wider than the requested window
-# under test (2015-2018) -- proves the window actually narrows what's returned
-# rather than the request being ignored.
+# Wider than the requested window (2015-2018), so narrowing shows.
 _WINDOW_GDP_OBS = {
     f"{_GDP_SV_DCID}|{_GDP_ENTITY_DCID}": [
         {
@@ -155,17 +120,14 @@ _ACTIVITY_SOURCE_SLOT = _unbound_slot("how", "activitySource", "activity source"
 
 
 def _source_slot_value(dcid: str) -> Slot:
-    """A posted source-axis Slot bound to `dcid` (mirrors
-    test_resubmit_source_switch.py's own helper of the same name)."""
     return Slot(
         key=SlotKey(axis="source", property=None, label="source"),
         binding=BindingValue(value=SlotValue(ref=_gref(dcid, "IGNORED"), value_kind="source")),
     )
 
 
-# A single facet, bound entirely OUTSIDE _WINDOW_REQUESTED (2015-2018) --
-# provenanceId is a real graph_nodes.json dcid so the source-slot rebind
-# resolves a real label.
+# One facet wholly outside the requested window. Its `provenanceId` is a real `graph_nodes.json`
+# dcid, so the source slot resolves a label.
 SOURCE_BOUND_OUT_OF_WINDOW_OBS = {
     f"{_GDP_SV_DCID}|{_GDP_ENTITY_DCID}": [
         {
@@ -220,8 +182,6 @@ def standard_window_inp(
 
 
 def test_resubmit_property_label_miss_is_humanized_in_slots() -> None:
-    """A promote-path property-label miss never exposes a raw property dcid."""
-
     property_dcid = "placeOfResidenceClassification"
 
     class MissingResidenceLabelGraph(FakeGraph):
@@ -261,10 +221,6 @@ def test_resubmit_property_label_miss_is_humanized_in_slots() -> None:
 
 
 class TestRequestedWindowAppliedToStandardRetrieval:
-    """DefinitionPayload.requested_window carrying a concrete TimeWindow (not
-    the "latest" sentinel) with no matching when-slot binding must apply
-    directly to retrieval, not resolve against the full history."""
-
     def test_coverage_and_when_slot_reflect_the_requested_window(self):
         inp = standard_window_inp(requested_window=WINDOW_REQUESTED)
         region = _resolve_standard_with_window(inp)
@@ -288,7 +244,6 @@ class TestRequestedWindowAppliedToStandardRetrieval:
             assert WINDOW_REQUESTED.start_year <= year <= WINDOW_REQUESTED.end_year
 
     def test_spec_id_matches_independent_identity_hash(self):
-        """The spec id hashes requested_window directly, not the when-slot."""
         entities = [subject_entity(_GDP_ENTITY_DCID)]
         inp = standard_window_inp(requested_window=WINDOW_REQUESTED)
         region = _resolve_standard_with_window(inp)
@@ -302,8 +257,6 @@ class TestRequestedWindowAppliedToStandardRetrieval:
         assert region.specs[0].spec_id == expected_spec_id
 
     def test_requested_window_wins_over_a_differing_posted_when_slot(self):
-        """The explicit requested_window takes precedence over a conflicting
-        when-slot."""
         differing_when_slot = _when_slot_value(2000, 2005)
         inp = standard_window_inp(
             requested_window=WINDOW_REQUESTED, extra_slots=[differing_when_slot]
@@ -314,8 +267,6 @@ class TestRequestedWindowAppliedToStandardRetrieval:
         assert spec.resolved.coverage.window == WINDOW_REQUESTED
 
     def test_reversed_requested_window_refuses_in_the_identity(self):
-        """Identity normalisation rejects a reversed window before
-        materialisation (#572)."""
         with pytest.raises(ValueError, match="start_year 2018 is greater than end_year 2015"):
             standard_window_inp(requested_window=TimeWindow(start_year=2018, end_year=2015))
 
@@ -338,8 +289,6 @@ class TestRequestedWindowAppliedToStandardRetrieval:
         include_observations: bool,
         use_materialise_double: bool,
     ):
-        """Window exhaustion returns no_observations with filtered and
-        unfiltered previews, or with previews disabled."""
         inp = standard_window_inp(
             requested_window=WINDOW_REQUESTED,
             extra_slots=extra_slots,
@@ -381,8 +330,6 @@ class TestRequestedWindowAppliedToStandardRetrieval:
         assert region.no_data_reason == "no_observations"
 
     def test_requested_window_exhaustion_names_the_span_the_series_runs(self):
-        """The series holds 2005 and 2010 and the resubmit asks for 2015 to 2018: the
-        sentence names the years read and the span, as the first resolve's does."""
         region = resolve_definition(
             identity_version="spec1",
             inp=standard_window_inp(requested_window=WINDOW_REQUESTED),
@@ -408,14 +355,12 @@ class TestRequestedWindowAppliedToStandardRetrieval:
         assert region.gate is None
         assert region.window_gap_fact is not None
         assert region.window_gap_fact.data_years == (2005, 2010)
-        # A resubmit holds no words of the request, so the text quotes no years asked.
+        # A resubmit has none of the request's words, so the text quotes no years asked.
         assert [(d.code, d.asked, d.text) for d in part.departures] == [
             ("year_unavailable", None, "The data covers only 2005 to 2010.")
         ]
 
     def test_no_where_slot_still_reports_the_requested_window(self):
-        """The entity-less resubmit uses the Earth/Country scope. Its concrete
-        requested window applies to the entity probe."""
         inp = DefinitionPayload(
             identity=make_identity(
                 GDP_SHAPE, [_ACTIVITY_SOURCE_SLOT], requested_window=WINDOW_REQUESTED
@@ -429,7 +374,6 @@ class TestRequestedWindowAppliedToStandardRetrieval:
         assert spec.resolved.coverage.window == WINDOW_REQUESTED
 
     def test_flagged_unavailable_carrier_reports_the_requested_window(self):
-        """The flagged unavailable carrier retains the requested window."""
         inp = standard_window_inp(requested_window=WINDOW_REQUESTED)
         region = resolve_definition(
             identity_version="spec1",
@@ -447,8 +391,6 @@ class TestRequestedWindowAppliedToStandardRetrieval:
         assert flagged.resolved.coverage.window == WINDOW_REQUESTED
 
     def test_flagged_unavailable_carrier_skips_coverage_probe(self, monkeypatch):
-        """A non-definite carrier skips option-coverage probes."""
-
         def _fail_if_called(*args, **kwargs):
             raise AssertionError("standard_option_coverage must not be reached")
 
@@ -477,11 +419,6 @@ class TestRequestedWindowAppliedToStandardRetrieval:
         assert region.gate == NO_MEMBER_HAS_DATA_AT_PLACE
 
 
-# ---------------------------------------------------------------------------
-# A where-slot bound to the literal place "Earth" is an ordinary bound
-# single-place query
-# ---------------------------------------------------------------------------
-
 _EARTH_BOUND_GDP_OBS = {
     f"{_GDP_SV_DCID}|Earth": [
         {
@@ -496,11 +433,9 @@ _EARTH_BOUND_GDP_OBS = {
 
 
 class TestResubmitBoundToLiteralEarth:
-    """A posted where-slot naming the literal place dcid "Earth" is a genuine
-    bound single place, not the default scope's own earth-mode fallback
-    (which only applies when NO where-slot is posted at all, the placeless
-    branch of region/place_context.py's `place_context`). It must resolve
-    exactly like any other single bound country."""
+    """A posted "Earth" is a bound single place, unlike the earth-mode fallback used when no
+    where-slot is posted.
+    """
 
     def test_earth_bound_where_slot_resolves_as_ordinary_bound_place(self):
         entities = [subject_entity("Earth", label="World")]

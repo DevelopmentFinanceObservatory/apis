@@ -1,7 +1,3 @@
-"""End-to-end tests for the observations preview an answer embeds, chosen-facet
-consistency, no-op call counting, and resubmit parity -- reusing the "total population
-India" golden (std-01) with a custom obs override carrying real per-observation values."""
-
 from __future__ import annotations
 
 import threading
@@ -66,7 +62,6 @@ def _india_materialise_double():
 
 
 def _india_materialise_double_with_axes_confirmed():
-    """Add graph confirmations for every axis in the golden's identity."""
     graph, sdmx = _india_materialise_double()
     return axis_confirming_reader(*TOTAL_POPULATION_INDIA_FAMILY, inner=graph), sdmx
 
@@ -97,8 +92,6 @@ def test_buffered_definite_spec_gets_inline_observations_matching_coverage():
     assert spec.resolved.observations.truncated is False
     assert spec.resolved.observations.total_obs == 3
     series = spec.resolved.observations.series[0]
-    # Chosen-facet consistency: the preview describes the SAME (stat_var, entity)
-    # pair coverage already reports.
     assert series.stat_var.ref == spec.resolved.members[0].ref.ref
     assert [e.ref for e in series.entities] == ["country/IND"]
     assert isinstance(spec.resolved.coverage, CoverageExact)
@@ -108,8 +101,8 @@ def test_buffered_definite_spec_gets_inline_observations_matching_coverage():
 
 
 def test_include_observations_defaults_off_without_extra_fetches(monkeypatch):
-    # Facet options read dated facets for every answer (`_maybe_build_facet_options`), so
-    # they are stubbed out to count only what observations would add.
+    # Facet options read dated facets for every answer, so they are stubbed to count only what
+    # observations add.
     monkeypatch.setattr(
         region_phase_answer, "_maybe_build_facet_options", lambda *_args, **_kwargs: ([], None)
     )
@@ -141,24 +134,18 @@ def test_include_observations_defaults_off_without_extra_fetches(monkeypatch):
     ).parts[0]
     assert result.status == "definite"
     assert result.spec.resolved.observations is None
-    # "total population India" has no date window, so materialise's own coverage
-    # probe never requests dates either -- zero needs_dates=True calls confirms
-    # The absent default adds no extra graph traffic at all.
     assert graph.needs_dates_calls == 0
 
 
 def test_include_observations_true_coverage_probe_also_uses_needs_dates_true(monkeypatch):
-    """With observations enabled, materialisation's coverage probe and the
-    later preview fetch must both use effective `needs_dates=True`, so a real
-    `LiveGraphClient` cache key matches and no duplicate POST is issued. Recording
-    starts at `materialise()` to exclude the earlier existence-only probe.
+    """Both fetches must use `needs_dates=True` so the `LiveGraphClient` cache key matches and no
+    duplicate POST is sent. Recording starts at `materialise()` to leave out the existence probe.
     """
     from dfo_apis.search.retrieval.clients.graph import force_full_facets_var
     from dfo_apis.search.retrieval.graph_reads.related import NO_RELATED
     from search.engine.region import related_read
 
-    # The related-measures reads read summary facets of other StatVars, which the answer
-    # never reads again (`related.read_related`), so they are left out.
+    # Related-measures reads fetch other StatVars' facets, which the answer never reads again.
     monkeypatch.setattr(related_read, "read_related", lambda **_kwargs: NO_RELATED)
 
     class _RecordingGraph(FakeGraph):
@@ -205,11 +192,6 @@ def test_include_observations_true_coverage_probe_also_uses_needs_dates_true(mon
 
 
 def test_buffered_observations_fetch_overlaps_slot_options_coverage_probe(monkeypatch):
-    """The observations fetch and slot-options probe must overlap. Both calls
-    wait at a two-party barrier; sequential dispatch times out. The barrier
-    proves overlap without a wall-clock threshold.
-    """
-
     real_option_coverage = standard_option_coverage
     real_build_observations = preview_dispatch._build_observations
     barrier = threading.Barrier(2, timeout=5)
@@ -245,7 +227,6 @@ def test_buffered_observations_fetch_overlaps_slot_options_coverage_probe(monkey
 
 
 def test_resubmit_buffered_gets_inline_observations():
-    """A resubmitted identity's answer embeds its preview as a first answer does."""
     graph = FakeGraph(obs=_IND_OBS)
     materialise_graph, materialise_sdmx = _india_materialise_double_with_axes_confirmed()
     base = run_pinned(

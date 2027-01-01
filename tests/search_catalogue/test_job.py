@@ -1,6 +1,3 @@
-"""Pins the search catalogue job with a fake engine over the origin catalogue
-sample build and the coverage fixture."""
-
 from __future__ import annotations
 
 import asyncio
@@ -136,9 +133,6 @@ class Setup:
 
 @dataclass
 class _StaticCoverage:
-    """Serves `index` as the coverage of the release `release_id`, as `ReleaseCoverage`
-    serves the bound release's."""
-
     index: CoverageIndex
     release_id: str = "release-0"
 
@@ -166,8 +160,6 @@ def setup(tmp_path) -> Setup:
 
 
 def _engine(answers: dict[str, Any] | None = None) -> FakeEngine:
-    """Elects each example's StatVar at its default place, unless `answers`
-    says otherwise."""
     examples = load_examples(EXAMPLES).examples
     return FakeEngine(
         elected={
@@ -240,7 +232,7 @@ def test_publishes_the_passing_lines_with_counts_and_places(setup, capsys):
     # The fixture's facets belong to a dataset the packaged code index declares.
     assert artifact.counts.aid.donors == 3
     assert artifact.inputs.build_commit == "c1"
-    # Only the default places were sent: the fixture holds neither test place.
+    # Only the default places were sent: the fixture has neither test place.
     assert sorted(engine.queries) == sorted(example.text for example in artifact.examples)
 
 
@@ -436,7 +428,6 @@ def test_a_run_that_loses_the_publish_race_keeps_the_winner(setup, capsys):
 
 
 def _refusing_engine() -> FakeEngine:
-    """Fails two of the six lines with presence, leaving four, under `FLOOR`."""
     return _engine(
         answers={
             "Population of Kenya": definite("Count_Person_Female"),
@@ -528,7 +519,6 @@ def test_a_new_build_commit_rebuilds(setup, capsys):
 
 
 def test_taking_questions_at_version_2_rebuilds_once(setup, monkeypatch):
-    """The published catalogue holds the same image, catalogue and release, built at version 1."""
     with monkeypatch.context() as earlier:
         earlier.setattr(job, "IDENTITY_VERSION", "spec1")
         assert _main_building(monkeypatch, setup)[0] == 0
@@ -593,9 +583,6 @@ def test_nothing_to_build_answers_a_refused_key_from_the_pointers_alone(setup, c
 
 
 def _main_with(monkeypatch, setup, *, catalogue_loads: bool = False) -> int:
-    """Runs `main` against `setup`'s settings and examples, with no origin catalogue to load
-    unless `catalogue_loads`, when the load answers `setup`'s."""
-
     def unloadable(_settings):
         if catalogue_loads:
             return setup.catalogue
@@ -624,7 +611,7 @@ def test_the_key_names_the_release_the_pointer_names(setup, monkeypatch, capsys,
     assert _main_with(monkeypatch, setup) == 0
     assert "search_catalogue_job_noop" in [event["event"] for event in _events(capsys)]
 
-    # A new release changes the key, so the run goes on to load the origin catalogue.
+    # A new release changes the key.
     build_view_release(root)
     with pytest.raises(AssertionError, match="origin catalogue was loaded"):
         _main_with(monkeypatch, setup)
@@ -672,9 +659,6 @@ def _no_engine():
 def test_a_release_failure_is_reported_as_a_failed_job(
     setup, monkeypatch, capsys, tmp_path, opened, ran, reason, error
 ):
-    """A release that fails as it opens, or a read of it during the run, ends in the job's
-    failure event like any other failure. `opened` replaces `get_release_service` when set;
-    unset, the run binds the process's served release."""
     root = (tmp_path / "releases").as_uri()
     build_fixture_index_release(root)
     monkeypatch.setenv("GRAPH_RELEASE_URI", root)
@@ -690,7 +674,6 @@ def test_a_release_failure_is_reported_as_a_failed_job(
 
 
 def test_the_examples_run_as_the_surface_that_answers_them_does(monkeypatch):
-    """Under `/v2`'s profile the check still reads every preview, which `judge` needs."""
     asked = []
 
     async def resolve(_request, *, identity_version, **_deps):
@@ -734,8 +717,6 @@ def _inputs(setup: Setup, *, commit: str = "c1", release_id: str | None = None) 
 def _holder_publishes(
     setup: Setup, inputs: BuildInputs, *, started: float = _NOW - 60
 ) -> Callable[[], None]:
-    """On its first call, publishes a build of `inputs` by a run that started at `started`
-    and frees the lease, as a holder that finishes does."""
     done: list[bool] = []
 
     def finish() -> None:
@@ -763,10 +744,6 @@ def _main_building(
     on_sleep: Callable[[], None] = lambda: None,
     build_seconds: float = 0.0,
 ) -> tuple[int, float, FakeEngine]:
-    """Runs `main` from `_NOW` through a build with the fake engine and commit `c1`.
-    `released` holds the release ids the release pointer named, the last current. A sleep
-    moves the clock on by its length and then calls `on_sleep`; the first check run moves it
-    on by `build_seconds`. Returns the exit code, the clock at the end and the engine."""
     released = released if released is not None else [setup.coverage.release_id]
     clock = [_NOW]
     engine = _engine()
@@ -819,8 +796,6 @@ def test_a_held_lease_is_waited_for_until_the_bound_without_building(setup, monk
 
 
 def test_the_published_event_carries_the_seconds_the_lease_was_held(setup, monkeypatch, capsys):
-    """Loading and the build both run under the lease; `leased_seconds` covers the span from
-    taking it to publishing."""
     code, _, _ = _main_building(monkeypatch, setup, build_seconds=95)
     assert code == 0
     [published] = _named(_events(capsys), "search_catalogue_job_published")
@@ -843,8 +818,6 @@ def test_a_lapsed_lease_is_taken_over_and_the_run_builds(setup, monkeypatch, cap
     "build_seconds", [LEASE_TTL_SECONDS, LEASE_TTL_SECONDS - 20], ids=["lapsed", "within-margin"]
 )
 def test_a_build_past_its_lease_publishes_nothing(setup, monkeypatch, capsys, build_seconds):
-    """A build that overran its lease, or has too little of it left for the pointer write to
-    land before another run can reclaim it, publishes nothing."""
     code, _, engine = _main_building(monkeypatch, setup, build_seconds=build_seconds)
     events = _events(capsys)
     assert code == 0
@@ -865,8 +838,6 @@ def test_a_build_past_its_lease_publishes_nothing(setup, monkeypatch, capsys, bu
 def test_a_run_started_during_a_build_publishes_its_inputs_once_the_lease_frees(
     setup, monkeypatch, capsys, holder, moves
 ):
-    """The holder started before the waiting run. A pointer that moves while the run waits
-    gives the run its newest inputs, since the run loads only once it holds the lease."""
     released = [setup.coverage.release_id]
     finish = _holder_publishes(setup, _inputs(setup, **holder))
 

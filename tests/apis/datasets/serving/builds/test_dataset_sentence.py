@@ -1,5 +1,3 @@
-"""The `sentence` of a base version says everything that sets its dataset apart."""
-
 from __future__ import annotations
 
 from collections import defaultdict
@@ -41,7 +39,6 @@ def test_no_two_real_datasets_with_different_rows_read_the_same() -> None:
 
 
 def _changed(dataset: RealDataset) -> Iterator[tuple[str, dict[str, Any]]]:
-    """Each definition that differs from that of `dataset` in one member that changes its rows."""
     definition = dataset.definition
     shape = definition["shape"]
     window = definition["window"]
@@ -96,8 +93,6 @@ def test_a_change_of_one_member_of_a_definition_changes_its_sentence(dataset: Re
 
 
 def _changed_steps(calculation: RealCalculation) -> Iterator[tuple[str, list[dict[str, Any]]]]:
-    """The steps of each calculation that differs from `calculation` in one member that changes its
-    rows."""
     *earlier, last = map(dict, calculation.steps)
 
     def with_last(**members: Any) -> list[dict[str, Any]]:

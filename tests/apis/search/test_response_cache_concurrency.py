@@ -1,5 +1,3 @@
-"""Pins concurrent follower behaviour in both response-cache layers."""
-
 from __future__ import annotations
 
 import asyncio
@@ -44,7 +42,6 @@ from tests.apis.search.test_response_cache_e2e import (
 )
 from tests.fixtures import FakeGraph, PinnedDatetime
 
-# The reader every raw_text lookup here is keyed on (`CacheScope.lookup_raw`).
 READER = "parser:test-model"
 
 pytestmark = pytest.mark.usefixtures(
@@ -110,7 +107,6 @@ async def _test_leader_raising_lets_exactly_one_follower_become_the_new_leader(
         if scope._layer1_lease is None:
             return None  # this deadline is generous; not exercised here
         pipeline_runs += 1
-        # Let all callers register as followers before the leader settles.
         await asyncio.sleep(0.02)
         if not raised_once:
             raised_once = True
@@ -165,11 +161,8 @@ async def _collect(gen) -> list[Event]:
 
 
 def _stall_leader_past_deadline_once_followers_wait(monkeypatch, cache, clock, *, n_followers):
-    """A `resolve_variable` stand-in for the leader's fan-out, and the variables it was given.
-
-    It waits until `n_followers` requests are waiting on a leader in `cache`, then moves the
-    fake `clock` past the request deadline, which ends the fan-out's wait. The deadline passes
-    only once the followers wait, so no step of the leader or a follower races it.
+    """The deadline passes only once the followers wait, so no step of the leader or a follower
+    races it.
     """
     waiting = 0
     all_waiting = asyncio.Event()
@@ -197,12 +190,6 @@ def _stall_leader_past_deadline_once_followers_wait(monkeypatch, cache, clock, *
 
 
 def test_leader_timeout_wakes_every_follower_with_timed_out_done(monkeypatch, search_settings):
-    """N concurrent identical raw_text requests sharing one ResponseCache.
-    The leader's own fan-out hits SEARCH_REQUEST_TIMEOUT_S and produces a
-    partial, is_storable-rejected response. Every follower gets that same
-    partial and its own done(timed_out=true) rather than waiting past its
-    own deadline into a 504. The fake clock passes the deadline once every follower waits.
-    """
     clock = frozen_monotonic_clock(monkeypatch)
     search_settings(request_timeout_s=DEADLINE_TIMEOUT_S)
     monkeypatch.setattr(READ_WITH_GEMINI, fallback_read(target(measures=["only"])))
@@ -265,9 +252,6 @@ def test_leader_timeout_wakes_every_follower_with_timed_out_done(monkeypatch, se
 
 
 def test_different_single_variable_queries_bind_independently(monkeypatch):
-    """Concurrent queries keep separate layer-2 leases when their full text differs,
-    because each can name graph values its extraction omits.
-    """
     original_resolve_variable = fanout_module.resolve_variable
 
     async def _slow_resolve_variable(*args, **kwargs):
@@ -313,8 +297,7 @@ def test_layer2_multivariable_leader_timeout_wakes_the_follower_with_timed_out_d
     )
     monkeypatch.setattr("search.engine.fanout.resolve_variable", stub)
 
-    # Two posts of one parsed request of two parts share the layer-2 key. A raw_text query's
-    # key holds its wording (`parsed_key`), so two wordings never share one.
+    # A raw_text query's layer-2 key includes its wording (`parsed_key`).
     request = ResolveRequest(
         input=ParsedInput(
             parts=[ParsedPart(variable_text="only"), ParsedPart(variable_text="also")]
@@ -384,7 +367,6 @@ async def _test_layer2_leader_raising_lets_exactly_one_follower_become_the_new_l
         if scope._layer2_lease is None:
             return None  # this deadline is generous; not exercised here
         pipeline_runs += 1
-        # Let all callers register as followers before the leader settles.
         await asyncio.sleep(0.02)
         if not raised_once:
             raised_once = True

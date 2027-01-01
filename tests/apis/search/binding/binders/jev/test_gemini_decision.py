@@ -1,6 +1,3 @@
-"""The house move's questions asked of the decision model on the Gemini route, over an
-injected HTTP transport that makes no network call."""
-
 from __future__ import annotations
 
 import asyncio
@@ -45,8 +42,9 @@ _QUESTIONS = move_questions(
 def _install(
     monkeypatch: pytest.MonkeyPatch, handler, *, reached: bool = True
 ) -> list[httpx.Request]:
-    """Serve `handler` and record each request. A `reached` request reports through httpx's
-    ``trace`` extension that its headers began to go out, as the network transport does."""
+    """A reached request reports through httpx's `trace` extension that its headers began to go out,
+    as the network transport does.
+    """
     sent: list[httpx.Request] = []
 
     async def recording(request: httpx.Request) -> httpx.Response:
@@ -96,8 +94,6 @@ def test_a_call_outside_every_spend_scope_raises_before_it_is_sent(
 def test_the_request_asks_each_noul_over_one_shared_input(
     monkeypatch: pytest.MonkeyPatch, search_settings
 ) -> None:
-    """One shared input holds the state as JSON, and each ``split|P`` and ``narrow|P``
-    question goes out under an id the API accepts, worded as the Jev request words it."""
     sent = _install(monkeypatch, lambda _request: httpx.Response(500))
 
     with pytest.raises(DecisionFailure, match="HTTPStatusError"):
@@ -121,8 +117,6 @@ def test_the_request_asks_each_noul_over_one_shared_input(
 def test_the_answers_come_back_under_their_own_question_ids(
     monkeypatch: pytest.MonkeyPatch, search_settings
 ) -> None:
-    """Each answer comes back under its ``split|P`` or ``narrow|P`` id, with the input
-    tokens the API billed and their list cost at $0.10 a million."""
     answers = {
         "split-crsPurpose": 0.9,
         "narrow-crsPurpose": 0.1,
@@ -174,9 +168,6 @@ def test_a_call_that_does_not_answer_every_question_raises(
     response: httpx.Response,
     error: str,
 ) -> None:
-    """An error status or a reply missing a question raises a `DecisionFailure` naming the
-    error behind it, so the part answers nothing to the move questions
-    (`phase_rank_bind._judge_move`)."""
     _install(monkeypatch, lambda _request: response)
 
     with pytest.raises(DecisionFailure) as raised:
@@ -188,8 +179,7 @@ def test_a_call_that_does_not_answer_every_question_raises(
 def test_a_call_over_its_ceiling_raises_a_timeout(
     monkeypatch: pytest.MonkeyPatch, search_settings
 ) -> None:
-    """One ceiling bounds the whole call, so a reply that trickles in under httpx's
-    per-phase timeout but past `CEILING_S` in all fails on a `TimeoutError`."""
+    """A reply can trickle in under httpx's per-phase timeout and still pass `CEILING_S` in all."""
 
     async def slow(_request: httpx.Request) -> httpx.Response:
         await asyncio.sleep(0.2)
@@ -214,10 +204,6 @@ def test_a_call_over_its_ceiling_raises_a_timeout(
 def test_a_call_ends_at_the_caller_s_deadline(
     monkeypatch: pytest.MonkeyPatch, search_settings, left: float, error: str, requests: int
 ) -> None:
-    """The caller's deadline bounds the call where it comes before `CEILING_S`: a reply
-    slower than the time left fails on a `TimeoutError` though the ceiling has not passed,
-    and with less than `deadline.MIN_CALL_S` left no request goes out at all."""
-
     async def slow(_request: httpx.Request) -> httpx.Response:
         await asyncio.sleep(0.2)
         return _answers(dict.fromkeys((qid.replace("|", "-") for qid in _QUESTIONS), 0.1))
@@ -246,9 +232,6 @@ def test_a_call_ends_at_the_caller_s_deadline(
 def test_a_reply_stating_no_input_tokens_counts_none(
     monkeypatch: pytest.MonkeyPatch, search_settings, usage: dict
 ) -> None:
-    """A reply that states no ``total_input_tokens`` answers every question and reads its
-    tokens and cost as None, so the part counts the call under ``uncounted_calls``
-    (`phase_rank_bind._MoveJudgement.usage`)."""
     answers = {qid.replace("|", "-"): {"noul": 0.1} for qid in _QUESTIONS}
     _install(monkeypatch, lambda _request: httpx.Response(200, json={"answers": answers, **usage}))
 
@@ -262,8 +245,6 @@ def test_a_reply_stating_no_input_tokens_counts_none(
 def test_each_call_sends_the_key_its_settings_hold(
     monkeypatch: pytest.MonkeyPatch, search_settings
 ) -> None:
-    """The loop's one client sends each request with the key the call's settings hold, so
-    a key rotated after the first call reaches the next."""
     sent = _install(
         monkeypatch,
         lambda _request: _answers(
@@ -283,8 +264,6 @@ def test_each_call_sends_the_key_its_settings_hold(
 
 
 class _SpendLedger:
-    """A `SpendLedger` double: records reservations and settlements, or refuses."""
-
     def __init__(self, events: list, *, refusal: Exception | None = None) -> None:
         self.events = events
         self.refusal = refusal
@@ -332,8 +311,7 @@ _ALL = dict.fromkeys((qid.replace("|", "-") for qid in _QUESTIONS), 0.1)
 def test_a_scoped_call_reserves_its_input_bound_before_sending_and_settles_to_its_bill(
     monkeypatch: pytest.MonkeyPatch, search_settings
 ) -> None:
-    """The reservation prices the request body's length as input and no output, since the
-    API bills none, and settles to the input tokens the reply bills."""
+    """The API bills no output, so the reservation prices the request body's length as input."""
     events: list = []
 
     def answer(request: httpx.Request) -> httpx.Response:

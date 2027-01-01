@@ -1,9 +1,6 @@
-"""The axes a definite answer's variables differ on although its definition binds them: `/v2`
-lists each in `open_axes`, marked `bound`, and the `/api` reply states none.
-
-Each answer resubmits a definition of CRS or DAC1 aid from the United States to Kenya over
-coverage that holds every member the definition binds. `summable` is held against the build: the
-sum a `groupby` renders over the definition's own members."""
+"""The axes a definite answer's variables differ on although its definition binds them: `/v2` lists
+each in `open_axes`, marked `bound`, and `/api` states none.
+"""
 
 from __future__ import annotations
 
@@ -63,7 +60,6 @@ _DAC1_SLOTS: Mapping[str, Sequence[str]] = {
 
 
 def _identity(slots: Mapping[str, Sequence[str]], *, recipient: bool) -> BaseIdentity:
-    """US aid that binds each property of `slots` to its codes, to Kenya with `recipient`."""
     return make_base(
         identity_shape_for(
             pop_type_dcid="FinancialFlow",
@@ -85,8 +81,6 @@ def _identity(slots: Mapping[str, Sequence[str]], *, recipient: bool) -> BaseIde
 def _answer(
     monkeypatch: pytest.MonkeyPatch, slots: Mapping[str, Sequence[str]], *, dac1: bool = False
 ) -> tuple[Resolution, tuple[str, ...]]:
-    """The answer to the definition `slots` binds, with rows for every member a mint of it
-    serves, and those members."""
     identity = _identity(slots, recipient=not dac1)
     members = tuple(sorted(served_members(identity) or ()))
     assert members
@@ -112,7 +106,6 @@ def _answer(
 
 
 def _bound_axes(response: Resolution) -> dict[str, dict[str, Any]]:
-    """The bound entries of the `/v2` part's `open_axes`, by axis."""
     checks = edit_checks.edit_checks(code_index=get_index(), graph=FakeGraph())
     with edit_checks.checking(checks, subject="a test"):
         answer = project(
@@ -124,7 +117,6 @@ def _bound_axes(response: Resolution) -> dict[str, dict[str, Any]]:
 
 
 def _codes(members: Sequence[str], prop: str) -> Counter[str]:
-    """How many of `members` state each code of `prop`."""
     rows = [get_index().statvar_by_dcid(dcid) for dcid in members]
     return Counter(row.constraint_properties[prop] for row in rows if row is not None)
 
@@ -205,7 +197,6 @@ def test_one_leaf_code_is_no_axis(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_a_bound_netting_basis_is_listed_and_not_summable(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Gross and net disbursements are two measures of one flow, which no build adds."""
     response, members = _answer(
         monkeypatch, _DAC1_SLOTS | {"nettingBasis": ["Gross", "Net"]}, dac1=True
     )
@@ -250,8 +241,7 @@ def test_a_composite_lists_no_bound_axis_that_is_not_summable(
     source: str,
     bound: set[str],
 ) -> None:
-    """A composite's build adds or splices its components whatever its slots bind, so an entry
-    that is not summable would contradict its total."""
+    """A composite's build adds or splices its components whatever its slots bind."""
     spec = answer(monkeypatch)
     assert spec.resolved.facets["provenance"].ref == source
     stat_vars = spec.resolved.stat_vars
@@ -262,8 +252,6 @@ def test_a_composite_lists_no_bound_axis_that_is_not_summable(
 
 
 def test_the_api_reply_states_no_bound_axis(monkeypatch: pytest.MonkeyPatch) -> None:
-    """`/api` serves the bytes of an answer that holds no bound axis, and a stored answer keeps
-    the axis for `/v2`."""
     response, _members = _answer(monkeypatch, _CRS_SLOTS | {_PURPOSE: [_HEALTH, _POPULATION]})
     served = response.model_dump_json()
     kept = response.model_dump_json(context=ROW_IDENTITY_CONTEXT)

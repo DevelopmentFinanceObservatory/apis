@@ -1,5 +1,3 @@
-"""Pin inventory row uniqueness, idempotency, and write ordering over SQLite."""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
@@ -144,7 +142,6 @@ def test_record_failure_is_wrapped_without_the_driver_message(dataset_store, mon
 
 
 def test_store_put_never_calls_record_when_the_write_fails(dataset_store):
-    # Inject a failed GCS write through the complete store path.
     client = FakeGCSClient()
     inventory = LiveArtifactInventory(store=dataset_store)
     store = LiveArtifactStore(buckets=_BUCKETS, inventory=inventory, client=client)
@@ -298,7 +295,6 @@ def test_store_put_raises_artifact_inventory_error_when_the_bytes_landed_but_rec
         store.put(b"lands but never gets a row", tier=Tier.working)
     assert "driver said something secret" not in str(excinfo.value)
 
-    # Retry after inventory recovery records the landed bytes without re-uploading.
     monkeypatch.undo()
     bucket_name = _BUCKETS[Tier.working]
     upload_count_before_retry = len(client.buckets[bucket_name].upload_log)
@@ -330,8 +326,6 @@ def test_store_put_records_inventory_only_after_the_write_succeeds(dataset_store
     assert row is not None
     assert row["size_bytes"] == len(b"lands fine")
 
-
-# `stored_at` refreshes only after a new upload to the working tier.
 
 _FIRST_LANDING = datetime(2026, 1, 1, tzinfo=UTC)
 _LATER_LANDING = datetime(2026, 2, 1, tzinfo=UTC)
@@ -415,9 +409,7 @@ def test_refreshing_the_working_tier_row_leaves_the_pinned_tier_rows_stored_at_a
 
 
 def test_store_puts_own_dedup_hit_does_not_extend_the_working_tier_clock(dataset_store):
-    # End-to-end through LiveArtifactStore: a repeat mint of identical bytes
-    # dedups on put()'s own if-generation-match precondition, computing
-    # uploaded=False -- the working tier's own retention clock must not move.
+    # A repeat mint dedups with `uploaded=False`, so the retention clock must not move.
     client = FakeGCSClient()
     first_inventory = LiveArtifactInventory(store=dataset_store, now=lambda: _FIRST_LANDING)
     store_first = LiveArtifactStore(
@@ -437,9 +429,7 @@ def test_store_puts_own_dedup_hit_does_not_extend_the_working_tier_clock(dataset
 
 
 def test_a_conflicting_bucket_never_moves_stored_at_even_with_uploaded_true(dataset_store):
-    # The refused call below still carries uploaded=True -- proving the
-    # conflict check wins over the refresh, not merely that a conflicting
-    # call happens to also pass uploaded=False in the test above.
+    # `uploaded=True` here, so the conflict check is what wins over the refresh.
     LiveArtifactInventory(store=dataset_store, now=lambda: _FIRST_LANDING).record(
         digest="sha256:conflictclock",
         tier=Tier.working,
@@ -465,14 +455,13 @@ def test_a_conflicting_bucket_never_moves_stored_at_even_with_uploaded_true(data
     )
 
 
-# A working location past retention renews under `<digest>#r<n>`. Fake GCS stamps an upload with
-# the wall clock, so these tests renew at the wall clock and mint a retention window earlier.
+# Fake GCS stamps uploads with the wall clock, so these tests renew at the wall clock and mint a
+# retention window earlier.
 
 _RENEWING = b"renewal bytes"
 
 
 def _renewal_stores(dataset_store, client: FakeGCSClient, inventory_type=LiveArtifactInventory):
-    """A store minting a retention window ago, and one renewing now, sharing GCS and the row."""
     renewing_at = datetime.now(UTC)
     minted_at = renewing_at - WORKING_TIER_RETENTION - timedelta(days=1)
     minting = LiveArtifactStore(
@@ -559,7 +548,7 @@ def test_deferred_renewals_whose_batch_was_never_written_are_adopted_at_their_cr
     )
     assert _location(dataset_store, digest) == (digest, minted_at, 0)
 
-    # The caller's transaction may run later than the adoption; the clock starts at creation.
+    # The clock starts at creation, not at the caller's transaction.
     with dataset_store.transaction() as tx:
         write_entry(tx, batch.entries[0], now=renewing_at + timedelta(hours=1))
 
@@ -569,8 +558,6 @@ def test_deferred_renewals_whose_batch_was_never_written_are_adopted_at_their_cr
 def _renewed(
     store: LiveArtifactStore, how: str, digest: str, *, within: timedelta = timedelta(0)
 ) -> StoredArtifact:
-    """Renew `digest`'s bytes `how`: a `put` of them, through a renewing view when `within` is
-    set, or a server-side `renew`."""
     if how == "renew":
         return store.renew(digest, size_bytes=len(_RENEWING), within=within)
     view = store.renewing(within=within) if within else store
@@ -581,9 +568,6 @@ def _renewed(
 def test_a_taken_renewal_name_past_retention_is_skipped_and_the_next_one_adopted(
     dataset_store, how: str
 ):
-    """A renewal name another write took fails the write's generation precondition, and the
-    name is skipped or adopted by its creation time, whether the bytes are put again or copied
-    server-side."""
     client = FakeGCSClient()
     minting, renewing, _, minted_at, _ = _renewal_stores(dataset_store, client)
     digest = minting.put(_RENEWING, tier=Tier.working).digest
@@ -601,9 +585,6 @@ def test_a_taken_renewal_name_past_retention_is_skipped_and_the_next_one_adopted
 
 
 class _ConcurrentRenewer(LiveArtifactInventory):
-    """Runs another writer's `put` once, at the hook `interleave` names: right after this
-    writer's location read, or right before its own location move."""
-
     other_put = None
     interleave = "after_read"
 
@@ -631,14 +612,12 @@ class _ConcurrentRenewer(LiveArtifactInventory):
 def test_concurrent_renewers_converge_on_the_uploaded_renewal_name(
     dataset_store, uploader_moves_first: bool
 ):
-    """One writer uploads `#r1`; the other finds it taken and adopts it. Whichever moves the
-    location first, both return `#r1` and the location stays there."""
     client = FakeGCSClient()
     minting, plain, _, _, renewing_at = _renewal_stores(dataset_store, client)
     _, hooked, hooked_inventory, _, _ = _renewal_stores(dataset_store, client, _ConcurrentRenewer)
     digest = minting.put(_RENEWING, tier=Tier.working).digest
-    # The hooked writer adopts after the plain one finishes, or uploads and then lets the plain
-    # one adopt before its own location move.
+    # The hooked writer adopts after the plain one, or uploads and then lets the plain one adopt
+    # before its location move.
     uploader, adopter = (plain, hooked) if uploader_moves_first else (hooked, plain)
     hooked_inventory.interleave = "after_read" if uploader_moves_first else "before_renew"
     hooked_inventory.other_put = lambda: plain.put(_RENEWING, tier=Tier.working)
@@ -665,10 +644,6 @@ def test_concurrent_renewers_converge_on_the_uploaded_renewal_name(
 def test_a_renewing_view_renews_bytes_whose_retention_ends_within_its_margin(
     dataset_store, age: timedelta, renews: bool, how: str
 ):
-    """`renewing(within=...)` uploads bytes whose location ends retention within the margin
-    again under the next renewal name, a new object whose creation time is now, and moves the
-    location there with a fresh `stored_at`; the store itself and bytes further from the end of
-    retention deduplicate. `renew(within=...)` judges retention the same way."""
     client = FakeGCSClient()
     now = datetime.now(UTC)
     minted_at = now - age
@@ -719,8 +694,7 @@ def test_a_renewal_copies_the_object_server_side_with_its_metadata_and_never_rea
     assert (renewed.object_name, renewed.deduplicated) == (renewal, False)
     assert bucket.objects[renewal] == _RENEWING
     assert bucket.downloads == []
-    # The source lands under a staging name over `rounds` token rounds, then the staged copy
-    # finds the bare digest taken and lands under the renewal name.
+    # The staged copy finds the bare digest taken and lands under the renewal name.
     targets = [(source, target) for source, target, _token in bucket.rewrites]
     (staging,) = {target for _source, target in targets[:rounds]}
     assert staging.startswith("staging/")
@@ -774,8 +748,6 @@ def test_a_renewal_copy_that_fails_its_checksums_is_never_adopted_by_a_later_ren
 def test_a_renewal_whose_copy_or_source_disagrees_refuses_with_the_location_unmoved(
     dataset_store, fault: str, refusal: type[Exception]
 ):
-    """A copy whose checksums differ from its source's, a source unlike its recorded size and a
-    source the lifecycle rule deleted each refuse, and the location stays where it was."""
     client = FakeGCSClient()
     minting, renewing, _, minted_at, _ = _renewal_stores(dataset_store, client)
     digest = minting.put(_RENEWING, tier=Tier.working).digest

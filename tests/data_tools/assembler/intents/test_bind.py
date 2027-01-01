@@ -1,7 +1,4 @@
-"""Pin period binding, status passthrough, and unit, source, and label resolution.
-
-A hand-built frame exercises non-null status, which `Frame.build` currently sets to `None`.
-"""
+"""A hand-built frame exercises non-null status, which `Frame.build` sets to `None`."""
 
 from __future__ import annotations
 
@@ -65,9 +62,7 @@ def test_missing_point_is_never_zero_or_interpolated():
 
 
 def test_status_the_frame_carries_passes_through():
-    # dfo_frame_grammar.Frame.build always forces status=None; a status
-    # frame-grammar might carry once a future minor version populates it is
-    # constructed here directly, to exercise bind.py's passthrough branch.
+    # `Frame.build` forces status=None, so a status is built here directly.
     doc = {
         "frame_version": "frame1",
         "columns": [
@@ -100,7 +95,6 @@ def test_status_the_frame_carries_passes_through():
 
 
 def test_a_series_label_keeps_every_role_when_one_role_label_fills_the_limit():
-    """Two series share a 200-character donor label and differ in recipient."""
     rf = build_resolved_frame(
         frame_ref=_FRAME_REF,
         role_keys=("donor", "recipient"),
@@ -156,10 +150,8 @@ def test_unit_label_and_source_ref_come_from_coordinates(labels, expected_unit):
 
 
 def test_converted_unit_passes_through_as_the_raw_structured_object():
-    """A JSON unit request reaches `BoundSeries.unit` unchanged.
-
-    Build the frame dict directly because `Frame.build` stores a `UnitRequest`
-    object, while real frame JSON carries a dict. Coordinates use rendered text.
+    """Built as a dict because `Frame.build` stores a `UnitRequest` object, and real frame JSON has
+    a dict.
     """
     doc = {
         "columns": ["stat_var", "recipient", "unit", "time_period", "value"],
@@ -249,8 +241,6 @@ _RECIPIENT_ENRICHMENT = {
     ],
 )
 def test_label_prefers_the_labels_map(enrichment):
-    """A role's type, kind, class and whole columns, which a derived frame keeps beside it,
-    describe its entity and add nothing to the label."""
     rf = build_resolved_frame(
         frame_ref=_FRAME_REF,
         role_keys=("recipient", *enrichment),
@@ -318,9 +308,8 @@ def test_month_grain_period_sequence():
 
 
 def test_day_grain_binds_a_calendar_invalid_observed_day_alongside_the_calendar_backbone():
-    """The observed grammar-valid date `2024-02-30` joins the calendar backbone.
-
-    The unobserved `2024-02-29` remains a typed missing point, and the union sorts lexically.
+    """`2024-02-30` is observed and joins the calendar backbone; `2024-02-29` is not, and stays a
+    missing point.
     """
     rf = build_resolved_frame(
         frame_ref=_FRAME_REF,
@@ -349,7 +338,6 @@ def test_day_grain_binds_a_calendar_invalid_observed_day_alongside_the_calendar_
 
 
 def test_period_sequence_never_includes_a_point_lexically_before_a_calendar_invalid_start():
-    """Clamping `start="2024-02-30"` yields `2024-02-29`; a one-day window must exclude it."""
     rf = build_resolved_frame(
         frame_ref=_FRAME_REF,
         role_keys=("recipient",),
@@ -368,7 +356,6 @@ def test_period_sequence_never_includes_a_point_lexically_before_a_calendar_inva
 
 
 def test_day_grain_observed_union_excludes_a_non_calendar_day_outside_the_window():
-    """Only observed non-calendar dates inside the window join its period sequence."""
     rf = build_resolved_frame(
         frame_ref=_FRAME_REF,
         role_keys=("recipient",),
@@ -390,7 +377,6 @@ def test_day_grain_observed_union_excludes_a_non_calendar_day_outside_the_window
 
 
 def test_day_grain_binds_an_observed_invalid_end():
-    """A calendar-invalid end clamps to Feb 29 for arithmetic; the observed Feb 30 adds a point."""
     rf = build_resolved_frame(
         frame_ref=_FRAME_REF,
         role_keys=("recipient",),
@@ -412,7 +398,6 @@ def test_day_grain_binds_an_observed_invalid_end():
 
 
 def test_day_grain_binds_both_observed_invalid_endpoints():
-    """Invalid endpoints `2024-02-30` and `2024-04-31` add to the 61 real days between them."""
     rf = build_resolved_frame(
         frame_ref=_FRAME_REF,
         role_keys=("recipient",),
@@ -438,8 +423,6 @@ def test_day_grain_binds_both_observed_invalid_endpoints():
 
 
 def test_day_grain_binds_observed_invalid_days_inside_the_window_only():
-    """One observed non-calendar day falls inside `[start, end]` and binds a point; another
-    falls outside it and binds none."""
     rf = build_resolved_frame(
         frame_ref=_FRAME_REF,
         role_keys=("recipient",),

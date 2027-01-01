@@ -1,5 +1,3 @@
-"""Shared fixtures for the `graph_api` test suite."""
-
 from __future__ import annotations
 
 import time
@@ -37,34 +35,19 @@ from tests.service_accounts import (
 
 @pytest.fixture(scope="session")
 def _register_dfo_graph_pack(_shared_resolvekit_pack: SharedResolver) -> SharedResolver:
-    """Register the `dfo_graph` resolvekit pack before the app lifespan runs.
-
-    Returns the shared resolver so tests can build an `EntityResolver` without
-    acquiring the process-wide resolver again.
-    """
     return _shared_resolvekit_pack
 
 
 @pytest.fixture(scope="session")
 def shared_resolver(_register_dfo_graph_pack: SharedResolver) -> SharedResolver:
-    """Expose the session resolver under the fixture name used by tests."""
     return _register_dfo_graph_pack
 
 
 class FakeGraphNodeReader:
-    """Fake graph reads shared by the graph API and entity resolver tests.
-
-    `nodes` maps dcids to arcs; absent dcids return `None` and absent properties return `()`, so
-    `node_arcs_many` answers a held node holding none of the properties it names with `()` for
-    each, as the served `OriginGraphClient` answers a node its catalogue tables hold. `arcs`, `contained`, and `subjects` map lookup keys to results,
-    with empty results for missing keys. `arc_subjects` maps `(dcid, property)`
-    to every subject `node_arc_subjects` and `node_arc_subjects_many` serve,
-    capped at `max_results` with `truncated` or `"capped"` set past it. `arc_targets` maps dcids to
-    `{property: targets}` for `node_arc_targets_many`, with absent dcids and
-    properties as in `nodes`, and `node_all_arc_targets_many` answers every property of that
-    map with a target, `None` for a dcid with none. Names combine `name` then `alternateName`,
-    deduplicated. `calls` counts calls by method, and `arc_target_reads` records the
-    `(individual_probe_budget, cached)` of each `node_arc_targets_many` call.
+    """`nodes` maps dcids to arcs; an absent dcid returns `None` and an absent property `()`, so a
+    held node with none of the named properties answers `()` for each, as `OriginGraphClient`
+    does. Other maps answer empty for a missing key. `node_arc_subjects` caps at `max_results`
+    with `truncated` or `"capped"` set. Names combine `name` then `alternateName`, deduplicated.
     """
 
     def __init__(
@@ -229,7 +212,6 @@ class FakeGraphNodeReader:
 
 
 def make_resolver(shared: SharedResolver, *, graph: FakeGraphNodeReader) -> EntityResolver:
-    """Build an `EntityResolver` with the shared resolver and test graph."""
     return EntityResolver(
         graph=graph, shared=shared, codes=CodeIndexCodes(get_index), code_index=get_index
     )
@@ -239,12 +221,10 @@ type UnFault = Exception | Literal["repeat"]
 
 
 class FakeUnGraph:
-    """The UN deployment's `/v2/node` POST over `<-typeOf` listings. `listings` maps a kind to
-    its pages of subjects, each subject answered as one wire entry per provenance (one with no
-    `provenanceId` for a subject with none), and page `i` carries the token `"{kind}-{i + 1}"`
-    unless it is the last. `faults` maps the index of a request to what it answers in place of
-    its page: an exception to raise, or `"repeat"` for the kind's first page, whose token the
-    listing has been given by then. `requests` records each request as `(kind, nextToken)`."""
+    """`listings` maps a kind to its pages of subjects, and `faults` maps a request index to an
+    exception to raise, or `"repeat"` for the kind's first page, whose token the listing has been
+    given by then.
+    """
 
     def __init__(
         self,
@@ -292,7 +272,6 @@ GRAPH_REFRESH_HEADERS = service_headers(GRAPH_REFRESH_PRINCIPAL)
 
 
 def native_graph_app(**surface_options: object) -> FastAPI:
-    """Use the production Graph lifecycle and mount the native routes on its cell."""
     cell = GraphDepsCell()
     outer = create_app([graph_surface(deps_cell=cell, **surface_options)])
     mount_v2(
@@ -307,7 +286,6 @@ def native_graph_app(**surface_options: object) -> FastAPI:
 
 
 def native_graph_client(**surface_options: object) -> TestClient:
-    """Use a fake reader unless a test has supplied one, with real first-party admission."""
     surface_options.setdefault("graph", FakeGraphNodeReader())
     return TestClient(
         native_graph_app(**surface_options),
@@ -318,7 +296,6 @@ def native_graph_client(**surface_options: object) -> TestClient:
 
 @pytest.fixture
 def mount_native_graph(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Select authenticated Graph reads for tests of the composed factory."""
     monkeypatch.setenv("DFO_GRAPH_SURFACE", "true")
     held = {GRAPH_REFRESH_PRINCIPAL: Grant.refresh}
     for name, value in principal_environment(held).items():

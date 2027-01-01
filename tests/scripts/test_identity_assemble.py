@@ -1,5 +1,3 @@
-"""The offline join of identity snapshot parts, on synthetic parts."""
-
 from __future__ import annotations
 
 import json
@@ -76,8 +74,6 @@ def part(
     ungranted: tuple[str, ...] = (),
     **trailer: object,
 ) -> str:
-    """A part whose columns are named after its sources, one each, beside those of `cached` and
-    `ungranted`, and for apis one of each expected table. `trailer` gives other members of its trailer."""
     counts = dict.fromkeys(SOURCES[store], 0) | (
         Counter(item.source for item in lines) + Counter(other_ids or {})
     )
@@ -142,15 +138,13 @@ WEBSITE = (line(7, "share_ref", _UNKNOWN),)
 
 
 def joined(*texts: str, **options: object):
-    """The join, with every store accepted that needs it unless `accept_stores` is given."""
     parts = [read_part(text.splitlines(), name=f"part {i}") for i, text in enumerate(texts)]
     options.setdefault("accept_stores", unmatched_stores(parts))
     return assemble(parts, taxonomy=_TAXONOMY, working_taxonomy=_TAXONOMY, aliases={}, **options)
 
 
 def test_the_join_makes_a_snapshot_the_rehearsal_accepts():
-    """Definitions and options are joined, an identity version 2 reference is left out, and a
-    reference with no definition stays and is held."""
+    """An identity version 2 reference is left out, and one with no definition stays and is held."""
     document, summary = joined(
         part("apis", *APIS, v2=(_V2,)), part("ai", *AI), part("website", *WEBSITE)
     )
@@ -269,7 +263,7 @@ def test_an_id_that_only_cached_answers_hold_is_counted_and_does_not_stop_the_ru
     [
         pytest.param(f"{_OLD}@{_FRAME}", True, id="pair-another-part-names"),
         pytest.param(_FRAME, True, id="version-another-part-names"),
-        # The card names another version of the id than the link in the text.
+        # The card names another version of the id than the link does.
         pytest.param(f"{_OLD}@{_CARD}", False, id="other-version-of-a-named-id"),
         pytest.param(f"{_UNKNOWN}@{_FRAME}", False, id="named-version-of-another-id"),
         pytest.param(_CARD, False, id="version-alone"),
@@ -332,7 +326,6 @@ def test_a_version_of_another_identity_v2_dataset_is_listed_and_does_not_stop_th
 
 def test_a_frame_object_no_reference_names_is_reported_unless_a_column_holds_it_too():
     pair = f"{_UNKNOWN}@{_CARD}"
-    # A line names the second pair, and the third is a frame of an identity version 2 dataset.
     versions = (pair, f"{_OLD}@{_FRAME}", f"{_V2}@{_CARD}")
     frames = {"ids": (_UNKNOWN,), "versions": versions}
     apis = part("apis", *APIS, v2=(_V2,), unnamed_frames=frames)
@@ -462,7 +455,6 @@ def test_withheld_definitions_are_listed_and_those_no_part_defines_apart():
 
 
 def _without(text: str, *sources: str) -> dict:
-    """The trailer of `text` with `sources` stated absent and no column of theirs."""
     end = json.loads(text.splitlines()[-1])
     for source in sources:
         del end["columns"][f"public.{source}"], end["text_ids"][f"public.{source}"]
@@ -500,7 +492,6 @@ def test_a_source_is_absent_only_where_its_table_can_be():
 def test_a_source_whose_table_is_not_created_yet_is_stated_with_its_reason():
     apis, others = part("apis", *APIS), (part("ai", *AI), part("website", *WEBSITE))
     sources = {"definition_row", "v2_version", "v2_component"}
-    # What a database serving version 1 alone lacks.
     lacked = {table: file for table, file in CREATED_BY.items() if file.startswith("1")}
     end = _without(apis, *sources) | {"uncreated": lacked, "unlisted": ["datasets.copied"]}
     end["columns"] = {
@@ -701,7 +692,6 @@ def test_the_summary_lists_the_ids_no_reference_names_bare():
 def test_a_card_pair_takes_the_options_apis_knows_or_is_held_as_unknown(known, rendered, options):
     card = line(5, "turn_frame_lineage", _OLD, content_version=_CARD)
     parts = (part("apis", *APIS, *known, rendered=rendered), part("ai", card), part("website"))
-    # A `version_records` row of an unknown version is a reference too.
     count = 0 if options is not None else 1 + len(known)
     if count:
         with pytest.raises(PartRefused, match=r"unknown options.*'turn_frame_lineage': 1"):

@@ -1,5 +1,3 @@
-"""`dfo_apis.datasets.frames.party_totals`: which party roles are open, and which rows a cut leaves out."""
-
 from __future__ import annotations
 
 from typing import Any
@@ -41,8 +39,6 @@ _BOTH_SIDES: tuple[tuple[str, RoleAxis], ...] = (
     ("provenance/P", "origin"),
     ("provenance/P", "destination"),
 )
-"""A publication on both flow axes, so a fixture party reads its kind on either."""
-
 # `_GERMANY` and `_GHANA` have no row, so the index declares no kind for them.
 _PARTIES = {
     party.dcid: party
@@ -86,8 +82,6 @@ def _frame(pairs: list[tuple[str, str]]) -> Frame:
 def _kept(
     frame: Frame, *, identity: dict[str, object]
 ) -> tuple[set[tuple[object, object]], list[dict[str, object]]]:
-    """The (provider, recipient) pairs a cut keeps of `frame` under `identity`, and its trace
-    entries."""
     cut = cut_party_totals(
         lambda: iter((frame,)),
         roles=open_party_roles(identity, _ROLES),
@@ -138,8 +132,6 @@ _EVERY_PAIR = [
 def test_a_cut_leaves_out_the_totals_of_each_open_party_role(
     identity, kept_providers, kept_recipients, entries
 ):
-    """Totals, whole totals included, leave an open role; parties of either class, residuals
-    and undeclared parties stay, and a bound role keeps every party whatever its kind."""
     kept, trace = _kept(_frame(_EVERY_PAIR), identity=identity)
 
     assert kept == {
@@ -158,8 +150,7 @@ def test_a_cut_leaves_out_the_totals_of_each_open_party_role(
     ],
 )
 def test_a_cut_of_a_frame_a_cut_made_leaves_nothing_out(identity):
-    """A cut of the rows a cut kept keeps every row and records no entry, so a cut whose file
-    is linked under the version it made makes that version again from it."""
+    """So a cut whose file is linked under the version it made makes that version again from it."""
     frame = _frame(_EVERY_PAIR)
     roles = open_party_roles(identity, _ROLES)
     first = cut_party_totals(lambda: iter((frame,)), roles=roles, parties=_PARTIES)
@@ -175,9 +166,6 @@ def test_a_cut_of_a_frame_a_cut_made_leaves_nothing_out(identity):
 
 
 def test_a_series_whose_every_row_is_a_total_keeps_them():
-    """Each recipient's series of providers holds only totals, and so does the G7's series of
-    recipients, though the DAC total's holds Kenya and Ghana: the totals are then the only
-    parties their series holds."""
     pairs = [(_DAC_TOTAL, _KENYA), (_G7, _DEVELOPING), (_DAC_TOTAL, _GHANA)]
 
     kept, trace = _kept(_frame(pairs), identity={"entities": {}})
@@ -187,8 +175,6 @@ def test_a_series_whose_every_row_is_a_total_keeps_them():
 
 
 def test_each_role_reads_the_rows_the_roles_before_it_kept():
-    """Once the DAC total leaves Kenya's providers, the DAC total's series of recipients holds
-    only developing countries, so the recipient keeps them."""
     pairs = [(_DAC_TOTAL, _KENYA), (_FRANCE, _KENYA), (_DAC_TOTAL, _DEVELOPING)]
 
     kept, trace = _kept(_frame(pairs), identity={"entities": {}})
@@ -208,9 +194,7 @@ _P = "provenance/P"
 
 
 def test_a_role_reads_no_null_period_row_of_a_total_the_role_before_it_cut():
-    """The G7 loses its row to Kenya, beside France, so its row to Ghana with a null period goes
-    too, though Ghana has no other provider: a trace names text periods alone. The G7's one
-    recipient left is then developing countries, a total the recipient role keeps."""
+    """The G7's row to Ghana with a null period goes too, since a trace names text periods alone."""
     null_period = "1900"
     frame = Frame.build(
         role_keys=_ROLES,
@@ -252,7 +236,6 @@ def test_a_role_reads_no_null_period_row_of_a_total_the_role_before_it_cut():
 def _kept_in(
     *periods: str, recipient: str, unit: object = None, stat_var: str = "dcid:SV"
 ) -> dict[str, object]:
-    """A `kept_in` item of the provider role: the series of `recipient` and its `periods`."""
     return {
         "series": {
             _RECIPIENT: recipient,
@@ -358,13 +341,10 @@ def test_a_year_holding_only_totals_keeps_its_whole_totals(
     kept: list[tuple[str, str]],
     entries: list[dict[str, object]],
 ):
-    """A year in which the role holds only totals keeps the whole ones and loses the rest, and a
-    year holding another party loses every total but a whole one of a known class no other party
-    has or may have (India's 1968 receipts from DAC2B list only the DAC total, the G7 and
-    official donors). A role holding no other party in any year
-    keeps every total of a year without a whole one. The trace names the years each total
-    stayed, and a cut that keeps every row leaves
-    nothing out."""
+    """A year of only totals keeps the whole ones. Beside another party, a total stays only if it is
+    whole and of a class no other party has or may have (India's 1968 receipts from DAC2B list
+    only the DAC total, the G7 and official donors).
+    """
     frame = Frame.build(
         role_keys=_ROLES,
         rows=[
@@ -449,12 +429,7 @@ def test_each_series_of_a_role_keeps_its_own_totals(
     kept: list[tuple[str, str, str]],
     entries: list[dict[str, object]],
 ):
-    """A series is every column of the frame's grain but the role, `time_period` and
-    `provenance`, so another recipient, open or bound, is another series: Ghana's whole
-    official-donor total in a year leaves Kenya's lone G7 row of that year alone, and a series
-    holding members in some year loses its totals in a year of only totals while a series of
-    only totals keeps them. The trace names each cell a total stayed in, its unit in the
-    unit's JSON form."""
+    """A series is every column of the frame's grain but the role, `time_period` and `provenance`."""
     frame = Frame.build(
         role_keys=_ROLES,
         rows=[
@@ -502,8 +477,6 @@ def test_a_party_role_is_open_unless_an_entity_binds_its_axis(identity, open_rol
 
 
 def test_the_cut_frame_hashes_and_counts_the_rows_it_keeps():
-    """Its hash is the hash of the kept rows built as a frame of their own, and its counts are
-    theirs, split across chunks or not."""
     pairs = [(_DAC_TOTAL, _KENYA), (_FRANCE, _KENYA), (_FRANCE, _GHANA), (_G7, _GHANA)]
     whole = _frame(pairs)
     chunks = (
@@ -535,7 +508,6 @@ def test_the_cut_frame_hashes_and_counts_the_rows_it_keeps():
 
 
 def test_the_cut_frame_counts_no_null_role_cell_as_a_value():
-    """A null role cell counts as no entity, as a materialisation's coverage counts it."""
     built = _frame([(_DAC_TOTAL, _KENYA), (_FRANCE, _KENYA), (_FRANCE, _GHANA)])
     recipients = built.table.column(_RECIPIENT).to_pylist()
     # France's Ghana row, so the rows stay in key order: a null sorts first.
@@ -562,8 +534,8 @@ _IMF = "InternationalMonetaryFund"
 _TRUST_FUNDS = "IMFConcessionalTrustFunds"
 
 
-# Kenya 2020: DAC2A publishes the IMF and its Concessional Trust Funds at 756,055,477 each, and
-# the CRS, which never publishes the IMF, the trust funds alone.
+# Kenya 2020: DAC2A publishes the IMF and its Concessional Trust Funds at 756,055,477 each, and the
+# CRS, which never publishes the IMF, the trust funds alone.
 _KENYA_2020 = [
     (_DAC2A, _IMF, 756_055_477.0),
     (_DAC2A, _TRUST_FUNDS, 756_055_477.0),
@@ -590,7 +562,6 @@ def _kenya_2020_frame() -> Frame:
 
 
 def _kept_rows(cut: PartyTotalsCut, frame: Frame) -> list[tuple[Any, ...]]:
-    """The `(provenance, provider, value)` rows `cut` keeps of `frame`, sorted."""
     at = [frame.columns.index(name) for name in ("provenance", _PROVIDER, "value")]
     return sorted(
         tuple(row[index] for index in at)
@@ -600,8 +571,9 @@ def _kept_rows(cut: PartyTotalsCut, frame: Frame) -> list[tuple[Any, ...]]:
 
 
 def test_a_party_that_is_a_total_in_one_dataset_leaves_that_datasets_rows_alone():
-    """A sum of DAC2A donors counted the IMF twice. The trust funds are a total in DAC2A and a
-    party in the CRS, so the cut drops their DAC2A row and keeps their CRS row."""
+    """A sum of DAC2A donors counted the IMF twice. The trust funds are a total in DAC2A and a party
+    in the CRS.
+    """
     parties = {
         **_PARTIES,
         _IMF: PartyRow(dcid=_IMF, kind="party", party_class="official", published=_BOTH_SIDES),
@@ -627,8 +599,9 @@ def test_a_party_that_is_a_total_in_one_dataset_leaves_that_datasets_rows_alone(
 
 
 def test_a_trace_keeps_its_null_provenance_through_a_response_dump():
-    """The doors dump responses with `exclude_none`, and an entry with a null `provenance`
-    names rows with no provenance where an absent one names every dataset's rows."""
+    """The doors dump with `exclude_none`, and a null `provenance` means rows with no provenance
+    where an absent one means every dataset's rows.
+    """
     trace = {TRACE_KEY: [{"role": _PROVIDER, "provenance": None, "entities": [_TRUST_FUNDS]}]}
     adapter = TypeAdapter(Trace)
 
@@ -638,8 +611,6 @@ def test_a_trace_keeps_its_null_provenance_through_a_response_dump():
 
 
 def _encoded(chunk: Frame, encoding: str) -> Frame:
-    """`chunk` with each text column but `unit` as `encoding`: a dictionary of this chunk's own
-    values or a large string."""
     table = chunk.table
     for at, column in enumerate(table.columns):
         if not pa.types.is_string(column.type):
@@ -655,10 +626,6 @@ def _encoded(chunk: Frame, encoding: str) -> Frame:
 
 @pytest.mark.parametrize("encoding", ["dictionary", "large"])
 def test_a_cut_reads_text_columns_of_any_encoding_across_chunks(encoding: str):
-    """France gives to Kenya in 2021 in the first chunk, which holds no total. The second
-    chunk's totals then lose Kenya's series, which holds France, and official donors keep
-    Ghana's 2022, a year of totals alone. The chunks encode their text columns each with a
-    dictionary of its own, or as large strings."""
     rows = [
         ("2021", _FRANCE, _KENYA),
         ("2021", _OFFICIAL, _KENYA),
@@ -707,8 +674,6 @@ def test_a_cut_reads_text_columns_of_any_encoding_across_chunks(encoding: str):
 
 
 def test_a_role_without_total_rows_reads_no_cells(monkeypatch: pytest.MonkeyPatch):
-    """Neither open role holds a total, so the cut reads no cell of the frame."""
-
     def refused(*args: object) -> pa.Table:
         raise AssertionError("a role without total rows read its cells")
 

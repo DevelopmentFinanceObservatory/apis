@@ -1,6 +1,3 @@
-"""The reduction of a rehearsal's outcomes to bare-id mappings
-(`dfo_apis.datasets.identities.id_map.reduce_outcomes`)."""
-
 from __future__ import annotations
 
 import pytest
@@ -48,8 +45,8 @@ def test_a_reference_not_stated_publishable_drops_its_old_id_and_leaves_the_othe
     )
 
     assert reduction.mapped == {_OTHER_OLD: MappedId(new_id=_OTHER_NEW, support="single")}
-    # Only a `held` outcome carries a reason to set the old id aside with; any other outcome
-    # lists the old id as unpublishable, so no dropped id goes unrecorded.
+    # Only a `held` outcome has a reason to set the old id aside; any other lists it as
+    # unpublishable, so no dropped id goes unrecorded.
     held = outcome is _HELD
     assert reduction.held == ({_OLD: "no_family"} if held else {})
     assert reduction.unpublishable == (frozenset() if held else frozenset({_OLD}))
@@ -110,8 +107,8 @@ def test_an_old_id_held_for_several_reasons_keeps_the_first_in_alphabetical_orde
     ids=["party-totals", "without-party-totals", "groupby"],
 )
 def test_a_reference_with_rendering_options_is_skipped(options):
-    # The rendered reference has no outcome, and its held or other target would otherwise
-    # drop the bare id.
+    # The rendered reference has no outcome, and its held or other target would otherwise drop the
+    # bare id.
     reduction = reduce_outcomes([_ref("a"), _ref("rendered", **options)], {"a": _publishable()})
 
     assert reduction.mapped == {_OLD: MappedId(new_id=_NEW, support="single")}

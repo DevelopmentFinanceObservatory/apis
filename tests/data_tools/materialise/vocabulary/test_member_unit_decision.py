@@ -1,8 +1,3 @@
-"""Tests `decide_member_unit` selection and refusals before observation or rate-table loads.
-
-Real StatVar and entity dcids are used. Several cases compare the decision with `generate_member`.
-"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -47,7 +42,6 @@ _MEMBER_PROVENANCE = "provenance/OECDCreditorReportingSystem"
 _OTHER_PROVENANCE = "provenance/OtherSource"
 _TABLE_PROVENANCE = "provenance/ONEConversionTablesDAC"
 _DAC_RECIPE = "ConversionRecipeDAC"
-# Subject-only requests use graph candidates; the required coverage index is empty.
 _SUBJECT_ONLY_COVERAGE = build_coverage_index([], role_names={})
 
 _SUBJECT_HEADER = (
@@ -73,12 +67,8 @@ def _obs_row(
 
 
 def _router_sdmx(bodies_by_stat_var: dict[str, str]) -> tuple[SdmxClient, list[httpx.Request]]:
-    """One `httpx.MockTransport` keyed by `variableMeasured`, following
-    `test_conversion_generation.py`'s own convention. Every test using
-    subject-only `_ROLES` probes the graph, not `sdmx`
-    (`facets.probe_facets`'s own default-declared-roles branch), so
-    `requests` records only a mint's own observation fetch and table
-    loads -- the calls `decide_member_unit` must never make.
+    """Subject-only probes read the graph, so recorded requests are only data and table loads, which
+    `decide_member_unit` must never make.
     """
     requests: list[httpx.Request] = []
 
@@ -167,14 +157,8 @@ def _request(
     )
 
 
-# ---------------------------------------------------------------------------
-# The entry elects the same dispatch facet a mint elects
-# ---------------------------------------------------------------------------
-
-
 def test_entry_matches_the_minted_native_currency_preference():
-    # EUR carries the higher `obs_count`, but `{currency: "USD", prices:
-    # "current"}`'s own native preference overrides ranking on both paths.
+    # EUR has the higher count, but the native USD preference overrides ranking on both paths.
     facets = [
         _facet(facet_id="f1", unit="CurrencyUSD", obs_count=5),
         _facet(facet_id="f2", unit="CurrencyEUR", obs_count=50),
@@ -230,14 +214,8 @@ def test_entry_matches_the_minted_ranked_default_for_an_unbound_unit():
     assert outcome.selections["unit"].ref == "CurrencyEUR"
 
 
-# ---------------------------------------------------------------------------
-# Natively satisfied: nominal check alone
-# ---------------------------------------------------------------------------
-
-
 def test_natively_satisfied_passes_with_no_measurement_qualifier_arc():
-    # No arithmetic runs on this path, so a StatVar carrying no
-    # measurementQualifier arc at all passes.
+    # No arithmetic runs on this path, so a missing measurementQualifier passes.
     facets = [_facet(facet_id="f1", unit="CurrencyUSD")]
     graph = _graph(facets, arcs=_base_arcs(qualifiers=()))
     request = _request(unit=FacetBinding(state="request", request=UnitRequest("USD", "current")))
@@ -262,11 +240,6 @@ def test_natively_satisfied_refuses_a_declared_non_nominal_qualifier():
         )
     assert exc_info.value.cause == "nominal_undeclared"
     assert requests == []
-
-
-# ---------------------------------------------------------------------------
-# No recipe declared: refuses on the entry and on a mint alike
-# ---------------------------------------------------------------------------
 
 
 def test_no_recipe_declared_refuses_on_the_entry_and_on_a_mint_alike():
@@ -298,7 +271,6 @@ def test_no_recipe_declared_refuses_on_the_entry_and_on_a_mint_alike():
 
 
 def test_elected_facet_with_no_recipe_refuses_even_though_a_lower_ranked_one_has_it():
-    # The elected facet's missing recipe triggers refusal even when a lower-ranked facet has one.
     elected = _facet(facet_id="f1", unit="CurrencyUSD", provenance=_MEMBER_PROVENANCE, obs_count=50)
     other = _facet(facet_id="f2", unit="CurrencyUSD", provenance=_OTHER_PROVENANCE, obs_count=5)
     graph = _graph(
@@ -328,15 +300,9 @@ def test_elected_facet_with_no_recipe_refuses_even_though_a_lower_ranked_one_has
     assert mint_requests == []
 
 
-# ---------------------------------------------------------------------------
-# Role-shaped currency, undeclared axis
-# ---------------------------------------------------------------------------
-
-
 def test_role_shaped_currency_with_an_undeclared_axis_raises_the_named_error():
     facets = [_facet(facet_id="f1", unit="CurrencyUSD")]
     graph = _graph(facets)
-    # Only `observationAbout` is declared; `destination` is outside the shape.
     request = _request(
         unit=FacetBinding(state="request", request=UnitRequest("destination", "current")),
         declared_roles=("observationAbout",),
@@ -351,17 +317,7 @@ def test_role_shaped_currency_with_an_undeclared_axis_raises_the_named_error():
     assert requests == []
 
 
-# ---------------------------------------------------------------------------
-# `NonCurrencyUnitError` propagation: unit-only vs. mixed with another axis
-# ---------------------------------------------------------------------------
-
-
 def test_unit_only_non_currency_failure_propagates_unchanged():
-    # The sole candidate's unit is `Percent`, no currency, so the request's
-    # default fallback (no `CurrencyEUR` candidate exists) elects it and then
-    # refuses on the currency check. Provenance and measurementMethod both
-    # resolve against the same sole candidate, so the unit axis is the only
-    # one that fails.
     facets = [_facet(facet_id="f1", unit="Percent")]
     graph = _graph(facets)
     request = _request(unit=FacetBinding(state="request", request=UnitRequest("EUR", "current")))
@@ -389,11 +345,6 @@ def test_unit_only_non_currency_failure_propagates_unchanged():
 
 
 def test_unit_failure_plus_a_provenance_failure_keeps_the_aggregate():
-    # The sole candidate carries no provenance, so the unbound
-    # provenance axis refuses `default_facet_undefined` on its own,
-    # independently of the unit axis's own non-currency refusal, which
-    # would otherwise propagate alone. With both axes failing,
-    # `_select_member_facets` keeps the aggregate instead.
     facet = Facet(
         facet_id="f1",
         provenance_id=None,
@@ -419,11 +370,9 @@ def test_unit_failure_plus_a_provenance_failure_keeps_the_aggregate():
 @pytest.mark.parametrize(
     ("currency", "requires_provenance", "expected"),
     [
-        # A search read states no source: a native request selects the unsourced facet.
+        # A search read states no source, so a native request selects the unsourced facet.
         ("USD", False, "absent_on_selected_facet"),
-        # No provenance declares a `conversionRecipe` for a converting request.
         ("EUR", False, "recipe_undeclared"),
-        # A mint's request keeps the default: it must cite a source, so it refuses.
         ("USD", None, "default_facet_undefined"),
     ],
 )
@@ -462,8 +411,7 @@ def test_an_unsourced_top_facet_answers_as_the_request_requires_provenance(
 
 
 def test_precomputed_candidates_decide_a_request_binding_no_entity_without_a_probe():
-    # A decision fetches no rows, so precomputed candidates carry no place admission and a
-    # request with no entity scope needs no default place scope read.
+    # A decision fetches no rows, so it does not read the default place scope.
     facets = [
         _facet(facet_id="f1", unit="CurrencyUSD", obs_count=5),
         _facet(facet_id="f2", unit="CurrencyEUR", obs_count=50),

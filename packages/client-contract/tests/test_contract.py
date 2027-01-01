@@ -1,5 +1,4 @@
-"""The accessors read the packaged contract, and a missing record set fails
-loudly rather than reading as an empty suite."""
+"""A missing record set must fail rather than read as an empty suite."""
 
 from __future__ import annotations
 
@@ -81,8 +80,9 @@ def test_client_codes_are_sorted_and_listed_once() -> None:
 
 
 def test_client_code_tables_share_codes_only_with_the_refusal_codes() -> None:
-    """A client or proxy code may share a refusal code's spelling, which the
-    validator holds to the same meaning; no other two tables share a code."""
+    """A shared client or proxy code must mean what the refusal code means, which the validator
+    checks.
+    """
     tables = {
         name: {row["code"] for row in table["codes"]}
         for name, table in (

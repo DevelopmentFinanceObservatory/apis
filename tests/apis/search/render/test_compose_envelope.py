@@ -1,5 +1,3 @@
-"""Checks envelope sentence composition, qualifier hoisting, and token conservation."""
-
 from __future__ import annotations
 
 import itertools
@@ -81,13 +79,8 @@ from tests.apis.search.render._helpers import (
     _where_slot,
 )
 
-# ---------------------------------------------------------------------------
-# Fixture builders
-# ---------------------------------------------------------------------------
-
 
 def _sentenced(spec: Spec) -> Spec:
-    """Attach a rendered sentence and plan to `spec`."""
     plan = render_sentence_plan(spec)
     rendered = sentence_from_plan(plan)
     return spec.model_copy(
@@ -111,7 +104,6 @@ def _definite(
 
 
 def _unresolved(variable_text: str | None) -> NoDataPart:
-    """Build an unresolved part; composition uses its variable text, not its sentence."""
     return NoDataPart(
         status="no_data",
         variable_text=variable_text,
@@ -136,7 +128,6 @@ def _candidates(variable_text: str, spec_a: Spec, spec_b: Spec) -> CandidatesPar
 
 
 def _no_data_with_reason(reason: str, variable_text: str) -> NoDataPart:
-    """Build a no-data part with the standard interpolated phrase."""
     phrase = no_data_phrase(reason, variable_term=variable_text)
     return NoDataPart(
         status="no_data",
@@ -182,9 +173,6 @@ def _strip_part_index(tokens: list[SentenceToken]) -> list[SentenceToken]:
     return [t.model_copy(update={"part_index": None}) for t in tokens]
 
 
-# Single-part plan round trips.
-
-
 def _round_trip_specs() -> list[Spec]:
     return [
         _spec(slots=[_what_slot("ODA Grants")]),
@@ -219,13 +207,11 @@ def test_general_path_round_trips_every_single_part_fixture():
 def _token_identity(
     token: SentenceToken,
 ) -> tuple[str, str, str | None, str | None, str | None, list[str]]:
-    """Normalize initial capitalization while preserving token metadata."""
     text = token.text[0].lower() + token.text[1:] if token.text else token.text
     return (token.kind, text, token.axis, token.role, token.binding_ref, token.entity_refs)
 
 
 def _assert_token_conservation(specs: list[Spec]) -> None:
-    """Every token survives composition under its part index or as a hoisted token."""
     parts = [_definite(spec, variable_text=f"var{i}") for i, spec in enumerate(specs)]
     _rendered, composed = compose_envelope_sentence(parts)
     assert composed is not None
@@ -244,14 +230,10 @@ def _assert_token_conservation(specs: list[Spec]) -> None:
 
 
 def test_token_conservation_pairwise_and_triple_over_round_trip_specs():
-    """Check token conservation for every fixture pair and one three-part set."""
     specs = _round_trip_specs()
     for pair in itertools.combinations(specs, 2):
         _assert_token_conservation(list(pair))
     _assert_token_conservation(specs[:3])
-
-
-# No sentence to compose.
 
 
 def test_a_part_without_a_sentence_composes_to_none():
@@ -262,9 +244,6 @@ def test_a_part_without_a_sentence_composes_to_none():
         spec=_spec(slots=[_what_slot("Population")]),
     )
     assert compose_envelope_sentence([part]) is None
-
-
-# Single-part outcomes.
 
 
 def test_single_definite_part():
@@ -280,7 +259,6 @@ def test_single_definite_part():
     rendered, plan = compose_envelope_sentence([part])
     assert rendered == part.spec.resolved.rendered_sentence
     assert [token.part_index for token in plan if token.axis == "what"] == [0]
-    # The possessive place lead belongs to the part's own phrase; the rest hoists.
     assert [token.part_index for token in plan if token.axis == "where"] == [0]
     assert all(token.part_index is None for token in plan if token.axis in {"when", "source"})
     assert all(
@@ -298,10 +276,6 @@ def test_single_no_data_part():
 
 
 def test_single_no_data_part_carries_unbound_qualifiers_without_disturbing_composition():
-    """NoData.unbound_qualifiers (the qualifier_not_bound mirror of
-    entity_terms) round-trips on the model and plays no part in envelope
-    composition -- it exists for a client to read the unbound terms
-    structurally, not for the composer to consume."""
     qualifiers = [ResolvedQualifier(text="grants", named=[], slot=None, disposition="unbound")]
     phrase = no_data_phrase("qualifier_not_bound", qualifier_terms=qualifiers)
     part = NoDataPart(
@@ -346,19 +320,13 @@ def test_single_unsupported_part_preserves_its_own_provenance():
     assert plan == [SentenceToken(kind="text", text="PPP terms are not supported.", part_index=0)]
 
 
-# Folded parts.
-
-
 def test_folded_part_excluded_from_composition():
-    """crs-048: a part folded into an earlier one states that part's heading and byline,
-    so they carry no part index, while the earlier part's departures keep it."""
     modelled = Departure(code="modelled_values", text="These values are modelled estimates.")
     primary = _definite(_spec(slots=[_what_slot("Total population")])).model_copy(
         update={"departures": [modelled]}
     )
     folded = _folded(_spec(slots=[_what_slot("Total population")]))
     rendered, plan = compose_envelope_sentence([primary, folded])
-    # The remaining definite part uses its own plan.
     assert rendered == f"{primary.spec.resolved.rendered_sentence} {modelled.text}"
     assert [(token.text, token.part_index) for token in plan] == [
         ("Total population", None),
@@ -369,8 +337,6 @@ def test_folded_part_excluded_from_composition():
 
 
 def test_folded_part_excluded_from_composition_single_definite_carries_true_index():
-    """The sole definite contributor keeps its true position when a folded
-    predecessor leaves it at parts[1]."""
     folded = _folded(_spec(slots=[_what_slot("Total population")]))
     primary = _definite(_spec(slots=[_what_slot("Total population")]))
     rendered, plan = compose_envelope_sentence([folded, primary])
@@ -382,9 +348,7 @@ def test_folded_part_excluded_from_composition_single_definite_carries_true_inde
 
 
 def test_fold_before_a_later_contributing_part_keeps_its_true_index():
-    """A fold that precedes another, distinct contributing part must not
-    shift that later part's part_index: part_index is a position in
-    ResolveResponse.parts, and a folded part stays in parts."""
+    """`part_index` is a position in `ResolveResponse.parts`, and a folded part stays in `parts`."""
     population = _definite(_spec(slots=[_what_slot("Total population")]))
     folded = _folded(_spec(slots=[_what_slot("Total population")]))
     gdp = _definite(_spec(slots=[_what_slot("Nominal GDP")]))
@@ -393,9 +357,6 @@ def test_fold_before_a_later_contributing_part_keeps_its_true_index():
     gdp_tokens = [t for t in plan if t.text == "nominal GDP"]
     assert len(gdp_tokens) == 1
     assert gdp_tokens[0].part_index == 2
-
-
-# Shared qualifiers hoist once.
 
 
 def test_agree_hoists_shared_qualifiers_once():
@@ -411,8 +372,6 @@ def test_agree_hoists_shared_qualifiers_once():
     )
     rendered, plan = compose_envelope_sentence([population, gdp])
     assert rendered == ("Brazil's total population and nominal GDP, 1960 to 2024. WDI.")
-    # The shared possessive place lead opens the sentence once; when hoists and the one
-    # byline follows.
     assert [t.part_index for t in plan if t.axis == "where"] == [None]
     assert [(t.part_index, t.segment) for t in plan if t.axis == "source"] == [(None, "byline")]
 
@@ -420,9 +379,6 @@ def test_agree_hoists_shared_qualifiers_once():
 def _usd_part(
     what: str, *, qualifier: str, method: str | None = None, qualifier_slot: bool = False
 ) -> DefinitePart:
-    """A Kenya US-dollar part, its identity binding ``method`` when given. Under
-    ``qualifier_slot`` the shape declares a measurementQualifier how slot, so the unit
-    token states that slot's ref in place of the bare axis ref."""
     how_slots = [_crs_how("measurementQualifier", qualifier)] if qualifier_slot else []
     method_facets = (
         {"measurementMethod": ResolvedFacet(basis="bound", ref=method, label=f"{method} label")}
@@ -456,8 +412,6 @@ def _usd_part(
 
 
 def test_identical_bylines_follow_the_composed_heading_once():
-    """Parts with the same unit and source share one byline, unindexed, after the
-    composed heading's period."""
     rendered, plan = compose_envelope_sentence(
         [
             _usd_part("Total exports", qualifier="Nominal"),
@@ -480,7 +434,6 @@ def test_identical_bylines_follow_the_composed_heading_once():
 
 
 def test_bylines_that_differ_in_unit_compose_one_sentence_per_part():
-    """Current and constant US dollars differ, so each heading keeps its own byline."""
     rendered, plan = compose_envelope_sentence(
         [
             _usd_part("Total exports", qualifier="Nominal"),
@@ -496,9 +449,9 @@ def test_bylines_that_differ_in_unit_compose_one_sentence_per_part():
 
 
 def test_bylines_whose_unit_states_differ_compose_one_sentence_per_part():
-    """Two parts read "Current US dollars", but one edits the price basis through its how
-    slot and the other through the bare axis. A shared unit token could state only one
-    of those refs, so each part keeps its own byline and unit token."""
+    """One part edits the price basis through its how slot and the other through the bare axis, so a
+    shared unit token could state only one of the refs.
+    """
     _, plan = compose_envelope_sentence(
         [
             _usd_part("Total exports", qualifier="Nominal", qualifier_slot=True),
@@ -521,9 +474,6 @@ def test_bylines_whose_unit_states_differ_compose_one_sentence_per_part():
     ],
 )
 def test_a_bound_method_is_shared_like_the_source(methods, owners):
-    """Parts that bind one method alike share the byline and its method token, stated
-    once with no part index. A method only one part binds, or two that differ, keep one
-    sentence per part, each method token under its own part."""
     _, plan = compose_envelope_sentence(
         [
             _usd_part("Total exports", qualifier="Nominal", method=methods[0]),
@@ -533,9 +483,6 @@ def test_a_bound_method_is_shared_like_the_source(methods, owners):
     stating = [t for t in plan if METHOD_REF in t.states]
     assert [t.part_index for t in stating] == owners
     assert all((t.axis, t.binding_ref) == ("method", METHOD_REF) for t in stating)
-
-
-# Disagreement uses each part's sentence.
 
 
 def test_disagree_composes_one_sentence_per_part():
@@ -570,15 +517,10 @@ def test_disagree_composes_one_sentence_per_part():
 
 
 def _aid_part(what_text: str, donor: tuple[str, str], where: Slot) -> DefinitePart:
-    """A definite part whose donor leads and whose where slot names the subject place."""
     return _definite(_spec(slots=[_what_slot(what_text), where], entities=[_entity_from(*donor)]))
 
 
-# Qualifier metadata must agree even when text matches.
-
-
 def test_binding_ref_divergence_prevents_hoist():
-    """Different slot keys keep identical place text inline."""
     health = _aid_part(
         "Health ODA", ("country/USA", "USA"), _where_place_slot("country/ETH", "Ethiopia")
     )
@@ -591,7 +533,6 @@ def test_binding_ref_divergence_prevents_hoist():
 
 
 def test_connective_divergence_prevents_hoist():
-    """A counterpart and a subject place with the same text stay in their own phrases."""
     finance = _definite(
         _spec(
             slots=[_what_slot("Health ODA")],
@@ -606,7 +547,6 @@ def test_connective_divergence_prevents_hoist():
 
 
 def test_all_empty_placeholder_binding_ref_divergence_prevents_hoist():
-    """Different empty-slot references remain separate and editable."""
     a = _definite(_spec(slots=[_what_slot("Total population"), _unbound_when_slot()]))
     b = _definite(
         _spec(
@@ -628,7 +568,6 @@ def test_all_empty_placeholder_binding_ref_divergence_prevents_hoist():
 
 
 def test_full_agreement_still_hoists_regression_guard():
-    """Matching qualifier metadata still hoists once."""
     health = _aid_part("Health ODA", ("country/USA", "USA"), _where_slot("Ethiopia"))
     education = _aid_part("Education ODA", ("country/GBR", "Britain"), _where_slot("Ethiopia"))
     rendered, plan = compose_envelope_sentence([health, education])
@@ -640,7 +579,6 @@ def test_full_agreement_still_hoists_regression_guard():
 
 
 def test_per_part_mode_preserves_each_parts_own_token_order_including_empty_how_placeholder():
-    """Per-part mode preserves each source plan's token order."""
     unbound_how = Slot(
         key=_slot_key("how", "DevelopmentFinancePurpose", "Purpose", "purpose"),
         binding=BindingUnbound(),
@@ -663,7 +601,6 @@ def test_per_part_mode_preserves_each_parts_own_token_order_including_empty_how_
 
 
 def test_no_composed_plan_ever_mints_a_parenthesis():
-    """Neither composition branch introduces parenthesis tokens."""
     where = _where_place_slot("country/BRA", "Brazil")
     agree = [
         _definite(_spec(slots=[_what_slot("Total population"), where])),
@@ -688,12 +625,7 @@ def test_no_composed_plan_ever_mints_a_parenthesis():
         assert " (" not in texts and ")" not in texts
 
 
-# Route unhoisted axes by connective.
-
-
 def test_origin_inlines_while_where_hoists_reordering_relative_to_each_parts_own_plan():
-    """A possessive origin stays in each part's phrase while an agreeing where qualifier
-    hoists."""
     where = _where_place_slot("country/ETH", "Ethiopia")
     health = _definite(
         _spec(
@@ -715,9 +647,6 @@ def test_origin_inlines_while_where_hoists_reordering_relative_to_each_parts_own
 
 
 def test_parts_that_differ_only_in_actor_keep_each_possessive_lead():
-    """Two parts that differ only in their possessive actor join their leads, each with
-    the entity's casing and its own part index, before one shared noun and counterpart
-    in the family's wording."""
     parts = [
         _definite(
             _spec(
@@ -736,8 +665,6 @@ def test_parts_that_differ_only_in_actor_keep_each_possessive_lead():
 
 
 def test_parts_that_differ_only_in_place_keep_each_possessive_before_a_silent_modifier():
-    """A gender modifier folded into the StatVar name is silent; the possessive leads
-    still join with each suffix, before one shared noun."""
     parts = [
         _definite(
             _spec(
@@ -770,8 +697,6 @@ def test_parts_that_differ_only_in_place_keep_each_possessive_before_a_silent_mo
 
 
 def test_differing_bylines_compose_one_sentence_per_part():
-    """Parts whose bylines differ (here, the source) keep each heading with its own byline,
-    one sentence per part."""
     where = _where_place_slot("country/KEN", "Kenya")
     window = TimeWindow(start_year=1960, end_year=2024)
     population = _definite(
@@ -809,8 +734,6 @@ def test_differing_bylines_compose_one_sentence_per_part():
 
 
 def test_disagreeing_range_windows_compose_one_sentence_per_part():
-    """A period span opens with a comma, so spans that differ would read as list items
-    inside the join; each part keeps its own sentence."""
     where = _where_place_slot("country/BRA", "Brazil")
     population = _definite(
         _spec(
@@ -835,8 +758,6 @@ def test_disagreeing_range_windows_compose_one_sentence_per_part():
 
 
 def test_a_byline_only_one_part_states_composes_one_sentence_per_part():
-    """A part with no source and a part with one have different bylines, so each keeps
-    its own, the empty source placeholder included."""
     where = _where_place_slot("country/KEN", "Kenya")
     window = TimeWindow(start_year=1960, end_year=2024)
     population = _definite(
@@ -865,7 +786,6 @@ def test_a_byline_only_one_part_states_composes_one_sentence_per_part():
 
 
 def test_two_disagreeing_comma_axes_falls_back_to_per_part():
-    """Two disagreeing comma axes trigger per-part composition."""
     where = _where_place_slot("country/BRA", "Brazil")
     population = _definite(
         _spec(
@@ -895,7 +815,6 @@ def test_two_disagreeing_comma_axes_falls_back_to_per_part():
 
 
 def test_null_variable_text_in_attribution_set_falls_back_to_per_part():
-    """Without variable text, disagreeing sources use per-part sentences."""
     where = _where_place_slot("country/KEN", "Kenya")
     window = TimeWindow(start_year=1960, end_year=2024)
     population = _definite(
@@ -925,11 +844,7 @@ def test_null_variable_text_in_attribution_set_falls_back_to_per_part():
     )
 
 
-# Unresolved siblings prevent qualifier hoisting.
-
-
 def test_asked_qualifier_does_not_hoist_across_unresolved_sibling():
-    """A bound where slot stays in its part when a sibling has no data."""
     population = _definite(
         _spec(slots=[_what_slot("Total population"), _where_place_slot("country/BRA", "Brazil")])
     )
@@ -943,7 +858,6 @@ def test_asked_qualifier_does_not_hoist_across_unresolved_sibling():
 
 
 def test_read_back_qualifier_does_not_hoist_across_unresolved_sibling():
-    """A coverage-derived where qualifier stays with its part across an unresolved sibling."""
     population = _definite(
         _spec(
             slots=[_what_slot("Total population"), _unbound_where_slot()],
@@ -961,9 +875,9 @@ def test_read_back_qualifier_does_not_hoist_across_unresolved_sibling():
 
 
 def test_unresolved_part_outcome_wording_by_status():
-    """Beside another part, a candidates or unsupported part names its variable as a
-    slot; a no-data plan that names what was checked is mirrored. Every token carries
-    the part's index."""
+    """Beside another part, a candidates or unsupported part names its variable as a slot, and a
+    no-data plan that names what was checked is mirrored.
+    """
     population = _definite(_spec(slots=[_what_slot("Total population")]))
 
     spec_a = _spec(slots=[_what_slot("A")])
@@ -1006,7 +920,6 @@ def test_unresolved_part_outcome_wording_by_status():
 
 
 def test_candidates_empty_variable_text_degrades_to_suffix_alone():
-    """With no variable text, the candidates part's own sentence is mirrored."""
     population = _definite(_spec(slots=[_what_slot("Total population")]))
     spec_a = _spec(slots=[_what_slot("A")])
     spec_b = _spec(slots=[_what_slot("B")])
@@ -1026,7 +939,6 @@ def test_candidates_empty_variable_text_degrades_to_suffix_alone():
 
 
 def test_unsupported_empty_variable_text_degrades_to_suffix_alone():
-    """With no variable text, the unsupported detail stands alone as a sentence."""
     population = _definite(_spec(slots=[_what_slot("Total population")]))
     unsupported = UnsupportedPart(
         status="unsupported",
@@ -1045,8 +957,6 @@ def test_unsupported_empty_variable_text_degrades_to_suffix_alone():
         ("text", "The requested unit phrase is not supported.")
     ]
 
-
-# Avoid repeating variable terms in composed refusals.
 
 _COMPOSED_TERM_REASONS_AND_OUTCOMES = {
     "variable_not_resolved": (
@@ -1078,7 +988,6 @@ def test_composed_outcome_names_variable_once_for_each_term_quoting_reason():
 
 
 def test_composed_outcome_wording_for_each_term_quoting_reason():
-    """Pin the composed wording for each variable-term refusal reason."""
     population = _definite(_spec(slots=[_what_slot("Total population")]))
     for reason, (prefix, suffix) in _COMPOSED_TERM_REASONS_AND_OUTCOMES.items():
         no_data = _no_data_with_reason(reason, "Unemployment rate")
@@ -1088,7 +997,6 @@ def test_composed_outcome_wording_for_each_term_quoting_reason():
 
 
 def test_slot_keeps_its_own_casing_when_a_prefix_precedes_it():
-    """Capitalize the prefix, not the user's variable text."""
     population = _definite(_spec(slots=[_what_slot("Total population")]))
     no_data = _no_data_with_reason("variable_not_resolved", "unemployment rate")
     _rendered, plan = compose_envelope_sentence([population, no_data])
@@ -1099,8 +1007,6 @@ def test_slot_keeps_its_own_casing_when_a_prefix_precedes_it():
 
 
 def test_entity_reason_composed_outcome_unchanged():
-    """Entity refusals are mirrored with their entity term and do not repeat the
-    variable."""
     population = _definite(_spec(slots=[_what_slot("Total population")]))
     phrase = no_data_phrase("entity_not_resolved", entity_terms=["Atlantis"])
     no_data = NoDataPart(
@@ -1142,7 +1048,6 @@ def test_composed_entity_outcome_keeps_offending_entity(
     variable_text: str,
     ambiguous_candidates: list[str] | None,
 ):
-    """The refusal names the unresolved entity beside the resolved sibling."""
     population = _definite(_spec(slots=[_what_slot("Total population")]))
     phrase = no_data_phrase(
         reason,  # type: ignore[arg-type]  # parametrized literal is narrowed at the model boundary
@@ -1181,7 +1086,6 @@ def test_composed_entity_outcome_keeps_offending_entity(
     ["no_member_has_data_at_place", "only_alternate_has_data"],
 )
 def test_composed_variable_outcome_keeps_structured_near_match_continuation(reason: str, gate: str):
-    """Replacing the quoted head preserves the structured near-match continuation."""
     variable = "unemployment rate"
     near_match = _sentenced(
         _spec(entities=[_entity_to("country/ETH", "Ethiopia")])
@@ -1216,8 +1120,6 @@ def test_composed_variable_outcome_keeps_structured_near_match_continuation(reas
 
 
 def test_no_observations_keeps_its_place_gap_sentence_intact():
-    """A place-gap no-data plan states the checked series in claim form and is mirrored
-    whole beside another part."""
     source_plan = no_data_sentence_plan(
         "no_observations",
         gate="no_member_has_data_at_place",
@@ -1245,7 +1147,6 @@ def test_no_observations_keeps_its_place_gap_sentence_intact():
     ],
 )
 def test_empty_variable_text_keeps_near_match_continuation(gate: str):
-    """With empty variable text the part's whole refusal sentence is mirrored."""
     reason = "variable_not_resolved"
     near_match = (
         _sentenced(_spec(entities=[_entity_to("country/ETH", "Ethiopia")]))
@@ -1291,7 +1192,6 @@ def test_empty_variable_text_keeps_near_match_continuation(gate: str):
     ],
 )
 def test_composed_variable_outcome_continuation_appears_exactly_once(reason: str, gate: str):
-    """The continuation appears once in both sentence text and token plan."""
     variable = "unemployment rate"
     near_match = _sentenced(
         _spec(entities=[_entity_to("country/ETH", "Ethiopia")])
@@ -1327,7 +1227,6 @@ def test_composed_variable_outcome_continuation_appears_exactly_once(reason: str
 
 
 def test_elected_variable_flagged_match_continuation_survives_composition():
-    """Matching elected StatVars use "matching series" in the continuation."""
     variable = "population"
     flagged = _sentenced(_spec())
     elected = [_ref("sv1", "SV1")]
@@ -1352,9 +1251,6 @@ def test_elected_variable_flagged_match_continuation_survives_composition():
     ]
 
 
-# Three-variable Oxford-comma join.
-
-
 def test_three_variables_oxford_join():
     where = _where_place_slot("country/BRA", "Brazil")
     parts = [
@@ -1363,9 +1259,6 @@ def test_three_variables_oxford_join():
     ]
     rendered, _plan = compose_envelope_sentence(parts)
     assert rendered == ("Brazil's total population, nominal GDP, and life expectancy at birth.")
-
-
-# Empty qualifier placeholders.
 
 
 def test_empty_placeholder_shared_when_every_part_leaves_it_empty():
@@ -1381,7 +1274,6 @@ def test_empty_placeholder_shared_when_every_part_leaves_it_empty():
 
 
 def test_source_axis_declared_by_only_one_part_does_not_hoist():
-    """A source axis absent from one part stays inline as an empty placeholder."""
     a = _definite(_spec(slots=[_what_slot("Total population"), _unbound_source_slot()]))
     b = _definite(_spec(slots=[_what_slot("Nominal GDP")]))
     rendered, plan = compose_envelope_sentence([a, b])
@@ -1390,11 +1282,6 @@ def test_source_axis_declared_by_only_one_part_does_not_hoist():
     assert len(source_tokens) == 1
     assert source_tokens[0].text == ""
     assert source_tokens[0].part_index == 0
-
-
-# ---------------------------------------------------------------------------
-# A null variable_text never yields a leading/stray " and ".
-# ---------------------------------------------------------------------------
 
 
 def test_null_variable_text_does_not_produce_stray_connective():
@@ -1407,8 +1294,6 @@ def test_null_variable_text_does_not_produce_stray_connective():
 
 
 def test_an_ambiguous_wording_keeps_its_slot_token_beside_a_resolved_sibling():
-    """Per-part composition keeps the ambiguous wording's slot token, under the part's
-    index, and the part's own sentence is mirrored whole."""
     population = _definite(_spec(slots=[_what_slot("Total population")]))
     plan = no_data_sentence_plan(
         "entity_ambiguous",
@@ -1428,9 +1313,6 @@ def test_an_ambiguous_wording_keeps_its_slot_token_beside_a_resolved_sibling():
     assert rendered.endswith(f". {sentence_from_plan(plan)}")
 
 
-# Departures close the composed sentence.
-
-
 def _with_departures(part: DefinitePart, *texts: str) -> DefinitePart:
     departures = [Departure(code="year_unavailable", binding_ref="when:", text=t) for t in texts]
     return part.model_copy(update={"departures": departures})
@@ -1441,8 +1323,6 @@ def _departure_tokens(plan: list[SentenceToken]) -> list[tuple[str, int | None]]
 
 
 def test_a_single_part_composes_to_its_spec_sentence_then_its_departures():
-    """C129: the spec sentence, then each departure as a departure-segment token under the
-    part's index; the spec's own plan carries none."""
     part = _with_departures(
         _definite(
             _spec(
@@ -1489,8 +1369,6 @@ def test_per_part_sentences_keep_each_parts_departures_after_it():
 
 
 def test_a_shared_counterpart_is_stated_once_in_the_family_wording():
-    """Parts that differ in actor and noun share the counterpart, stated once after the
-    joined phrases; each possessive lead keeps its own casing and part index."""
     parts = [
         _definite(
             _spec(
@@ -1507,8 +1385,6 @@ def test_a_shared_counterpart_is_stated_once_in_the_family_wording():
     assert rendered == "USA's health ODA and Britain's education ODA to Ethiopia."
     assert [(t.text, t.part_index) for t in plan if t.role == "destination"] == [("Ethiopia", None)]
 
-
-# Recorded queries, rebuilt as the Specs the engine served.
 
 _SHARE_DEPARTURE = Departure(
     code="operation_not_applied",
@@ -1533,8 +1409,6 @@ def _crs_part(
     what: str = "gross ODA disbursements",
     how: tuple[Slot, ...] = (),
 ) -> DefinitePart:
-    """A CRS definite part: donor lead, measure noun, recipient, how values, span and
-    source."""
     spec = _spec(
         slots=[_what_slot(what), *how],
         entities=[
@@ -1548,8 +1422,6 @@ def _crs_part(
 
 
 def test_crs_040_equal_headings_are_stated_once():
-    """crs-040: two parts serve the same heading. It is stated once, unindexed, never
-    joined to itself ("gross ODA disbursements and gross ODA disbursements")."""
     rendered, plan = compose_envelope_sentence(
         [
             _crs_part("Germany", "Kenya", (2015, 2020), _SHARE_DEPARTURE),
@@ -1565,8 +1437,6 @@ def test_crs_040_equal_headings_are_stated_once():
 
 
 def test_equal_nouns_with_different_counterparts_keep_their_own_headings():
-    """Parts whose noun phrases are equal keep their own counterparts, one heading each,
-    and the byline they share follows once."""
     rendered, plan = compose_envelope_sentence(
         [
             _crs_part("Germany", "Kenya", (2015, 2020)),
@@ -1582,8 +1452,6 @@ def test_equal_nouns_with_different_counterparts_keep_their_own_headings():
 
 
 def test_mls_034_a_byline_both_parts_share_is_stated_once():
-    """mls-034: headings that cannot join (their spans differ) each state their own
-    sentence; the byline they share follows once, then the departures."""
     rendered, plan = compose_envelope_sentence(
         [
             _crs_part("Germany", "Ghana", (1973, 2024), _SHARE_DEPARTURE),
@@ -1605,7 +1473,6 @@ def test_mls_034_a_byline_both_parts_share_is_stated_once():
 
 
 def test_a_departure_two_parts_carry_is_stated_once():
-    """The same departure text from two parts is stated once, with no part index."""
     rendered, plan = compose_envelope_sentence(
         [
             _crs_part("Germany", "Kenya", (2015, 2020), _SHARE_DEPARTURE),
@@ -1617,8 +1484,6 @@ def test_a_departure_two_parts_carry_is_stated_once():
 
 
 def test_weo_041_a_no_data_heading_two_parts_state_is_stated_once():
-    """weo-041: both parts checked the same series. Its no-data heading is stated once,
-    unindexed, and each part's departure follows under its own index."""
     gross = 'You asked for "gross". This check left it out.'
     net = 'You asked for "net". This check left it out.'
 
@@ -1642,9 +1507,6 @@ def test_weo_041_a_no_data_heading_two_parts_state_is_stated_once():
 
 
 def test_mls_037_mixed_parts_keep_each_departure_after_its_own_sentence():
-    """mls-037: a no-data part and a definite part carry the same departure. Each follows
-    its own part's sentence, under that part's index, so the reader can tell which part
-    it belongs to."""
     growth = "You asked for a growth rate. Search does not compute growth rates."
     refusal = '"education" names a category the search could not apply to this query.'
     no_data_plan = [
@@ -1672,8 +1534,6 @@ def test_mls_037_mixed_parts_keep_each_departure_after_its_own_sentence():
 
 
 def test_ids_028_no_data_parts_with_one_reason_state_it_once():
-    """ids-028: two parts refused for the same reason name both variables in one clause;
-    each part's departure follows."""
     debt_share = _no_data_with_plan(
         "role_incompatible",
         "debt share",
@@ -1698,7 +1558,6 @@ def test_ids_028_no_data_parts_with_one_reason_state_it_once():
 
 
 def _crs_033_part(what: str) -> DefinitePart:
-    """crs-033's Spec: the counterpart precedes the purpose and finance type."""
     return _crs_part(
         "Japan",
         "Vietnam",
@@ -1712,8 +1571,6 @@ def _crs_033_part(what: str) -> DefinitePart:
 
 
 def test_crs_033_a_single_part_envelope_keeps_its_counterpart_before_the_how_values():
-    """crs-033: the envelope of one part reads as its spec sentence; the counterpart
-    stays before the purpose and finance type."""
     part = _crs_033_part("gross ODA disbursements")
     rendered, _plan = compose_envelope_sentence([part])
     assert rendered == part.spec.resolved.rendered_sentence
@@ -1724,8 +1581,6 @@ def test_crs_033_a_single_part_envelope_keeps_its_counterpart_before_the_how_val
 
 
 def test_a_counterpart_stated_before_how_values_stays_in_each_phrase():
-    """A counterpart two parts share but state before their how values stays in each
-    phrase, in its place; the period both state last still hoists."""
     gross = _crs_033_part("gross ODA disbursements")
     net = _crs_033_part("net ODA disbursements")
     rendered, plan = compose_envelope_sentence([gross, net])
@@ -1739,8 +1594,6 @@ def test_a_counterpart_stated_before_how_values_stays_in_each_phrase():
 
 
 def test_leads_with_one_label_for_two_entities_are_each_stated():
-    """Two donors that share a label but not a dcid are two leads, each under its own
-    part, before the noun the parts share."""
     parts = [
         _definite(
             _spec(
@@ -1755,10 +1608,6 @@ def test_leads_with_one_label_for_two_entities_are_each_stated():
     leads = [(t.part_index, t.entity_refs) for t in plan if t.role == "origin"]
     assert leads == [(0, ["country/GEO"]), (1, ["geoId/13"])]
 
-
-# ---------------------------------------------------------------------------
-# The assumptions clause and the mixed opener.
-# ---------------------------------------------------------------------------
 
 _ASSUMED_ODA = Assumption(kind="declared_default", binding_ref="how:crsTypeOfFlow", text="ODA")
 _ASSUMED_PROVIDERS = Assumption(kind="open_role", binding_ref="origin:", text="every provider")
@@ -1776,7 +1625,6 @@ def _clause_tokens(plan: list[SentenceToken]) -> list[tuple[str, int | None]]:
 def _clause(
     items: list[tuple[str, int]], *, owner: int | None = None
 ) -> list[tuple[str, int | None]]:
-    """The clause tokens stating ``items``, its lead, separators and stop owned by ``owner``."""
     tokens: list[tuple[str, int | None]] = [(" ", owner), ("Assumed: ", owner)]
     for position, item in enumerate(items):
         tokens.extend([("; ", owner), item] if position else [item])
@@ -1784,8 +1632,6 @@ def _clause(
 
 
 def test_a_joined_sentence_closes_with_one_clause_naming_each_part_item():
-    """Two parts under one byline write one clause after their departures. An item both
-    carry is named once with no part index, and an item of one part carries its index."""
     rendered, plan = compose_envelope_sentence(
         [
             _assuming(_crs_part("Germany", "Kenya", (2015, 2020)), _ASSUMED_ODA),
@@ -1809,8 +1655,6 @@ def test_a_joined_sentence_closes_with_one_clause_naming_each_part_item():
 
 
 def test_a_part_by_part_sentence_closes_each_part_with_its_own_clause():
-    """Beside a part that is not definite, the definite part's clause follows its own
-    departures, under its index, before the next part's sentence."""
     definite = _assuming(
         _crs_part("Germany", "Kenya", (2015, 2020), _SHARE_DEPARTURE), _ASSUMED_ODA
     )
@@ -1822,22 +1666,18 @@ def test_a_part_by_part_sentence_closes_each_part_with_its_own_clause():
 @pytest.mark.parametrize(
     ("second", "sentences", "owners"),
     [
-        # The second part's clause differs, so it keeps its own sentence before it.
         pytest.param(
             (_ASSUMED_ODA,),
             ["Assumed: every provider.", "Assumed: ODA."],
             [0, 1],
             id="own-clauses",
         ),
-        # The whole statement repeats, so it is stated once, unowned.
         pytest.param((_ASSUMED_PROVIDERS,), ["Assumed: every provider."], [None], id="alike"),
     ],
 )
 def test_a_part_whose_sentence_repeats_keeps_it_when_its_clause_differs(
     second: tuple[Assumption, ...], sentences: list[str], owners: list[int | None]
 ):
-    """Two definite parts that read alike, beside a part that is not definite, each state
-    their sentence and clause unless the whole statement repeats."""
     heading = "Germany's gross ODA disbursements to Kenya, 2015 to 2020." + _CRS_BYLINE
     rendered, plan = compose_envelope_sentence(
         [
@@ -1855,15 +1695,12 @@ def test_a_part_whose_sentence_repeats_keeps_it_when_its_clause_differs(
 @pytest.mark.parametrize(
     ("folded_assumptions", "clause"),
     [
-        # Both carry the item, so the clause belongs to both and carries no part index.
         pytest.param(
             [_ASSUMED_ODA],
             [(" ", None), ("Assumed: ", None), ("ODA", None), (".", None)],
             id="shared",
         ),
-        # Only the part folded into carries it, so the whole clause is that part's.
         pytest.param([], [(" ", 0), ("Assumed: ", 0), ("ODA", 0), (".", 0)], id="own"),
-        # The folded part alone carries the providers, so that item is its own.
         pytest.param(
             [_ASSUMED_ODA, _ASSUMED_PROVIDERS],
             [
@@ -1881,9 +1718,6 @@ def test_a_part_whose_sentence_repeats_keeps_it_when_its_clause_differs(
 def test_a_part_others_fold_into_states_its_clause_for_all_of_them(
     folded_assumptions: list[Assumption], clause: list[tuple[str, int | None]]
 ):
-    """A part and the parts folded into it state one clause naming every item any of
-    them carries. An item all carry has no part index, and an item one alone carries has
-    its part's."""
     representative = _assuming(_crs_part("Germany", "Kenya", (2015, 2020)), _ASSUMED_ODA)
     folded = _assuming(representative, *folded_assumptions).model_copy(
         update={"warnings": [Warning(code="binding_folded", severity="info", message="folded")]}
@@ -1901,9 +1735,9 @@ def test_a_part_others_fold_into_states_its_clause_for_all_of_them(
 def test_a_folded_part_keeps_its_items_beside_a_separate_part_of_the_same_spec(
     separate_first: bool, after: list[NoDataPart]
 ):
-    """A separate part can carry the Spec a part folded into, before or after it. The
-    folded part's own item stays in the clause of the part it folded into, after that
-    part's own item, and the separate part states its own item under its own index."""
+    """A separate part can have the Spec another part folded into: the folded item stays with the
+    part it folded into.
+    """
     representative = _assuming(_crs_part("Germany", "Kenya", (2015, 2020)), _ASSUMED_ODA)
     folded = _assuming(representative, _ASSUMED_PROVIDERS).model_copy(
         update={"warnings": [Warning(code="binding_folded", severity="info", message="folded")]}
@@ -1927,14 +1761,10 @@ def test_a_folded_part_keeps_its_items_beside_a_separate_part_of_the_same_spec(
     ("folds", "opener"),
     [
         pytest.param(0, "Answered 1 of 2 parts.", id="definite-and-no-data"),
-        # A part folded into the definite one is answered with it.
         pytest.param(1, "Answered 2 of 3 parts.", id="with-a-folded-part"),
     ],
 )
 def test_a_mixed_answer_opens_with_how_many_parts_it_answered(folds: int, opener: str):
-    """A definite part beside a no-data part gives a plan that opens with two unowned
-    coverage tokens, the opener and a space, and no other token takes that segment. The
-    count of answered parts includes the parts folded into a definite one."""
     spec = _spec(slots=[_what_slot("Total population")])
     rendered, plan = compose_envelope_sentence(
         [_definite(spec), *[_folded(spec)] * folds, _unresolved("GDP")]
@@ -1948,8 +1778,6 @@ def test_a_mixed_answer_opens_with_how_many_parts_it_answered(folds: int, opener
 
 
 def test_a_mixed_answer_with_no_definite_part_has_no_opener():
-    """Candidates beside no data answer nothing yet, and each part's sentence states its
-    own outcome."""
     a = _spec(slots=[_what_slot("GDP")])
     b = _spec(slots=[_what_slot("GDP per capita")])
     rendered, _plan = compose_envelope_sentence([_candidates("GDP", a, b), _unresolved("debt")])

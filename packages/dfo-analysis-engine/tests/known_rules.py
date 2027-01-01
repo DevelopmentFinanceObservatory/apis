@@ -1,5 +1,3 @@
-"""What a test's caller knows of its frames beyond their cells."""
-
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
@@ -16,8 +14,9 @@ from dfo_analysis_engine.run.missing_years import ZeroYears
 
 @dataclass(frozen=True, kw_only=True)
 class KnownRules:
-    """`policy.Rules` that refuse no input, compare units by their cells, and count no year without a
-    row as zero, save as `refuses`, `reads` and `zeros` say."""
+    """`policy.Rules` that refuse nothing, compare units by cell and count no absent year as zero,
+    save as `refuses`, `reads` and `zeros` say.
+    """
 
     refuses: Callable[[Frame, Mapping[str, Any]], Refusal | None] = lambda _frame, _tree: None
     reads: Callable[[UnitCell | None, object], ComparedUnit] = lambda unit, _known: ComparedUnit(

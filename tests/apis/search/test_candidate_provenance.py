@@ -1,10 +1,5 @@
-"""Text-recognised provenance reaches each candidate's slots the query reads.
-
-The alternate settles the bind reply on its own shape as the elected shape does
-(`phase_election.settle_shape`), so it binds the ODA flow and standard-grant finance the
-query reads, which report `text_recognized`, and every other value it binds reports
-`binder`. Its family holds an ODA member, `_EXTRA_SV1`, beside the recalled flow-30
-member.
+"""Text-recognised provenance reaches each candidate's slots the query reads; other bound slots
+report `binder`.
 """
 
 from __future__ import annotations
@@ -48,9 +43,8 @@ pytestmark = pytest.mark.usefixtures(
 
 
 QUERY = "ODA standard grants"
-# A noun naming data itself (`function_words.DATA_WORDS`): it registers no code-row
-# synonym in the real index, so match_qualifiers admits nothing for this text -- the same
-# two shapes recalled, with no forced binding -- and every answer reads it.
+# A noun naming data itself (`function_words.DATA_WORDS`) registers no code-row synonym, so it
+# forces no binding.
 NEUTRAL_QUERY = "indicators"
 
 _recalled1_row = real_row(RECALLED_SV1)
@@ -73,11 +67,9 @@ _NODES = {
         meas_qual=MEAS_QUAL_1,
         constraint_props=list(SHAPE1_BOUND_PROPS),
     ),
-    # The alternate's ODA member: the query reads CRS flow 10, which the recalled flow-30
-    # representative does not state.
+    # The query reads CRS flow 10, which the recalled flow-30 representative does not state.
     EXTRA_SV1: {"label": "test ODA sibling", "type": "StatisticalVariable"},
-    # standard_bindings_from_arcs' own "value" bindings need each bound value
-    # dcid to resolve too (build_slot falls back to unbound otherwise).
+    # Each bound value dcid must resolve too, or `build_slot` falls back to unbound.
     **{
         v: {"label": v}
         for p, v in _recalled1_row.constraint_properties.items()
@@ -97,7 +89,7 @@ _OBS = {
 
 
 class ElectShape0AlsoPlausibleShape1LLM:
-    """Elect the CRS shape, leave its forced axes to admission, and mark the financial-obligation
+    """Elects the CRS shape, leaves its forced axes to admission, and marks the financial-obligation
     shape as plausible.
     """
 
@@ -118,8 +110,6 @@ class ElectShape0AlsoPlausibleShape1LLM:
 
 
 class _ExplicitBindNoAdmissionLLM:
-    """Draft the same values directly, without qualifier admission."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(
@@ -192,10 +182,6 @@ def _filter_for(spec, prop: str):
 
 
 def test_each_candidate_reports_text_recognized_on_the_slots_the_query_reads():
-    """The elected candidate's forced filters report `text_recognized`, and so do the
-    alternate's slots it binds as the query reads them. Its other bound slots report
-    `binder`.
-    """
     result = run(QUERY, ElectShape0AlsoPlausibleShape1LLM(), binder=ReplyBinder())
     assert result.status == "candidates"
     assert result.admitted_qualifier_phrases == frozenset({"oda", "standard grants"})
@@ -217,11 +203,7 @@ def test_each_candidate_reports_text_recognized_on_the_slots_the_query_reads():
 
 
 def test_elected_candidate_carries_measure_elected_alt_does_not():
-    """The elected candidate carries measure-election provenance. The alternate carries
-    none.
-
-    The fixture sets `measure_elected_properties` directly to isolate propagation.
-    """
+    """The fixture sets `measure_elected_properties` directly to isolate propagation."""
     import search.engine.region.pipeline as pipeline_module
 
     _orig_settle = pipeline_module._phase_settle
@@ -251,7 +233,6 @@ def test_elected_candidate_carries_measure_elected_alt_does_not():
 
 
 def test_spec_id_is_byte_identical_with_and_without_admission_on_this_path():
-    """The elected candidate has the same spec identity with or without admission provenance."""
     forced = _spec_for(run(QUERY, ElectShape0AlsoPlausibleShape1LLM()).specs, E2E_SV_DCID)
     drafted = _spec_for(run(NEUTRAL_QUERY, _ExplicitBindNoAdmissionLLM()).specs, E2E_SV_DCID)
     assert forced.spec_id == drafted.spec_id

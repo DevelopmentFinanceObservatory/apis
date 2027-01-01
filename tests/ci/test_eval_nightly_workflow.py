@@ -1,16 +1,4 @@
-"""Check the eval-nightly run record steps without running an evaluation.
-
-The nightly writes its run record under ``$RUNNER_TEMP/eval-records`` and uploads it
-to the private eval runs bucket as the eval runs writer, whatever the run's exit
-code. The upload step's shell runs here under bash, with ``uv`` stubbed; the upload itself
-is ``search.eval.record_upload``, tested in ``tests/eval/test_record_upload.py``.
-
-A scheduled core run skips the eval unless the release or catalogue the service serves
-moved since the last judged run; the Sunday full run and a dispatch never skip. The release
-and catalogue it compares and saves are the ones the service serves.
-The tier and decide steps run here under bash, with ``uv`` stubbed to print the
-fingerprint readings.
-"""
+"""Check the nightly eval workflow. The tier and decide steps run here under bash with `uv` stubbed."""
 
 import json
 import os
@@ -29,7 +17,6 @@ _RECORDS = '--records "$RUNNER_TEMP/eval-records"'
 
 
 def _step(name: str) -> dict:
-    """The nightly job's step whose name holds ``name``."""
     return next(step for step in _STEPS if name in step.get("name", ""))
 
 
@@ -90,8 +77,6 @@ def test_the_corpus_sync_needs_no_google_cloud_credentials():
 
 
 def _upload(tmp_path: Path, run_ids: list[str]) -> tuple[subprocess.CompletedProcess, list[str]]:
-    """Run the upload step on a records root holding ``run_ids``; return the result and
-    each ``uv`` call's arguments."""
     runner_temp = tmp_path / "runner"
     for run_id in run_ids:
         run_dir = runner_temp / "eval-records" / "apis-search" / run_id
@@ -188,8 +173,9 @@ def test_a_nightly_that_judged_no_case_fails_without_alerting_too(
 
 
 def test_the_nightly_and_the_corpus_sync_never_run_at_once():
-    """Both write the Langfuse datasets, and a sync during the nightly would change the
-    item inputs its push checks."""
+    """Both write the Langfuse datasets, and a sync during the nightly would change the item inputs
+    its push checks.
+    """
     assert _WORKFLOW["concurrency"] == _SYNC_WORKFLOW["concurrency"]
     assert _WORKFLOW["concurrency"]["cancel-in-progress"] is False
     # Without a queue a group keeps one pending run, and a newer one cancels it.
@@ -199,7 +185,6 @@ def test_the_nightly_and_the_corpus_sync_never_run_at_once():
 _DAY = 86400
 _RELEASE = "release-1"
 _CATALOGUE = "build-1"
-# A served reading equal to its pointer's.
 _AS_NAMED = object()
 
 
@@ -215,7 +200,6 @@ def _git(repo: Path, *args: str) -> str:
 
 
 def _commit(repo: Path, path: str) -> str:
-    """Commit a change to ``path`` in ``repo``; return the commit."""
     file = repo / path
     file.parent.mkdir(parents=True, exist_ok=True)
     file.write_text(f"{file.read_text() if file.exists() else ''}x\n")
@@ -226,7 +210,6 @@ def _commit(repo: Path, path: str) -> str:
 
 @pytest.fixture
 def repo(tmp_path) -> Path:
-    """A repository whose first commit is the one the last judged run saw."""
     repo = tmp_path / "repo"
     repo.mkdir()
     _git(repo, "init", "-q", "-b", "dev")
@@ -249,11 +232,9 @@ def _decide(
     previous: bool = True,
     prev_text: str | None = None,
 ) -> tuple[subprocess.CompletedProcess, dict[str, str]]:
-    """Run the decide step at ``repo``'s HEAD against a fingerprint the last judged run
-    saved at its first commit; return the result and the step's outputs. A served
-    reading is the list of ids the service answered with, or None when it could not be
-    read; left at ``_AS_NAMED`` it is the pointer's id alone. ``prev_text``, when given,
-    is the saved fingerprint's text instead."""
+    """A served reading is the list of ids the service answered with, or None when it could not be
+    read; left at `_AS_NAMED` it is the pointer's id alone.
+    """
     first = _git(repo, "rev-list", "--max-parents=0", "HEAD")
     head = _git(repo, "rev-parse", "HEAD")
     runner_temp = tmp_path / "runner"
@@ -374,7 +355,6 @@ def test_a_code_change_or_age_alone_does_not_start_the_core_run(tmp_path, repo, 
 
 
 def _saved(tmp_path: Path) -> dict | None:
-    """The fingerprint the decide step left for the save step, or None."""
     path = tmp_path / "runner" / "nightly-fingerprint.json"
     return json.loads(path.read_text()) if path.exists() else None
 
@@ -428,7 +408,6 @@ def test_a_served_build_it_cannot_pin_carries_the_last_judged_one(
 
     done, outputs = _decide(tmp_path, repo, release="release-2", served_release=served_release)
 
-    # Nothing it can show the service serves has changed, so the run skips.
     assert outputs == {"written": "true", "skip": "true"}, done.stdout
     assert f"::warning::{warning}" in done.stdout
     assert _saved(tmp_path)["release"] == _RELEASE
@@ -474,10 +453,9 @@ def _days(
     *,
     full_days: frozenset[int] = frozenset(),
 ) -> list[str]:
-    """Run the decide step once per day over ``days`` of (pointer, what dev serves), as the
-    full run on ``full_days`` and the core run on the others; return each day's ``skip``.
-    As in the workflow, only a day whose eval ran saves its fingerprint, and the cache
-    keeps the last judged one through skipped days."""
+    """As in the workflow, only a day whose eval ran saves its fingerprint. `full_days` take the
+    full run, the others the core run.
+    """
     head = _git(repo, "rev-parse", "HEAD")
     now = int(time.time())
     saved = {
@@ -528,7 +506,6 @@ def test_a_release_is_judged_once_across_the_days_dev_takes_to_serve_it(tmp_path
 def test_a_release_dev_never_serves_is_judged_on_what_dev_serves_each_sunday(tmp_path, repo):
     skips = _days(tmp_path, repo, [("release-2", [_RELEASE])] * 15, full_days=frozenset({7, 14}))
 
-    # Only the full runs go ahead, each judging what dev serves.
     assert [day for day, skip in enumerate(skips, start=1) if skip == "false"] == [7, 14]
 
 
@@ -542,7 +519,6 @@ def test_a_dispatch_carries_the_last_judged_build_when_it_cannot_pin_the_served_
 
 
 def test_a_reading_the_script_cannot_take_runs_the_eval_and_saves_nothing(tmp_path, repo):
-    # Neither the pointer nor the service names a release, and none was saved.
     _, outputs = _decide(tmp_path, repo, release="", served_release=None, previous=False)
 
     assert outputs == {"written": "true", "skip": "false"}
@@ -585,7 +561,6 @@ def test_every_eval_step_waits_on_the_decision_and_the_trend_keeps_first_attempt
     # Only the tier, which reads the restored fingerprint, comes between them.
     assert names.index(restore["name"]) + 2 == names.index(decide["name"])
     assert names.index(decide["name"]) < names.index("Run the nightly eval")
-    # Every event restores it: a dispatch carries the last judged ids forward.
     assert "if" not in restore
     assert _step("Run the nightly eval")["if"] == f"${{{{ {_NOT_SKIPPED} }}}}"
     later = _STEPS[names.index("Run the nightly eval") + 1 :]
@@ -613,16 +588,12 @@ def test_only_a_judged_run_on_dev_saves_its_fingerprint():
 
 
 _TIER_NOW = 20_000 * _DAY
-"""The clock the tier step reads, the first second of a UTC day."""
 _RECENT_FULL = json.dumps({"full_at": _TIER_NOW - _DAY})
 
 
 def _tier(
     tmp_path: Path, schedule: str, choice: str = "", *, saved: str | None = _RECENT_FULL
 ) -> tuple[subprocess.CompletedProcess, str]:
-    """Run the tier step for ``schedule`` (a cron string, or empty for a dispatch of
-    ``choice``) at ``_TIER_NOW`` with ``saved`` as the restored fingerprint's text, or none; return
-    the result and the tier it chose, or "" when it chose none."""
     output = tmp_path / "tier-output"
     output.write_text("")
     fingerprint = tmp_path / "nightly-fingerprint.json"
@@ -653,7 +624,6 @@ def test_each_schedule_runs_one_tier_and_a_dispatch_the_one_it_names(tmp_path):
     crons = [entry["cron"] for entry in _WORKFLOW[True]["schedule"]]
 
     assert [_tier(tmp_path, cron)[1] for cron in crons] == ["core", "full"]
-    # The core days and the full day never fall on the same day.
     assert [cron.split()[-1] for cron in crons] == ["1-6", "0"]
     assert _tier(tmp_path, "", "core")[1] == "core"
     assert _tier(tmp_path, "", "full")[1] == "full"
@@ -714,7 +684,6 @@ def test_a_schedule_or_choice_with_no_tier_fails_before_the_eval(tmp_path, sched
 
     assert done.returncode == 1 and chosen == ""
     names = [step.get("name", "") for step in _STEPS]
-    # The tier reads the restored fingerprint, and the decision reads the tier.
     assert (
         names.index("Restore the last judged fingerprint")
         < names.index("Pick the tier")
@@ -734,7 +703,6 @@ def test_the_eval_and_its_trend_take_the_tier_the_run_picked():
     compare = _step("Compare nightly pass rates")
     assert compare["env"]["TIER"] == tier
     assert '--schedule "$TIER"' in compare["run"]
-    # One trend history per tier: the two take different cases.
     restore, save = _step("Restore recent nightly verdicts"), _step("Save recent nightly verdicts")
     prefix = f"nightly-trend-{tier}-${{{{ env.NIGHTLY_TREND_FORMAT }}}}-"
     assert _WORKFLOW["jobs"]["nightly"]["env"]["NIGHTLY_TREND_FORMAT"] == "native-v2"

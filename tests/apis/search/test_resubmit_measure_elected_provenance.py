@@ -1,7 +1,4 @@
-"""The fixture CRS grant-equivalent family forces
-financialFlowType=Disbursement. These tests pin its `measure_elected`
-provenance on no-seed, edited, and widened resubmits.
-"""
+"""The CRS grant-equivalent fixture family forces `financialFlowType=Disbursement`."""
 
 from __future__ import annotations
 
@@ -57,8 +54,7 @@ _REP_SV = (
     "GrantEquivalent_FinancialFlow_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_"
     "CRSCooperationModalityA01_CRSPurposeCode51010_Nominal"
 )
-# The family's own declared role names (observationProperties on every
-# member, see _arcs_for_row in test_resubmit_alternative_measure_round_trip.py).
+# The family's members declare these role names in `observationProperties`.
 _ROLE_NAMES = RoleNames(donor=ROLES[0], recipient=ROLES[1])
 
 
@@ -111,14 +107,6 @@ def _filter_for(spec, prop: str):
 
 
 def test_named_family_election_reads_measure_elected_on_resubmit(monkeypatch):
-    """A no-seed resubmit that only names `crsPurpose` recovers this
-    family's members through `elect_measure_family`
-    (`state.stat_var_dcids_from_election`), and the axis that election
-    forces -- `financialFlowType` -- must read `"measure_elected"` and be
-    bound to the forced value rather than the "widened axes win last"
-    unbound reset a client's own posted-unbound axis gets. `crsPurpose`,
-    the client's own posted value, still reads `"binder"`.
-    """
     member_rows = _member_rows()
     slots = [
         _unbound_slot("crsCooperationModality"),
@@ -161,13 +149,8 @@ def test_named_family_election_reads_measure_elected_on_resubmit(monkeypatch):
 
 
 def test_edited_slot_reads_binder_even_on_the_forceable_family(monkeypatch):
-    """The other half: a named family's own membership always comes from
-    the fixture index's election now, whether or not a seed is posted, so
-    the seeded and unseeded paths agree -- `financialFlowType` reads
-    `"measure_elected"` here too, the same axis the election forces on the
-    no-seed path above. Narrowing `crsCooperationModality` -- the edit this
-    resubmit actually makes -- reads `"binder"`, the client's own choice,
-    since that axis is never one the election forces.
+    """A named family's members come from the index election with or without a seed, so the forced
+    axis reads `measure_elected` on both paths, and the edited axis `binder`.
     """
     member_rows = _member_rows()
     seed_dcids = [row.dcid for row in member_rows]
@@ -227,17 +210,8 @@ def test_edited_slot_reads_binder_even_on_the_forceable_family(monkeypatch):
 
 
 def test_widening_a_base_bound_axis_still_reads_unbound_on_the_no_seed_path(monkeypatch):
-    """A third case, alongside the two above: a property the client itself
-    had bound in `base_identity`, posted unbound in this same no-seed
-    resubmit, is a genuine widening -- distinct from `financialFlowType`
-    (the election-forced axis, which the first test above shows stays
-    bound). `crsCooperationModality` varies across this family's own members
-    (unlike `financialFlowType`, which every member shares `Disbursement`
-    for), so the election leaves it open rather than forcing it; posting it
-    unbound over a base-bound value must still read unbound in the response,
-    the same "widened axes win last" rule as before this fix, since
-    `crsCooperationModality` was never in `measure_elected_properties` to
-    begin with.
+    """`crsCooperationModality` varies across the family, so the election does not force it and
+    unbinding it is a real widening.
     """
     member_rows = _member_rows()
 
@@ -283,9 +257,6 @@ def test_widening_a_base_bound_axis_still_reads_unbound_on_the_no_seed_path(monk
 
 
 def _resubmit_with_a01_drifted(monkeypatch, modality: Slot):
-    """Resubmit the 51010 grant-equivalent identity posting `modality` on
-    `crsCooperationModality`, over a graph that gives every member the fixture index holds
-    under A01 the value C01 instead, so no elected member carries A01."""
     member_rows = _member_rows()
     seed_dcids = [row.dcid for row in member_rows]
     _auto_coverage_index_1 = patch_coverage(
@@ -341,12 +312,9 @@ def _resubmit_with_a01_drifted(monkeypatch, modality: Slot):
 
 
 def test_a_posted_value_no_elected_member_carries_refuses(monkeypatch):
-    """The measure-family election reads the fixture index, where the A01 members carry
-    the posted `crsCooperationModality`, but the graph, which the resubmit re-reads, gives
-    them C01. No elected member carries A01, so the narrow keeps none and the elected
-    members stand. The representative's own C01 is not the value posted, so the resubmit
-    refuses `qualifier_not_bound` on A01 and flags the read without it, where it answered
-    definite under C01."""
+    """The election reads the fixture index, where members carry the posted modality, but the
+    resubmit re-reads the graph, which gives them C01.
+    """
     region = _resubmit_with_a01_drifted(
         monkeypatch, _bound_slot("crsCooperationModality", "CRSCooperationModalityA01")
     )
@@ -360,10 +328,9 @@ def test_a_posted_value_no_elected_member_carries_refuses(monkeypatch):
 
 
 def test_a_posted_set_value_no_elected_member_carries_departs(monkeypatch):
-    """The same drift under a posted A01/C01 set. Every member's C01 lies inside the set,
-    so no edit is detected and the answer reads the set. Every term the identity posts is
-    applied, refused or disclosed, so the answer departs `measure_not_applied` on the
-    modality slot naming A01, where it answered definite with nothing disclosed."""
+    """Every member's C01 lies inside the posted set, so no edit is detected, yet A01 must still be
+    disclosed.
+    """
     region = _resubmit_with_a01_drifted(
         monkeypatch,
         binding_set_slot(
@@ -386,11 +353,9 @@ _PARENT_PURPOSES = ("CRSPurposeCode120", "CRSPurposeCode110")
 
 
 def test_a_posted_set_of_parent_codes_is_carried_by_members_holding_their_children(monkeypatch):
-    """A resubmit posts `crsPurpose` as the parent codes 120 (health) and 110 (education).
-    The elected members carry only five-digit codes below them, but the graph the resubmit
-    re-reads gives three of them 51010, so the purpose is an edit and the narrow keeps the
-    members below a parent. Each posted parent is carried by a surviving member holding a
-    descendant, so the answer binds both, where it refused `qualifier_not_bound` on both."""
+    """The index members carry only five-digit codes below 120 and 110; the graph gives three of
+    them 51010, which makes the purpose an edit.
+    """
     index = get_index()
     below = {parent: set(expand_values(index, [parent])) - {parent} for parent in _PARENT_PURPOSES}
     member_rows = [

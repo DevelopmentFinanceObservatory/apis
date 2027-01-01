@@ -1,5 +1,3 @@
-"""`build_part_scope`, the per-part scope state, the option vocabulary and the wire entry."""
-
 from __future__ import annotations
 
 import re
@@ -46,7 +44,6 @@ _FACTS = ScopeFacts(identity_version="spec1", index=get_index(), coverage=empty_
 
 
 def _rules(seen: list):
-    """Rules returning the synthetic tables, each recording what it read."""
     by_axis = {table.axis: table for table in tables()}
 
     def rule_for(axis):
@@ -86,7 +83,6 @@ def test_a_part_scope_names_its_choices_by_the_base_spec_id():
         ("whole", scope.compiled.identity)
     ]
     assert scope.ledger == []
-    # Each rule reads the base, its axis's record and the facts, in axis order.
     assert [(axis, record_read) for axis, _, record_read, _ in seen] == [
         ("sector", record),
         ("region", None),
@@ -144,13 +140,10 @@ def test_a_base_settling_no_live_axis_holds_no_choices_and_refuses_an_entry_on_o
 @pytest.mark.parametrize(
     ("read", "applied", "cause", "warns"),
     [
-        # Control: grant equivalents are unpublished, so the stated option is withheld.
         pytest.param((explicit(GRANT_EQUIVALENT),), None, "basis_not_published", True, id="warns"),
-        # "education" folded into a grouping holding 110 + 120 + 130 is no option of its own.
+        # "education" folded into a grouping of 110 + 120 + 130 is no separate option.
         pytest.param((explicit("sector:110"),), None, "option_unknown", False, id="folded"),
-        # The words ask for an option the data offers and the answer does not hold.
         pytest.param((explicit(SECTOR_ONE),), None, "not_served", True, id="not-served"),
-        # A switch made on the axis's choice is no stated word, so it raises nothing.
         pytest.param(
             (switch(GRANT_EQUIVALENT),), None, "basis_not_published", False, id="choice-origin"
         ),
@@ -161,8 +154,7 @@ def test_a_base_settling_no_live_axis_holds_no_choices_and_refuses_an_entry_on_o
             False,
             id="entry-on-axis",
         ),
-        # The words ask for the option a binder settled by default, with no entry, or that a
-        # merge's compile, reading no sector record, settles by default: it is served.
+        # Held with no entry, or settled by default in a compile that reads no sector record.
         pytest.param((explicit(SECTOR_SET),), None, None, False, id="held-by-default"),
         pytest.param((explicit(SECTOR_SET),), "unrecorded", None, False, id="merge-default"),
     ],
@@ -170,12 +162,6 @@ def test_a_base_settling_no_live_axis_holds_no_choices_and_refuses_an_entry_on_o
 def test_a_stated_entry_warns_only_where_the_data_withholds_its_option(
     read: tuple[Entry, ...], applied: Entry | str | None, cause: str | None, warns: bool
 ):
-    """A stated entry the data cannot serve warns (`stated_scope_warnings`), as does one
-    whose available option the answer does not hold (`not_served`). One folded into the
-    option served (`option_unknown`), one on an axis another entry settles (`entry_on_axis`)
-    and an entry with no text origin keep their `dropped_entries` row and warn nothing. One
-    whose option the compiled choice holds, however it was settled, is served and has no
-    row (`applied` "unrecorded" reads no sector record, as a same-shape merge does)."""
     by_axis = {table.axis: table for table in tables(grant_equivalent_published=False)}
     rules = {
         axis: (lambda table: lambda base, record, facts: table)(t) for axis, t in by_axis.items()
@@ -292,8 +278,7 @@ def test_an_entry_refuses_an_option_of_another_axis():
 
 
 def test_facts_remember_a_read_once_per_source_scope():
-    """A read under a part's source scope and one under none admit different coverage rows,
-    so `ScopeFacts.remembered` keeps them apart, and repeats each from its own memo."""
+    """A read under a source scope admits different coverage rows from one under none."""
     facts = ScopeFacts(
         identity_version="spec1", index=get_index(), coverage=empty_coverage_snapshot()
     )

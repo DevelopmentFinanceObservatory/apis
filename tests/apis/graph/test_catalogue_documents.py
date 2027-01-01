@@ -1,5 +1,3 @@
-"""Both Graph producers publish their pair before either pointer moves."""
-
 from __future__ import annotations
 
 import gc
@@ -81,7 +79,6 @@ def test_catalogue_producer_holds_release_lease(
 
 
 def _catalogues_held() -> set[int]:
-    """The ids of the catalogues in memory."""
     return {id(held) for held in gc.get_objects() if type(held) is CatalogueSnapshot}
 
 

@@ -1,5 +1,3 @@
-"""Graph routes through the composed app, using the existing Graph readers and test release."""
-
 import base64
 import json
 from collections.abc import Iterator

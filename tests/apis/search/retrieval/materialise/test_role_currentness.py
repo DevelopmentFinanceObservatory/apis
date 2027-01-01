@@ -1,6 +1,3 @@
-"""Role declarations filter bound-role results and refresh index-sourced members.
-Refresh failures retain frozen rows and set role_declaration_unverified."""
-
 from __future__ import annotations
 
 import pytest
@@ -78,7 +75,6 @@ def _arcs(*, observation_properties: tuple[str, ...]) -> dict:
 
 
 def _shape(sv_arc_facts: dict[str, dict]) -> ShapeDraft:
-    """Build a role-bearing shape from its members' observationProperties arcs."""
     return ShapeDraft(
         shape_id="test_role_currentness_shape",
         label="test flow",
@@ -121,13 +117,7 @@ def _resolve(
     )
 
 
-# ---------------------------------------------------------------------------
-# Recall-sourced population: roles in hand, no graph read
-# ---------------------------------------------------------------------------
-
-
 def test_a_declaring_member_survives_and_has_data(monkeypatch) -> None:
-    """A recall-sourced member declaring both bound roles confirms without graph or SDMX reads."""
     shape = _shape(
         {_SV_DECLARING: _arcs(observation_properties=("financingProvider", "financingRecipient"))}
     )
@@ -152,7 +142,6 @@ def test_a_declaring_member_survives_and_has_data(monkeypatch) -> None:
 
 
 def test_a_member_declaring_no_bound_role_is_dropped(monkeypatch) -> None:
-    """A member declaring no bound role is excluded before coverage confirmation."""
     shape = _shape(
         {
             _SV_DECLARING: _arcs(
@@ -186,7 +175,6 @@ def test_a_member_declaring_no_bound_role_is_dropped(monkeypatch) -> None:
 
 
 def test_every_member_undeclared_refuses_role_incompatible() -> None:
-    """If no member declares a bound role, resolution returns role_incompatible."""
     shape = _shape({_SV_UNDECLARING: _arcs(observation_properties=())})
     sdmx = _sdmx(_SV_UNDECLARING)
 
@@ -202,7 +190,6 @@ def test_every_member_undeclared_refuses_role_incompatible() -> None:
 def test_admitted_counts_the_bindings_admitted_population_including_a_dropped_member(
     monkeypatch,
 ) -> None:
-    """The admitted count includes a member removed by the role verdict."""
     shape = _shape(
         {
             _SV_DECLARING: _arcs(
@@ -233,9 +220,6 @@ def test_admitted_counts_the_bindings_admitted_population_including_a_dropped_me
 
 
 def test_the_zero_observation_carrier_stamps_the_same_admitted_population() -> None:
-    """The carrier's own admitted stamp reads the same expression as the
-    data-bearing return: a member dropped for an undeclared role is counted,
-    the drop happens before both stamps."""
     shape = _shape(
         {
             _SV_DECLARING: _arcs(
@@ -259,8 +243,7 @@ def test_the_zero_observation_carrier_stamps_the_same_admitted_population() -> N
 
 
 def test_a_member_declaring_the_origin_role_alone_is_dropped() -> None:
-    """A member declaring only the origin role fails on the destination key:
-    the verdict is per bound key, not per presence of any flow role."""
+    """The verdict is per bound key, not per presence of any flow role."""
     shape = _shape(
         {
             _SV_UNDECLARING: _arcs(observation_properties=("financingProvider",)),
@@ -276,17 +259,11 @@ def test_a_member_declaring_the_origin_role_alone_is_dropped() -> None:
     assert result.reason == "role_incompatible"
 
 
-# ---------------------------------------------------------------------------
-# Index-sourced population of any size: its declared roles are refreshed
-# ---------------------------------------------------------------------------
-
 # CRS creditor families exceed 5,000 members, and one refresh reads every member.
 _WIDE_MEMBERS = 5001
 
 
 def _wide_index(*, members: int) -> CodeIndex:
-    """An index carrying `members` rows that all describe the same five-tuple,
-    so shape_member_facts sources the whole set for one shape."""
     return CodeIndex(
         stamp=_STAMP,
         declarations=(),
@@ -326,8 +303,6 @@ def _wide_shape(members: int) -> ShapeDraft:
 
 
 def _wide_nodes(members: int) -> dict:
-    """The live graph state every one of `members` index rows reads back
-    through, each declaring both bound roles."""
     return {
         f"{_SV_INDEX}/{i}": {
             "label": "index member",
@@ -339,8 +314,6 @@ def _wide_nodes(members: int) -> dict:
 
 
 class _RecordingWideGraph(FakeGraph):
-    """A FakeGraph that records every declared-role refresh call."""
-
     def __init__(self, *, nodes: dict) -> None:
         super().__init__(nodes=nodes, obs={}, detect={}, resolve={})
         self.observation_properties_calls: list[list[str]] = []
@@ -351,7 +324,6 @@ class _RecordingWideGraph(FakeGraph):
 
 
 def test_a_population_over_five_thousand_members_refreshes_its_roles(monkeypatch) -> None:
-    """A family past 5,000 members refreshes in one read and stays verified."""
     members = _WIDE_MEMBERS
     monkeypatch.setattr(
         bound_values_module,
@@ -395,10 +367,6 @@ def test_a_population_over_five_thousand_members_refreshes_its_roles(monkeypatch
     assert graph.observation_properties_calls == [[f"{_SV_INDEX}/{i}" for i in range(members)]]
 
 
-# ---------------------------------------------------------------------------
-# Index-sourced population: declared roles refreshed against the graph
-# ---------------------------------------------------------------------------
-
 _STAMP = IndexStamp(
     graph_endpoint="test",
     code_counts={},
@@ -429,9 +397,6 @@ def _index(*, observation_properties: tuple[str, ...]) -> CodeIndex:
 
 
 def _index_with_purpose() -> CodeIndex:
-    """The same single-row index, with that row declaring a crsPurpose
-    value: a bound crsPurpose then narrows the index branch's own
-    index.filter() query to exactly the rows satisfying it."""
     return CodeIndex(
         stamp=_STAMP,
         declarations=(),
@@ -453,9 +418,6 @@ def _index_with_purpose() -> CodeIndex:
 
 
 def _index_shape() -> ShapeDraft:
-    """A shape the patched index carries, whose recall pool is a single
-    member: `sv_arc_facts_complete=False` so shape_member_facts takes its
-    index branch and reads the frozen rows."""
     return ShapeDraft(
         shape_id="test_role_currentness_index_shape",
         label="test flow",
@@ -488,7 +450,6 @@ def _index_graph(*, live_roles: tuple[str, ...]) -> FakeGraph:
 
 
 def test_an_index_row_whose_live_roles_moved_on_is_dropped(monkeypatch) -> None:
-    """A live declaration with no bound roles drops the frozen index member."""
     monkeypatch.setattr(
         bound_values_module,
         "get_index",
@@ -523,7 +484,6 @@ def test_an_index_row_whose_live_roles_moved_on_is_dropped(monkeypatch) -> None:
 def test_an_index_row_whose_live_roles_still_declare_the_bound_role_survives(
     monkeypatch,
 ) -> None:
-    """A refreshed member declaring both bound roles confirms as verified."""
     monkeypatch.setattr(
         bound_values_module,
         "get_index",
@@ -566,7 +526,6 @@ def test_an_index_row_whose_live_roles_still_declare_the_bound_role_survives(
 
 
 def test_a_failed_refresh_keeps_the_row_and_reports_it_unverified(monkeypatch) -> None:
-    """A failed refresh keeps the frozen member and marks its roles unverified."""
     monkeypatch.setattr(
         bound_values_module,
         "get_index",
@@ -626,7 +585,6 @@ def test_a_failed_refresh_keeps_the_row_and_reports_it_unverified(monkeypatch) -
 
 
 def test_a_recall_sourced_population_is_never_reported_unverified() -> None:
-    """Recall-sourced members require no refresh and remain verified."""
     shape = _shape(
         {_SV_DECLARING: _arcs(observation_properties=("financingProvider", "financingRecipient"))}
     )
@@ -645,10 +603,6 @@ def test_a_recall_sourced_population_is_never_reported_unverified() -> None:
 def test_the_refresh_reads_after_the_bound_value_filter_narrows_the_population(
     monkeypatch,
 ) -> None:
-    """The refresh read names the surviving members, not the shape's whole
-    index population: a bound constraint value that excludes a member takes
-    that member out of the read too, so the read is bounded by what the
-    answer can actually serve."""
     monkeypatch.setattr(
         bound_values_module,
         "get_index",
@@ -715,21 +669,11 @@ def test_the_refresh_reads_after_the_bound_value_filter_narrows_the_population(
 @pytest.mark.parametrize(
     "declared",
     [
-        # A role this deployment's axis vocabulary does not place at all.
         ("beneficiaryOrganisation",),
-        # Two roles sharing the origin axis: the destination key resolves the
-        # axis to nothing, so this member fails the verdict even though it
-        # names a role the axis table knows.
         ("creditor", "financingProvider"),
     ],
 )
 def test_the_verdict_reads_the_axis_alias_at_the_mint_doors_rule(declared) -> None:
-    """The bound keys are flow axes (`origin`/`destination`), the spelling
-    engine.spec_id.entity_role_key mints, so the verdict resolves them
-    through the same alias rule the mint door applies: a declared role
-    placed on the axis names that key, and two declared roles sharing the
-    axis name neither. A member declaring one provider-family name alone
-    satisfies the origin key and fails the destination one."""
     shape = _shape({_SV_DECLARING: _arcs(observation_properties=declared)})
 
     from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
@@ -742,10 +686,6 @@ def test_the_verdict_reads_the_axis_alias_at_the_mint_doors_rule(declared) -> No
 
 
 def test_the_verdict_resolves_a_bound_role_name_spelled_as_an_axis_alias() -> None:
-    """The origin key resolves to `financingProvider` on a member declaring
-    that name, so the member survives; the destination key resolves to
-    `financingRecipient` and fails on the same member only when it is
-    absent."""
     from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
     from dfo_apis.search.families.values.bound_values import undeclared_bound_roles
 
@@ -757,10 +697,7 @@ def test_the_verdict_resolves_a_bound_role_name_spelled_as_an_axis_alias() -> No
 
 
 def test_slot_bindings_do_not_change_the_verdict() -> None:
-    """A bound constraint value narrows the population, and the role verdict
-    applies to whatever survives it. A member that fails the value filter is
-    absent before the verdict runs; a member that passes it and declares the
-    roles is answered."""
+    """A bound constraint value narrows the population before the role verdict."""
     shape = _shape(
         {
             _SV_DECLARING: {
@@ -794,23 +731,7 @@ def test_slot_bindings_do_not_change_the_verdict() -> None:
     assert result.sv_dcids == [_SV_DECLARING]
 
 
-# ---------------------------------------------------------------------------
-# Index-sourced population: the probe queries under the refreshed names, not
-# the shape's frozen ones
-# ---------------------------------------------------------------------------
-
-
 def test_a_refreshed_members_new_alias_is_queried_under_it_and_survives(monkeypatch) -> None:
-    """The frozen shape names the two flow roles financingProvider/
-    financingRecipient. This index member's live arc moved both to a
-    different alias pair on the same two axes (creditor/debtor). The
-    refresh updates its declared roles before the verdict, and the verdict
-    passes it (declared_role_for resolves either spelling on its own axis).
-    The coverage-backed confirmation binds the resolved origin/destination
-    entity dcids directly, so a member whose live roles moved to a new
-    alias pair confirms exactly like one whose alias never moved -- no role
-    name of any kind ever reaches the confirmation itself, only the entity
-    dcids already resolved by the caller."""
     monkeypatch.setattr(
         bound_values_module,
         "get_index",
@@ -909,16 +830,9 @@ def _two_member_index_shape() -> ShapeDraft:
 def test_refreshed_members_disagreeing_on_role_names_report_role_signature_incompatible(
     monkeypatch,
 ) -> None:
-    """Both members individually survive the declared-role verdict (each
-    declares a role on both the origin and destination axis), but they
-    disagree with each other on the exact alias: one member's roles moved
-    to creditor/debtor, the other's stayed on financingProvider/
-    financingRecipient. No single signature names the whole group's roles,
-    so this reports role_signature_incompatible -- the same outcome a
-    wire-level signature mismatch already reports -- rather than querying
-    the group under one survivor's names and silently dropping the other,
-    or querying under the frozen shape names neither current declaration
-    matches."""
+    """The members disagree on the role alias, so no single signature names the group: querying
+    under one survivor's names would silently drop the other.
+    """
     monkeypatch.setattr(
         bound_values_module,
         "get_index",

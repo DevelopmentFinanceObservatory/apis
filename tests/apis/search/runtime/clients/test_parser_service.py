@@ -1,7 +1,3 @@
-"""`parser_service.parse` over an injected `httpx.MockTransport`: the request it sends, its
-one attempt, the 422, model mismatch and other refusals, the ceiling, the circuit breaker on
-a fake clock, and the Cloud Run ID token an https URL gets."""
-
 from __future__ import annotations
 
 import asyncio
@@ -56,8 +52,6 @@ def _parse(
     breaker: ParserBreaker | None = None,
     ceiling_s: float | None = None,
 ) -> ParserReply:
-    """Run `parse` against a service answering `replies` in turn: a response, a transport
-    error class it raises, or None to hang past the ceiling."""
     queue = list(replies)
 
     async def handler(request: httpx.Request) -> httpx.Response:
@@ -153,8 +147,6 @@ def test_a_reading_returns_the_target_and_sends_query_and_year() -> None:
     ],
 )
 def test_a_failed_call_raises_its_kind_after_one_attempt(reply, kind) -> None:
-    """The client never retries: the service retries fast to full itself, and the caller
-    falls back on any failure."""
     sent: list[httpx.Request] = []
     with pytest.raises(ParserUnavailable) as raised:
         _parse(reply, sent=sent)
@@ -171,7 +163,6 @@ class _Clock:
 
 
 def _outcomes(breaker: ParserBreaker, *replies: httpx.Response | None) -> list[str]:
-    """The outcome of one call per reply through `breaker`: ``ok`` or the failure kind."""
     outcomes = []
     for reply in replies:
         try:
@@ -184,9 +175,6 @@ def _outcomes(breaker: ParserBreaker, *replies: httpx.Response | None) -> list[s
 
 
 def test_the_breaker_opens_after_consecutive_failures_and_probes_once_open_time_passes() -> None:
-    """Three failures in a row open the breaker (`parser_breaker_failures`); for 30 s every
-    call fails as breaker_open without a request; then one probe goes through, and a
-    failed probe opens it again while a good one closes it."""
     clock = _Clock()
     breaker = ParserBreaker(clock=clock)
     down, ok = httpx.Response(503), httpx.Response(200, json=_OK)
@@ -212,7 +200,6 @@ def test_the_breaker_opens_after_consecutive_failures_and_probes_once_open_time_
 
 
 def test_a_refusal_of_one_query_does_not_count_toward_the_breaker() -> None:
-    """A 422 or 404 says the service answered: it resets the run of failures."""
     breaker = ParserBreaker(clock=_Clock())
     down = httpx.Response(503)
     unparsable = httpx.Response(422, json={"error": "unparsable"})
@@ -231,8 +218,7 @@ def test_a_refusal_of_one_query_does_not_count_toward_the_breaker() -> None:
     ids=["503-429-503", "429", "200-not-utf8", "422-not-utf8"],
 )
 def test_capacity_rejections_and_unreadable_bodies_open_the_breaker(replies) -> None:
-    """Cloud Run answers 429 when no instance can take the request, so it counts with the
-    5xx; a body that is not UTF-8 JSON is a service fault, whatever its status."""
+    """Cloud Run answers 429 when no instance can take the request, so it counts with the 5xx."""
     breaker = ParserBreaker(clock=_Clock())
     _outcomes(breaker, *replies)
     assert not breaker.admits()
@@ -246,8 +232,6 @@ def test_capacity_rejections_and_unreadable_bodies_open_the_breaker(replies) -> 
 def test_a_spent_caller_budget_fails_without_counting_toward_the_breaker(
     reply, ceiling_s, calls
 ) -> None:
-    """The caller's deadline says nothing about the service's health: a call it cuts fails
-    as deadline_cut, and a run of them leaves the breaker closed and its count unchanged."""
     breaker = ParserBreaker(clock=_Clock())
     down = httpx.Response(503)
     _outcomes(breaker, down, down)
@@ -262,8 +246,6 @@ def test_a_spent_caller_budget_fails_without_counting_toward_the_breaker(
 
 
 def test_every_failure_kind_says_what_it_means_for_the_breaker() -> None:
-    """`parse` looks each failure up in `_HEALTH`; a kind left out would escape as KeyError
-    and skip the fallback."""
     assert set(_HEALTH) == set(get_args(ParserErrorKind.__value__))
 
 
@@ -287,9 +269,6 @@ def _jwt(exp: float) -> str:
 
 
 class _Fetcher:
-    """Mints a token expiring an hour after `now`, recording each audience asked for, or
-    raises when `fails`."""
-
     def __init__(self, *, fails: bool = False) -> None:
         self.audiences: list[str] = []
         self.fails = fails
@@ -335,7 +314,7 @@ def test_a_token_that_cannot_be_minted_fails_as_auth_before_any_request(monkeypa
 
 
 def test_the_shared_client_leaves_the_ceiling_as_the_only_bound() -> None:
-    """httpx's default would cut every read at 5 s, past a ceiling of up to 10 s."""
+    """httpx's default would cut every read at 5 s, below a ceiling of up to 10 s."""
 
     async def timeout() -> httpx.Timeout:
         return _client().timeout

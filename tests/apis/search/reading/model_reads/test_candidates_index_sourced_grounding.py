@@ -1,9 +1,4 @@
-"""Each alternate candidate uses its own materialised member facts to resolve StatVars and slot
-values.
-
-The elected grantEquivalent shape binds crsPurpose. The alternate FinancialObligation/amount
-shape binds four declared axes, leaving crsTypeOfFlow open so its index-only sibling can survive.
-"""
+"""The alternate shape leaves `crsTypeOfFlow` open so that its index-only sibling can survive."""
 
 from __future__ import annotations
 
@@ -32,7 +27,6 @@ pytestmark = pytest.mark.usefixtures(
 _QUERY = "grant equivalent disbursements and financial obligation commitments to Kenya"
 _KEN_DCID = "country/KEN"
 
-# Elected FinancialFlow/grantEquivalent shape.
 _POP_TYPE_1 = "FinancialFlow"
 _MEAS_PROP_1 = "grantEquivalent"
 _STAT_TYPE_1 = "measuredValue"
@@ -47,11 +41,8 @@ _EXTRA_SV = (
     "CRSCooperationModalityB01_CRSPurposeCode12110_Nominal"
 )
 _PROP_PURPOSE = "crsPurpose"
-# The purpose the reply drafts, which the alternate binds as a question electing it does,
-# so its members hold it too.
 _EXTRA_PURPOSE = "CRSPurposeCode12110"
 
-# Alternate FinancialObligation/amount shape.
 _POP_TYPE_2 = "FinancialObligation"
 _MEAS_PROP_2 = "amount"
 _STAT_TYPE_2 = "measuredValue"
@@ -99,8 +90,8 @@ def _sv_node(
             "measuredProperty": {"nodes": [{"dcid": meas_prop}]},
             "statType": {"nodes": [{"dcid": stat_type}]},
             "measurementQualifier": {"nodes": [{"dcid": meas_qual}]},
-            # The member lists every key of its index row, as the graph serves it, so the
-            # index decides its family; only `constraint_props` carry a value arc.
+            # The node lists every key of its index row, as the graph serves it, so the index
+            # decides its family.
             "constraintProperties": {"nodes": [{"dcid": p} for p in row.constraint_properties]},
             **{p: {"nodes": [{"dcid": row.constraint_properties[p]}]} for p in constraint_props},
         },
@@ -130,9 +121,7 @@ _NODES = {
         constraint_props=list(_SHAPE2_BOUND_PROPS),
     ),
     _EXTRA_SV2: {"label": "test index-only sibling 2", "type": "StatisticalVariable"},
-    # standard_bindings_from_arcs' own "value" bindings need each bound
-    # value dcid to resolve too (build_slot falls back to unbound
-    # otherwise) -- one node per _SHAPE2_BOUND_PROPS value, all real.
+    # Every bound value needs a node too: `build_slot` falls back to unbound otherwise.
     **{
         v: {"label": v}
         for p, v in _recalled2_row.constraint_properties.items()
@@ -149,8 +138,6 @@ _OBS = {
 
 
 class _ChooseShape1AlsoPlausibleShape2LLM:
-    """Elect the grantEquivalent shape, bind crsPurpose, and mark the amount shape as plausible."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(
@@ -190,9 +177,6 @@ def _run(*, binder: Binder | None = None):
 
 
 def test_alternate_shapes_index_only_winner_renders_its_slot_values_on_the_wire():
-    """The alternate's index-only StatVar carries each slot value its candidate binds: the
-    purpose the reply drafts and the obligation type, with modality and finance type left
-    open, as a question electing the alternate leaves them."""
     result = _run(binder=ReplyBinder())
     assert result.status == "candidates"
     assert len(result.specs) == 2

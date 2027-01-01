@@ -1,8 +1,3 @@
-"""A posted version 2 definition is validated before its definition plan is read, and the
-options door keys and computes every identity's options under that one plan
-(`definition_request.options_definition_plan`, `options.surface.compute_options`,
-`DefinitionPlan.read_key`)."""
-
 from __future__ import annotations
 
 import asyncio
@@ -46,7 +41,6 @@ pytestmark = pytest.mark.usefixtures("_gdp_family")
 
 @pytest.fixture
 def _gdp_family() -> Iterator[None]:
-    """The packaged rules with one family over the fixture's nominal GDP five-tuple."""
     taxonomy = Taxonomy.model_validate(
         {
             "families": [
@@ -65,7 +59,6 @@ def _gdp_family() -> Iterator[None]:
 
 
 def _stored() -> dict[str, Any]:
-    """India's nominal GDP imported to version 2 under the test family."""
     document = identity.build_projection(
         {
             "identity_version": identity.IDENTITY_VERSION,
@@ -81,8 +74,6 @@ def _stored() -> dict[str, Any]:
 
 
 def test_the_options_door_reads_a_definition_s_family_once_the_definition_validates():
-    """The identity core refuses an unknown family at the options door's own field, and an
-    `exact` binding beside it first, before the plan reads the family."""
     stored = _stored()
     unknown = BaseIdentity.model_validate({**stored, "family": "nope"})
     with pytest.raises(EngineInputError) as caught:
@@ -110,8 +101,6 @@ def test_a_resubmit_validates_a_definition_before_it_reads_its_family():
 
 
 def test_compute_options_reads_under_the_plan_its_caller_passes(monkeypatch):
-    """`compute_options` reads under the plan its caller passes, the one the options
-    response cache key holds, and computes none of its own."""
     identity = BaseIdentity.model_validate(_stored())
     plan = options_definition_plan(identity)
     scoped: list[object] = []
@@ -139,9 +128,6 @@ _READ = ReadIdentity(source="fake", generation="gen-a", catalogue="build-a", wal
 
 
 def test_definitions_differing_only_in_party_totals_key_and_compute_apart(monkeypatch):
-    """The options door keys and computes a definition that leaves party totals out apart
-    from one that keeps them: the second request computes its own options, cut as its plan
-    states, and does not reuse the first's from the response cache."""
     kept, left_out = (
         BaseIdentity.model_validate({**_stored(), "party_totals": policy})
         for policy in ("kept", "left_out")
@@ -156,8 +142,7 @@ def test_definitions_differing_only_in_party_totals_key_and_compute_apart(monkey
         return await stored(key, compute, deadline=deadline)
 
     def compute(req, target, **kwargs):
-        # The plan the door passes, else the identity's own, so the test reads the cache's
-        # keying alone.
+        # The plan the door passes, else the identity's, so this reads the cache keying alone.
         plan = kwargs.get("plan") or options_definition_plan(req.identity)
         cut = "left_out" if plan.party_totals_left_out else "kept"
         return ComputedOptions(options=cut, warnings=())  # type: ignore[arg-type]
@@ -204,8 +189,6 @@ def _target(body: OptionsRequest) -> ResolvedOptionsTarget:
 
 
 def test_a_plan_s_read_key_digests_every_field_or_names_why_not():
-    """Each field of `DefinitionPlan` moves `read_key` or sits on `_UNREAD` with a reason, so
-    a field added to the plan cannot change a read without changing the keys built on it."""
     plan = definition_plan(_stored())
     varied = {
         "query": MemberQuery({**plan.query.document, "extra": 1}),
@@ -222,8 +205,7 @@ def test_a_plan_s_read_key_digests_every_field_or_names_why_not():
 
 
 _UNREAD: dict[str, str] = {}
-"""The `DefinitionPlan` fields `read_key` leaves out, each with why a read does not depend on
-it. Every field changes what a read returns today."""
+"""Every field left out here changes nothing a read returns."""
 
 
 _EXACT_NAICS = {"property": "naics", "binding": {"state": "exact", "ref": "dcid:NAICS_11"}}

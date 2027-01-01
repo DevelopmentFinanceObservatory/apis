@@ -1,5 +1,3 @@
-"""Pin SDMX request paths, query strings, and headers with a recording transport."""
-
 from __future__ import annotations
 
 import httpx
@@ -160,7 +158,7 @@ def test_availability_url_and_headers(recording_transport):
 
 
 def test_availability_component_is_required(recording_transport):
-    # The mixer rejects SDMX's `all` wildcard, so callers must name a component.
+    # The mixer rejects SDMX's `all` wildcard.
     transport = recording_transport(_AVAILABILITY_RESPONSE)
     with pytest.raises(TypeError):
         _client(transport).availability(variables=["Count_Person"])  # ty: ignore[missing-argument]
@@ -169,7 +167,6 @@ def test_availability_component_is_required(recording_transport):
 
 def test_availability_allows_empty_filters(recording_transport):
     transport = recording_transport(_AVAILABILITY_RESPONSE)
-    # The mixer requires only `variableMeasured` for availability.
     _client(transport).availability(
         variables=["Count_Person"], component="observationAbout", filters={}
     )
@@ -255,7 +252,7 @@ def test_invalid_component_id_rejected_before_http(recording_transport):
 
 
 _DCP = "https://dfo-dev-dc-datacommons-service-abc123-nn.a.run.app"
-# An unsigned JWT whose `exp` is far in the future; the minter reads `exp` unverified.
+# An unsigned JWT with a far-future `exp`, which the minter reads unverified.
 _ID_TOKEN = "h.eyJleHAiOiA0MTAyNDQ0ODAwfQ.s"
 
 

@@ -1,5 +1,3 @@
-"""The described-part cache under the request's cache policy (`described.described_part`)."""
-
 from __future__ import annotations
 
 import asyncio
@@ -40,8 +38,6 @@ from tests.fixtures import make_resolver
 
 
 class _Parts(described.DescribedParts):
-    """A cache that records each lookup and keep."""
-
     def __init__(self) -> None:
         super().__init__()
         self.calls: list[str] = []
@@ -56,7 +52,6 @@ class _Parts(described.DescribedParts):
 
 
 def _describing(monkeypatch: pytest.MonkeyPatch, describe: Any, *, cut: bool = False) -> Any:
-    """The dependencies of a describe `describe` stands in for, of the one stored dataset."""
     stored = SimpleNamespace(spec_id="ds1", identity_digest="d1", identity={})
     monkeypatch.setattr(described, "_stored_definition", lambda _store, _id, *, deadline: stored)
     monkeypatch.setattr(described, "served_content_key", lambda: "release")
@@ -234,7 +229,6 @@ def _unfinished_refusal() -> Resolution:
 def test_a_part_that_a_later_read_may_change_counts_as_cut(
     resolution: Callable[[], Resolution], cut: bool
 ) -> None:
-    """`DescribedParts.keep` keeps no cut part, so the next read asks again."""
     assert described._cut(resolution()) is cut
 
 
@@ -254,8 +248,6 @@ def test_a_part_that_a_later_read_may_change_counts_as_cut(
 def test_a_kept_part_serves_an_ask_for_no_more_than_it_has(
     kept: tuple[bool, bool], asked: tuple[bool, bool, bool], serves: bool
 ) -> None:
-    """A part described for a route 4 answer without coverage lacks the unit and method menus.
-    `kept` is the coverage and answer flags, and `asked` those and `menus`."""
     stored = cast(Any, SimpleNamespace(spec_id="ds1", identity_digest="d1"))
     part = cast(Any, SimpleNamespace(cut=False, coverage=kept[0], answer=kept[1]))
     parts = described.DescribedParts()
@@ -288,9 +280,6 @@ def test_a_part_kept_in_one_year_does_not_serve_the_next(monkeypatch: pytest.Mon
 def test_a_part_that_lost_a_member_to_a_fallback_is_partial_and_not_kept(
     monkeypatch: pytest.MonkeyPatch, fell_back: bool
 ) -> None:
-    """A member whose place check timed out and whose one place is a city has no row, so the
-    part does not name it. The part is `partial`, asked or described, and the next describe
-    checks the places again."""
     city = "wikidataId/Q64"
     with admitting("spec1"):
         answered = run(**_two_members(city, fell_back=False))

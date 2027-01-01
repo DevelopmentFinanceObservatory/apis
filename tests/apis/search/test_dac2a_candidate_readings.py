@@ -1,12 +1,7 @@
-"""A fresh candidate set whose DAC2a readings settle on population composites elects each
-reading at its own read, reads it once, within the population where the reading leaves its
-destination open, and mints its Spec as the composite, so each candidate states what a
-resubmit of its definition states.
-
-India holds DAC2a's total ODA on both sides here, so "official development assistance in
-India" offers India as the donor and as the recipient. Each reading settles on the
-bilateral composite, the donor reading at the bilateral population's total and the
-recipient reading at India, a bilateral recipient."""
+"""A fresh candidate set whose DAC2a readings settle on population composites reads each once and
+mints its Spec as the composite, as a resubmit does. India has total ODA on both sides, so it is
+offered as donor and as recipient.
+"""
 
 from __future__ import annotations
 
@@ -114,8 +109,8 @@ pytestmark = pytest.mark.usefixtures(
 
 
 _DEVELOPING = "DACDevelopingCountries"
-# India's receipts from France and the official donors, and its own ODA to Ethiopia, to an
-# agency and to the bilateral population's total.
+# India's receipts from France and official donors, and its ODA to Ethiopia, an agency and the
+# bilateral total.
 _HELD = {
     (DAC2A_MEMBER, FRA, IND): 100,
     (DAC2A_MEMBER, OFFICIAL, IND): 300,
@@ -137,16 +132,13 @@ def _rows(held: dict[tuple[str, str, str], int]) -> list[tuple[str, str, str, st
 def patch_india_coverage(
     monkeypatch: pytest.MonkeyPatch, held: dict[tuple[str, str, str], int] = _HELD
 ) -> None:
-    """The coverage snapshot holding the series `held` in every year of the window."""
     patch_coverage(monkeypatch, _rows(held), role_names=_ROLE_NAMES, facet_metadata=_FACETS)
 
 
 def read_the_answer_against(
     monkeypatch: pytest.MonkeyPatch, held: dict[tuple[str, str, str], int]
 ) -> None:
-    """The answer's read reads a coverage snapshot holding the series `held` alone, while
-    the election and the role resolution before it read the one in force, as a table the
-    snapshot disagrees with would."""
+    """The answer's read sees `held` alone, as a table the snapshot disagrees with would."""
     snapshot = FakeCoverageService(
         build_coverage_index(_rows(held), role_names=_ROLE_NAMES, facet_metadata=_FACETS)
     ).snapshot()
@@ -169,9 +161,6 @@ def india_request(
     carried_entries: tuple[Entry, ...] = (),
     observations: bool = False,
 ) -> ResolveRequest:
-    """The request for official development assistance in India, India's role left to the
-    readings, with `open_role` open, the conversation's `carried_entries`, and the preview
-    asked for with `observations`."""
     request = fresh_request(
         [(None, "India")], message="official development assistance in India", open_role=open_role
     )
@@ -186,7 +175,6 @@ def india_request(
 
 
 def india_clients(held: dict[tuple[str, str, str], int] = _HELD) -> dict[str, Any]:
-    """The graph, binder and SDMX doubles a request about India reads, over `held`."""
     graph = whole_total_graph(variable=VARIABLE, members=(DAC2A_MEMBER, DAC2A_ATTRIBUTED))
     population = destination_population(get_index(), DAC2A)
     for dcid in (*population.members, population.total, AGENCY, ALL_RECIPIENTS):
@@ -213,7 +201,6 @@ def _source(identity: BaseIdentity) -> str | None:
 
 
 def _own(part: Any, spec: Any) -> dict[str, Any]:
-    """`_shared_fields` of `spec` in `part`, over the warnings keyed to it alone."""
     return shared_fields(
         SimpleNamespace(
             spec=spec,
@@ -234,9 +221,6 @@ def _own(part: Any, spec: Any) -> dict[str, Any]:
 def test_each_dac2a_candidate_is_read_within_its_population_and_minted_as_its_composite(
     entries: tuple[Entry, ...], source: str | None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Each reading elects its provider reading at its own read, under the part's provider
-    entry, and is read once. The donor reading reads at the population's total and the
-    recipient reading at India. Each states what a resubmit of its definition states."""
     built: list[str] = []
     build = candidate_grounding.build_spec
 
@@ -269,9 +253,7 @@ def test_each_dac2a_candidate_is_read_within_its_population_and_minted_as_its_co
 def test_each_candidate_converts_the_years_its_resubmit_does(
     time_text: str, unit_text: str, window: tuple[int, int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """No donor has a deflator in 2020, so each reading keeps the years on both sides of it.
-    The latest year converts to euros, which have no rate in 2020. Each reading's definition
-    posted back serves the same rows."""
+    """No donor has a deflator in 2020, and euros have no rate that year."""
     years = set(range(2015, 2025)) - {2020}
     patch_coverage(
         monkeypatch,
@@ -319,20 +301,11 @@ def test_each_candidate_converts_the_years_its_resubmit_does(
 def test_a_set_whose_elected_reading_s_read_holds_no_row_answers_no_data(
     entries: tuple[Entry, ...], within: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """India's own ODA goes to an agency alone, so India reads as the donor and as the
-    recipient, and the donor reading is elected first. Its read returns no row. Settled on
-    the bilateral composite, it reads within the population, which holds none. Settled on
-    the plain table, it reads a table holding no row India gives. Either way the part
-    answers no_data `no_observations` from that one read and reads no other reading. The
-    recipient reading is not offered in its place, since a reading without data offers only
-    rule 1's stand-ins and the riders (`phase_place_materialise._offered`). The coverage
-    the election reads offers the composite only where it serves a year, and holds the
-    agency row the plain read finds, so the election is made to offer the composite and
-    the read to read no row India gives, as a table the snapshot disagrees with would.
-
-    The no_data answer's search for nearest-real suggestions reads relaxed queries of its
-    own (`grounding._relaxed_binding_suggestion`), which read no reading of the set and are
-    left out of the count."""
+    """India's ODA goes to an agency alone, so the elected donor reading's read returns no row, and
+    the recipient reading is not offered in its place, since a reading without data offers only
+    rule 1's stand-ins and the riders. The coverage and the read are made to disagree. The
+    nearest-real search's reads are not counted.
+    """
     held = {key: value for key, value in _HELD.items() if key[1] != IND or key[2] == AGENCY}
     patch_india_coverage(monkeypatch, held)
     offer_the_bilateral_composite(monkeypatch)
@@ -350,8 +323,7 @@ def test_a_set_whose_elected_reading_s_read_holds_no_row_answers_no_data(
 
 
 def refuse_the_recipient_reading_s_mint(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The mint of the composite at India as the recipient raises, so that reading is dropped
-    (`candidate_grounding.ground_candidates`) and the donor reading is left alone."""
+    """The recipient reading is dropped (`ground_candidates`), leaving the donor reading."""
     mint = definition_read.composite_mint
 
     def refusing(identity: BaseIdentity, **kwargs: Any) -> Any:
@@ -365,10 +337,9 @@ def refuse_the_recipient_reading_s_mint(monkeypatch: pytest.MonkeyPatch) -> None
 def test_a_set_whose_elected_reading_cannot_be_minted_fails_closed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The donor reading, elected first, is read within the bilateral population, and its
-    composite cannot be minted, so its rows have no label to stand under. The part fails
-    closed as the definite answer does (`phase_answer.failed_closed`), describing the
-    donor reading, and the recipient reading does not answer in its place."""
+    """The elected reading's rows have no label to stand under, so the part fails closed and the
+    recipient reading does not answer in its place.
+    """
     mint = definition_read.composite_mint
 
     def refusing(identity: BaseIdentity, **kwargs: Any) -> Any:
@@ -397,11 +368,9 @@ def test_a_set_whose_elected_reading_cannot_be_minted_fails_closed(
 def test_a_set_left_with_one_composite_reading_answers_it_as_its_resubmit_does(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """With every recipient open, the donor reading reads India's ODA within the bilateral
-    population and the recipient reading reads India's receipts. The recipient reading's
-    composite cannot be minted, so it is dropped with an ERROR, and the set left with the
-    donor reading answers it definite, as a resubmit of its composite does, with its spec_id
-    and its scope compiled to the composite and the component reading the population."""
+    """The recipient reading's composite cannot be minted, so the donor reading answers definite, as
+    a resubmit of its composite does.
+    """
     refuse_the_recipient_reading_s_mint(monkeypatch)
     reads = table_reads(monkeypatch)
     survivors: list[Any] = []
@@ -427,11 +396,9 @@ def test_a_set_left_with_one_composite_reading_answers_it_as_its_resubmit_does(
         part = _india(india_request(open_role="recipient"))
 
     assert isinstance(part, DefinitePart), part
-    # The finished answer is judged by the survivor's own reading
-    # (`phase_answer.finished_scope`), read within the population.
+    # The finished answer is judged by the survivor's reading, read within the population.
     ((survivor, decision),) = survivors
     assert survivor is not None and survivor.table is not None
-    # The result carries the decision its check returned, which the part states.
     assert results == [decision]
     assert decision is not None and decision.spec_id == part.spec.spec_id
     assert counted(reads) == [("answer", True), ("candidate", False)]
@@ -451,11 +418,6 @@ def test_a_set_left_with_one_composite_reading_answers_it_as_its_resubmit_does(
 def test_a_reading_dropped_unminted_raises_no_warning_of_its_reads(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The recipient reading's composite cannot be minted, so it is dropped and the donor
-    reading answers. Each reading's reads are made to raise an observation warning and
-    every carrier flag (`candidate_grounding._carrier_flags`); the answer states the donor
-    reading's observation warning and none of the dropped reading's, and no carrier flag,
-    since the elected donor reading's flags warned at binding."""
     refuse_the_recipient_reading_s_mint(monkeypatch)
     observed = candidate_grounding._candidate_observation_entities
 
@@ -490,14 +452,9 @@ def test_a_reading_dropped_unminted_raises_no_warning_of_its_reads(
 def test_a_survivor_no_scope_states_fails_closed_launching_no_task(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A survivor whose rows were read within the bilateral population but whose Spec is
-    minted as the table, under a decision made for the composite, is stated by no scope. It
-    is judged once, before anything of it launches (`candidate_collapse._assemble_definite`,
-    `phase_answer.finished_scope`), so it fails closed with no warning about it and no
-    related read, option or preview of its own, and the related read started for the
-    elected shape before grounding is cancelled: no_data `facet_not_available` stands in its
-    place, describing the survivor (`ResolveState.no_data(candidate=)`), and the pass states
-    its departures, warnings and timing on it."""
+    """A survivor read within the population but minted as the table is stated by no scope, so it
+    fails closed before anything of it launches.
+    """
     refuse_the_recipient_reading_s_mint(monkeypatch)
     decide = candidate_grounding.decide_read_scope
 
@@ -576,13 +533,9 @@ def test_a_survivor_no_scope_states_fails_closed_launching_no_task(
 def test_a_survivor_that_fails_closed_raises_and_judges_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A survivor that fails closed at its check contributes no warning, departure fact or
-    judgement. Grounding the candidates restates `role_scope_defaulted` to count the
-    survivor's composite's parties (`candidate_grounding.restate_scope_warning`), and the
-    survivor's answer raises an omitted currency and an option coverage warning, each with a
-    departure fact, and is judged (`requirements.settle_answer`). Refused at its check, the
-    part holds what it had raised and judged before the candidates were grounded
-    (`ResolveState.mark_answer`, `phase_answer.failed_closed`)."""
+    """The part keeps only what it had raised and judged before the candidates were grounded
+    (`ResolveState.mark_answer`).
+    """
     refuse_the_recipient_reading_s_mint(monkeypatch)
 
     async def refused(*_args: Any, **_kwargs: Any) -> None:
@@ -649,10 +602,7 @@ def test_a_survivor_that_fails_closed_raises_and_judges_nothing(
 def test_a_survivor_stated_as_no_composite_reads_as_its_table(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A survivor minted as a composite whose check returns a decision compiling none reads
-    as the table that decision states, as the answer phase's does
-    (`phase_answer._finalize_definite_result`): its preview reads the table's plan,
-    and nothing reads it per component."""
+    """The check's decision compiles no composite, so nothing reads the survivor per component."""
     refuse_the_recipient_reading_s_mint(monkeypatch)
     finished = candidate_collapse.finished_scope
 
@@ -686,9 +636,6 @@ def test_a_survivor_stated_as_no_composite_reads_as_its_table(
 def test_each_candidate_is_minted_under_the_request_s_catalogue(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A candidate's composite is minted under the request's catalogue
-    (`reading.decide_read_scope`), as the definite answer's is, so a source scope its own
-    reads ran under narrows none of its figures."""
     scopes: list[frozenset[str] | None] = []
     mint = definition_read.composite_mint
 
@@ -723,9 +670,6 @@ def test_each_candidate_is_minted_under_the_request_s_catalogue(
 def test_a_candidate_repeating_an_earlier_one_mints_no_composite(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A candidate whose identity an earlier one holds is skipped before its scope is
-    decided (`candidate_grounding.ground_candidates`), so its composite is not minted again
-    and the set keeps one Spec per reading."""
     minted: list[str] = []
     mint = definition_read.composite_mint
 
@@ -750,10 +694,6 @@ def test_a_candidate_repeating_an_earlier_one_mints_no_composite(
 def test_a_refusal_showing_a_composite_candidate_carries_its_mint_on_its_own(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A candidate a refusal shows as its flagged match hands the composite it is minted as to
-    the refusal (`candidate_collapse._shown`), whose whole-total warnings read the identity
-    its rows were read for, and leaves the part's own answer's composite
-    (`ResolveState.minted`) unchanged."""
     seen: list[tuple[Any, Any, list[Any]]] = []
     assemble = candidate_collapse._assemble_candidate_set
 
@@ -779,10 +719,7 @@ def test_a_refusal_showing_a_composite_candidate_carries_its_mint_on_its_own(
 def test_a_refusal_offering_a_composite_alternate_carries_its_mint(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A refusal whose first nominated reading rides as its alternate match hands the
-    composite that reading is minted as to the refusal (`ResolveState.no_data` `matched`),
-    as a flagged match does, so the alternate's whole-total warnings read the identity its
-    rows were read for."""
+    """The alternate's whole-total warnings must read the identity its rows were read for."""
     seen: list[tuple[Any, Any, list[Any]]] = []
     assemble = candidate_collapse._assemble_candidate_set
 
@@ -807,7 +744,7 @@ def test_a_refusal_offering_a_composite_alternate_carries_its_mint(
         return no_data(self, reason, **kwargs)
 
     monkeypatch.setattr(ResolveState, "no_data", recorded)
-    # The elected shape holds no data and no stand-in answers for it.
+    # The elected shape has no data and no stand-in answers for it.
     state.elected_has_data = False
 
     refused = candidate_collapse._handle_sparse_survivors(state, list(specs), grounded, None)
@@ -819,8 +756,6 @@ def test_a_refusal_offering_a_composite_alternate_carries_its_mint(
 
 
 def test_each_candidate_carries_its_own_withheld_reading_warning() -> None:
-    """Two candidates whose readings the bilateral default cannot reach for the same reason
-    each carry the warning keyed to their own spec_id, though the messages match."""
     specs = [SimpleNamespace(spec_id=spec_id) for spec_id in ("spec_a", "spec_b")]
     grounded = {
         spec.spec_id: SimpleNamespace(
@@ -842,9 +777,7 @@ def test_each_candidate_carries_its_own_withheld_reading_warning() -> None:
 def test_a_refusal_s_composite_readings_leave_the_pipeline_as_minted(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A refusal whose flagged match and nearest real suggestion were minted as the bilateral
-    composite at their own builds leaves the part's scope step unchanged. Each reading was
-    elected at its read, so none is read again."""
+    """Each reading was elected at its read, so none is read again."""
     patched_coverage(monkeypatch, _FRANCE_HELD)
     composite = resolve_resubmit(base_identity(BILATERAL)).spec
     near = NearestRealSpec.model_validate(

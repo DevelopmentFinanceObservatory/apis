@@ -1,8 +1,3 @@
-"""`dfo_data_tools.platform.web.state.StateSlot`: the typed `app.state` accessor every
-surface's own lifespan uses to publish its dependency bundle for `Depends`,
-and every route handler uses to read it back.
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -72,7 +67,6 @@ def test_call_before_set_with_unset_exception_raises_it_instead_of_state_not_set
 
 
 def test_two_slots_on_one_app_never_collide() -> None:
-    """Each slot reads and clears only its own app-state entry."""
     graph_slot: StateSlot[str] = StateSlot("graph_deps")
     skills_slot: StateSlot[str] = StateSlot("skills_deps")
     app = FastAPI()
@@ -91,5 +85,4 @@ def test_two_slots_on_one_app_never_collide() -> None:
 
 
 def _request_for(app: FastAPI) -> Request:
-    """Build a request with `app` set for a direct `StateSlot` call."""
     return Request({"type": "http", "app": app, "headers": []})

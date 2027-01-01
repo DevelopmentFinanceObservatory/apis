@@ -1,5 +1,3 @@
-"""Checks borrowing and closing the presentation store's shared pool."""
-
 from __future__ import annotations
 
 import pg8000.exceptions
@@ -86,14 +84,13 @@ def _write(store: LivePresentationStore) -> None:
     ],
 )
 def test_a_write_after_a_dead_connection_dials_a_new_one(monkeypatch, dead_from):
-    """A dead connection raises `InterfaceError` and its `rollback()` returns quietly, as
-    pg8000's does outside a transaction, so only the translated error can tell the pool.
+    """`rollback()` on a dead pg8000 connection returns quietly outside a transaction, so only the
+    translated error can tell the pool.
     """
     dead = RecordingConnection()
     healthy = RecordingConnection()
 
     def _answer(conn, sql):
-        """Hold the one component `cmp_x`, in no composition and with no revision."""
         found = sql.startswith("SELECT composition_id FROM presentation.component ")
         conn.description = [("composition_id",)] if found else []
         conn.fetchall_result = [(None,)] if found else []

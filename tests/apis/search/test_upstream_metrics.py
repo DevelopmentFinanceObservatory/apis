@@ -74,8 +74,8 @@ def test_sdmx_marks_expired_transport_errors_as_cuts(metrics, monkeypatch, endpo
     )
 
     def timeout(request):
-        # The deadline passes on the guard's clock while the request is out, so a slow runner
-        # cannot spend it before the request is sent.
+        # The deadline passes on the guard's clock with the request out, so a slow runner cannot
+        # spend it first.
         skew[0] = 3600.0
         raise httpx.ReadTimeout("late", request=request)
 

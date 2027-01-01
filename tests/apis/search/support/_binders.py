@@ -1,10 +1,3 @@
-"""Binder doubles: a scripted elected bind reply that rates its pick, the Gemini binder
-with its menus recorded, one that elects without a model call, one that answers with the
-reply its model double scripts, one under a chosen name and model, any binder rating the
-words the coverage rule leaves unread as a test scripts, a house-policy step that keeps the
-binder's pick, a recorded-fixture LLM whose bind call answers with a fixed reply, Jev's
-`ask` answering without the network, and the bind decision a hand-set reply stands on."""
-
 from __future__ import annotations
 
 import asyncio
@@ -31,17 +24,13 @@ from dfo_apis.search.runtime.clients.jev_client import JevResponse, JevUsage
 from search.engine.region.state import ResolveState
 from tests.fixtures import FakeLLM
 
-# The rating a scripted reply gives each shape it nominates: the lowest a nomination stands
-# at beside a pick rated 1 (`gemini.nominated_near_best`), so the reply still prefers its
-# pick.
+# The lowest rating a nomination stands at beside a pick rated 1 (`gemini.nominated_near_best`).
 NOMINEE_RATING = 0.9
 
 
 def nominee_ratings(
     also_plausible: Sequence[int] | None, *, rated: Collection[int] = ()
 ) -> list[ShapeRating]:
-    """A rating at `NOMINEE_RATING` for each shape of `also_plausible` outside `rated`, the
-    shapes a scripted reply already rates, so each of its nominations stands."""
     return [
         ShapeRating(index=index, rating=NOMINEE_RATING)
         for index in dict.fromkeys(also_plausible or ())
@@ -50,10 +39,6 @@ def nominee_ratings(
 
 
 def as_bound(state: ResolveState) -> ResolveState:
-    """`state` with the bind decision a bind call leaves beside its reply, for a test that
-    sets `ResolveState.bind_result` by hand and runs the phases after the bind: a pool of
-    every menu shape, none set aside, electing the reply's pick. The rank after the
-    election then reads the whole menu. A state that already holds a decision keeps it."""
     if state.bind_decision is None:
         state.bind_decision = BindResult(
             output=state.bind_result,
@@ -77,10 +62,9 @@ def elected_reply(
     unplaced: Sequence[str] = (),
     rating: float | None = 1.0,
 ) -> _UniversalBindOutput:
-    """A bind reply electing `chosen_shape_index` that rates its pick at `rating` and each
-    shape it nominates in `also_plausible` at `NOMINEE_RATING` in `measuring`, as the bind
-    prompt asks of a reply that elects. The Gemini binder reads a pick the reply leaves
-    unrated as a decline, so a test pinning that decline passes `rating=None`."""
+    """A bind reply that rates its pick at `rating`. The Gemini binder reads an unrated pick as a
+    decline, so a test pinning that decline passes `rating=None`.
+    """
     return _UniversalBindOutput(
         chosen_shape_index=chosen_shape_index,
         bindings=list(bindings),
@@ -100,13 +84,10 @@ def keep_the_pick(
     holds: Mapping[int, bool] | None = None,
     drafts: Sequence[SlotBindingDraft] | None = None,
 ) -> PolicyChoice:
-    """A house-policy step that elects the binder's pick, the pool's first index."""
     return PolicyChoice(survivor=pool.measuring[0], fired=(), dropped=frozenset(), facts=())
 
 
 class MenuRecordingBinder(GeminiBinder):
-    """The Gemini binder, recording the StatVars of each menu shape of every bind call."""
-
     def __init__(self) -> None:
         self.menus: list[list[tuple[str, ...]]] = []
 
@@ -116,10 +97,6 @@ class MenuRecordingBinder(GeminiBinder):
 
 
 class FixedBinder(GeminiBinder):
-    """Answers every bind call with `output` and `usage`, without a model call, and keeps
-    each request it was sent. An output that elects a shape goes through the house policies
-    once, over a pool of that shape alone, so they keep it."""
-
     def __init__(
         self, output: _UniversalBindOutput, *, usage: dict | None = None, name: str = "fixed"
     ) -> None:
@@ -144,11 +121,6 @@ class FixedBinder(GeminiBinder):
 
 
 class ReplyBinder(GeminiBinder):
-    """Binds with `bind.bind_universal` on the injected LLM, as the Gemini binder does, and
-    answers with the reply as it comes: an election goes through the house policies once,
-    over a pool of its pick alone, so they keep it, and its nominations stand. A test of
-    machinery downstream of the bind result hands it the reply its model double scripts."""
-
     @property
     def name(self) -> str:
         return "reply"
@@ -176,10 +148,6 @@ class ReplyBinder(GeminiBinder):
 
 
 class FixedBindReplyLLM:
-    """The recorded fixtures (`FakeLLM`) for every call but the bind call, which answers
-    with `reply` and keeps its prompt. A test that pins what the engine does with one bind
-    reply holds that reply fixed while the rest of the pipeline replays its recordings."""
-
     def __init__(self, reply: _UniversalBindOutput) -> None:
         self._reply = reply
         self._delegate = FakeLLM()
@@ -193,10 +161,6 @@ class FixedBindReplyLLM:
 
 
 class KeyedBindReplyLLM:
-    """`delegate`, the recorded fixtures (`FakeLLM`) by default, for every call but a bind
-    call whose variable phrase is a key of `replies`, which answers with that key's reply.
-    A test that needs one part's reply scripted keeps the recordings for the rest."""
-
     def __init__(
         self,
         replies: Mapping[str, _UniversalBindOutput],
@@ -213,9 +177,6 @@ class KeyedBindReplyLLM:
         return await self._delegate.generate_structured(prompt=prompt, system=system, schema=schema)
 
 
-# "birth rate" over the offline Ethiopia menu: the crude birth rate elected with
-# `medicalStatus` open, and the fertility rate nominated near the best, so the part answers
-# candidates.
 BIRTH_RATE_CANDIDATES = {
     "birth rate": elected_reply(
         0,
@@ -225,12 +186,9 @@ BIRTH_RATE_CANDIDATES = {
 }
 
 
-# "remittances as percentage of GDP" over the offline Nigeria menu: the inward remittances
-# share of GDP elected, and the SDG remittances share (`sdg/BX_TRF_PWKR`), the same series
-# under another name, nominated at 0.95 of it, so the part answers candidates. The sampled
-# replies in the bank rate that duplicate 0.8 to 0.85, under the 0.9 of the pick the rated
-# pool keeps a nominee at (`gemini.binder.near_best`), and answer definite. This reply is
-# built by hand so the tests of the candidates path have one to read.
+# The sampled replies in the bank rate the SDG duplicate 0.8 to 0.85, under the 0.9 of the pick that
+# keeps a nominee (`gemini.binder.near_best`), and answer definite. This reply is built by hand to
+# test the candidates path.
 REMITTANCES_CANDIDATES = {
     "remittances as percentage of GDP": elected_reply(
         0,
@@ -250,9 +208,6 @@ REMITTANCES_CANDIDATES = {
 
 
 class KeyedBinder(GeminiBinder):
-    """The Gemini binder under `name` and `model`, stating whether it reads the query
-    text, as the response cache keys a binder."""
-
     def __init__(
         self, *, name: str = "gemini", model: str = "model-a", reads_query_text: bool = False
     ) -> None:
@@ -274,11 +229,6 @@ class KeyedBinder(GeminiBinder):
 
 
 class RatingBinder:
-    """`binder` for every call but the rating of the words the coverage rule leaves unread
-    (`Binder.rate_words_stated`), which answers each word `stated` holds with its
-    probability, so a word below `SearchSettings.stated_word_bar` is unread, and rates
-    every other word 1.0, stated. Each rating request is kept."""
-
     def __init__(self, binder: Binder, stated: Mapping[str, float] | None = None) -> None:
         self.binder = binder
         self.stated = stated or {}
@@ -307,11 +257,9 @@ class RatingBinder:
 
 
 class FakeAsk:
-    """`jev_client.ask` answering from `answers` (`answer_all` when None), or raising
-    `fail`, and recording each request. A `gate` holds every answer until it is set. A
-    noul asking whether a menu shape's series states a nominated word (``unread|i|k``)
-    answers `stated`'s probability for the word its question quotes where `stated` holds
-    one, else as `answers` do: yes at 0.9 under `answer_all`, stated."""
+    """`jev_client.ask` without the network. A `gate` holds every answer until set. An `unread|i|k`
+    noul answers `stated`'s probability for the word its question quotes, where it has one.
+    """
 
     def __init__(
         self,
@@ -355,7 +303,6 @@ class FakeAsk:
 
 
 def answer_all(questions: Mapping[str, dict]) -> dict[str, dict]:
-    """Yes at 0.9 to every noul, and every choice's first option at 0.9."""
     answers: dict[str, dict] = {}
     for qid, question in questions.items():
         if question["type"] == "noul":

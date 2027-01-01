@@ -1,5 +1,3 @@
-"""Cross-check positive identity vectors through the registry adapter and write path."""
-
 from __future__ import annotations
 
 import json

@@ -1,5 +1,3 @@
-"""Tests that the wire Literals in `dfo_apis.graph.nodes.source_models` track the grammar's enums."""
-
 from __future__ import annotations
 
 from typing import get_args

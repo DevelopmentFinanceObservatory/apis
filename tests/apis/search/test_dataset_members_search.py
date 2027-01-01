@@ -1,12 +1,5 @@
-"""Search reads a dataset of several member provenances as one dataset.
-
-The synthetic `dataset/Ledger` splits one table's series between two provenances, as a
-register filed by publisher does: `provenance/LedgerNorth` holds one recipient and
-`provenance/LedgerSouth` another. A source scope allows the dataset by its id whichever of
-its references a mention names, and a read under it admits exactly the members the mention
-names: the dataset's id both, a member's id that member alone. An unscoped election serves
-both members' facets as one group, and the answer cites and labels the dataset. The plain
-table `provenance/Plain` is the control throughout.
+"""Search reads a dataset of several member provenances as one: the synthetic `dataset/Ledger`
+splits one table's series between two publishers, and the plain table is the control.
 """
 
 from __future__ import annotations
@@ -86,8 +79,6 @@ _PUBLISHER = "source/LedgerPublisher"
 
 
 def _index(members: tuple[str, ...] = (_NORTH, _SOUTH)) -> CodeIndex:
-    """An index declaring the Ledger, whose members are `members`, North and South by
-    default, and the plain table."""
     return CodeIndex(
         stamp=IndexStamp(
             graph_endpoint="test",
@@ -117,7 +108,6 @@ def _index(members: tuple[str, ...] = (_NORTH, _SOUTH)) -> CodeIndex:
 
 
 def _serve(monkeypatch: pytest.MonkeyPatch, index: CodeIndex) -> CodeIndex:
-    """Serve `index` wherever a loaded module reads the bound index."""
     packaged = shared_module.get_index
     for module in list(sys.modules.values()):
         if vars(module).get("get_index") is packaged:
@@ -127,7 +117,6 @@ def _serve(monkeypatch: pytest.MonkeyPatch, index: CodeIndex) -> CodeIndex:
 
 @pytest.fixture
 def index(monkeypatch: pytest.MonkeyPatch) -> CodeIndex:
-    """Serve `_index()` wherever a loaded module reads the bound index."""
     return _serve(monkeypatch, _index())
 
 
@@ -215,10 +204,9 @@ def _scope(*mentions: SourceMention) -> SourceScope:
 def test_a_scope_admits_exactly_the_members_its_mentions_name(
     index: CodeIndex, mentions: list[SourceMention], allowed: set[str], provenances: set[str]
 ) -> None:
-    """A shape's datasets are compared with the scope's `allowed`, so the scope holds the
-    dataset's id however a mention names it. A read under it admits the members the mentions
-    name: the dataset's id every member, a member's id that member alone, and an exclusion
-    removes what it names."""
+    """The scope has the dataset's id however a mention names it, since shapes' datasets are
+    compared with `allowed`.
+    """
     scope = _scope(*mentions)
 
     assert scope.allowed == allowed
@@ -226,7 +214,6 @@ def test_a_scope_admits_exactly_the_members_its_mentions_name(
 
 
 def test_an_exclusion_leaving_no_member_refuses(index: CodeIndex) -> None:
-    """The scope empties at the exclusion that removes the last admitted member."""
     with pytest.raises(EngineInputError) as refused:
         compile_sources(
             [SourceMention(text="Ledger North"), SourceMention(ref=_NORTH, polarity="exclude")],
@@ -248,9 +235,6 @@ def test_an_exclusion_leaving_no_member_refuses(index: CodeIndex) -> None:
 def test_an_answer_pins_the_members_its_scope_admits(
     index: CodeIndex, scope: set[str] | None, refs: tuple[str, ...]
 ) -> None:
-    """Under a part that names no member, the identity names a dataset by its id when the
-    read admits every member, and by the admitted members otherwise, so a read of one member
-    never shares an answer with the dataset."""
     catalogue = _CATALOGUE if scope is None else _CATALOGUE.scoped(frozenset(scope))
     named = SourceScope(allowed=frozenset({_LEDGER, _PLAIN}), named=True)
 
@@ -290,9 +274,9 @@ def test_named_members_stay_pinned_when_the_dataset_grows(
     at_mint: tuple[str, ...],
     pinned: tuple[str, ...],
 ) -> None:
-    """Members a part names are its identity even when they are every member the dataset
-    has at mint, so a resubmit after a third member joins reads the named members alone. A
-    dataset named as itself pins its id and reads every member it has when resubmitted."""
+    """Named members are the identity even when they are all the dataset has at mint, so a later
+    member does not join them.
+    """
     index = _serve(monkeypatch, _index(at_mint))
     catalogue = replace(
         _CATALOGUE,
@@ -321,10 +305,6 @@ def test_named_members_stay_pinned_when_the_dataset_grows(
     assert read == (set(grown.provenances_of(_LEDGER)) if refs == (_LEDGER,) else set(pinned))
 
 
-# ---------------------------------------------------------------------------
-# The election serves both members' facets as one.
-# ---------------------------------------------------------------------------
-
 _FLOW = "TEST/LedgerFlow"
 _AAA, _BBB = "country/AAA", "country/BBB"
 _YEARS = list(range(2015, 2021))
@@ -332,8 +312,7 @@ _YEARS = list(range(2015, 2021))
 
 @dataclass(frozen=True)
 class _Facts:
-    """Member facts reading only what a role plan reads: no constraints, one declared role
-    and the elected dataset."""
+    """Only what a role plan reads."""
 
     dataset: ElectedDataset | None = None
     constraints: dict[str, str] = field(default_factory=dict)
@@ -365,9 +344,7 @@ _PLAIN_DATASET = ElectedDataset(
 def _plan(
     search_settings, *, bulk: bool, north: str, south: str, dataset: ElectedDataset | None
 ) -> plan_kinds.ReadPlan:
-    """The role plan of `_FLOW` at AAA and BBB, 2015 to 2020, electing `dataset`: facet
-    `fN` of `north` holds AAA with more observations, `fS` of `south` holds BBB, both in
-    one unit."""
+    """`fN` of `north` has AAA with more observations, `fS` of `south` has BBB."""
     search_settings(obs_preview_max_pairs=1 if bulk else 1_000)
     coverage = build_coverage_index(
         [
@@ -407,9 +384,9 @@ def _served_ids(plan: plan_kinds.ReadPlan) -> set[str]:
 def test_the_election_serves_both_members_facets_as_one(
     search_settings, index: CodeIndex, bulk: bool, dataset: ElectedDataset | None
 ) -> None:
-    """Both members' facets carry the dataset's id on the provenance axis, whether or not
-    the StatVar's family elects the dataset, so one group serves AAA from North and BBB from
-    South, and the answer cites the dataset."""
+    """Both members' facets have the dataset's id on the provenance axis, whether or not the family
+    elects it.
+    """
     plan = _plan(search_settings, bulk=bulk, north=_NORTH, south=_SOUTH, dataset=dataset)
 
     assert isinstance(plan, plan_kinds.BulkPlan) is bulk
@@ -419,8 +396,6 @@ def test_the_election_serves_both_members_facets_as_one(
 
 @pytest.mark.parametrize("bulk", [True, False], ids=["bulk", "pair"])
 def test_two_plain_tables_elect_one(search_settings, index: CodeIndex, bulk: bool) -> None:
-    """The control: one plain table holding both facets serves both; the elected plain
-    table beside another one publishes `fN` alone, so `fS` serves nothing."""
     one = _plan(search_settings, bulk=bulk, north=_PLAIN, south=_PLAIN, dataset=_PLAIN_DATASET)
     assert _served_ids(one) == {"fN", "fS"}
     assert read_plan.served_provenances(one) == (_PLAIN,)
@@ -428,11 +403,6 @@ def test_two_plain_tables_elect_one(search_settings, index: CodeIndex, bulk: boo
     two = _plan(search_settings, bulk=bulk, north=_PLAIN, south=_UNDECLARED, dataset=_PLAIN_DATASET)
     assert _served_ids(two) == {"fN"}
     assert read_plan.served_provenances(two) == (_PLAIN,)
-
-
-# ---------------------------------------------------------------------------
-# The answer names the elected dataset under its bound source slot's label.
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -445,8 +415,6 @@ def test_two_plain_tables_elect_one(search_settings, index: CodeIndex, bulk: boo
 def test_elected_sources_labels_the_elected_dataset(
     monkeypatch: pytest.MonkeyPatch, index: CodeIndex, elected: str, label: str
 ) -> None:
-    """The answer names the elected dataset under its declared label, the label a bound
-    source slot carries."""
     monkeypatch.setattr(spec_build, "identity_dataset", lambda _identity: elected)
     sources = [
         ProvenanceRef(ref=elected, label="graph name"),
@@ -457,11 +425,6 @@ def test_elected_sources_labels_the_elected_dataset(
         named = spec_build.elected_sources(sources, cast(BaseIdentity, None))
 
     assert [(source.ref, source.label) for source in named] == [(elected, label)]
-
-
-# ---------------------------------------------------------------------------
-# A pin of the dataset reads every member, and a pin of one member reads it alone.
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -478,8 +441,7 @@ def test_elected_sources_labels_the_elected_dataset(
 def test_a_provenance_pin_scopes_reads_to_the_members_it_names(
     pinned: IdentityBindingValue | IdentityBindingSet, scope: set[str]
 ) -> None:
-    """Search's resubmit and the Datasets mint scope a pin alike. The index is the caller's,
-    so the pin scopes reads with no release bound."""
+    """The index is the caller's, so the pin scopes reads with no release bound."""
     facets = {"provenance": pinned}
     identity = {"facets": {"provenance": pinned.model_dump(mode="json")}}
 
@@ -513,10 +475,6 @@ def _member_facet(facet_id: str, provenance: str, *, dataset_id: str | None = No
 def test_a_provenance_pin_admits_the_dataset_or_a_member(
     index: CodeIndex, pinned: str, refused: bool, stamped: bool
 ) -> None:
-    """The provenance axis holds dataset ids, so a pin of the dataset is available whether
-    or not the facets were stamped, as for a StatVar read with no elected dataset. A pin of
-    a member admits that member's facet, and a pin of another table refuses
-    `facet_not_available`, offering the dataset's id."""
     dataset_id = _LEDGER if stamped else None
     facets_by_sv = {
         _FLOW: [
@@ -540,18 +498,13 @@ def test_a_provenance_pin_admits_the_dataset_or_a_member(
     assert [alternative.ref for alternative in refusal.alternatives or ()] == [_LEDGER]
 
 
-# ---------------------------------------------------------------------------
-# No answer names a member provenance.
-# ---------------------------------------------------------------------------
-
 _SOLO = "dataset/Solo"
 _SOLO_MEMBER = "provenance/SoloMember"
 _MEMBER_DATASETS = {_LEDGER: (_NORTH, _SOUTH), _SOLO: (_SOLO_MEMBER,)}
 
 
 def _declaring_members(real: CodeIndex) -> CodeIndex:
-    """`real` also declaring the Ledger of North and South and the Solo dataset of one
-    member, as a release whose export read both Dataset nodes holds them."""
+    """As a release whose export read both Dataset nodes has them."""
     index = copy.copy(real)
     index.datasets = {
         **real.datasets,
@@ -578,9 +531,7 @@ def _declaring_members(real: CodeIndex) -> CodeIndex:
 
 @pytest.fixture
 def member_world(monkeypatch, search_settings, bind_catalogue, request) -> Iterator[World]:
-    """The answer-invariants world on `request.param`'s route, Aland's series held by one
-    member and Bland's by another (`north-south`), or both by the one member of a dataset
-    (`solo`), under a release declaring both datasets. No family elects a dataset."""
+    """The member series are split north-south or held by one (`solo`); no family elects a dataset."""
     route, holders = request.param
     world_module.carry_logical_clock(monkeypatch)
     search_settings(obs_preview_max_pairs=1 if route.endswith("bulk") else 120)
@@ -626,13 +577,9 @@ _MEMBER_WORLDS = [
 
 @pytest.mark.parametrize("member_world", _MEMBER_WORLDS, indirect=True)
 def test_no_answer_names_a_member_provenance(member_world: World) -> None:
-    """The first answer and its resubmit cite and serve the dataset's id: neither the
-    serialised part nor its Spec names a member provenance anywhere but in a series'
-    reporting organisation, and every series states
-    the dataset under its declared label and the source its members share. The standard
-    route's group serves both places, one from each member. A role route with no index
-    family reads one facet id, as the mint does, so where each place's series has its own
-    member it refuses `DatasetDisagreementError` rather than serve one member's place."""
+    """A role route with no index family reads one facet id, as the mint does, so series split
+    across members refuse `DatasetDisagreementError`.
+    """
     world = member_world
     split = world.role and world.rows[0].facet_id != world.rows[1].facet_id
     with world_module.door_loop():
@@ -669,8 +616,6 @@ def test_no_answer_names_a_member_provenance(member_world: World) -> None:
 
 
 def _without_reporters(document: object) -> object:
-    """`document` without its `reporting_organisation` members, the one field that names the
-    member a series' points were reported under (`test_a_series_names_the_member_that_reported_it`)."""
     if isinstance(document, dict):
         return {
             key: _without_reporters(value)
@@ -699,10 +644,9 @@ _REPORTERS = {"f-north": _NORTH, "f-south": _SOUTH, "f-solo": _SOLO_MEMBER, "f-i
     indirect=True,
 )
 def test_a_series_names_the_member_that_reported_it(member_world: World) -> None:
-    """On the standard route, which reads a materialised frame, each series of a declared
-    dataset names the member provenance that reported it in its provenance facet, labelled
-    as the catalogue lists the member, and a plain table's series names none. The resubmit
-    reads the same frame and names the same members."""
+    """The standard route reads a materialised frame, so each series names the member that reported
+    it.
+    """
     world = member_world
     with world_module.door_loop():
         first = world.first([ALAND, BLAND], None, preview=True, unit_text=None)
@@ -736,11 +680,9 @@ _ROLE_NORTH_SOUTH_WORLDS = [
 
 @pytest.mark.parametrize("member_world", _ROLE_NORTH_SOUTH_WORLDS, indirect=True)
 def test_excluding_a_member_serves_the_other_alone(member_world: World) -> None:
-    """A role-bearing part excluding South serves Aland's series from North alone where the
-    unscoped part refuses (`test_no_answer_names_a_member_provenance`), and its identity pins
-    North, so its resubmit reads North alone too. The role routes read through the coverage
-    index, which admits the scope's members; the standard route's facets come from a graph
-    double that admits every provenance."""
+    """The role routes read the coverage index; the standard route's graph double admits every
+    provenance.
+    """
     world = member_world
     scope = compile_sources(
         [SourceMention(ref=_SOUTH, polarity="exclude")],
@@ -778,10 +720,9 @@ def test_excluding_a_member_serves_the_other_alone(member_world: World) -> None:
 def test_a_scope_leaving_out_every_member_answers_no_data_before_disagreement(
     index: CodeIndex, scope: set[str] | None, refused: bool
 ) -> None:
-    """The Ledger's member holds a facet of the plain table alone. With every member
-    admitted, or some, that is drift, and the mint refuses `DatasetDisagreementError`; under
-    a scope that leaves out every member the member is unpopulated, so the part answers its
-    scope's no data."""
+    """With some member admitted that is drift and the mint refuses; with none, the part answers no
+    data.
+    """
     catalogue = _CATALOGUE if scope is None else _CATALOGUE.scoped(frozenset(scope))
     candidates = [_member_facet("fP", _PLAIN)]
 

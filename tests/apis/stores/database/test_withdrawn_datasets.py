@@ -1,5 +1,3 @@
-"""The process's set of withdrawn datasets (`stores.database.withdrawn_datasets`)."""
-
 from __future__ import annotations
 
 import asyncio
@@ -34,8 +32,6 @@ def _ids(held: tuple[WithdrawnDataset, ...]) -> frozenset[str]:
 
 
 class _Database:
-    """What each read finds: `ids`, or a refusal while it is None. `held` keeps a read open."""
-
     def __init__(self) -> None:
         self.ids: frozenset[str] | None = _A
         self.rows: frozenset[WithheldRows] = frozenset()
@@ -142,7 +138,6 @@ def test_two_minutes_of_failed_reads_log_the_line_the_alert_reads(
         clock.now += RETRY_S
         assert await reader.current() == (_A if had_a_set else None)
         assert stale() == 1
-        # A read that succeeds starts the two minutes again.
         database.ids = _B
         clock.now += RETRY_S
         assert await reader.current() == _B
@@ -158,7 +153,6 @@ def test_two_minutes_of_failed_reads_log_the_line_the_alert_reads(
 def test_a_read_takes_two_seconds_unless_a_set_can_serve_in_its_place(
     database: _Database,
 ) -> None:
-    """An instance quiet for ten minutes dials again, and so does one whose last read failed."""
     clock = SimpleNamespace(now=100.0)
 
     async def run() -> None:
@@ -254,7 +248,6 @@ def test_concurrent_answers_share_one_read_and_a_slow_one_leaves_the_last_set(
 def test_an_answer_is_withheld_while_the_contents_taken_down_cannot_be_named(
     database: _Database, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """The names depend on the release the answer is served from, so each call asks for them."""
     named = iter((_B, None, _A))
 
     def names(held: tuple[WithdrawnDataset, ...]) -> frozenset[str]:

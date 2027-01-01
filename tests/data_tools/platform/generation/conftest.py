@@ -1,13 +1,9 @@
-"""Fake ADC credentials for `CloudRunGenerationSource` tests, and a fake served catalogue."""
-
 from __future__ import annotations
 
 from collections.abc import Callable
 
 
 class FakeCredentials:
-    """Fake credentials with configurable refresh results and call count."""
-
     def __init__(
         self,
         *,
@@ -26,8 +22,6 @@ class FakeCredentials:
 
 
 class FakeCatalogueBuilds:
-    """A served catalogue whose build id is `build_id` and whose swaps `swap` drives."""
-
     def __init__(self, build_id: str = "build-a") -> None:
         self.build_id = build_id
         self._callbacks: list[Callable[[], None]] = []

@@ -1,5 +1,3 @@
-"""An API service on Cloud Run starts only when it has a first-party caller to admit."""
-
 from __future__ import annotations
 
 import os

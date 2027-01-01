@@ -1,5 +1,3 @@
-"""Bundle naming tests cover slugs, headings, download file names and member slugs."""
-
 from __future__ import annotations
 
 from datetime import date

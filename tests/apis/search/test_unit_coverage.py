@@ -1,8 +1,3 @@
-"""The bound-unit gate's conversion coverage (`convertibility.unit_coverage`): every
-row an answer's read plan serves must convert under its elected unit, found from the plan and
-the rate tables before any observation is read, and from a series' dates when its facet states
-only a span the rates do not cover."""
-
 from __future__ import annotations
 
 import logging
@@ -95,7 +90,7 @@ REGIONS = ("africaRegion", "southOfSahara")
 
 
 def _graph() -> FakeGraphReader:
-    """Conversion arcs for `_SV` under the DAC recipe; only Kenya has a national currency."""
+    """Only Kenya has a national currency."""
     return FakeGraphReader(
         arcs={
             SV: dict(CONVERTIBLE_STAT_VAR_ARCS),
@@ -117,8 +112,6 @@ def _server(rates: Mapping[str, Mapping[int, float]]) -> RateTableServer:
 
 
 def _elected(currency: str) -> dict[str, tuple[Mapping[str, FacetSelection], ...]]:
-    """`_SV`'s election: its euro facet under a current-price request for `currency`."""
-
     def selection(axis: str, ref: str, request: UnitRequest | None = None) -> FacetSelection:
         return FacetSelection(
             axis=axis,
@@ -160,8 +153,6 @@ def _pair_plan(
     recipient_years: Mapping[str, tuple[int, ...]] | None = None,
     plan_years: PlanYears = None,
 ) -> PairPlan:
-    """France's series to each recipient, holding `years`, or the recipient's own years in
-    `recipient_years`, read under `plan_years`."""
     by_recipient = recipient_years or {}
     series = tuple(
         PlanSeries(
@@ -182,7 +173,6 @@ def _pair_plan(
 
 
 def _refusal(plan, *, currency: str, rates) -> RateCoverageGapError | None:
-    """The rate-gap refusal `plan` meets for `_SV`, or None when every row converts."""
     gap = unit_coverage(
         plan,
         _elected(currency),
@@ -213,14 +203,13 @@ def test_a_covered_per_series_ask_converts_and_reads_no_observation():
         rate_cache=RateTableCache(),
     ).refusal
     assert gap is None
-    # Only the rate table is read: its availability and data, nothing of `_SV`.
+    # Only the rate table is read, nothing of `_SV`.
     assert {r.url.params.get("c[variableMeasured]") for r in server.requests} == {
         RECIPE_BODIES[_RECIPE].exchange_rate_variable
     }
 
 
 def test_a_per_series_year_outside_the_rate_table_refuses_rate_missing():
-    """The series serves 2020 and 2021; the table holds no euro rate for 2021."""
     rates = {"CurrencyUSD": {2020: 1.0, 2021: 1.0}, "CurrencyEUR": {2020: 0.9}}
     exc = _refusal(_pair_plan(KEN), currency="USD", rates=rates)
     assert exc is not None
@@ -241,7 +230,6 @@ def _destination_coverage(plan) -> UnitCoverage:
 
 _KES_RATES = {**_RATES, "CurrencyKES": {2020: 100.0, 2021: 110.0}}
 _TWELVE_REGIONS = tuple(f"region/R{i:02d}" for i in range(12))
-# A catalogue holding a name for one omitted region only.
 _NAMING_CATALOGUE = ConversionCatalogue(
     recipes=MappingProxyType({}),
     tables=MappingProxyType({}),
@@ -279,9 +267,7 @@ _NAMING_CATALOGUE = ConversionCatalogue(
 def test_regional_recipients_under_a_destination_currency_are_omitted_and_counted(
     regions: tuple[str, ...], named: str, params: dict[str, object]
 ):
-    """Regional recipients beside Kenya: no region has a national currency, so their rows are
-    omitted, Kenya's convert, and the answer's warning counts every region. Its params carry
-    the first ten with the names the conversion catalogue holds."""
+    """The warning's params have the first ten regions."""
     coverage = _destination_coverage(_pair_plan(KEN, *regions))
     assert coverage.refusal is None
     assert coverage.omitted_entities == tuple(sorted(regions))
@@ -311,8 +297,7 @@ def test_only_regional_recipients_under_a_destination_currency_refuse_naming_eac
 
 
 def test_regional_recipients_beside_rows_no_conversion_reads_are_omitted_without_refusing():
-    """Kenya's series is served under a dollar facet the euro election does not convert, so
-    its rows survive as served and the regions' omission warns rather than refuses."""
+    """Kenya's dollar series is not converted, so the regions' omission warns rather than refuses."""
     kenya = PlanSeries(
         stat_var=SV,
         role_tuple=(("financingProvider", DONOR), ("financingRecipient", KEN)),
@@ -338,9 +323,6 @@ def _preview_of(
     recipient_years: Mapping[str, tuple[int, ...]] | None = None,
     window: RequestedWindow = _EVERY_YEAR,
 ) -> PreviewResult:
-    """Datasets' read under `window` of one euro row per `(donor, recipient)` pair and year,
-    2020 and 2021 or the recipient's own years in `recipient_years`, converted as `unit`
-    asks."""
     by_recipient = recipient_years or {}
 
     def years_of(recipient: str) -> tuple[int, ...]:
@@ -422,11 +404,9 @@ def test_datasets_and_search_agree_on_the_omitted_recipients(
     bulk: bool,
     search_settings,
 ):
-    """One fixture through both surfaces: Datasets serves Kenya's rows with the warning
-    Search's gate attaches, and both refuse `currency_unmapped` when no recipient maps.
-    Under `latest` Datasets omits the regions' rows before it picks the member's latest
-    period, so it serves Kenya's latest row and names the regions however their years
-    fall; a bulk plan, past the pair cap, omits before it takes its latest year too."""
+    """Under `latest`, and in a bulk plan, the regions' rows are omitted before the latest period is
+    taken.
+    """
     if bulk:
         search_settings(obs_preview_max_pairs=1)
 
@@ -459,10 +439,9 @@ def test_datasets_and_search_agree_on_the_omitted_recipients(
 
 
 def test_a_latest_per_series_plan_omits_before_it_takes_the_latest_period():
-    """Kenya's series ends in 2020 and a region's, which no currency names, in 2021. The read
-    omits the region before it takes the StatVar's latest period, so the answer and the gate
-    both serve Kenya's 2020 series and name the region, where taking the period first would
-    serve only the region and refuse."""
+    """The region's later period must be omitted before the latest one is taken, or the answer would
+    refuse.
+    """
     plan = _pair_plan(
         KEN,
         REGIONS[0],
@@ -502,9 +481,6 @@ def _recipient_plan(
     recipient_years: Mapping[str, tuple[int, ...]] | None = None,
     latest: bool = False,
 ) -> tuple[ReadPlan, CoverageIndex]:
-    """France's euro flows to each of `recipients` in 2020 and 2021, or the recipient's own
-    years in `recipient_years`, planned as resolve plans them from coverage, for every date
-    or with `latest` the latest: per series, or in bulk past the pair cap."""
     by_recipient = recipient_years or {}
     index = build_coverage_index(
         [(SV, "f1", DONOR, r, list(by_recipient.get(r, (2020, 2021)))) for r in recipients],
@@ -535,10 +511,6 @@ def _recipient_plan(
 def test_an_answer_states_only_the_rows_left_once_unmapped_recipients_are_omitted(
     bulk: bool, search_settings
 ):
-    """Kenya and two regions under a destination currency: Datasets serves Kenya's two rows.
-    The answer's plan, coverage and headline state those rows alone, and name each region
-    as unserved on the destination role, so the answer's `entity_unavailable` departure
-    names them."""
     if bulk:
         search_settings(obs_preview_max_pairs=1)
     recipients = (KEN, *REGIONS)
@@ -587,7 +559,6 @@ SECOND_FLOW = "TEST/UnitCoverage_Flow2"
 
 
 def two_flow_graph() -> FakeGraphReader:
-    """`_graph` with `SECOND_FLOW` beside `_SV` under the same recipe."""
     return FakeGraphReader(
         arcs={
             SV: dict(CONVERTIBLE_STAT_VAR_ARCS),
@@ -602,7 +573,6 @@ def two_flow_graph() -> FakeGraphReader:
 
 
 def two_flow_elected() -> dict[str, tuple[Mapping[str, FacetSelection], ...]]:
-    """Each flow's euro facet under a destination-currency request."""
     (combo,) = _elected("destination")[SV]
     return {SV: (combo,), SECOND_FLOW: (combo,)}
 
@@ -610,8 +580,6 @@ def two_flow_elected() -> dict[str, tuple[Mapping[str, FacetSelection], ...]]:
 def two_flow_bulk_plan(
     years: Mapping[str, Mapping[str, tuple[int, ...]]],
 ) -> tuple[ReadPlan, Materialised]:
-    """France's euro flows by StatVar and recipient in `years`, planned under `latest` as
-    resolve plans them, with the carrier a gate reads."""
     rows = [
         (sv, "f1", DONOR, recipient, list(held))
         for sv, by_recipient in years.items()
@@ -651,11 +619,9 @@ def two_flow_bulk_plan(
 
 
 def test_a_bulk_latest_plan_confirms_the_members_holding_the_read_year(search_settings):
-    """The first flow gives Kenya 2020 and a region 2019, the second Kenya 2021. A bulk
-    `latest` plan serves both flows the one year their pooled series elect, 2021, as a mint
-    of them does, so the gate confirms the second flow alone, with or without the region:
-    the first holds no row in 2021 and serves nothing. The region's omitted rows fall
-    outside the read's year, so they confirm nothing."""
+    """A bulk `latest` plan serves both flows one year, 2021, so the flow with no row there serves
+    nothing.
+    """
     search_settings(obs_preview_max_pairs=1)
     obs = {"financingRecipient": [KEN], "financingProvider": [DONOR]}
     for years in (
@@ -681,15 +647,11 @@ def test_a_bulk_latest_plan_confirms_the_members_holding_the_read_year(search_se
 
 
 _PairRow = tuple[str, str, int, int]
-"""A `(donor, recipient)` tuple with the first and last year it holds data in."""
 _ROLE_COLUMN = {"financingProvider": 0, "financingRecipient": 1}
 
 
 @dataclass(frozen=True)
 class _Pairs:
-    """A bulk facet's pairs as the coverage index answers for them: one row per
-    `(donor, recipient)` tuple, holding data in every year from its first to its last."""
-
     rows: tuple[_PairRow, ...]
 
     def head(self, limit, *, first_year, last_year, with_data=False):
@@ -747,7 +709,6 @@ def _bulk_candidate(rows: tuple[_PairRow, ...]) -> RoleFacetCandidate:
 def _bulk_plan_of(
     by_sv: Mapping[str, tuple[_PairRow, ...]], *, years: PlanYears = None
 ) -> BulkPlan:
-    """A bulk plan over `years` electing facet `f1`, each StatVar's pairs given by row."""
     candidates = {sv: [_bulk_candidate(rows)] for sv, rows in by_sv.items()}
     bulk = RoleBulkCandidate(
         facet_id="f1",
@@ -773,7 +734,6 @@ def _bulk_plan(span: tuple[int, int]) -> BulkPlan:
 
 
 def test_a_bulk_year_outside_the_rate_table_refuses_rate_missing():
-    """The bulk facet's pairs run 2020 to 2021; the table holds no euro rate for 2021."""
     rates = {"CurrencyUSD": {2020: 1.0, 2021: 1.0}, "CurrencyEUR": {2020: 0.9}}
     exc = _refusal(_bulk_plan((2020, 2021)), currency="USD", rates=rates)
     assert exc is not None
@@ -811,11 +771,9 @@ def test_a_natively_satisfied_unit_expands_no_row_and_loads_no_table(plan, monke
 
 _SSD = "country/SSD"
 _TWO_RANGES = ((DONOR, KEN, 2018, 2021), (DONOR, _SSD, 2020, 2021))
-"""Kenya's rows run 2018 to 2021; South Sudan's start in 2020."""
 
 
 def _ssp_graph() -> FakeGraphReader:
-    """`_graph` with South Sudan's pound as its national currency."""
     return FakeGraphReader(
         arcs={
             SV: dict(CONVERTIBLE_STAT_VAR_ARCS),
@@ -877,8 +835,6 @@ def _selection(axis: str, ref: str, request: UnitRequest | None = None) -> Facet
 
 
 def test_a_bulk_member_is_checked_only_in_the_years_its_own_rows_reach():
-    """South Sudan's rows start in 2020 and its pound's rates do too. The read never serves
-    South Sudan before 2020, so the destination-currency ask converts."""
     gap = _ssp_refusal(
         _bulk_plan_of({SV: _TWO_RANGES}),
         unit_request=UnitRequest(currency="destination", prices="current"),
@@ -888,7 +844,6 @@ def test_a_bulk_member_is_checked_only_in_the_years_its_own_rows_reach():
 
 
 def test_a_gap_inside_a_bulk_members_own_years_still_refuses():
-    """The pound's 2020 rate is missing, a year South Sudan's rows reach."""
     gap = _ssp_refusal(
         _bulk_plan_of({SV: _TWO_RANGES}),
         unit_request=UnitRequest(currency="destination", prices="current"),
@@ -902,7 +857,6 @@ def test_a_gap_inside_a_bulk_members_own_years_still_refuses():
 
 _SHORT_DONOR = "country/NOR"
 _DONOR_RANGES = ((DONOR, KEN, 2018, 2021), (_SHORT_DONOR, KEN, 2020, 2021))
-"""France gives from 2018; Norway's rows start in 2020."""
 
 
 def _deflators(short_years: range) -> dict[str, dict[int, float]]:
@@ -913,8 +867,7 @@ def _deflators(short_years: range) -> dict[str, dict[int, float]]:
 
 
 def test_a_constant_price_bulk_ask_deflates_each_donor_only_in_its_own_years():
-    """The DAC deflator role is the donor. Norway's deflator starts in 2020, as its rows do,
-    so the constant-price ask converts."""
+    """The DAC deflator role is the donor."""
     gap = _ssp_refusal(
         _bulk_plan_of({SV: _DONOR_RANGES}),
         unit_request=UnitRequest(currency="USD", prices="constant", base_year=2021),
@@ -936,8 +889,7 @@ def test_a_constant_price_bulk_ask_deflates_each_donor_only_in_its_own_years():
     ],
 )
 def test_a_deflator_gap_inside_a_donors_own_years_leaves_out_its_rows(ranges, refused):
-    """Norway's deflator lacks 2020, inside its own years. The read leaves its 2020 row out
-    and serves the rest; only a plan left with no row refuses."""
+    """Norway's 2020 row is left out; only a plan left with no row refuses."""
     gap = _ssp_refusal(
         _bulk_plan_of({SV: ranges}),
         unit_request=UnitRequest(currency="USD", prices="constant", base_year=2021),
@@ -954,12 +906,10 @@ def test_a_deflator_gap_inside_a_donors_own_years_leaves_out_its_rows(ranges, re
 
 
 _NOR_UNDEFLATED = {DONOR: {2020: 100.0, 2021: 100.0}}
-"""France's deflator for 2020 and 2021; Norway has none."""
 _CONSTANT_DESTINATION = UnitRequest(currency="destination", prices="constant", base_year=2021)
 
 
 def _flows_plan(pairs: tuple[tuple[str, str], ...]) -> PairPlan:
-    """One series per `(donor, recipient)` pair, observed in 2020 and 2021."""
     series = tuple(
         PlanSeries(
             stat_var=SV,
@@ -979,9 +929,7 @@ def _flows_plan(pairs: tuple[tuple[str, str], ...]) -> PairPlan:
 
 
 def test_a_donor_whose_rows_all_went_to_omitted_recipients_needs_no_deflator():
-    """France gives to Kenya, Norway only to a region no currency names. The read omits the
-    region's rows, so it never deflates Norway: it serves Kenya's rows with the warning, and
-    the gate answers the same way however the plan's other entities are pooled."""
+    """The read omits the region's rows, so it never deflates Norway."""
     pairs = ((DONOR, KEN), (_SHORT_DONOR, REGIONS[0]))
     coverage = unit_coverage(
         _flows_plan(pairs),
@@ -1015,8 +963,6 @@ def test_a_donor_whose_rows_all_went_to_omitted_recipients_needs_no_deflator():
 
 
 def _constant_destination_coverage(plan: BulkPlan) -> UnitCoverage:
-    """`plan`'s coverage under the constant-price destination-currency ask, with every rate
-    and France's deflator alone."""
     return unit_coverage(
         plan,
         {
@@ -1039,9 +985,6 @@ def _constant_destination_coverage(plan: BulkPlan) -> UnitCoverage:
 
 
 def test_a_bulk_read_needs_no_deflator_for_a_donor_whose_rows_all_went_to_omitted_recipients():
-    """France gives to Kenya, Norway only to a region no currency names. The bulk plan omits
-    the region's tuples before it checks, so no year's donors include Norway, and the gate
-    serves Kenya's rows with the warning, as Datasets does."""
     pairs = ((DONOR, KEN), (_SHORT_DONOR, REGIONS[0]))
     coverage = _constant_destination_coverage(
         _bulk_plan_of({SV: tuple((*pair, 2020, 2021) for pair in pairs)})
@@ -1059,9 +1002,6 @@ def test_a_bulk_read_needs_no_deflator_for_a_donor_whose_rows_all_went_to_omitte
 
 
 def test_a_windowed_bulk_read_omits_only_the_recipients_its_window_serves():
-    """Under 2020 to 2021, Norway gives only to one region and France gives to another only
-    in 2018. The read omits the first region's rows and never fetches the second's, so the
-    warning names the first alone and Norway needs no deflator."""
     window = TimeWindow(start_year=2020, end_year=2021)
     rows = (
         (DONOR, KEN, 2020, 2021),
@@ -1086,9 +1026,9 @@ def test_a_windowed_bulk_read_omits_only_the_recipients_its_window_serves():
 
 
 def test_a_bulk_donor_with_a_surviving_row_loses_it_to_its_missing_deflator():
-    """Norway gives to the omitted region and to Kenya. Its Kenya rows survive the omission,
-    so the read deflates Norway in 2020, finds no deflator and leaves those rows out. France's
-    rows convert, so the answer stands; with Norway alone it refuses."""
+    """Norway's Kenya rows survive the omission and lack a deflator, so they drop; with Norway alone
+    it refuses.
+    """
     norway = ((_SHORT_DONOR, KEN, 2020, 2020), (_SHORT_DONOR, REGIONS[0], 2020, 2020))
     served = _constant_destination_coverage(
         _bulk_plan_of({SV: ((DONOR, KEN, 2020, 2020), *norway)})
@@ -1118,8 +1058,7 @@ def _latest_series(*facets: Facet) -> PairPlan:
 
 
 def test_a_latest_read_checks_only_the_facets_holding_the_groups_latest_year():
-    """A latest read serves the group's latest year, 2021. The second facet, under another
-    provenance with no recipe, ends in 2019 and serves no row, so it needs no check."""
+    """The second facet has no recipe and ends before the latest year, so it needs no check."""
     other = Facet(
         obs_count=1,
         earliest_date="2019",
@@ -1142,8 +1081,6 @@ def test_a_latest_read_checks_only_the_facets_holding_the_groups_latest_year():
 
 
 def test_a_wide_bulk_ask_over_many_statvars_runs_one_check(monkeypatch):
-    """150 recipients over 30 years under 40 StatVars that share one facet and recipe make
-    one coverage check over their distinct rows, one block per year, not one per StatVar."""
     rows = tuple((DONOR, f"country/R{i:03d}", 1990, 2019) for i in range(150))
     by_sv = {f"{SV}_{n}": rows for n in range(40)}
     checks: list[int] = []
@@ -1185,14 +1122,11 @@ _PLACE_ROLES = ("observationAbout",)
 _SPARSE_YEARS = (2020, 2022)
 _EUR_ALL_YEARS = {"CurrencyUSD": dict.fromkeys(range(2020, 2023), 1.0)}
 _SPARSE_RATES = {**_EUR_ALL_YEARS, "CurrencyEUR": {2020: 0.9, 2022: 0.95}}
-"""Every dollar rate, and euro rates in the two years the series serves alone."""
 _SHORT_RATES = {**_EUR_ALL_YEARS, "CurrencyEUR": {2020: 0.9}}
-"""No euro rate for 2022, a year the series serves."""
 
 
 def _sparse_plan() -> PairPlan:
-    """Kenya's series, observed in 2020 and 2022 alone, whose facet states only its span
-    and count, as a dateless read's facet probe returns it."""
+    """A dateless facet probe states only the span and count."""
     summary = Facet(
         obs_count=len(_SPARSE_YEARS),
         earliest_date=str(min(_SPARSE_YEARS)),
@@ -1217,9 +1151,6 @@ def _sparse_plan() -> PairPlan:
 
 
 class _DatedFacets:
-    """The Search graph's facet read: `_SV` at each place with `_SPARSE_YEARS` dated, or
-    `fails` raised. Each read records whether it asked for dates and its deadline."""
-
     def __init__(self, *, fails: GraphInfraError | None = None) -> None:
         self.fails = fails
         self.reads: list[tuple[bool, float | None]] = []
@@ -1234,8 +1165,6 @@ class _DatedFacets:
 
 
 def _mint_refusal(rates) -> RateCoverageGapError | None:
-    """The refusal a Datasets mint of the sparse series' rows raises, or None when it
-    converts them."""
     graph, sdmx = _graph(), _server(rates).client()
     plan = plan_member_conversion(
         request=MaterialisationRequest(
@@ -1276,8 +1205,7 @@ def _mint_refusal(rates) -> RateCoverageGapError | None:
     ids=["no-rate-in-an-unserved-year", "no-rate-in-a-served-year"],
 )
 def test_a_sparse_series_refuses_exactly_when_its_mint_would(rates, missing):
-    """The series serves 2020 and 2022. Its facet states the span alone, so the gate reads
-    its dates before refusing on 2021 and then needs rates only where its rows are."""
+    """The facet states the span alone, so the gate reads dates before refusing on 2021."""
     dated = _DatedFacets()
     deadline = time.monotonic() + 60
     gap = unit_coverage(
@@ -1309,10 +1237,7 @@ def test_a_sparse_series_refuses_exactly_when_its_mint_would(rates, missing):
     ids=["no-dated-read", "dated-read-fails", "dated-read-times-out", "deadline-passed"],
 )
 def test_a_sparse_series_without_its_dates_refuses_on_its_span(dated, deadline, logged, caplog):
-    """Without the series' dates the gate assumes a row in every year of its span, so the
-    missing 2021 euro rate refuses, and a dated read that failed or never ran is logged
-    with the series it was for. The rate table is loaded beforehand, so a passed deadline
-    stops the dated read alone."""
+    """The rate table is loaded beforehand, so a passed deadline stops the dated read alone."""
     graph, sdmx, rate_cache = _graph(), _server(_SPARSE_RATES).client(), RateTableCache()
     check = partial(
         unit_coverage,
@@ -1329,7 +1254,7 @@ def test_a_sparse_series_without_its_dates_refuses_on_its_span(dated, deadline, 
         recording_degraded_reads() as lost,
     ):
         gap = check(dated_facets=dated, deadline=deadline).refusal
-    # A dated read that failed or never ran is lost to the answer, so no cache stores it.
+    # No cache stores an answer that lost a dated read.
     assert lost.degraded is (logged is not None)
     assert gap is not None
     exc = gap[1]
@@ -1347,10 +1272,9 @@ def test_a_sparse_series_without_its_dates_refuses_on_its_span(dated, deadline, 
 
 
 def test_a_span_only_series_with_no_point_in_the_window_leaves_no_row_to_survive():
-    """Kenya's facet states a 2020 to 2022 span, but its points are in 2020 and 2022, and a
-    region no currency names has a 2021 point. Read for 2021, Kenya serves no row and the
-    region's is omitted, so the read refuses `currency_unmapped`. The gate reads Kenya's dates
-    and refuses the same way, naming the region."""
+    """Kenya's points are in 2020 and 2022, so a 2021 read leaves only the region's row, which is
+    omitted.
+    """
     sparse = _sparse_plan()
     region = PlanSeries(
         stat_var=SV,
@@ -1379,7 +1303,6 @@ def test_a_span_only_series_with_no_point_in_the_window_leaves_no_row_to_survive
     assert isinstance(exc, RateCoverageGapError)
     assert (exc.cause, exc.entities) == ("currency_unmapped", (REGIONS[0],))
 
-    # The read of the window's one row: the region's, which conversion omits.
     conversion = plan_member_conversion(
         request=MaterialisationRequest(
             stat_var=f"dcid:{SV}",
@@ -1417,9 +1340,9 @@ def test_a_span_only_series_with_no_point_in_the_window_leaves_no_row_to_survive
 def test_a_rate_table_that_fails_to_load_refuses_an_all_omitted_ask_on_both_surfaces(
     monkeypatch,
 ):
-    """Only regions are asked for, so every row is omitted. The read loads the recipe's
-    tables before it learns that, so a table that fails to load refuses it; the gate loads
-    them too and refuses the same way, before deciding `currency_unmapped`."""
+    """Both surfaces load the rate tables before learning every row is omitted, so a failed load
+    refuses ahead of `currency_unmapped`.
+    """
     failure = RateTableInvalidError("the exchange-rate table holds no annual period")
 
     def failing_load(**_kwargs):

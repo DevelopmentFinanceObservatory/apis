@@ -1,4 +1,4 @@
-"""Tests shape derivation when StatVars lack schema-defining arcs."""
+"""Shape derivation when StatVars lack schema-defining arcs."""
 
 from __future__ import annotations
 
@@ -27,11 +27,9 @@ class TestDeriveShapesZeroMemberGroup:
     """Zero-member groups cannot form identity shapes and are skipped."""
 
     def _zero_member_arcs(self) -> dict:
-        """Builds a confirmable node with no schema arcs."""
         return {"name": {"nodes": [{"value": "Untyped fixture node"}]}}
 
     def test_zero_member_group_alongside_a_real_group_is_skipped(self):
-        """A zero-member group drops out beside a valid group."""
         zero_member_sv = "Test_ZeroMemberAlongsideReal"
         real_sv = "Count_Person_ZeroMemberSibling"
         nodes = {
@@ -53,7 +51,6 @@ class TestDeriveShapesZeroMemberGroup:
         assert shapes[0].pop_type_dcid == "Person"
 
     def test_zero_member_group_logs_and_is_not_counted_as_mixed(self, caplog):
-        """The skip logs its SV at debug level and increments ``zero_member_groups``."""
         zero_member_sv = "Test_ZeroMemberLogged"
         real_sv = "Count_Person_ZeroMemberLoggedSibling"
         nodes = {
@@ -78,7 +75,6 @@ class TestDeriveShapesZeroMemberGroup:
         assert zero_member_sv in skip_records[0].getMessage()
 
     def test_every_candidate_zero_member_returns_empty_list(self):
-        """An all-zero-member pool produces no shapes."""
         sv_a = "Test_ZeroMemberOnlyA"
         sv_b = "Test_ZeroMemberOnlyB"
         nodes = {
@@ -92,7 +88,7 @@ class TestDeriveShapesZeroMemberGroup:
         assert shapes == []
 
     def test_unresolved_denominator_alone_is_not_zero_member(self):
-        """An unresolved denominator supplies a schema member and preserves the group."""
+        """An unresolved denominator is a schema member."""
         sv_dcid = "Test_UnresolvedDenominatorOnly"
         nodes = {
             sv_dcid: {
@@ -113,8 +109,6 @@ class TestDeriveShapesZeroMemberGroup:
 
 
 class TestDeriveShapesZeroMemberGroupMixedWithRoleMismatch:
-    """Role-signature errors count only groups with schema members."""
-
     def _zero_member_arcs(self) -> dict:
         return {"name": {"nodes": [{"value": "Untyped fixture node"}]}}
 
@@ -139,7 +133,6 @@ class TestDeriveShapesZeroMemberGroupMixedWithRoleMismatch:
         return arcs
 
     def test_zero_member_plus_mismatched_group_raises_counting_only_the_viable_group(self):
-        """The error counts only the group whose roles share a flow axis."""
         zero_member_sv = "Test_ZeroMemberPlusMismatchedOnly"
         mixed_a = "Count_Person_ZeroPlusMismatchedA"
         mixed_b = "Count_Person_ZeroPlusMismatchedB"
@@ -160,7 +153,6 @@ class TestDeriveShapesZeroMemberGroupMixedWithRoleMismatch:
             derive_shapes(confirmed_svs=[zero_member_sv, mixed_a, mixed_b], graph=graph)
 
     def test_zero_member_plus_two_role_classes_plus_another_group_builds_three_shapes(self):
-        """Each role class and the agreeing group build a shape beside a zero-member group."""
         zero_member_sv = "Test_ZeroMemberPlusMismatchedSurviving"
         mixed_a = "Count_Person_ZeroPlusSurvivingMixedA"
         mixed_b = "Count_Person_ZeroPlusSurvivingMixedB"
@@ -188,15 +180,11 @@ class TestDeriveShapesZeroMemberGroupMixedWithRoleMismatch:
 
 
 class _UnusedBindLLM:
-    """Raises if binding runs after an empty shape derivation."""
-
     async def generate_structured(self, *, prompt, system, schema):
         raise AssertionError("bind's LLM must not be called when derive_shapes returns []")
 
 
 class TestDeriveShapesZeroMemberGroupPipelineOutcome:
-    """An empty shape derivation returns ``variable_not_resolved`` before binding."""
-
     def test_zero_member_only_recall_reports_variable_not_resolved(self):
         zero_member_sv = "Test_ZeroMemberPipelineOnly"
         nodes = {

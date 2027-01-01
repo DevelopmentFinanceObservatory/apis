@@ -1,5 +1,3 @@
-"""Test CachingSdmxClient role-series caching with offline SDMX doubles."""
-
 from __future__ import annotations
 
 import threading
@@ -48,8 +46,6 @@ def _fake(observations: dict, **kwargs) -> FakeSdmxClient:
 
 
 class _RogueFacetIdSdmxClient:
-    """Return a fixed facet id to test the cache's response validation."""
-
     def __init__(self, facet: Facet) -> None:
         self._facet = facet
         self.series_calls: list[dict] = []
@@ -67,9 +63,6 @@ class _RogueFacetIdSdmxClient:
     ):
         self.series_calls.append({"variables": list(variables), "facet_ids": set(facet_ids)})
         return {variables[0]: {_RECIPIENT: [self._facet]}}
-
-
-# Cache hit, miss, expiry, eviction, concurrency, and failure behaviour.
 
 
 def test_hit_within_ttl_makes_no_second_call():
@@ -96,7 +89,6 @@ def test_hit_within_ttl_makes_no_second_call():
 
 
 def test_expired_entry_refetches():
-    """Without a generation provider, entries use the unknown stamp's max_age_s."""
     fake = _fake({"V1": {_RECIPIENT: [_facet(facet_id="f1")]}})
     clock = [0.0]
     cache = CachingSdmxClient(fake, maxsize=10, clock=lambda: clock[0])
@@ -160,7 +152,6 @@ def test_subset_read_reuses_superset_entries_and_fetches_only_misses():
     assert v1_only["V1"] == both["V1"]
     assert len(fake.series_calls) == 1  # fully served from cache, no new call
 
-    # A read naming a mix of a cached hit and a genuine miss fetches only the miss.
     fake2 = _fake(
         {
             "V1": {_RECIPIENT: [_facet(facet_id="f1")]},
@@ -267,7 +258,6 @@ def test_two_concurrent_identical_reads_make_one_call():
     t1 = threading.Thread(target=worker)
     t1.start()
     assert slow.started.wait(timeout=5), "first call never reached the fake"
-    # The in-flight key is registered before fetch, so t2 parks as a waiter.
     t2 = threading.Thread(target=worker)
     t2.start()
     time.sleep(0.05)  # give t2 a chance to park on the in-flight slot
@@ -357,7 +347,6 @@ def test_waiter_on_failing_inflight_fetch_gets_the_same_failure():
 
 
 def test_waiter_deadline_expires_before_leader_leader_result_still_cached():
-    """An expired waiter times out while the leader fetch continues and caches its result."""
     fake = _fake({"V1": {_RECIPIENT: [_facet(facet_id="f1")]}})
 
     class _SlowClient:
@@ -396,7 +385,6 @@ def test_waiter_deadline_expires_before_leader_leader_result_still_cached():
         )
 
     def waiter():
-        # The expired deadline makes the waiter time out as soon as it parks.
         try:
             cache.role_series(
                 variables=["V1"],
@@ -420,7 +408,6 @@ def test_waiter_deadline_expires_before_leader_leader_result_still_cached():
     assert len(waiter_errors) == 1
     assert isinstance(waiter_errors[0], TimeoutError)
 
-    # Releasing the leader lets its independent fetch finish and cache.
     slow.release.set()
     t1.join(timeout=5)
     assert not t1.is_alive(), "leader never finished after being released"
@@ -437,7 +424,7 @@ def test_waiter_deadline_expires_before_leader_leader_result_still_cached():
 
 
 class _FakeCriticalError(BaseException):
-    """Model a KeyboardInterrupt-like failure outside the Exception hierarchy."""
+    """Models a KeyboardInterrupt-like failure outside the `Exception` hierarchy."""
 
 
 def test_leader_base_exception_wakes_waiters_and_a_later_call_fetches_normally():
@@ -486,7 +473,6 @@ def test_leader_base_exception_wakes_waiters_and_a_later_call_fetches_normally()
 
     t2 = threading.Thread(target=worker)
     t2.start()
-    # Give t2 time to reach the registered slot before releasing the leader.
     time.sleep(0.05)
     flaky.release.set()
     t1.join(timeout=5)
@@ -496,7 +482,6 @@ def test_leader_base_exception_wakes_waiters_and_a_later_call_fetches_normally()
     assert len(errors) == 2
     assert all(isinstance(exc, _FakeCriticalError) for exc in errors)
 
-    # A fresh call for the key starts a new fetch after the leader fails.
     t3 = threading.Thread(
         target=lambda: cache.role_series(
             variables=["V1"],
@@ -555,7 +540,6 @@ def test_eviction_at_max_entry_bound():
     )
     assert len(fake.series_calls) == 4  # V1 re-fetched
 
-    # V3 is the most recently used cached entry.
     cache.role_series(
         variables=["V3"],
         entities={"recipient": ["country/KEN"]},
@@ -588,11 +572,7 @@ def test_disabled_at_zero_never_caches():
     assert len(fake.series_calls) == 2
 
 
-# Cache and live clients validate inputs before key construction (#850).
-
-
 def test_role_series_empty_facet_ids_refused_the_same_cached_and_uncached():
-    """#850 requires cached and live clients to reject empty facet_ids."""
     fake = _fake({"V1": {_RECIPIENT: [_facet(facet_id="f1")]}})
     cached = CachingSdmxClient(fake, maxsize=10)
     uncached = CachingSdmxClient(fake, maxsize=0)
@@ -611,7 +591,6 @@ def test_role_series_empty_facet_ids_refused_the_same_cached_and_uncached():
 
 
 def test_role_series_empty_variables_refused_the_same_cached_and_uncached():
-    """An empty variables list must raise consistently with caching enabled or disabled."""
     fake = _fake({"V1": {_RECIPIENT: [_facet(facet_id="f1")]}})
     cached = CachingSdmxClient(fake, maxsize=10)
     uncached = CachingSdmxClient(fake, maxsize=0)
@@ -630,7 +609,6 @@ def test_role_series_empty_variables_refused_the_same_cached_and_uncached():
 
 
 def test_preconditions_raise_before_any_cache_entry_is_stored():
-    """A refused call stores no entry, so a later valid read reaches the client."""
     fake = _fake({"V1": {_RECIPIENT: [_facet(facet_id="f1")]}})
     cache = CachingSdmxClient(fake, maxsize=10)
 
@@ -647,7 +625,6 @@ def test_preconditions_raise_before_any_cache_entry_is_stored():
 
 
 def test_cache_refuses_exactly_what_the_live_client_refuses():
-    """Live, cached, and uncached clients reject each empty input before HTTP."""
     import httpx
 
     from dfo_apis.search.retrieval.clients.sdmx import LiveSdmxClient
@@ -703,7 +680,6 @@ def test_cache_refuses_exactly_what_the_live_client_refuses():
 
 
 def test_cache_refuses_a_duplicate_variable_that_the_live_client_refuses():
-    """#850 requires duplicate variables to raise before HTTP with either cache setting."""
     import httpx
 
     from dfo_apis.search.retrieval.clients.sdmx import LiveSdmxClient
@@ -737,7 +713,6 @@ def test_cache_refuses_a_duplicate_variable_that_the_live_client_refuses():
 
 
 def test_role_series_duplicate_variables_refused_the_same_cached_and_uncached():
-    """Reject duplicate variables consistently with caching enabled or disabled."""
     fake = _fake({"V1": {_RECIPIENT: [_facet(facet_id="f1")]}})
     cached = CachingSdmxClient(fake, maxsize=10)
     uncached = CachingSdmxClient(fake, maxsize=0)
@@ -753,9 +728,6 @@ def test_role_series_duplicate_variables_refused_the_same_cached_and_uncached():
             )
 
     assert fake.series_calls == []
-
-
-# CachingSdmxClient.role_series
 
 
 def test_role_series_hit_within_ttl_makes_no_second_call():
@@ -808,7 +780,6 @@ def test_role_series_different_facet_id_is_a_different_key():
 
 
 def test_role_series_facet_ids_set_only_fetches_missing_members():
-    """A mixed cache hit and miss fetches only the missing facet and returns both."""
     fake = _fake(
         {
             "V1": {
@@ -863,7 +834,6 @@ def test_mutating_a_returned_series_list_does_not_change_a_later_hit():
 
 
 def test_role_series_cold_multi_facet_same_variables_is_one_inner_call():
-    """Cold facets for one variable share a single inner call."""
     fake = _fake(
         {
             "V1": {
@@ -888,8 +858,6 @@ def test_role_series_cold_multi_facet_same_variables_is_one_inner_call():
 
 
 def test_role_series_partial_hit_fetches_only_missing_cells():
-    """Fetch only missing variable/facet cells and return the cold-request result."""
-
     def _make_fake() -> FakeSdmxClient:
         return _fake(
             {
@@ -901,7 +869,6 @@ def test_role_series_partial_hit_fetches_only_missing_cells():
     fake = _make_fake()
     cache = CachingSdmxClient(fake, maxsize=100)
 
-    # Prime just the (V1, f1) cell.
     cache.role_series(
         variables=["V1"],
         entities={"recipient": ["country/KEN"]},
@@ -919,8 +886,7 @@ def test_role_series_partial_hit_fetches_only_missing_cells():
         max_bytes=1000,
     )
 
-    # Every (variable, facet_id) cell reached the wire after priming except
-    # the already-cached (V1, f1).
+    # Every (variable, facet_id) cell reaches the wire after priming except the cached (V1, f1).
     requested_cells = {
         (variable, facet_id)
         for call in fake.series_calls[1:]
@@ -942,7 +908,6 @@ def test_role_series_partial_hit_fetches_only_missing_cells():
 
 
 def test_role_series_facets_missing_different_variables_is_one_call_per_group():
-    """Group facet misses by variable set, issuing one inner call per group."""
     fake = _fake(
         {
             "V1": {
@@ -955,7 +920,6 @@ def test_role_series_facets_missing_different_variables_is_one_call_per_group():
     )
     cache = CachingSdmxClient(fake, maxsize=100)
 
-    # Prime (V2, f3) so f3 misses only for V1, while f1/f2 miss for both.
     cache.role_series(
         variables=["V2"],
         entities={"recipient": ["country/KEN"]},
@@ -973,8 +937,8 @@ def test_role_series_facets_missing_different_variables_is_one_call_per_group():
         max_bytes=1000,
     )
 
-    # One priming call plus one call per distinct missing-variable group
-    # f1/f2 share {V1, V2}. f3 misses for {V1}. The misses form two groups.
+    # One priming call plus one per distinct missing-variable group: f1 and f2 miss {V1, V2}, f3
+    # {V1}.
     assert len(fake.series_calls) == 3
     group_facet_id_sets = {frozenset(call["facet_ids"]) for call in fake.series_calls[1:]}
     assert group_facet_id_sets == {frozenset({"f1", "f2"}), frozenset({"f3"})}
@@ -1011,7 +975,6 @@ def test_role_series_second_identical_multi_facet_request_makes_no_new_call():
 
 
 def test_role_series_raises_when_wire_returns_facet_id_outside_request():
-    """A returned facet outside the requested group raises before cache insertion."""
     rogue = _RogueFacetIdSdmxClient(_facet(facet_id="rogue"))
     cache = CachingSdmxClient(rogue, maxsize=10)
 
@@ -1023,7 +986,6 @@ def test_role_series_raises_when_wire_returns_facet_id_outside_request():
             max_rows=1000,
             max_bytes=1000,
         )
-    # The retry reaches the inner client, confirming the failure stored no entry.
     assert len(rogue.series_calls) == 1
     with pytest.raises(GraphInfraError):
         cache.role_series(
@@ -1037,7 +999,6 @@ def test_role_series_raises_when_wire_returns_facet_id_outside_request():
 
 
 def test_role_series_raises_when_wire_returns_facet_id_none():
-    """A missing facet id raises before cache insertion."""
     unset = _RogueFacetIdSdmxClient(replace(_facet(facet_id="f1"), facet_id=None))
     cache = CachingSdmxClient(unset, maxsize=10)
 
@@ -1052,7 +1013,6 @@ def test_role_series_raises_when_wire_returns_facet_id_none():
 
 
 def test_role_series_cached_entries_stay_attributed_to_their_own_facet_id():
-    """A batched fetch stores each facet under its own key and returns no sibling rows on a hit."""
     fake = _fake(
         {
             "V1": {
@@ -1090,11 +1050,7 @@ def test_role_series_cached_entries_stay_attributed_to_their_own_facet_id():
     assert {f.facet_id for f in only_f2["V1"][_RECIPIENT]} == {"f2"}
 
 
-# Generation changes isolate in-flight reads and cached entries.
-
-
 def test_a_post_flip_caller_never_joins_a_pre_flip_in_flight_fetch():
-    """A post-change caller starts a separate fetch under the new generation stamp."""
     fake = _fake({"V1": {_RECIPIENT: [_facet(facet_id="f1")]}})
 
     class _SlowClient:
@@ -1207,8 +1163,9 @@ def test_caching_sdmx_client_clear_clears_the_series_cache():
 
 
 def test_a_starter_near_its_deadline_never_cuts_the_shared_read():
-    """The caller that starts a read stops at its own deadline. The read continues under
-    the flight's deadline (a resubmit's hard cap from its start) and serves the next caller."""
+    """The starter stops at its deadline, and the read continues under the flight's deadline to
+    serve the next caller.
+    """
     fake = _fake({"V1": {_RECIPIENT: [_facet(facet_id="f1")]}})
     release = threading.Event()
     read_deadlines: list[float | None] = []

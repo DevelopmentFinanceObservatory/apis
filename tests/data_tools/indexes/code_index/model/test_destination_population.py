@@ -1,9 +1,6 @@
-"""A composite component that binds its destinations to the bilateral side reads DAC2a's
-bilateral population (`dfo_data_tools.indexes.code_index.model.composites.destination_population`): an open destination
-binds the population's members and is tagged as a population, a named one passes only on the
-bilateral side, and an absent one binds the population's total. A destination
-`destination_side` cannot place, in the code index or in coverage, makes the population
-unavailable."""
+"""A component binding its destinations to the bilateral side reads DAC2a's bilateral population. A
+destination it cannot place makes the population unavailable.
+"""
 
 from __future__ import annotations
 
@@ -58,8 +55,6 @@ _INDEX = _parse()
 
 
 def _identity(provenance: str, **entities: object) -> dict:
-    """France's net DAC2a total ODA over every year, binding the composite `provenance`, with
-    `entities` merged over France as origin."""
     identity: dict = {
         "identity_version": "spec1",
         "shape": {
@@ -120,8 +115,7 @@ def test_an_open_destination_binds_the_population_and_tags_its_key(provenance: s
     "named", [[_KENYA], [DAC_DEVELOPING_COUNTRIES], [_KENYA, "DACAfrica"], ["country/ZZZ"]]
 )
 def test_a_named_destination_on_the_bilateral_side_passes_untagged(named: list[str]):
-    """A ref DAC2a does not publish as a destination, such as `country/ZZZ`, passes and reads
-    no rows, as on the plain table."""
+    """It reads no rows, as on the plain table."""
     components = component_identities(_INDEX, _identity(_BILATERAL, destination=named))
 
     assert components is not None
@@ -179,8 +173,7 @@ def test_the_table_identity_of_an_identity_binding_no_composite_is_itself():
 
 
 def _placing_kenya_as(monkeypatch: pytest.MonkeyPatch, side: str | None) -> CodeIndex:
-    """A fresh index, so the population memo builds again, whose classifier places Kenya on
-    `side`."""
+    """A fresh index, so the population memo builds again."""
 
     def placed(row, *, datasets, index):
         return side if row.dcid == _KENYA else destination_side(row, datasets=datasets, index=index)
@@ -193,8 +186,7 @@ def _placing_kenya_as(monkeypatch: pytest.MonkeyPatch, side: str | None) -> Code
 def test_a_destination_the_code_index_cannot_place_refuses_the_composite_reading_it(
     monkeypatch: pytest.MonkeyPatch, provenance: str
 ):
-    """The refusal is a `CompositeNotServable`, so every handler of one catches it, and names
-    the composite asked for and the drifted destination."""
+    """A `CompositeNotServable`, naming the composite and the drifted destination."""
     index = _placing_kenya_as(monkeypatch, None)
     expected = UnclassifiedDestinations(
         dataset=DAC2A, destinations=(_KENYA,), found_in="code_index"
@@ -220,14 +212,12 @@ def test_the_composite_digest_moves_with_the_population(monkeypatch: pytest.Monk
     assert after != before
 
 
-# The variables DAC2a's population reads in the fixture index: the 206 and imputed 106
-# totals a component binding its destinations binds.
+# The 206 and imputed 106 totals.
 _POPULATION_VARIABLES = composites_module.population_variables(_INDEX, DAC2A)
 
 
 def _coverage(recipients: list[str], *, metadata: FacetMetadata | None = None):
-    """Coverage holding `recipients` for France under each population variable, in one facet
-    whose metadata is `metadata`, DAC2a's by default."""
+    """Coverage in one facet with `metadata`, DAC2a's by default."""
     return build_coverage_index(
         [
             (variable, "dac2a", _FRANCE, recipient, [2021])
@@ -273,8 +263,7 @@ def test_a_covered_recipient_the_code_index_does_not_publish_makes_the_populatio
 def test_coverage_rows_not_attributed_to_the_dataset_make_the_population_unavailable(
     metadata: FacetMetadata,
 ):
-    """The check fails closed: a destination in rows coverage cannot attribute to the dataset
-    could sit off every side unseen. The reason names the variables."""
+    """Fails closed: rows coverage cannot attribute could hide an off-side destination."""
     check = population_check(_INDEX, _coverage([_KENYA], metadata=metadata))
 
     assert check.refusal(_BILATERAL) == UnclassifiedDestinations(
@@ -284,8 +273,7 @@ def test_coverage_rows_not_attributed_to_the_dataset_make_the_population_unavail
 
 
 def test_every_declared_component_binding_destinations_has_a_declared_source():
-    """A component binding the destinations of a dataset no `BILATERAL_SOURCES` row declares
-    would fail at its first read."""
+    """An undeclared source would fail at the first read."""
     bound = {
         recipe.dataset
         for composite in COMPOSITES
@@ -299,9 +287,9 @@ def test_every_declared_component_binding_destinations_has_a_declared_source():
 def test_an_index_holds_no_finalizer_of_the_pairs_it_outlived(
     monkeypatch: pytest.MonkeyPatch, outliving: str
 ):
-    """A code index outlives many coverage snapshots, and a coverage index a swap takes over
-    outlives many code indexes. Each check is dropped with either of its indexes, and the
-    index left alive holds as many live finalizers as after its first check."""
+    """A code index outlives many coverage snapshots and the reverse, so each check must drop with
+    either.
+    """
     finalizers: list[tuple[weakref.ref[object], weakref.finalize]] = []
     register = weakref.finalize
 
@@ -331,7 +319,7 @@ def test_an_index_holds_no_finalizer_of_the_pairs_it_outlived(
 
 
 def test_dropping_a_code_index_frees_its_check_memo_while_a_coverage_index_lives():
-    """The finalizer on a coverage index must not hold the code index's memo of checks."""
+    """The finalizer on a coverage index must not hold the code index's memo."""
     index = _parse()
     coverage = _coverage([_KENYA])
     population_check(index, coverage)

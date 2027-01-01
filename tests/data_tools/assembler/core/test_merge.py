@@ -1,5 +1,3 @@
-"""Pin RFC 7386 merge semantics and create-only field refusals."""
-
 from __future__ import annotations
 
 import pytest
@@ -48,8 +46,7 @@ def test_select_replaces_whole_never_merges_key_by_key():
 )
 def test_object_replaces_whole_never_merges_key_by_key(field, stored, patch):
     merged = merge_intent(current={"type": "line_chart", field: stored}, patch={field: patch})
-    # A deep merge would keep the stored keys. RFC 7386 replaces the object whole, so a
-    # revise sends the whole `order` object, `by` and `period` included.
+    # RFC 7386 replaces the object whole; a deep merge would keep the stored keys.
     assert merged[field] == patch
 
 
@@ -74,7 +71,6 @@ def test_create_only_fields_refuse_on_revise(field):
 
 
 def test_create_only_field_refusal_reports_before_touching_other_keys():
-    """A create-only field refusal also discards legal fields in the same patch."""
     current = {"type": "line_chart", "title": "A"}
     with pytest.raises(SchemaInvalid):
         merge_intent(current=current, patch={"title": "B", "type": "stat_card"})

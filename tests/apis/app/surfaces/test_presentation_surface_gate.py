@@ -1,8 +1,3 @@
-"""Tests the Presentation surface gate, including disabled behavior and health-route mounting.
-
-Each test clears the other optional-surface flags to isolate its result.
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -15,8 +10,7 @@ from tests.fixtures import FakeGraph, FakeLLM
 
 
 def _fake_search_surface(**kwargs: object):
-    # Injects fake Search clients so gate tests need no credentials or network.
-    # Accepts other factory kwargs such as `rate_cache`.
+    # Fake Search clients, so no credentials or network are needed.
     return search_surface(
         graph=FakeGraph(),
         llm=FakeLLM(),

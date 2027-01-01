@@ -1,5 +1,5 @@
-"""Tests that the byte ledger bounds concurrent mint and options-route work.
-A barrier-controlled SDMX transport makes overlap observable without timing assumptions.
+"""The byte ledger bounds concurrent mint and options-route work. A barrier-controlled SDMX
+transport makes overlap observable without timing assumptions.
 """
 
 from __future__ import annotations
@@ -30,24 +30,17 @@ _ledger = ledger_of
 
 
 def _hold(ledger: ByteLedger) -> Reservation | None:
-    """One build charge of `ledger`, taken at once for an outside caller."""
     return ledger.try_reserve(_CHARGE, caller=CallerClass.outside)
 
 
 # Required by the composed app lifespan through `DatasetsSettings.from_env()`.
 
 
-# Past the serve-stale ceiling the settings define, so a GET rebuilds the head in the request,
-# where a younger head would serve at once while the worker checks it. Past the maximum age too,
-# so it rematerialises before snapshot loading. This fixture has no snapshot reader.
+# Past the serve-stale ceiling and the maximum age, so a GET rematerialises in the request. This
+# fixture has no snapshot reader.
 
 
 def test_bounded_materialise_slot_caps_the_wait_at_the_nearer_deadline() -> None:
-    """`bounded_materialise_slot` waits for the smaller of `wait_seconds`
-    and the time remaining to `deadline`. With the wait setting at 10 s,
-    an already-held semaphore, and a `deadline` 0.1 s out, the deadline
-    bounds this call.
-    """
     semaphore = _ledger(1)
     held = _hold(semaphore)
     try:
@@ -120,9 +113,6 @@ def test_a_refusal_keeps_a_swap_as_its_cause_after_the_swap_has_failed() -> None
 
 
 def test_bounded_materialise_slot_with_no_deadline_waits_the_full_setting() -> None:
-    """`deadline=None` (the default) leaves `wait_seconds` as the only
-    bound, matching this function's pre-deadline behaviour.
-    """
     semaphore = _ledger(1)
     held = _hold(semaphore)
     try:
@@ -145,9 +135,6 @@ def test_bounded_materialise_slot_with_no_deadline_waits_the_full_setting() -> N
 
 
 def test_a_release_swap_takes_the_whole_ledger_under_a_stream_of_arrivals() -> None:
-    """Six callers loop on a ledger of two builds, each releasing and asking again at once. A
-    swap that starts among them queues ahead of later asks, so the bytes frames release go to
-    it, and arrivals wait behind it within their own wait bound."""
     permits = _ledger(2)
     stop = threading.Event()
 
@@ -185,8 +172,6 @@ def test_a_release_swap_takes_the_whole_ledger_under_a_stream_of_arrivals() -> N
 
 
 def test_two_concurrent_drains_run_one_after_the_other() -> None:
-    """Two swaps ask for the whole ledger at once while a build holds part of it. Each holds
-    all of it in turn, and the ledger is whole again after both."""
     permits = _ledger(2)
     held = _hold(permits)
     assert held is not None
@@ -218,9 +203,6 @@ def test_two_concurrent_drains_run_one_after_the_other() -> None:
 
 
 def test_a_release_swap_drains_callers_already_past_the_gate() -> None:
-    """Two callers queue for a ledger of one build when a swap queues behind them. Each takes
-    the build and gives it back, or gives up at its own bound, so the swap takes the ledger once
-    they are done. A caller arriving behind the swap takes the build only after the swap."""
     permits = _ledger(1)
     first = _hold(permits)
     assert first is not None
@@ -277,7 +259,6 @@ def test_a_release_swap_drains_callers_already_past_the_gate() -> None:
 
 
 def _within(condition: Callable[[], bool], *, seconds: float = 3.0) -> bool:
-    """Whether `condition` came true within `seconds`, polling every hundredth of a second."""
     ends = time.monotonic() + seconds
     while not condition():
         if time.monotonic() >= ends:
@@ -287,10 +268,6 @@ def _within(condition: Callable[[], bool], *, seconds: float = 3.0) -> bool:
 
 
 class _ServedRelease:
-    """Stands in for the request's bound `dfo_data_tools.release.serving.service.Release`, whose `served` is all
-    admission reads. Records when each look was made. With `swapped_after`, every look past
-    that many finds the release swapped out."""
-
     def __init__(self, *, swapped_after: int | None = None) -> None:
         self.serving = True
         self.looks: list[float] = []
@@ -305,8 +282,6 @@ class _ServedRelease:
 
 
 def _bound_to(release: _ServedRelease, work: Callable[[], None]) -> threading.Thread:
-    """A started thread running `work` with `release` bound, as a request runs."""
-
     def run() -> None:
         with bound_release(cast(Release, release)):
             work()
@@ -317,9 +292,6 @@ def _bound_to(release: _ServedRelease, work: Callable[[], None]) -> threading.Th
 
 
 def test_a_request_waiting_for_a_permit_refuses_within_a_wait_slice_of_a_swap() -> None:
-    """A request waits behind two held permits when the service swaps its bound release out.
-    It refuses with the retryable backpressure refusal within a few wait slices, while both
-    permits are still held, and takes none."""
     permits = _ledger(2)
     held = [_hold(permits), _hold(permits)]
     release = _ServedRelease()
@@ -350,9 +322,6 @@ def test_a_request_waiting_for_a_permit_refuses_within_a_wait_slice_of_a_swap() 
 
 
 def test_a_swap_that_lands_as_a_request_takes_its_permit_gives_the_permit_back() -> None:
-    """The release is served at the look that leads to the reservation and swapped out by the
-    look made once the bytes are held. The request refuses with the retryable backpressure
-    refusal, runs nothing under the reservation, and gives it back."""
     permits = _ledger(1)
     release = _ServedRelease(swapped_after=1)
     ran: list[bool] = []
@@ -372,9 +341,6 @@ def test_a_swap_that_lands_as_a_request_takes_its_permit_gives_the_permit_back()
 
 
 def test_a_request_at_the_gate_during_a_swap_refuses_without_taking_a_permit() -> None:
-    """A request reaches the permits while a swap holds every one, and the swap replaces its
-    bound release. When the swap ends the request takes no permit: it refuses with the
-    retryable backpressure refusal."""
     permits = _ledger(1)
     release = _ServedRelease()
     swapping, may_end = threading.Event(), threading.Event()
@@ -412,8 +378,6 @@ def test_a_request_at_the_gate_during_a_swap_refuses_without_taking_a_permit() -
 
 
 def test_a_sliced_wait_ends_at_its_bound_and_looks_once_a_slice() -> None:
-    """A wait lasts its bound, and asks whether the bound release is served once before it
-    starts and once a slice after that."""
     permits = _ledger(1)
     held = _hold(permits)
     assert held is not None

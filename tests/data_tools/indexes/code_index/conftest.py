@@ -1,7 +1,4 @@
-"""Shared fixture with 398 CRS rows captured from dev on 9 September 2026.
-
-Synthetic StatVar rows model graph shapes; their dcids are fixture-only identifiers.
-"""
+"""398 CRS rows captured from dev, and synthetic StatVar rows with fixture-only dcids."""
 
 from __future__ import annotations
 

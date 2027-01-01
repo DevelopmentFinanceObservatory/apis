@@ -1,6 +1,3 @@
-"""The v2 version tables (`1002_v2_versions.sql`) and their store functions, against a
-migrated Postgres clone."""
-
 import os
 import threading
 import time
@@ -46,7 +43,6 @@ def _cv(n: int) -> str:
 
 
 def _pool(size: int = 1) -> ConnectionPool:
-    """Connections that act as the runtime role when one is named, as the service does."""
     return ConnectionPool(
         connect=connect_live_as(_RUNTIME) if _RUNTIME else connect_live, size=size
     )
@@ -117,8 +113,6 @@ def test_versions_round_trip_once_and_list_newest_first(store):
 
 
 class _Selects:
-    """A transaction that records the statements its reads send."""
-
     def __init__(self, tx: Transaction) -> None:
         self.tx = tx
         self.sent: list[str] = []
@@ -129,9 +123,6 @@ class _Selects:
 
 
 def test_a_lineage_read_selects_the_trace_and_inputs_alone(store):
-    """The continuation lookup reads each version's lineage (`get_lineages`): the columns it
-    asks for name no facts or files and only the manifest's trace, and the rows read back
-    tell a base version with a trace, one whose manifest records none and a derived one."""
     trace = {"continuations": [{"method": "Estimated"}]}
     with store.transaction() as tx:
         _dataset(tx)
@@ -234,7 +225,7 @@ def test_the_head_follows_the_latest_observation(store):
         newest_release,
         _T0 - timedelta(hours=1),
     )
-    # The sources of the last observation that moved the head, which a later older one leaves.
+    # A later, older observation leaves the sources of the last one that moved the head.
     assert head.head_sources_read_at == head.head_read_at
     assert (head.head_activation, head.observed_activation) == (_ACTIVATION + 2,) * 2
     assert recorded.sources == _sources(9)
@@ -286,8 +277,6 @@ def test_a_version_of_another_dataset_never_becomes_the_head(store):
 
 
 def test_a_later_read_publishing_concurrently_becomes_latest(store):
-    """Two publications of one dataset race. The later read waits on the earlier one's lock
-    and becomes the head once the earlier one commits."""
     with store.transaction() as tx:
         _dataset(tx)
     pool = _pool(size=3)
@@ -324,8 +313,9 @@ def test_a_later_read_publishing_concurrently_becomes_latest(store):
 
 
 def _wait_for_lock_wait() -> None:
-    """Return once another session waits on a lock in this database. The DSN's role reads
-    `pg_stat_activity`, since a session that only set the runtime role sees no wait events."""
+    """The DSN's role reads `pg_stat_activity`, since a session that only set the runtime role sees
+    no wait events.
+    """
     deadline = time.monotonic() + 10
     connection = connect_live()
     try:
@@ -406,9 +396,6 @@ def test_a_withdrawal_is_recorded_once_and_kept(store):
 
 
 def test_the_withdrawn_datasets_are_those_whose_latest_version_is_withdrawn(store):
-    """An earlier withdrawn version leaves its dataset out. Every other id of a withdrawn
-    dataset is in, through the id map and the served ids, except one whose own latest version
-    is clean."""
     old_id, posted_id = "spec_" + "f" * 32, "spec_" + "c" * 32
     with store.transaction() as tx:
         for dataset_id, versions in ((_DATASET, (1,)), (_OTHER, (2, 3))):
@@ -443,8 +430,6 @@ def _withdrawn_ids(tx: Transaction) -> frozenset[str]:
 
 
 def _blocked(store: LiveDatasetStore, *blocks: tuple[int, str, bool]) -> frozenset[str]:
-    """The withdrawn datasets once each block of `blocks`, a version's number, the dataset it is
-    set on and whether it is lifted, is written, where there were none before."""
     with store.transaction() as tx:
         assert _withdrawn_ids(tx) == frozenset()
         for n, dataset_id, lifted in blocks:
@@ -471,9 +456,6 @@ def _alias(tx: Transaction, posted_id: str, served_id: str) -> None:
 
 
 def test_a_standing_block_keeps_a_dataset_whose_rows_are_deleted_in_the_withdrawn_ones(store):
-    """The daily delete removes the version and the dataset's row and leaves the block. A lifted
-    block names nothing, and neither does one on a dataset with a clean latest version. A
-    dataset with one block lifted and another standing stays in."""
     gone, posted_id, lifted, twice = ("spec_" + digit * 32 for digit in "1c23")
     with store.transaction() as tx:
         _dataset(tx)
@@ -503,7 +485,6 @@ def test_a_standing_block_keeps_a_dataset_whose_rows_are_deleted_in_the_withdraw
 @pytest.mark.parametrize("pair", ["id_map", "spec_alias"])
 @pytest.mark.parametrize("on", [0, 1], ids=["first-id", "second-id"])
 def test_a_block_on_either_id_of_a_dataset_names_both(store, pair: str, on: int):
-    """The old and the new id of a dataset, or its posted and its served one."""
     ids = ("spec_" + "1" * 32, _DATASET)
     with store.transaction() as tx:
         for dataset_id in ids:
@@ -532,8 +513,6 @@ def test_a_block_reaches_every_id_of_a_chain_of_aliases_and_ends_on_a_loop(store
 
 
 def test_a_lock_waiting_on_a_withdrawal_returns_it(store):
-    """A writer locks a version while a takedown holds the row lock and writes the withdrawal.
-    The lock returns once the takedown commits, with the withdrawal it committed."""
     with store.transaction() as tx:
         _dataset(tx)
         v2.insert_version(tx, _version(1, read_at=_T0))
@@ -585,7 +564,7 @@ def test_version_sources_and_id_map(store):
         repeated = v2.insert_id_mapping(tx, v2.IdMapping(**{**mapping.__dict__, "new_id": _OTHER}))
         found = v2.get_id_mapping(tx, mapping.old_id)
 
-    # The second record replaces the first: a version's sources are one build's.
+    # A version's sources are one build's, so the second record replaces the first.
     assert recorded == [v2.VersionSource(source="dfo/crs", revision="r8", known_by="release")]
     assert (inserted, repeated, found) == (True, False, mapping)
 
@@ -598,9 +577,6 @@ def test_id_map_refuses_a_version_id(store):
 
 
 def test_the_pinned_map_resolves_an_old_cv_only_with_its_dataset(store):
-    """Two v1 datasets share an old `cv_` and map to two v2 datasets: each pair keeps its own
-    row, a path under either old dataset or its v2 dataset finds its own, and another dataset
-    finds none."""
     old_a, old_b, old_cv = "spec_" + "a" * 32, "spec_" + "b" * 32, "cv_old"
     to_a = pinned_map.PinnedMapping(old_a, old_cv, _DATASET, _cv(1), "rows_equal")
     to_b = pinned_map.PinnedMapping(old_b, old_cv, _OTHER, _cv(2), "rows_equal")
@@ -661,8 +637,6 @@ def test_a_version_can_make_a_file_whose_sources_it_can_write_and_a_job_writes_f
 
 @pytest.fixture
 def other_store() -> Iterator[LiveDatasetStore]:
-    """A second store on its own connection, for a transaction that runs while one on `store`
-    is open in the same thread."""
     pool = _pool()
     try:
         yield LiveDatasetStore(connections=pool)
@@ -704,10 +678,6 @@ def test_a_head_is_judged_on_the_sources_read_with_it(store, other_store):
 
 
 def test_a_hold_to_an_older_release_moves_the_head_by_pointer_activation(store):
-    """Releases A then B, then `hold set A`. The pointer named A at activation 1, B at 2 and A
-    again at 3, while A read the graph before B. The head built on B turns stale on the first
-    read after the hold and a rebuild under A moves it; an in-flight build on B and a replica
-    that still served A from before the hold cannot retake it, before the hold or after."""
     a_read, b_read = _T0, _T0 + timedelta(days=1)
     on_a = (v2.VersionSource(source="dfo/crs", revision="a", known_by="release"),)
     on_b = (v2.VersionSource(source="dfo/crs", revision="b", known_by="release"),)
@@ -822,9 +792,6 @@ def test_a_head_moved_without_its_activation_is_unobserved_and_rebuilt_once(stor
 
 
 def test_a_locked_version_takes_new_holds_and_fences_input_readers(store, other_store):
-    """`lock_version` leaves a `hold` insert, whose foreign key takes `KEY SHARE` on the
-    version row, free to proceed, and still holds off a derived publication's `FOR SHARE` read
-    of the version as an input."""
     with store.transaction() as tx:
         _dataset(tx)
         v2.insert_version(tx, _version(1, read_at=_T0))

@@ -1,5 +1,4 @@
-"""Tests the origin catalogue's manifest warnings and the `excluded_by_registry` and
-UN refusals."""
+"""The origin catalogue's manifest warnings and the `excluded_by_registry` and UN refusals."""
 
 from __future__ import annotations
 
@@ -104,10 +103,6 @@ _UN_VARIABLE = "undata/who/MORT_U5_RATE"
 
 
 class _WithheldGraph:
-    """Answers the unfiltered re-read with the given provenances at every requested entity,
-    or at `at` alone when given, for a read naming any variable, or one of `of` when given.
-    Records each call with its deadline and byte cap."""
-
     def __init__(
         self,
         withheld: Sequence[str] = (),
@@ -146,11 +141,7 @@ _GENERATIONS = itertools.count()
 
 
 class _ScopedWithheldGraph(_WithheldGraph):
-    """A `_WithheldGraph` that also reaches a UN deployment whose availability lists
-    `un_places` for every UN variable, or fails with `un_fails`, and records each such read.
-    It holds every place it is asked about as a node. The countries fallback reads `countries`
-    as Earth's countries and `held` as the `(StatVar, place)` pairs with admitted data. Each
-    graph has a generation of its own, so no test reads another's memoised scope."""
+    """Each graph has a separate generation, so no test reads another's memoised scope."""
 
     def __init__(
         self,
@@ -221,8 +212,6 @@ class _ScopedWithheldGraph(_WithheldGraph):
 
 
 def _scope(*held: tuple[str, str]) -> ScopeAvailability:
-    """Availability for the default place scope: `held` lists the `(StatVar, place)` pairs with
-    data."""
     return ScopeAvailability(data=held)
 
 
@@ -238,7 +227,6 @@ class _FailingAvailability:
 
 
 def _unbound(stat_var: str = "dcid:Count_Person") -> MaterialisationRequest:
-    """A subject-only request that binds no entity, so it covers the default place scope."""
     return MaterialisationRequest(
         stat_var=stat_var,
         role_bindings={},
@@ -272,18 +260,15 @@ def _served(*entities: str) -> Coverage:
 
 
 def _places(warning) -> list[str]:
-    """The bare dcids of the places a warning's `unserved_entities` carries."""
     return [ref.removeprefix("dcid:") for ref in warning.unserved_entities.refs]
 
 
 def _withheld(graph: object, served, **bounds) -> tuple[WarningModel, ...]:
-    """`withheld_finding`'s warning alone, none when it finds nothing."""
     found = withheld_finding(graph, served, **bounds)
     return () if found is None else (found[1],)
 
 
 def test_an_unserved_entity_with_withheld_data_counts_the_places_and_the_provenances():
-    """The message counts; the fields carry the place, the series and the provenance."""
     graph = _WithheldGraph(withheld=["dc/base/UN_SDG"])
 
     found = withheld_finding(graph, [(_request(), _served(_KEN))], deadline=None)
@@ -376,7 +361,7 @@ def test_a_request_binding_no_entity_is_checked_at_the_countries_it_left_unserve
     assert _places(warning) == [_NGA, _UGA]
     # Earth is the scope's fallback and no part of a country answer, so it is not re-read.
     assert graph.calls == [(("Count_Person",), (_NGA, _UGA))]
-    # The countries are the ones the result carries, so the warning reads no containment.
+    # The countries are the ones the result has, so the warning reads no containment.
     assert graph.scope_reads == []
 
 
@@ -453,9 +438,6 @@ def _check_empty_probe(
     refused: Sequence[str] = (),
     failed: UnReadFailure | None = None,
 ) -> tuple[WarningModel, ...]:
-    """Run `refuse_unserved_empty_probe` over `requests` as `serve.materialise_definition` runs it for a
-    result whose probe was empty, after the UN front door refused `refused` and the UN read
-    `failed`. Returns the `un_system_unavailable` warnings of a check that refuses nothing."""
     availability = _scope() if availability is None else availability
     with recording_un_blocked_places() as blocked:
         note_un_blocked_places(refused)
@@ -650,9 +632,9 @@ class TestEmptyProbe:
         assert graph.calls == []
 
     def test_a_un_member_binding_no_place_is_not_refused_for_places_the_front_door_refuses(self):
-        # Every country is in its scope, so the places the UN front door refuses on every read
-        # are too. A retry would meet the same refusal, so the empty probe stands and the
-        # warning names them, as it does on a request that served rows.
+        # Every country is in its scope, so the places the UN front door refuses on every read are
+        # too. A retry would meet the same refusal, so the empty probe stands and the warning names
+        # them.
         graph = _ScopedWithheldGraph(un_places=[_KEN, _NGA])
 
         (warning,) = _check_empty_probe(graph, _unbound(f"dcid:{_UN_VARIABLE}"), refused=[_NGA])
@@ -662,7 +644,6 @@ class TestEmptyProbe:
 
     def test_a_member_binding_no_place_under_withheld_provenances_refuses_excluded(self):
         graph = _ScopedWithheldGraph(withheld=["dc/base/UN_SDG"])
-        # The mixer holds data for B at Kenya and Nigeria, all of it withheld.
         availability = _scope(("B", _KEN), ("B", _NGA))
         deadline = time.monotonic() + 600
 
@@ -673,15 +654,13 @@ class TestEmptyProbe:
 
         assert refused.value.variables == ("B",)
         assert refused.value.provenances == ("dc/base/UN_SDG",)
-        # The re-read covers every place availability names for the member.
         assert graph.calls == [(("B",), (_KEN, _NGA))]
         assert graph.limits == [(deadline, WITHHELD_READ_MAX_BYTES)]
         assert graph.scope_reads == []
 
     def test_a_member_whose_scope_falls_back_to_countries_re_reads_every_country_and_earth(self):
         # Availability lists too many places, so the scope is B's countries with admitted data,
-        # which is none: all its data is withheld. The re-read covers Earth's countries and
-        # Earth, every place that fallback could hold.
+        # which is none. The re-read covers every place that fallback could include.
         graph = _ScopedWithheldGraph(withheld=["dc/base/UN_SDG"], countries=[_KEN, _NGA])
         capped = SdmxCapExceededError("too many places", cap_kind="values", cap=1, observed=2)
 
@@ -692,8 +671,8 @@ class TestEmptyProbe:
         assert graph.calls == [(("B",), (_KEN, _NGA, "Earth"))]
 
     def test_a_memoised_countries_scope_still_re_reads_every_country_and_earth(self):
-        # The first check settles B's countries scope. The second takes it from the memo,
-        # which carries no countries read, and re-reads Earth's countries all the same.
+        # The second check takes the countries scope from the memo, which has no countries read, and
+        # re-reads Earth's countries all the same.
         graph = _ScopedWithheldGraph(
             withheld=["dc/base/UN_SDG"], countries=[_KEN, _NGA], held=[("B", _KEN)]
         )
@@ -771,9 +750,6 @@ class TestEmptyProbe:
 
 
 class _WithholdingGraph(FakeGraphReader):
-    """A graph holding no admitted facet, whose unfiltered re-read finds `dc/base/UN_SDG` at
-    every entity."""
-
     def withheld_at(
         self,
         variables: Sequence[str],
@@ -826,8 +802,6 @@ def test_a_build_whose_withheld_re_read_fails_refuses_and_returns_no_manifest():
 def _selection_check(
     graph: object, request: MaterialisationRequest, *, refused: Sequence[str] = ()
 ) -> None:
-    """Run `refuse_unserved_selection` for `request` as `serve.materialise_definition` runs it for a
-    member's `default_facet_undefined` refusal, after the UN front door refused `refused`."""
     with recording_un_blocked_places() as blocked:
         note_un_blocked_places(refused)
         refuse_unserved_selection(blocked, request, graph, availability=_scope(), deadline=None)
@@ -884,10 +858,6 @@ class TestUndefinedFacetSelection:
 
 
 class _CandidateGraph(FakeGraphReader):
-    """Holds one facet for `variable` at Kenya and none at Nigeria. Its facet read records
-    `refused` as places the UN front door refused, and its unfiltered re-read finds
-    `dc/base/UN_SDG` at the entities in `withheld`."""
-
     def __init__(
         self,
         variable: str,
@@ -922,8 +892,6 @@ def _candidate(provenance: str | None) -> Facet:
     )
 
 
-# A member holding a candidate whose selection refuses `default_facet_undefined`: by a bound
-# provenance no candidate carries, or by a winning candidate with no provenance.
 _UNDEFINED_SELECTIONS = {
     "bound_axis_nobody_serves": (
         _candidate("OECD_DAC2A"),
@@ -975,8 +943,8 @@ class TestABuildWhoseSelectionIsUndefined:
 
 
 def test_the_live_origin_client_implements_the_re_read():
-    # `refuse_unserved_empty_probe` and `withheld_finding` read nothing from a graph without
-    # the re-read, so a live client missing it would drop every `excluded_by_registry` and
+    # `refuse_unserved_empty_probe` and `withheld_finding` read nothing from a graph without the
+    # re-read, so a live client missing it would drop every `excluded_by_registry` and
     # `withheld_by_registry`.
     client = build_graph_client(
         base_url="https://ours.example.org/core/api",
@@ -998,9 +966,6 @@ _WORLD_BANK = "dc/base/WorldBankDatasets"
 
 
 def _facets_by_provenance(request: httpx.Request) -> httpx.Response:
-    """Each deployment's observation read: every named variable holds one facet at every
-    named entity, under WHO on the UN deployment, and on ours a World Bank series under the World
-    Bank's import and any other under the base SDG import."""
     if request.method == "POST":
         payload = json.loads(request.content)
         variables, entities = payload["variable"]["dcids"], payload["entity"]["dcids"]
@@ -1022,9 +987,7 @@ def _facets_by_provenance(request: httpx.Request) -> httpx.Response:
 
 def test_a_mint_naming_a_superseded_variable_refuses_excluded_by_registry(bind_catalogue):
     # A variable only the base provenance superseded by the UN System holds. A variable of an
-    # excluded UN series never reaches this re-read: the build holds no node for it, so the
-    # door refuses `member_not_resolvable` before materialising
-    # (`test_the_mint_door_refuses_a_superseded_or_excluded_variable`).
+    # excluded UN series never reaches this re-read: the door refuses `member_not_resolvable` first.
     variable, holder = _BASE_SDG_VARIABLE, _BASE_SDG_PROVENANCE
     bind_catalogue(
         restrictive_catalogue(
@@ -1072,9 +1035,9 @@ _BLOOMBERG = "BloombergPhilanthropies"
 
 
 class _Withheld:
-    """A coverage snapshot whose build left Bloomberg Philanthropies and the private donors'
-    total out of DAC2a's ODA, and no donor out of the CRS, where private donors report no
-    ODA."""
+    """DAC2a's ODA leaves Bloomberg Philanthropies and the private donors' total out; the CRS, where
+    private donors report no ODA, leaves none.
+    """
 
     def withheld_donors(self, variable: str, provenances: Sequence[str]) -> frozenset[str]:
         if variable == _DAC2A_ODA and _DAC2A in provenances:
@@ -1173,12 +1136,9 @@ _ONE_LEFT_OUT = (
 def test_a_donor_side_reading_official_donors_in_place_of_a_party_warns_official_donors_read(
     request_: MaterialisationRequest, warned: str | None
 ):
-    """A request whose donor side would read a private donor but for ODA counting official
-    finance warns `official_donors_read`, counting the private donors left out, totals aside:
-    an open side, a side totalled by the official donors' total, a stored "all donors" naming
-    the private donors' total, and a private donor named on CRS ODA, which reports no ODA
-    rows. A side naming official donors alone, or a total of official donors that stands for
-    no side read whole, and private development finance, warn nothing."""
+    """Official donors stand in for a side read whole. A side naming official donors alone, or
+    private development finance, warns nothing.
+    """
     warnings = official_donors_warnings(
         [request_],
         coverage_index=_Withheld(),  # ty: ignore[invalid-argument-type]
@@ -1191,8 +1151,6 @@ def test_a_donor_side_reading_official_donors_in_place_of_a_party_warns_official
 
 
 class _WithheldTotalOnly:
-    """A coverage snapshot whose build left only the private donors' total out of DAC2a's ODA."""
-
     def withheld_donors(self, variable: str, provenances: Sequence[str]) -> frozenset[str]:
         if variable == _DAC2A_ODA and _DAC2A in provenances:
             return frozenset({"DACPrivateDonors"})
@@ -1200,8 +1158,6 @@ class _WithheldTotalOnly:
 
 
 def test_a_donor_side_leaving_out_only_a_total_still_warns_without_a_count():
-    """A side whose coverage build leaves out only the private donors' total still excludes
-    private finance, so `official_donors_read` warns, with no count of donors."""
     warnings = official_donors_warnings(
         [_oda_request({"financingRecipient": (_KEN,)})],
         coverage_index=_WithheldTotalOnly(),  # ty: ignore[invalid-argument-type]

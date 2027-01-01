@@ -1,6 +1,3 @@
-"""Description records for Dataset tests, in the SQLite-backed store that holds their version
-rows and artifact links."""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -24,7 +21,6 @@ if TYPE_CHECKING:
 
 FAMILY_AXIS = "testAxis"
 
-# Two retrieved versions and the frame computed from them, in the forms the step schema accepts.
 NUMERATOR = ("spec_" + "a1" * 16, "cv_" + "b2" * 16)
 DENOMINATOR = ("spec_" + "c3" * 16, "cv_" + "d4" * 16)
 OPS_ID = "ops_" + "e5" * 16
@@ -42,7 +38,6 @@ def read_record(
 def summed_steps(
     steps: Sequence[Step], *, variables: Sequence[str], reporters_summed: bool = False
 ) -> list[Step]:
-    """`steps`, then the `sum_variables` step a stored version 1 sum of `variables` holds."""
     return [
         *steps,
         Step(
@@ -68,7 +63,6 @@ def version_rows(store: FakeVersionRecordDatasetStore, subject_id: str) -> set[s
 
 
 def quotient_steps(*, kept_entities: int = 38, numerator_label: str = "Gross ODA disbursements"):
-    """The design's quotient chain over `NUMERATOR` and `DENOMINATOR`, in canonical form."""
     return [
         {
             "id": "s1",

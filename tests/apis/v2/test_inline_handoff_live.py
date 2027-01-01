@@ -1,8 +1,3 @@
-"""Route 8's inline builds run only while their request waits (`builds.end_inline`): a build
-still running as the wait ends goes to the worker, on every exit of the route, and the
-stopped thread has ended and returned its slot before the response goes out. Over a migrated
-Postgres clone, with the rig of `test_versions_live`."""
-
 from __future__ import annotations
 
 import asyncio
@@ -64,7 +59,6 @@ _WAIT_ONE = {"Prefer": "wait=1"}
 
 @pytest.fixture
 def store() -> Iterator[LiveDatasetStore]:
-    """The store of `test_versions_live`'s rig, which names any inline build left running."""
     pool = ConnectionPool(connect=connect_live_as(_RUNTIME) if _RUNTIME else connect_live, size=6)
     try:
         yield LiveDatasetStore(connections=pool)
@@ -84,8 +78,6 @@ def _job_row(job_id: str) -> tuple:
 
 
 def _running_until_stopped(monkeypatch: pytest.MonkeyPatch) -> threading.Event:
-    """Replace the build with one that keeps adding rows until its progress cancels it, for at
-    most 10 s. Returns an event set once the build has started."""
     started = threading.Event()
 
     def build(**kwargs):
@@ -104,8 +96,6 @@ def _running_until_stopped(monkeypatch: pytest.MonkeyPatch) -> threading.Event:
 def test_a_build_that_ends_inside_the_wait_answers_201_with_its_thread_ended(
     store, tmp_path, monkeypatch
 ):
-    """The build's thread outlives its job's completion by half a second; the route answers
-    only once the thread has ended, and dispatched nothing."""
     rig = _rig(store, tmp_path)
     dispatch_waiters = v2_jobs._dispatch_waiters
 
@@ -366,7 +356,7 @@ def test_an_inline_build_the_ledger_refuses_goes_to_the_worker_while_its_request
         "WHERE kind = 'build'"
     )
     assert (deferrals, attempts, oom_attempts) == (1, 2, 0)
-    # The bound is 2 s. The stop at the request's own wait would come 27 s in.
+    # The bound is 2 s; the request's wait would stop it 27 s in.
     assert handed_off_at[0] - started < 15
     events = [getattr(record, JSON_FIELDS_ATTR, {}) for record in caplog.records]
     assert [event for event in events if event.get("event") == v2_jobs.LEDGER_HANDED_OFF] == [
@@ -475,13 +465,11 @@ def test_an_inline_build_at_the_wait_deadline_is_handed_off_and_frees_its_seat(
     job_id = accepted.json()["id"]
     assert _job_row(job_id)[:4] == ("pending", 1, 1, True)
     assert rig.tasks.enqueued == [(job_id, 1)]
-    # Both build seats are free once the route answers: the stopped build returned its own.
     assert None not in seats
 
 
 @pytest.fixture
 def one_seat(store, tmp_path, monkeypatch) -> Iterator[_Rig]:
-    """A rig whose instance has one build seat, on one event loop."""
     from dfo_apis.datasets.admission import classes
 
     monkeypatch.setattr(classes, "instance_vcpus", lambda: 1)
@@ -492,8 +480,6 @@ def one_seat(store, tmp_path, monkeypatch) -> Iterator[_Rig]:
 
 @contextlib.contextmanager
 def _seat_taken(rig: _Rig, monkeypatch: pytest.MonkeyPatch) -> Iterator[threading.Event]:
-    """The rig's one seat, held by a build of a second dataset until the yielded event is set
-    or the block ends. Its request is answered `201` by then."""
     started, release = threading.Event(), threading.Event()
     other = register_definition(rig.deps, window={"kind": "latest"})
     assert other != rig.dataset
@@ -517,9 +503,6 @@ def _seat_taken(rig: _Rig, monkeypatch: pytest.MonkeyPatch) -> Iterator[threadin
 
 
 class _Posting:
-    """A version request sent from a thread, which carries the test's bound release, as a
-    request carries its scope's."""
-
     def __init__(self, rig: _Rig, headers: dict[str, str]) -> None:
         self._answers: list[httpx.Response] = []
         self._thread = threading.Thread(
@@ -550,8 +533,6 @@ def _slowed(check: Callable[..., bool], seconds: float) -> Callable[..., bool]:
 
 
 def _count_tries(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """The dataset of every look for a live job, one for each try that finds no seat. A try that
-    finds one looks too, before it counts the build, so the count starts once the seat is taken."""
     tries: list[str] = []
     join_live = LiveJobStore.join_live
 
@@ -566,9 +547,6 @@ def _count_tries(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 def test_a_build_answers_as_it_ends_and_its_version_is_served_in_three_transactions(
     one_seat, monkeypatch
 ):
-    """The next poll is past the assertion's bound, so the build's end answers. The stored version
-    then takes one transaction before admission, one that judges it and records its use, and one
-    that reads the answer."""
     monkeypatch.setattr(jobs_routes, "POLL_SECONDS", 20.0)
     asked = time.monotonic()
     built = one_seat.post(headers=_SIGNED_IN)
@@ -589,7 +567,6 @@ def test_a_build_answers_as_it_ends_and_its_version_is_served_in_three_transacti
 
 
 def test_a_request_with_no_build_seat_builds_once_the_seat_is_free(one_seat, monkeypatch):
-    """Its build keeps the deadline of the request's wait, whenever it starts."""
     deadlines: list[float] = []
     runs: list[builds.InlineRun] = []
     wait_deadline, inline_build = datasets_routes.wait_deadline, builds._inline_build
@@ -618,7 +595,6 @@ def test_a_request_with_no_build_seat_builds_once_the_seat_is_free(one_seat, mon
 
 
 def test_a_build_whose_thread_cannot_start_goes_to_the_worker(one_seat, monkeypatch):
-    """Its request fails, and its job does not stay `running` until its lease lapses."""
     start = threading.Thread.start
 
     def no_build_thread(thread: threading.Thread) -> None:
@@ -658,7 +634,6 @@ def test_a_request_whose_wait_for_a_build_seat_ends_queues_one_job(
         queued = one_seat.post(headers={"Prefer": prefer})
 
     assert (queued.status_code, queued.json()["status"]) == (202, "queued"), queued.text
-    # The request waits for the job with what the seat wait left of its own wait.
     assert ("Preference-Applied" in queued.headers) == (seat_wait < 1)
     assert tries == [one_seat.dataset] * 2
     assert one_seat.tasks.queues == ["background"]
@@ -744,8 +719,6 @@ def test_a_reader_who_disconnects_stops_waiting_for_a_build_seat(one_seat, monke
 def test_a_request_with_no_free_wait_seat_goes_to_the_worker(
     store, tmp_path, monkeypatch, caller, prefer, queue
 ):
-    """Every wait seat is taken: a request queues its job with no inline build, and it and a poll
-    of the job answer at once with no `Preference-Applied`."""
     from dfo_apis.datasets.admission import classes
     from dfo_apis.datasets.admission.ledger import Tier
 
@@ -855,8 +828,6 @@ def test_a_cancelled_request_hands_the_job_off(store, tmp_path, monkeypatch):
 def test_a_hand_off_whose_enqueue_failed_is_dispatched_by_its_next_reader_after_the_bound(
     store, tmp_path, monkeypatch, reader
 ):
-    """With no `recover` run, the job's next reader re-dispatches it once its row is more than
-    `ENQUEUE_RECOVERY_SECONDS` old, and reads it as queued with no enqueue before that."""
     rig = _rig(store, tmp_path)
     _running_until_stopped(monkeypatch)
 
@@ -909,7 +880,6 @@ def test_an_anonymous_request_asking_no_wait_joins_or_is_refused_as_a_build_afte
     assert anonymous.status_code == 401, anonymous.text
     problem = anonymous.json()
     assert (problem["code"], problem["action"]) == ("unauthenticated", "fix")
-    # The refusal of a build that runs after its request, not the past-budget one.
     assert not problem.get("next")
     assert _sql("SELECT count(*) FROM datasets.operation") == [(0,)]
     assert rig.tasks.enqueued == []
@@ -929,7 +899,6 @@ def test_an_anonymous_request_with_no_open_wait_room_queues_a_job_or_is_served(s
     assert (queued.status_code, queued.json()["status"]) == (202, "queued"), queued.text
     assert "Preference-Applied" not in queued.headers
     assert (joined.status_code, joined.json()["id"]) == (202, queued.json()["id"])
-    # The guest's join of a build within the budget raises it.
     assert rig.tasks.queues == ["background", "default"]
     assert (built.status_code, served.status_code) == (201, 200)
     assert rig.builds_running == 0

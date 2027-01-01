@@ -1,7 +1,3 @@
-"""Model validation for the parsed door's request contract: ParsedInput,
-ParsedPart, ParsedEntity. Pure pydantic tests -- no engine, no I/O.
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -42,10 +38,8 @@ def _min_part(**overrides) -> dict:
 
 
 class TestCapParity:
-    """dfo_apis.search.models can't import dfo_apis.search.runtime.config (search.engine's package
-    init pulls in the engine core, which would make base model usage require
-    the engine extra), so ParsedPart/ParsedEntity/ParsedInput bake their own
-    literal caps. These assertions are the canary against the two sets drifting.
+    """`search.models` cannot import `search.runtime.config` without requiring the engine extra, so
+    the caps are literals; these assertions catch drift.
     """
 
     @pytest.mark.parametrize(
@@ -344,16 +338,13 @@ class TestParsedEntityFields:
 
     @pytest.mark.parametrize("posted", [{}, {"members": None}])
     def test_an_entity_that_states_no_members_carries_no_members(self, posted):
-        """Omitted and null are one unset state, and the wire dump, which drops nulls,
-        omits it."""
         entity = ParsedEntity.model_validate({"text": "Africa", **posted})
         assert entity == ParsedEntity(text="Africa")
         assert entity.members is None
         assert entity.model_dump(mode="json", exclude_none=True) == {"text": "Africa"}
 
     def test_an_entity_read_whole_states_members_false(self):
-        """False states the set is read whole, a reading apart from the unset state, so the
-        wire dump keeps it and posted back it reads the same."""
+        """False is a reading apart from unset, so the wire dump keeps it."""
         entity = ParsedEntity.model_validate({"text": "Africa", "members": False})
         assert entity.members is False
         assert entity != ParsedEntity(text="Africa")
@@ -391,13 +382,10 @@ class TestParsedEntityFields:
         ],
     )
     def test_a_name_other_than_the_text_is_the_identity(self, posted, name, identity):
-        """A name equal to the text is the field left out, so the part's dedupe and cache
-        key read one row, and a pinned row's identity is its dcid."""
         entity = ParsedEntity.model_validate(posted)
         assert (entity.name, entity.identity) == (name, identity)
 
     def test_a_name_beside_a_dcid_refuses(self):
-        """A pinned row's identity is its dcid, so a name beside it is a second identity."""
         with pytest.raises(ValidationError):
             ParsedEntity.model_validate(
                 {"text": "Congo", "name": "Republic of the Congo", "dcid": "country/COG"}

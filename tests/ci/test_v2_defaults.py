@@ -39,7 +39,6 @@ def test_the_surfaces_select_the_v2_route_groups(
     assert v2_route_groups() == groups
 
 
-# Each of these switched a part of v2 on. An environment can still set them.
 _RETIRED_SETTINGS = (
     "DFO_ADMISSION",
     "DFO_EMIT_V2_PATHS",
@@ -77,7 +76,6 @@ def test_an_app_whose_environment_sets_the_retired_settings_false_serves_v2(
     paths = client.get("/v2/openapi.json").json()["paths"]
     assert {"/v2/datasets", "/v2/jobs/{id}", "/v2/search/resolve", "/v2/graph/node"} <= paths.keys()
     assert "post" in paths["/v2/components"]
-    # The attribute exists once class admission is installed, and is bound for the lifespan.
     assert hasattr(client.app.state, "class_admission")
 
 
@@ -189,8 +187,6 @@ def test_v2_waits_for_the_push_run_and_checks_the_tip_again(
 
     check = _workflow("deploy-v2.yml")["jobs"]["ci"]["steps"][0]
     assert check["id"] == "check"
-    # Run the workflow's shell and jq against an absent, a running and a
-    # completed CI run. A second push can advance the tip during that wait.
     api = """
     gh() {
       [[ "$1" == api && "$3" == --jq ]] || return 91
@@ -243,8 +239,9 @@ def test_v2_waits_for_the_push_run_and_checks_the_tip_again(
 def test_a_v2_rollback_dispatch_skips_the_ci_wait_and_fails_when_the_tip_moved(
     tmp_path: Path, tip: str, exit_code: int, deploy: bool
 ) -> None:
-    """A rollback deploys an older commit, so the tip's CI does not gate it; a moved tip
-    fails the run, since a later push would deploy over the rollback."""
+    """A rollback deploys an older commit, so the tip's CI does not gate it; a moved tip fails the
+    run, since a later push would deploy over the rollback.
+    """
     from tests.ci.test_deploy_workflows import _workflow
 
     check = _workflow("deploy-v2.yml")["jobs"]["ci"]["steps"][0]

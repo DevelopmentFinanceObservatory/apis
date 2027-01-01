@@ -1,6 +1,3 @@
-"""The status and code of every refusal the share operations classify, and of every code in
-their status table."""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime

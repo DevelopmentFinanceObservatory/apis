@@ -1,5 +1,5 @@
-"""Caller-supplied `roles` skips stream header pre-scans and fixes the returned role order.
-Each chunk must declare the same role set, or the read raises `SdmxResponseError`.
+"""A caller's `roles` skip the header pre-scan and fix the returned order. Each chunk must declare
+the same set.
 """
 
 from __future__ import annotations
@@ -36,9 +36,6 @@ def _variable_measured(request: httpx.Request) -> str:
     value = httpx.QueryParams(str(request.url.query, "utf-8"))["c[variableMeasured]"]
     assert value is not None
     return value
-
-
-# --- roles= skips the pre-scan: one request per chunk, not two -------------
 
 
 def test_stream_data_with_roles_issues_one_request_per_chunk(sequenced_transport):
@@ -80,7 +77,6 @@ def test_stream_data_batches_with_roles_issues_one_request_per_chunk(sequenced_t
 
 
 def test_stream_data_without_roles_still_prescans(sequenced_transport):
-    # Without `roles`, each chunk still gets a pre-scan and data request.
     bodies = [
         sdmx_csv_header("donor"),  # chunk 1 pre-scan
         sdmx_csv_header("donor"),  # chunk 2 pre-scan
@@ -97,11 +93,8 @@ def test_stream_data_without_roles_still_prescans(sequenced_transport):
     assert roles == ("donor",)
 
 
-# --- roles= is returned verbatim, even for a single chunk -------------------
-
-
 def test_stream_data_single_chunk_yields_caller_roles_verbatim(sequenced_transport):
-    # The response order differs; the returned tuple keeps the caller's order.
+    # The returned tuple keeps the caller's order.
     body = two_role_header("recipient", "donor") + two_role_row(VAR_A, "country/KEN", "country/USA")
     transport = sequenced_transport([body])
     client = _client(transport, url_budget_bytes=7_800)
@@ -118,7 +111,7 @@ def test_stream_data_single_chunk_yields_caller_roles_verbatim(sequenced_transpo
 
 
 def test_stream_data_batches_single_chunk_reorders_onto_caller_roles(sequenced_transport):
-    # The batch columns follow caller order, reordering the response by name.
+    # Columns follow caller order, matched by name.
     body = two_role_header("recipient", "donor") + two_role_row(VAR_A, "country/KEN", "country/USA")
     transport = sequenced_transport([body])
     client = _client(transport, url_budget_bytes=7_800)
@@ -135,13 +128,10 @@ def test_stream_data_batches_single_chunk_reorders_onto_caller_roles(sequenced_t
     assert row["recipient"] == "country/KEN"
 
 
-# --- A chunk declaring a role outside roles= raises -------------------------
-
-
 def test_stream_data_raises_when_a_chunk_declares_an_unexpected_role(sequenced_transport):
     bodies = [
         sdmx_csv_header("donor") + row(VAR_A, "country/USA"),
-        # The extra role signals a stale or wrong coverage-derived role set.
+        # An extra role means a stale or wrong coverage-derived role set.
         sdmx_csv_header("recipient") + row(VAR_B, "country/KEN"),
     ]
     transport = sequenced_transport(bodies)
@@ -178,7 +168,6 @@ def test_stream_data_batches_raises_when_a_chunk_declares_an_unexpected_role(seq
 def test_stream_data_single_chunk_raises_when_response_declares_unexpected_role(
     sequenced_transport,
 ):
-    # The check applies to the single-chunk path too, not just a chunked read.
     body = two_role_header("donor", "recipient") + two_role_row(VAR_A, "country/USA", "country/KEN")
     transport = sequenced_transport([body])
     client = _client(transport, url_budget_bytes=7_800)
@@ -193,11 +182,8 @@ def test_stream_data_single_chunk_raises_when_response_declares_unexpected_role(
         list(rows)
 
 
-# --- A response naming fewer roles than roles= also raises -------------------
-
-
 def test_stream_data_single_chunk_raises_when_response_declares_fewer_roles(sequenced_transport):
-    # A response missing `recipient` has a stale or wrong coverage-derived role set.
+    # So does a missing role.
     body = sdmx_csv_header("donor") + row(VAR_A, "country/USA")
     transport = sequenced_transport([body])
     client = _client(transport, url_budget_bytes=7_800)
@@ -230,7 +216,6 @@ def test_stream_data_batches_single_chunk_raises_when_response_declares_fewer_ro
 
 
 def test_stream_data_raises_when_a_chunk_declares_fewer_roles(sequenced_transport):
-    # Chunk 2 drops `recipient` from the caller's role set.
     bodies = [
         two_role_header("donor", "recipient") + two_role_row(VAR_A, "country/USA", "country/KEN"),
         sdmx_csv_header("donor") + row(VAR_B, "country/DEU"),

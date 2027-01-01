@@ -1,9 +1,5 @@
-"""`index_family` returns, for every identity of a grid over the five-tuples several
-datasets publish, the outcome the index rows decide (`family_grid.asked_family`).
-
-The grid runs over the fixture index and over three synthetic ones: two datasets in one
-family, the same two split into nested families by a sparse property, and two datasets
-that each publish one row, the one carrying a property the other's lacks.
+"""`index_family` must return, over a grid of identities, what the index rows decide
+(`family_grid.asked_family`).
 """
 
 from __future__ import annotations
@@ -38,8 +34,6 @@ from tests.data_tools.indexes.code_index.views.test_elect_dataset import (
 
 
 def _disjoint_split_index() -> CodeIndex:
-    """`_PLAIN` publishes only a row carrying `_CHANNEL` and `_TABLES` only a `sector` row, so
-    no row of `_PLAIN`'s family declares `sector` alone, and one of `_TABLES`' does."""
     return code_index_of(
         statvar_row("plain_health_ngo", {"sector": "Health", CHANNEL: "NGO"}, PLAIN),
         statvar_row("tables_health", {"sector": "Health"}, TABLES),
@@ -57,8 +51,6 @@ _INDEXES = {
 
 
 def _resolved(index: CodeIndex, query) -> tuple:
-    """`index_family`'s outcome for `query`: the refusal's datasets, no decision, or the
-    elected dataset and its rows' dcids."""
     try:
         family = index_family(index, query)
     except SourceNotInFamily as refusal:
@@ -70,13 +62,9 @@ def _resolved(index: CodeIndex, query) -> tuple:
 
 @pytest.mark.parametrize("name", _INDEXES)
 def test_the_index_rows_decide_the_family_of_every_grid_identity(name: str):
-    """The named dataset's rows whose constraint properties lie within the identity's keys
-    decide the outcome: the identity resolves to those that hold its bound values, refuses
-    `SourceNotInFamily` when only another dataset has such rows, and is left to the graph
-    walk when none has. `index_family` answers the deciding query alike. DAC1 and DAC2a
-    share the five-tuple of net disbursements as a share of GNI until DAC2a's recipient
-    denominators land, so the fixture grid holds a shared
-    five-tuple with a denominator."""
+    """DAC1 and DAC2a share the five-tuple of net disbursements as a share of GNI until DAC2a's
+    recipient denominators land, so the grid has a shared five-tuple with a denominator.
+    """
     index = _INDEXES[name]()
     rows = {
         five_tuple: five_tuple_rows(index, five_tuple) for five_tuple in shared_five_tuples(index)
@@ -93,7 +81,7 @@ def test_the_index_rows_decide_the_family_of_every_grid_identity(name: str):
         elif not asked.decided:
             expected = [("undecided",)]
         else:
-            # A query naming no dataset elects one of those its keys select.
+            # A query naming no dataset elects one its keys select.
             expected = [
                 ("family", dataset, role_class_rows(index, found, query.role_keys))
                 for dataset, found in asked.rows.items()
@@ -109,9 +97,7 @@ def test_the_index_rows_decide_the_family_of_every_grid_identity(name: str):
             disagreements.append((identity, "the deciding query resolves another family"))
 
     assert not disagreements, f"{len(disagreements)} disagree; first: {disagreements[0]!r}"
-    # The agreement is vacuous for an outcome the grid never produces. Both datasets of the
-    # one-family index publish its one family, and a provenance it holds no row of names no
-    # dataset (`named_dataset`), so no identity there refuses.
+    # The one-family index cannot produce a refusal.
     if name == "one-family":
         assert outcomes.pop("refused") == 0
     assert all(outcomes.values()), outcomes

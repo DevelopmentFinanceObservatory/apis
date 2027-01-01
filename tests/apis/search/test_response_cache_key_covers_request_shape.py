@@ -1,5 +1,4 @@
-"""Freezes request field sets so new caller or response dimensions cannot bypass cache coverage.
-
+"""Freezes request field sets so a new caller or response dimension cannot bypass cache coverage.
 New per-caller fields must enter `scope_document`.
 """
 
@@ -25,8 +24,7 @@ _EXPECTED_RESOLVE_OPTIONS_FIELDS = frozenset(
         "include_option_coverage",
         "include_observations",
         "include_skills",
-        # Stays out of `scope_document`. A request that sets it bypasses the cache and
-        # gets the same answer.
+        # A request that sets it bypasses the cache, so it stays out of `scope_document`.
         "skip_cache",
     }
 )

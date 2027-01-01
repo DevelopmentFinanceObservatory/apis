@@ -1,8 +1,3 @@
-"""`EntityResolver.resolve` with a `kinds` filter, the `code` kind, `matched` and `reading`,
-registry-backed groups, and the deadline of a job queued on the shared worker.
-
-Each test uses resolvekit's composed pack and a fresh FakeGraphLookup."""
-
 from __future__ import annotations
 
 import asyncio
@@ -133,8 +128,7 @@ def test_a_kinds_filter_keeps_the_candidates_of_the_requested_kinds(
         ),
         pytest.param("Pacific", ["country"], {(_PACIFIC_TOWN, "place_other")}, id="pacific-town"),
         pytest.param("G7", ["country"], {("GroupOfSeven", "group")}, id="g7-registry-group"),
-        # The registry holds the EU, so its `ContinentalUnion` node is a group, as the node
-        # route classes it, on the survivor path and on the last rung alike.
+        # The registry has the EU, so its `ContinentalUnion` node is a group on every path.
         pytest.param(
             "EU", ["continental_union"], {("EuropeanUnion", "group")}, id="eu-node-is-a-group"
         ),
@@ -235,8 +229,9 @@ def test_a_hit_the_graph_does_not_hold_is_filtered_by_its_resolvekit_kind(
 def test_an_unheld_membership_group_the_registry_lacks_is_an_organisation(
     shared_resolver, monkeypatch, kinds, outcome
 ):
-    """Every resolvekit group is in the registry today, so the registry and the policy are
-    made to miss OPEC."""
+    """Every resolvekit group is in the registry, so the registry and the policy are made to miss
+    OPEC.
+    """
     held = shared_memberships()
     policy = held.policy
     monkeypatch.setattr(resolver_module, "group_hit", lambda _shared, _candidate: None)
@@ -268,9 +263,6 @@ def test_an_unheld_membership_group_the_registry_lacks_is_an_organisation(
 def test_a_registry_group_with_no_node_that_is_not_the_top_survivor_is_a_group(
     shared_resolver, monkeypatch, kinds, outcome
 ):
-    """A registry group survivor the graph holds no node for, where the text names no group
-    (`_GateOutcome.group` is `None`, as for any survivor below the top one), is kind `group`
-    with the policy's label, as on every other path."""
     monkeypatch.setattr(resolver_module, "group_hit", lambda _shared, _candidate: None)
     resolver = EntityResolver(graph=FakeGraphLookup(), shared=shared_resolver)
     group = Entity("groups/OPEC", shared_resolver.policy.get("groups/OPEC").label, "group", ())
@@ -306,9 +298,6 @@ def test_kinds_join_the_cache_key_and_their_order_does_not(shared_resolver, monk
     assert len(calls) == 3
 
 
-# --- matched and reading -------------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("text", "matched"),
     [
@@ -317,7 +306,6 @@ def test_kinds_join_the_cache_key_and_their_order_does_not(shared_resolver, monk
         ("KEN", Matched(text="KEN", matched_as="code")),
         ("Burma", Matched(text="Burma", matched_as="alias")),
         ("G20", Matched(text="G20", matched_as="alias")),
-        # A query alias row is the listed text.
         ("EU countries", Matched(text="EU countries", matched_as="alias")),
         # The retry matched the stripped text.
         ("the EU", Matched(text="EU", matched_as="alias")),
@@ -375,9 +363,6 @@ def test_reading_is_members_only_for_a_text_naming_a_groups_members(shared_resol
     assert result.reading == reading
 
 
-# --- groups from the registry --------------------------------------------------------------
-
-
 def test_a_group_resolves_from_the_registry_with_its_id_label_and_count(shared_resolver):
     graph = FakeGraphLookup()
     resolver = EntityResolver(graph=graph, shared=shared_resolver)
@@ -400,8 +385,6 @@ def test_the_shared_resolver_carries_the_registry_and_the_policy(shared_resolver
         shared_resolver.groups.get("groups/G20").members()
     )
 
-
-# --- the code kind -------------------------------------------------------------------------
 
 _CODE = Entity(
     dcid="CRSPurposeCode12220",
@@ -487,10 +470,6 @@ _AID_CODE = "DAC1AidType2102"
 def test_a_code_system_narrows_the_codes_every_path_finds(
     shared_resolver, monkeypatch, path, code_system, admitted
 ):
-    """A code a path other than the code index finds is admitted under `code_system` only
-    when the code index places it in that system, as a code-index hit is: a graph node
-    sharing a hit's text ("European Union" beside the EU), a resolvekit survivor, and a
-    node the miss ladder's last rung answers."""
     text = {"shared_name": "European Union", "resolvekit_hit": "Kenya", "fallback": "Qqqaid"}[path]
     if path == "resolvekit_hit":
         survivor = CandidateSummary(
@@ -543,9 +522,6 @@ def test_a_code_request_the_resolver_cannot_answer_is_refused(
 
     with pytest.raises(ValueError):
         _run(resolver.resolve(["x"], kinds=kinds, code_system=code_system))
-
-
-# --- the deadline of a queued job ----------------------------------------------------------
 
 
 def test_a_job_queued_past_its_deadline_does_not_start(shared_resolver, monkeypatch):

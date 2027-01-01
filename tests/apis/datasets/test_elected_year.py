@@ -1,13 +1,5 @@
-"""Tests the election a `latest` run records and the year coverage a build states.
-
-A `latest` run records the year the coverage index elected for each member in its dependencies,
-with the facets and omitted entities the election counted. A version's `coverage` states
-`recent_years`, `elected_year` and `fullest_year` as the index its run elected over counted them,
-stored with the version.
-
-The builds run the live materialiser and describe stage (`_v1_runs.mint_version`). The graph is
-`FakeMintGraphReader`, the coverage index is built in memory, and SDMX is a mock transport serving
-the rows `_Rig.live` holds, which a test sets apart from the index's.
+"""The election a `latest` run records and the year coverage a build states. The SDMX transport
+serves `_Rig.live`, which a test can set apart from the coverage index.
 """
 
 from __future__ import annotations
@@ -54,30 +46,26 @@ _PROVENANCE = "OECD_DAC2A"
 _LATEST = RequestedWindow(kind="latest")
 
 type Held = Mapping[str, Sequence[int]]
-"""The years each donor's series to Malawi holds."""
 
 
 def _donors(count: int, *, years: Sequence[int], first: int = 1) -> dict[str, Sequence[int]]:
     return {f"country/D{i:02d}": years for i in range(first, first + count)}
 
 
-# Nine donors report 2023, eight of them 2024 and two 2025: 2025 holds under half of 2023's
-# nine, so the three years elect 2024.
+# Nine donors report 2023, eight of them 2024 and two 2025: 2025 has under half of 2023's nine, so
+# the three years elect 2024.
 _MALAWI: Held = {
     **_donors(2, years=range(2021, 2026)),
     **_donors(6, years=range(2021, 2025), first=3),
     **_donors(1, years=range(2021, 2024), first=9),
 }
-# The same nine donors under a unit the request leaves out, each reporting 2025: counted
-# with the dispatched facet's series, nine hold 2025 and the three years elect it.
+# The same nine donors under a unit the request leaves out, each reporting 2025: counted with the
+# dispatched facet's series, the three years elect 2025.
 _OTHER_UNIT: Held = _donors(9, years=(2025,))
-# Every donor reports 2025 under the dispatched facet, which then elects it.
 _ALL_REPORT_2025: Held = _donors(9, years=range(2021, 2026))
 
 
 def _index(held: Mapping[str, Held], *, other_unit: Held = _OTHER_UNIT) -> CoverageIndex:
-    """An index holding each StatVar of `held` at Malawi under the facet the requests bind
-    (`usd`), and the first of them under a facet of another unit (`eur`) as `other_unit`."""
     rows = [
         (stat_var, "usd", donor, _MWI, list(years))
         for stat_var, donors in held.items()
@@ -105,9 +93,6 @@ def _index(held: Mapping[str, Held], *, other_unit: Held = _OTHER_UNIT) -> Cover
 
 
 class _Rig:
-    """Builds of aid to Malawi from every donor, stored as version 1 rows. `live` holds the rows SDMX serves, the index's
-    own unless a test sets them apart, and `reads` each data read's `c[TIME_PERIOD]`."""
-
     def __init__(
         self,
         version_store: FakeVersionRecordDatasetStore,
@@ -218,8 +203,6 @@ class _Rig:
         )
 
     def mint(self, window: RequestedWindow = _LATEST) -> Manifest:
-        """Build every requested StatVar as one frame under `window`, store the version, and
-        return the manifest its build described it with."""
         minted = mint_version(
             self.identity,
             deps=self.deps,
@@ -230,7 +213,6 @@ class _Rig:
         return minted.manifest
 
     def document(self, content_version: str) -> dict[str, object]:
-        """The stored version's document, read back."""
         stored = LiveSnapshotReader(
             store=self.version_store, facts_stamp=EVERY_FACTS_ROW
         ).read_version(stored_definition(self.identity).spec_id, content_version)
@@ -253,7 +235,6 @@ def _window(manifest: Manifest) -> tuple[object, object]:
 
 
 def _year_coverage(manifest: Manifest) -> dict[str, object]:
-    """The year coverage members of `manifest`'s wire `coverage`."""
     coverage = manifest.model_dump(mode="json")["coverage"]
     return {
         name: coverage[name]
@@ -263,7 +244,6 @@ def _year_coverage(manifest: Manifest) -> dict[str, object]:
 
 
 def _counts(*years: tuple[int, int]) -> list[dict[str, object]]:
-    """`recent_years` entries of `(year, donors)`, each donor one series to Malawi."""
     return [
         {"year": year, "series": donors, "role_counts": {_PROVIDER: donors, _RECIPIENT: 1}}
         for year, donors in years
@@ -284,9 +264,7 @@ def _counts(*years: tuple[int, int]) -> list[dict[str, object]]:
 def test_a_latest_version_states_the_series_without_its_year(
     version_store, indexed, missing: dict[str, int] | None
 ):
-    """Of the donors to Malawi, eight hold 2024, the year a `latest` frame serves, and the
-    ninth ends in 2023, so the frame's coverage states one series without the year, its
-    latest year 2023. When every donor reports 2025, the frame serves 2025 and states none."""
+    """The ninth donor ends in 2023, so one series is without the year served."""
     rig = _Rig(version_store, indexed={_AID: indexed})
 
     minted = rig.mint()
@@ -296,8 +274,6 @@ def test_a_latest_version_states_the_series_without_its_year(
 
 
 def test_a_version_stores_its_year_coverage(version_store):
-    """A read of the stored version states the year members and the series without the year the
-    build counted. The `coverage` column holds no `missing_year`, which its own column holds."""
     rig = _Rig(version_store, indexed={_AID: _MALAWI})
     minted = rig.mint()
     missing = {"series": 1, "start_year": 2023, "end_year": 2023}
@@ -315,8 +291,7 @@ def test_a_version_stores_its_year_coverage(version_store):
         == {name: document[name] for name in ("recent_years", "elected_year")}
         == {"recent_years": _counts((2025, 2), (2024, 8), (2023, 9)), "elected_year": 2024}
     )
-    # The frame counts its own donors under the label `role_counts` is keyed by, and names
-    # them from its flow family, here none the code index knows.
+    # The frame counts its donors under the label `role_counts` is keyed by.
     assert [
         (d.count, d.noun.plural if d.noun is not None else None)
         for d in minted.coverage.dimensions
@@ -325,8 +300,6 @@ def test_a_version_stores_its_year_coverage(version_store):
 
 
 def test_a_trace_carries_the_run_s_generation_stamp_and_source_tokens(version_store):
-    """The trace's `graph_revision` is the graph generation stamp the run read, and
-    `source_revisions` the refresh token of each source its dependencies name."""
     rig = _Rig(version_store, indexed={_AID: _MALAWI})
 
     trace = rig.mint().trace
@@ -336,8 +309,7 @@ def test_a_trace_carries_the_run_s_generation_stamp_and_source_tokens(version_st
 
 
 def test_a_named_year_version_states_no_series_without_its_year(version_store):
-    """A frame of the named year 2025 states the year members a `latest` frame would, but
-    serves 2025, so it states no series missing the year a `latest` frame serves."""
+    """It serves 2025, so no series is missing the year a `latest` frame serves."""
     rig = _Rig(version_store, indexed={_AID: _MALAWI})
 
     minted = rig.mint(_YEAR_2025)
@@ -348,10 +320,9 @@ def test_a_named_year_version_states_no_series_without_its_year(version_store):
 
 
 def test_a_run_that_fell_back_states_no_year_coverage(version_store):
-    """The index dates eight donors at 2024 and SDMX holds none of them there, so the run
-    serves the newest period any series holds. The run records the year elected, and the
-    response states no count of an index that disagrees with
-    its rows."""
+    """SDMX has none of the elected 2024 rows, so no count of the index, which disagrees with the
+    rows, is stated.
+    """
     live = {donor: [year for year in years if year != 2024] for donor, years in _MALAWI.items()}
     rig = _Rig(version_store, indexed={_AID: _MALAWI}, live={_AID: live})
     minted = rig.mint()
@@ -391,11 +362,7 @@ def test_a_run_that_fell_back_states_no_year_coverage(version_store):
     ],
 )
 def test_year_coverage_by_window(version_store, window: RequestedWindow, expected):
-    """A named year counts the series of the facet its run dispatched. The index holds nine more at 2025 under a unit the request leaves out.
-    A `latest` window serves 2024. A frame of that year or a later one states the
-    members the `latest` frame states, and an earlier year states none.
-    2023 is the fullest of the last ten years and one of the three stated, so no
-    `fullest_year` repeats it."""
+    """A named year counts the series of the facet its run dispatched."""
     rig = _Rig(version_store, indexed={_AID: _MALAWI})
 
     minted = rig.mint(window)
@@ -446,9 +413,6 @@ def _counted(
     window: RequestedWindow | None = None,
     served: Sequence[str] = (),
 ) -> dict[str, object]:
-    """The year coverage of a frame of aid to Malawi in `year` whose run read `usd`, under
-    a window naming that year unless `window` is given, serving the series of the donors
-    `served`."""
     request = MaterialisationRequest(
         stat_var=f"dcid:{_AID}",
         role_bindings={_RECIPIENT: [_MWI]},
@@ -493,8 +457,7 @@ def test_a_named_year_after_the_build_year_states_no_year_coverage(
 
 
 def test_a_latest_variable_that_elected_no_year_states_only_the_series_it_leaves_out():
-    """A frame of 2025 that elected no year states no year counts. Its two donors holding
-    2025 serve it, and it states the seven others at their newest years before it."""
+    """Its two donors with 2025 serve it."""
     assert _counted(
         _index({_AID: _MALAWI}),
         year=2025,
@@ -520,7 +483,7 @@ def test_a_latest_variable_that_elected_no_year_states_only_the_series_it_leaves
 def test_the_fullest_year_is_stated_when_the_served_year_holds_under_the_share_of_it(
     version_store, donors_2019: int, fullest, window: RequestedWindow
 ):
-    """Eight donors report 2024. Seventeen in 2019 leave it under half, and sixteen do not."""
+    """Seventeen donors in 2019 leave 2024's eight under half, and sixteen do not."""
     earlier = _donors(donors_2019 - 9, years=(2019,), first=10)
     held = {donor: (2019, *years) for donor, years in _MALAWI.items()} | earlier
     rig = _Rig(version_store, indexed={_AID: held})
@@ -534,9 +497,7 @@ def test_the_fullest_year_is_stated_when_the_served_year_holds_under_the_share_o
 def test_a_frame_of_two_variables_ending_in_different_years_serves_the_family_year(
     version_store,
 ):
-    """Loans alone elect 2025 and aid alone 2024. Pooled, 2025 holds eleven of eighteen
-    series, over half the fullest, so the family elects 2025 and the frame holds that year
-    alone, from loans' nine series and aid's two."""
+    """Pooled, 2025 has eleven of eighteen series, over half the fullest, so the family elects 2025."""
     rig = _Rig(version_store, indexed={_AID: _MALAWI, _LOANS: _ALL_REPORT_2025})
 
     minted = rig.mint()
@@ -574,9 +535,7 @@ def test_a_frame_of_two_variables_ending_in_different_years_serves_the_family_ye
 def test_a_named_year_of_variables_electing_different_years_states_the_family_year(
     version_store, aid: Held, loans: Held, year: int, expected: dict[str, object]
 ):
-    """A named year states what a `latest` frame of the two would: the family's year, which
-    loans ending in 2020 leave at aid's 2024. A named year before the family's, 2021 where
-    the family elects 2022, states nothing."""
+    """A named year before the family's states nothing."""
     rig = _Rig(version_store, indexed={_AID: aid, _LOANS: loans})
 
     minted = rig.mint(RequestedWindow(kind="range", start_year=year, end_year=year))
@@ -600,16 +559,12 @@ def test_a_frame_of_two_variables_at_one_year_counts_both(version_store):
     }
 
 
-# One donor's loans to Malawi, reported for 2025 alone. Pooled with aid's series, 2025 holds
-# three of nine and the family elects aid's 2024, which loans hold no row of.
 _LOANS_2025_ONLY: Held = {"country/D01": (2025,)}
 
 
 def test_a_member_with_no_row_in_the_family_year_serves_nothing_and_the_frame_counts_it(
     version_store,
 ):
-    """Loans alone would elect 2025. In the family they serve nothing at 2024, the frame
-    holds one year, and its year coverage counts the loans series among 2025's three."""
     rig = _Rig(version_store, indexed={_AID: _MALAWI, _LOANS: _LOANS_2025_ONLY})
 
     minted = rig.mint()
@@ -632,9 +587,6 @@ def test_a_member_with_no_row_in_the_family_year_serves_nothing_and_the_frame_co
 def test_a_family_whose_year_no_row_holds_serves_the_newest_period(
     version_store,
 ):
-    """The index dates both StatVars' series to 2025, which the family elects, and SDMX ends
-    them in 2024. No row holds 2025, so the frame serves 2024, the newest period of the read,
-    and records 2025 as elected."""
     to_2024 = _donors(9, years=range(2021, 2025))
     rig = _Rig(
         version_store,

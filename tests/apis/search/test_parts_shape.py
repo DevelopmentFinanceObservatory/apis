@@ -1,5 +1,3 @@
-"""Integration tests for per-variable parts, fan-out, observations, and timing."""
-
 from __future__ import annotations
 
 import threading
@@ -46,20 +44,14 @@ pytestmark = pytest.mark.usefixtures(
 
 
 def llm_with_reading(variables: list[str], entities: list[str]) -> ReadingLLM:
-    """Read every query as `variables` at `entities`, keeping the recorded bind replies."""
     return ReadingLLM(target(measures=variables, entities=entities))
 
-
-# ---------------------------------------------------------------------------
-# Three-variable query, middle variable fails
-# ---------------------------------------------------------------------------
 
 MIDDLE_FAILS_QUERY = "population and left-handedness and birth rate in Ethiopia"
 MIDDLE_FAILS_VARIABLES = ["population", "left-handedness", "birth rate"]
 
 
 def test_three_variable_query_middle_fails():
-    """The missing detect entry makes the middle leg fail independently."""
     fake_llm = llm_with_reading(MIDDLE_FAILS_VARIABLES, ["Ethiopia"])
     result = offline_resolve(make_request(MIDDLE_FAILS_QUERY), llm=fake_llm)
 
@@ -73,13 +65,12 @@ def test_three_variable_query_middle_fails():
     assert left_handedness.no_data.reason == "variable_not_resolved"
     assert left_handedness.rendered_sentence is not None
     assert isinstance(left_handedness.warnings, list)
-    # Birth rate in Ethiopia answers candidates on the shared fixture bank. The test checks
-    # only that the part surfaced, whatever its exact status.
+    # Birth rate answers candidates on the shared fixture bank; only that the part surfaced matters
+    # here.
     assert birth_rate.status in ("candidates", "definite", "no_data", "unsupported")
 
 
 def test_clamp_truncates_parts_to_the_unique_clamped_list():
-    """Seven variables clamp to six parts in input order."""
     query = "test clamp parts seven variables in Brazil"
     seven = ["v0", "v1", "v2", "v3", "v4", "v5", "v6"]
     fake_llm = ReadingLLM(target(measures=seven, entities=[{"text": "Brazil"}]))
@@ -90,21 +81,14 @@ def test_clamp_truncates_parts_to_the_unique_clamped_list():
     assert [part.variable_text for part in result.parts] == seven[:6]
 
 
-# ---------------------------------------------------------------------------
-# Same-shape collapse across two distinct variable phrasings, through the
-# real fan-out (not combine_regions called directly)
-# ---------------------------------------------------------------------------
-
 _SAME_SHAPE_QUERY = "population and total population in Brazil"
 _SAME_SHAPE_VARIABLES = ["population", "total population"]
 
 
 class _FixedShapeBindLLM:
-    """Reading from a small scripted dict; elects the sole candidate shape
-    with no constraint bindings for the universal choose+bind call, exactly
-    the trick test_conjunction.py's own _DedupLLM uses. Count_Person carries
-    no constraint slots, so a fixed zero-binding election is always correct
-    here regardless of which of the two identical-shape variables is asked."""
+    """`Count_Person` has no constraint slots, so electing the sole shape with no bindings is
+    correct for either variable.
+    """
 
     def __init__(self, reading: dict):
         self._fake = ReadingLLM(reading)
@@ -118,7 +102,6 @@ class _FixedShapeBindLLM:
 
 
 def test_two_identical_shapes_remain_unfolded_when_collapse_refuses_them_through_fanout():
-    """Distinct phrases resolve to one shape but remain separate without differing values."""
     fake_llm = _FixedShapeBindLLM(target(measures=_SAME_SHAPE_VARIABLES, entities=["Brazil"]))
     fake_graph = FakeGraph(
         detect={
@@ -142,11 +125,6 @@ def test_two_identical_shapes_remain_unfolded_when_collapse_refuses_them_through
     assert BINDING_FOLDED not in second_codes
 
 
-# ---------------------------------------------------------------------------
-# Candidates + observations_omitted alongside a definite part carrying real
-# observations, in one mixed response
-# ---------------------------------------------------------------------------
-
 _MIXED_OBS_QUERY = "population and birth rate in Ethiopia"
 
 ETHIOPIA_POP_OBS = {
@@ -167,7 +145,6 @@ ETHIOPIA_POP_OBS = {
 
 
 def test_candidates_part_carries_observations_omitted_alongside_definite_with_observations():
-    """The definite part has observations; the ambiguous part reports `observations_omitted`."""
     default_obs = _load_json("graph_obs.json")
     graph = FakeGraph(obs={**default_obs, **ETHIOPIA_POP_OBS})
     materialise_graph, materialise_sdmx = materialise_double_from_obs(ETHIOPIA_POP_OBS)
@@ -200,16 +177,8 @@ def test_candidates_part_carries_observations_omitted_alongside_definite_with_ob
         assert spec.resolved.observations is None
 
 
-# ---------------------------------------------------------------------------
-# nearest_real: the relaxed-spec observation fetch runs only on the buffered
-# path. SSE has no trailing observations event for a nearest_real spec, so
-# asking for a preview must not put a graph/SDMX read inline mid-stream.
-# ---------------------------------------------------------------------------
-
-
 class _CountingReader(FakeGraphReader):
-    """Record the preview's facet-policy reads by StatVar and axis across worker threads.
-    The preview reads its plan's candidates, so a policy read marks a dispatched pair."""
+    """The preview reads its plan's candidates, so a facet-policy read marks a dispatched pair."""
 
     def __init__(self, reader: FakeGraphReader) -> None:
         super().__init__(
@@ -229,8 +198,6 @@ class _CountingReader(FakeGraphReader):
 
 
 class _ExtractThenGenderLLM:
-    """Read "population" at Zeta and bind gender to exercise nearest-real relaxation."""
-
     def __init__(self, query: str) -> None:
         self.bound_schemas: list[str] = []
         self._inner = llm_with_reading(["population"], ["Zeta"])
@@ -245,12 +212,6 @@ class _ExtractThenGenderLLM:
         return await self._gender.generate_structured(prompt=prompt, system=system, schema=schema)
 
 
-# ---------------------------------------------------------------------------
-# N=1: parts[0] carries the envelope's own fields directly; envelope status
-# == part status
-# ---------------------------------------------------------------------------
-
-
 def test_single_variable_parts0_equals_envelope():
     result = offline_resolve(
         make_request("total population India"),
@@ -261,11 +222,6 @@ def test_single_variable_parts0_equals_envelope():
     assert result.status == part.status
     assert isinstance(part, DefinitePart)
     assert part.variable_text == "total population"
-
-
-# ---------------------------------------------------------------------------
-# a resubmitted identity: one part, the entry's own variable_text echoed
-# ---------------------------------------------------------------------------
 
 
 _IND_OBS = {
@@ -283,11 +239,6 @@ _IND_OBS = {
         }
     ],
 }
-
-
-# ---------------------------------------------------------------------------
-# Per-part timing_ms.by_step vs the envelope's shared-step timing_ms
-# ---------------------------------------------------------------------------
 
 
 def test_per_part_timing_by_step_excludes_the_envelopes_shared_step():

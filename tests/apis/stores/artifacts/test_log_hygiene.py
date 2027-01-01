@@ -1,8 +1,3 @@
-"""Ensure artifact-store code emits no logs and signing failures expose no secret material.
-
-The app-level test includes traceback output and a driver exception containing a signed URL.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -35,8 +30,6 @@ _BUCKETS = {
 
 
 class _NullInventory:
-    """Return the configured location so the test reaches signing; `record` must not run."""
-
     def record(self, **kwargs: object) -> None:
         raise AssertionError("record() must not run for a signing-only failure")
 
@@ -59,9 +52,7 @@ def test_package_source_never_references_logging():
 
 
 def test_inventory_write_failed_marker_is_stable():
-    # A caller surfacing ArtifactInventoryError keys its own reconciliation
-    # event on this exact string -- pinning it here catches an accidental
-    # rename that would silently break an alert policy keyed on it.
+    # Alert policies key on this exact string.
     from dfo_apis.stores.artifacts.errors import ARTIFACT_INVENTORY_WRITE_FAILED_MARKER
 
     assert ARTIFACT_INVENTORY_WRITE_FAILED_MARKER == "artifact_inventory_write_failed"
@@ -95,7 +86,7 @@ def test_signing_failure_with_leaked_signature_material_never_reaches_the_render
 
     @router.get("/api/artifact-test/boom")
     async def boom():
-        # Leave the error unhandled so the platform exception handler logs it.
+        # Left unhandled so the platform exception handler logs it.
         store.signed_location_url(
             "sha256:deadbeef",
             tier=Tier.working,

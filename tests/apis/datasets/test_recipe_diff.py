@@ -1,6 +1,6 @@
-"""`maintenance diff-recipes`: each stored recipe computed again on its own root versions, read
-from live store SQL and an in-memory bucket, compared with its stored frame, and nothing
-written."""
+"""`maintenance diff-recipes`: each stored recipe computed again on its root versions and compared
+with its stored frame, nothing written.
+"""
 
 from __future__ import annotations
 
@@ -125,7 +125,6 @@ _COMPARED = step("compare", dataset(AID, AID_V1), dataset(AID, AID_V1), on=["fin
 
 
 def _store_root(stores: Stores, spec_id: str, content_version: str, frame: Frame) -> None:
-    """Record a root version holding `frame` as its stored frame."""
     record_frame(stores, spec_id=spec_id, content_version=content_version, frame=frame)
 
 
@@ -176,10 +175,9 @@ def test_recipes_on_their_own_roots_are_equal(capsys: pytest.CaptureFixture[str]
 def test_a_match_over_a_root_marked_rendering_shared_is_unproven(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A recipe whose replay matches its stored frame, but which marks a root
-    `rendering_shared`, is not signed off as `equal`: that root's recorded options may be
-    another request's, so it is listed as `rendering_unproven`, naming the root, with the
-    comparison kept, and the run does not count it as differing."""
+    """That root's recorded options may be another request's, so the match is `rendering_unproven`
+    and is not counted as differing.
+    """
     stores = Stores()
     _store_root(stores, AID, AID_V1, aid_frame())
     _analysed(stores, _SUMMED)
@@ -220,8 +218,6 @@ def test_a_root_whose_stored_frame_changed_differs(capsys: pytest.CaptureFixture
 def test_a_recipe_whose_rolling_entry_does_not_parse_is_unreadable_by_its_verdict(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The verdict reads such a body as no recipe the runner walks (`body_unreadable`), so the
-    replay refuses it as a run storing nothing does, fails nothing, and sorts it by its verbs."""
     stores = Stores()
     tree = step(
         "growth",
@@ -252,8 +248,6 @@ def test_a_recipe_whose_rolling_entry_does_not_parse_is_unreadable_by_its_verdic
 def test_a_recipe_holding_no_roots_is_unreadable_by_its_verdict(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A body without `roots` is no recipe the runner walks, so the replay counts it
-    `roots_unreadable` (`body_unreadable`) and fails nothing."""
     stores = Stores()
     _store_root(stores, AID, AID_V1, aid_frame())
     _analysed(stores, _SUMMED)
@@ -295,8 +289,6 @@ def test_a_root_no_longer_stored_is_unreadable(capsys: pytest.CaptureFixture[str
 def test_a_stored_frame_past_retention_is_unreadable(
     capsys: pytest.CaptureFixture[str], gone: str
 ) -> None:
-    """A stored frame no longer held is unreadable, whether its records say so before the
-    recipe is computed or its bytes are found gone after it was."""
     stores = Stores()
     _store_root(stores, AID, AID_V1, aid_frame())
     _store_root(stores, POPULATION, POPULATION_V1, population_frame())
@@ -340,11 +332,9 @@ def test_a_frame1_document_is_read_within_the_job_budget(
     size: str,
     outcome: str,
 ) -> None:
-    """A root or stored frame held as a frame1 document is bounded by the largest document
-    whose decode fits the job's budget (`maintenance.job_budget.job_budget_bytes`), so one past the
-    serving decode cap replays. One past the job's bound refuses before it is requested: the
-    replay compares nothing and reports `over_job_budget`, which every run refuses alike, so
-    it fails nothing and the line is at `WARNING`."""
+    """A frame past the serving decode cap still replays; one past the job's bound is refused before
+    it is requested and fails nothing.
+    """
     stores = Stores()
     _store_root(stores, AID, AID_V1, aid_frame())
     _store_root(stores, POPULATION, POPULATION_V1, population_frame())
@@ -391,8 +381,9 @@ def test_a_row_cap_refusal_is_over_ceiling_unless_the_output_outgrew_the_stored_
     outcome: str,
     differs: int,
 ) -> None:
-    """Roots past the root-row cap refuse before anything is compared. An output past the rows
-    a run stores differs, since the stored output was stored under that cap."""
+    """An output past the rows a run stores differs, since the stored output was stored under that
+    cap.
+    """
     stores = Stores()
     _store_root(stores, AID, AID_V1, aid_frame())
     _store_root(stores, POPULATION, POPULATION_V1, population_frame())
@@ -438,12 +429,10 @@ def test_a_run_that_cannot_compute_now_is_unavailable_and_a_defect_differs(
     failure: Exception,
     outcome: str,
 ) -> None:
-    """Backpressure or a store that failed says nothing about the recipe and a rerun can get
-    past it, so it counts as `unavailable`. A failure of any other kind is a fault in the
-    runner and differs. Either fails the task: a run whose every recipe was unavailable
-    compared nothing, so it exits non-zero at `ERROR` as a difference does. A refusal for
-    capacity under the job's budget refuses every run alike, so it counts as
-    `over_job_budget` and fails nothing, at `WARNING`."""
+    """Backpressure or a failed store says nothing about the recipe. A run whose every recipe was
+    unavailable compared nothing, so it exits non-zero. A capacity refusal under the job's budget
+    refuses every run alike and fails nothing.
+    """
     stores = Stores()
     _store_root(stores, AID, AID_V1, aid_frame())
     _store_root(stores, POPULATION, POPULATION_V1, population_frame())
@@ -471,10 +460,9 @@ def test_a_run_that_cannot_compute_now_is_unavailable_and_a_defect_differs(
 def test_every_frame_a_maintenance_replay_holds_is_reserved_and_freed_before_release(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, command: str
 ) -> None:
-    """Each stored frame and root a replay or a recorded case reads is read under a ledger
-    reservation, the frames read and the frame computed are unreachable when it is given
-    back, and no record is read or written under it (`refuse_held_transactions`). A replay
-    holds twice, once to compute and once to read the stored frame; a recorded case once."""
+    """A replay reserves twice, once to compute and once to read the stored frame; a recorded case
+    once.
+    """
     stores = Stores()
     _store_root(stores, AID, AID_V1, aid_frame())
     _store_root(stores, POPULATION, POPULATION_V1, population_frame())
@@ -537,7 +525,6 @@ def _objects(stores: Stores) -> dict[str, dict[str, bytes]]:
 
 
 def test_a_diff_writes_to_no_store(capsys: pytest.CaptureFixture[str]) -> None:
-    """A diff that reads changed and missing roots changes no database row and no object."""
     stores = Stores()
     _store_root(stores, AID, AID_V1, aid_frame(scale=2.0))
     _analysed(stores, _PER_PERSON, _SUMMED)
@@ -570,7 +557,6 @@ def test_the_command_exits_non_zero_when_a_recipe_differs(
 
 
 def _roots_swapped(node: Any) -> Any:
-    """`node` with root indices 0 and 1 swapped."""
     if isinstance(node, dict):
         if "root" in node:
             return {**node, "root": 1 - node["root"]}
@@ -583,8 +569,9 @@ def _roots_swapped(node: Any) -> Any:
 def test_a_recipe_storing_its_roots_in_another_order_is_equal(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The run numbers its roots in its own order, so a stored root is matched to the root the
-    run read by its record, not by its index."""
+    """The run numbers its roots in a different order, so a stored root is matched by its record,
+    not its index.
+    """
     stores = Stores()
     _store_root(stores, AID, AID_V1, aid_frame())
     _store_root(stores, POPULATION, POPULATION_V1, population_frame())
@@ -607,9 +594,7 @@ def test_a_recipe_storing_its_roots_in_another_order_is_equal(
 def test_a_counted_copy_of_a_root_matches_the_root_the_run_merged_it_into(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A run merges two stored roots alike in the members the runner records
-    (`recipe_store.root_merge_key`) and keeps the first; the second, a copy carrying a mint
-    record's `stat_var_count`, still matches the root the run read, so the replay is equal."""
+    """The second root is a copy with a mint record's `stat_var_count`."""
     stores = Stores()
     _store_root(stores, AID, AID_V1, aid_frame())
     _analysed(stores, _COMPARED)
@@ -640,7 +625,6 @@ _PURPOSE_ROOT = {"spec_id": AID, "content_version": AID_V1, "rendering": {"colum
 
 
 def _purpose_file(cell: str) -> bytes:
-    """A frame-layout file of two recipients, Kenya's purpose cell holding `cell`."""
     rows = [
         {
             "stat_var": "dcid:Amount_ODA",
@@ -658,8 +642,6 @@ def _purpose_file(cell: str) -> bytes:
 
 
 def _link_purpose_file(stores: Stores, cell: str, *, render_format: str | None) -> str:
-    """Link the file of `cell` to the aid version under the key of `render_format`, first seen
-    one hour after the last file, so a later link is the newer file, and return its digest."""
     return _link_file(
         stores, _purpose_file(cell), options={"columns": [_PURPOSE]}, render_format=render_format
     )
@@ -668,8 +650,6 @@ def _link_purpose_file(stores: Stores, cell: str, *, render_format: str | None) 
 def _link_file(
     stores: Stores, data: bytes, *, options: dict[str, Any], render_format: str | None
 ) -> str:
-    """Link `data` to the aid version as the frame-layout file of the mint `options` under the
-    key of `render_format`, first seen one hour after the last file, and return its digest."""
     stores.now += timedelta(hours=1)
     stored = stores.artifact_store.put(data, tier=Tier.working)
     rendering = artifact_rendering(
@@ -698,9 +678,6 @@ def _link_file(
 
 
 def _link_key(rendering: dict[str, object], *, render_format: str | None) -> str:
-    """The key `rendering` is linked under in `render_format`, or for `None` the key a
-    frame-layout file was linked under before its key carried a render format: the SHA-256 of
-    its sorted JSON."""
     if render_format is None:
         return hashlib.sha256(json.dumps(rendering, sort_keys=True).encode()).hexdigest()
     if render_format == RENDER_FORMAT:
@@ -715,10 +692,6 @@ _EARLIER_FORMAT = "axis_dcid"
 
 
 class _FormatNamedSource(FakeRootSource):
-    """`FakeRootSource` naming a root with columns as `analysis_roots.frame_ref_under` names it
-    under `render_format`, or, given `artifact_digest`, as data-mcp names it by the digest of
-    the file it read, recording the digest."""
-
     def __init__(
         self, *, render_format: str | None, artifact_digest: str | None = None, **held: Any
     ) -> None:
@@ -756,9 +729,6 @@ class _FormatNamedSource(FakeRootSource):
 def _purpose_recipe(
     stores: Stores, cell: str, *, render_format: str | None, artifact_digest: str | None = None
 ) -> V1Run:
-    """Store the recipe of a filter keeping the purpose `cell` over the aid root read with its
-    purpose column, as a run named under `render_format`, or by `artifact_digest`, reading the
-    file of `cell` stores it."""
     held = _FormatNamedSource(
         render_format=render_format,
         artifact_digest=artifact_digest,
@@ -786,9 +756,6 @@ def _purpose_recipe(
 def test_a_root_reads_the_file_of_the_format_its_frame_names_with_both_held(
     capsys: pytest.CaptureFixture[str], cell: str, render_format: str | None
 ) -> None:
-    """With a label-cell file linked before frame-layout keys carried a format and a newer
-    dcid-cell file linked under `RENDER_FORMAT`, each recipe reads the file its frame pair
-    names, so its predicate keeps the row it kept when it was stored."""
     stores = Stores()
     _store_root(stores, AID, AID_V1, aid_frame())
     _link_purpose_file(stores, _LABEL_CELL, render_format=None)
@@ -805,9 +772,6 @@ def test_a_root_reads_the_file_of_the_format_its_frame_names_with_both_held(
 def test_a_root_named_under_an_earlier_format_reads_the_file_of_that_format(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A recipe recorded before a format change names its frame under the format its file was
-    written in. With that file and a newer one under `RENDER_FORMAT` held, it reads its own, so
-    its predicate keeps the row it kept when it was stored."""
     stores = Stores()
     _store_root(stores, AID, AID_V1, aid_frame())
     _link_purpose_file(stores, _LABEL_CELL, render_format=_EARLIER_FORMAT)
@@ -834,8 +798,6 @@ def test_a_root_whose_format_s_file_is_not_held_is_unreadable(
     render_format: str | None,
     unreadable: type[FrameUnavailable],
 ) -> None:
-    """A recipe whose frame pair names a format with no file held, or a format this build does
-    not read, is unreadable, though a file of its rendering in `RENDER_FORMAT` is held."""
     stores = Stores()
     _store_root(stores, AID, AID_V1, aid_frame())
     _link_purpose_file(stores, _DCID_CELL, render_format=RENDER_FORMAT)
@@ -863,10 +825,6 @@ def test_a_root_whose_format_s_file_is_not_held_is_unreadable(
 def test_a_digest_named_root_reads_the_file_of_its_digest_with_both_held(
     capsys: pytest.CaptureFixture[str], cell: str, rendering_alone: bool
 ) -> None:
-    """A root record carrying `artifact_digest`, its frame named by that digest as data-mcp
-    names it, reads the file holding those bytes, the older or the newer, so its predicate keeps
-    the row it kept when it was stored. A record whose options state the rendering alone reads
-    the frame-layout Parquet file the v1 API's request defaults them to."""
     stores = Stores()
     _store_root(stores, AID, AID_V1, aid_frame())
     digests = {
@@ -897,8 +855,6 @@ def test_a_digest_named_root_reads_the_file_of_its_digest_with_both_held(
 def test_a_digest_named_root_whose_file_is_gone_is_unreadable(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A root record whose `artifact_digest` names a file the version no longer links is
-    unreadable as expired, though a file of its rendering is held."""
     stores = Stores()
     _store_root(stores, AID, AID_V1, aid_frame())
     _link_purpose_file(stores, _DCID_CELL, render_format=RENDER_FORMAT)
@@ -928,9 +884,6 @@ def test_a_digest_named_root_whose_file_is_gone_is_unreadable(
 def test_a_summed_root_reads_the_file_of_the_sum_rule_its_frame_names(
     sum_rule: str | None,
 ) -> None:
-    """With a summed file linked before keys carried a sum rule and a newer one linked under
-    `SUM_RULE`, a recipe's summed root reads the file of the rule its frame pair names, which
-    added the sums it read when it was stored."""
     options = {
         "format": "parquet",
         "bundle": False,
@@ -989,8 +942,6 @@ _GOLDEN_CASES = cases(Path(__file__).parents[2] / "fixtures" / "analysis_golden"
 
 
 def _label_file() -> bytes:
-    """A frame-layout file of two recipients holding their labels, as a mint asked for the
-    recipient label alone writes it."""
     rows = [
         {
             "stat_var": "dcid:Amount_ODA",
@@ -1015,9 +966,6 @@ def _label_file() -> bytes:
 
 
 def _copied_label_only_recipe(stores: Stores) -> tuple[str, str]:
-    """Run a sum over the aid root read with the recipient label alone, store for it the recipe
-    data-mcp's publish path sent at schema version 1, its root the mint record it copied and the
-    frame named by the digest of the label-only file it read, and return its pair."""
     # A mint's version, whose coverage gives the sweep its flow roles.
     _store_version(stores, AID, AID_V1, _roles_coverage(_ROLES[_FLOW]))
     data = _label_file()
@@ -1060,10 +1008,7 @@ def _copied_label_only_recipe(stores: Stores) -> tuple[str, str]:
 def test_a_swept_label_only_copy_replays_on_the_file_it_read(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The sweep widens a copied flow root asking for the recipient label alone to the flow
-    enrichment, the request data-mcp's former replay sent. Its stored frame was computed from
-    the label-only file, which the version still holds, and the replay reads that file after
-    the sweep as before it."""
+    """Its stored frame was computed from the label-only file, which the version still has."""
     stores = Stores()
     spec_id, content_version = _copied_label_only_recipe(stores)
 
@@ -1094,12 +1039,7 @@ def test_a_swept_label_only_copy_replays_on_the_file_it_read(
     }
 
 
-# The parity of archived replay across the sweep, over every root request it rewrites.
-
-
 def _stored_frame(stores: Stores, spec_id: str, content_version: str, frame: Frame) -> str:
-    """Link `frame` to the version as its stored frame, a frame1 document, and return the
-    document's digest."""
     document = io.BytesIO()
     write_frame1((frame,), sink=document)
     stored = stores.artifact_store.put(document.getvalue(), tier=Tier.working)
@@ -1117,8 +1057,6 @@ def _stored_frame(stores: Stores, spec_id: str, content_version: str, frame: Fra
 
 
 def _located(stores: Stores, pair: tuple[str, str]) -> list[str]:
-    """The digest of the file archived replay reads for each root of the recipe of `pair`, in
-    root order, or the class of what it raises for a root it cannot read."""
     replay = StoredRootSource(
         snapshot_reader=stores.snapshot_reader,
         artifact_store=stores.artifact_store,
@@ -1130,7 +1068,6 @@ def _located(stores: Stores, pair: tuple[str, str]) -> list[str]:
     assert body is not None
     node = DerivedRoot.model_construct(spec_id=pair[0], content_version=pair[1])
     try:
-        # The roots archived replay expands the recipe over, as the runner reads them.
         roots = analysis.recipe_roots(node, body, pinned=True)
     except FrameUnavailable as unread:
         return [type(unread).__name__] * len(body["roots"])
@@ -1147,8 +1084,6 @@ def _located(stores: Stores, pair: tuple[str, str]) -> list[str]:
 
 
 def _copied(options: dict[str, Any]) -> dict[str, Any]:
-    """A root data-mcp's publish path copied from the mint record of a read of the aid version
-    with `options`, its frame named by the digest of the file it read."""
     return {
         "schema_version": 1,
         "frame": {"spec_id": AID, "content_version": "cv_" + "7" * 32},
@@ -1161,9 +1096,6 @@ def _copied(options: dict[str, Any]) -> dict[str, Any]:
 
 
 def _recorded(options: dict[str, Any] | None) -> dict[str, Any]:
-    """A root the runner recorded for a read of the aid version with `options`, its frame
-    named under `RENDER_FORMAT` and `SUM_RULE` for its columns, as the runner names it today,
-    else the version's own pair."""
     columns = (options or {}).get("columns")
     frame = (
         frame_ref_under(
@@ -1229,10 +1161,6 @@ _UNSORTED = ["party_whole", "party_kind", "party_class", "financingRecipient_typ
     ],
 )
 def test_archived_replay_reads_the_file_it_read_before_the_sweep(root: dict[str, Any]) -> None:
-    """Each root request the sweep rewrites resolves, in archived replay, to the file it
-    resolved to before, the file of its columns or else its version's stored frame, though a
-    newer file of its rewritten request is linked since. A root whose options state no file
-    reads the frame-layout file, the v1 API's default (`root_options.filled_options`)."""
     stores = Stores()
     _store_version(stores, AID, AID_V1, _roles_coverage(_ROLES[_FLOW]))
     read = _stored_frame(stores, AID, AID_V1, aid_frame())
@@ -1261,7 +1189,6 @@ def test_archived_replay_reads_the_file_it_read_before_the_sweep(root: dict[str,
     (rewritten,) = swept.body["roots"]
     assert rewritten["options"] != root["options"]
     assert rewritten["read_options"] == stored
-    # A file of the rewritten request, the newest of the version's.
     _link_file(
         stores,
         _purpose_file("rewritten"),
@@ -1273,9 +1200,7 @@ def test_archived_replay_reads_the_file_it_read_before_the_sweep(root: dict[str,
 
 
 def test_roots_whose_read_options_differ_read_their_own_files_under_one_request() -> None:
-    """Two roots the sweep rewrote to the same request, each read from its own file, resolve in
-    archived replay to the file each read: the replay names a root by the options it was read
-    with (`root_options.read_options`), so neither takes the other's record."""
+    """The replay names a root by the options it was read with (`root_options.read_options`)."""
     stores = Stores()
     _store_version(stores, AID, AID_V1, _roles_coverage(_ROLES[_FLOW]))
     rewritten = {**_FRAME_LAYOUT, "columns": ["financingRecipient_label", "party_kind"]}
@@ -1298,14 +1223,12 @@ def test_roots_whose_read_options_differ_read_their_own_files_under_one_request(
 
 
 def test_roots_alike_but_for_the_file_they_read_read_their_own_files() -> None:
-    """Two copied roots of one version and rendering, each read from its own file, resolve in
-    archived replay to the file each read: the plan keeps them two by the file each pins
-    (`recipe_store.PINNED_FILE`), so neither takes the other's record."""
+    """The plan keeps them two by the file each pins (`recipe_store.PINNED_FILE`)."""
     stores = Stores()
     _store_version(stores, AID, AID_V1, _roles_coverage(_ROLES[_FLOW]))
     read = {**_FRAME_LAYOUT, "columns": _LABEL_ONLY}
-    # One version links one file under each key, so the two files are linked under the keys
-    # of two render formats, which a root naming its file by digest does not read.
+    # One version links one file under each key, so the two files are linked under the keys of two
+    # render formats, which a root naming its file by digest does not read.
     roots = [
         {
             **_copied(read),
@@ -1329,10 +1252,6 @@ def test_roots_alike_but_for_the_file_they_read_read_their_own_files() -> None:
 
 
 def test_roots_the_sweep_rewrites_to_one_request_stay_two_roots() -> None:
-    """Two copied roots read from two files with different options, which the sweep rewrites
-    to one request, resolve in archived replay to the file each read before the sweep and
-    after it: the roots stay two (`recipe_store.root_merge_key`), each keeping the
-    `read_options` and `artifact_digest` its file is located by."""
     stores = Stores()
     _store_version(stores, AID, AID_V1, _roles_coverage(_ROLES[_FLOW]))
     roots: list[dict[str, Any]] = []
@@ -1364,8 +1283,6 @@ def test_roots_the_sweep_rewrites_to_one_request_stay_two_roots() -> None:
 def test_archived_replay_of_a_recorded_case_reads_the_same_files_after_the_sweep(
     case: Path,
 ) -> None:
-    """Each recorded recipe (`tests/fixtures/analysis_golden`), stored at schema version 1 over
-    its recorded root frames, resolves each root to the same file after the sweep as before."""
     stores = Stores()
     body = json.loads((case / CASE_FILE).read_text())
     frames: dict[tuple[str, str], str] = {}

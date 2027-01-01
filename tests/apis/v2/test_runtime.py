@@ -1,5 +1,3 @@
-"""`dfo_apis.v2.runtime`: capacity and live storage wiring."""
-
 import asyncio
 import json
 import threading

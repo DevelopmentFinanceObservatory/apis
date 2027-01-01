@@ -1,109 +1,135 @@
-# Graph release (`dfo_data_tools.release`)
+# Graph release
 
-The graph release is one build of DFO's Data Commons graph and the DFO layer per import: the series summary, facets, edges, nodes and imports read from Spanner, plus the code-index blocks, declarations, base parties and entity records derived from them. The builder job, `python -m dfo_data_tools.release.jobs.job`, builds, gates and publishes a release after each import. Every serving process serves from it and fails at startup without `GRAPH_RELEASE_URI`.
+A graph release is one immutable build of DFO's Data Commons graph, made after each import: the series, facets, edges, nodes and imports read from Spanner, and the code index, coverage and entity records derived from them. Every serving process answers from the release it has loaded, and fails at startup without one it can open.
 
-## Layout
+The code is `dfo_data_tools.release`: `jobs/` has the builder, the gate, the deploy check and the hold command, `parts/` the contents and `serving/` the reads.
 
-`GRAPH_RELEASE_URI` (`gs://` or `file://`) is the release root:
+## Decisions
 
-- `format-<FORMAT>/current.json`, the pointer: `{"release_id": ..., "hold": null}`, one per release format (`dfo_data_tools.release.format.FORMAT`). The job moves it last, conditional on the version it read, so it is the commit point.
-- `manifests/<release_id>.json`, one per release, create-only. The release id hashes the part hashes, the import execution id, the DC serving revision and the format.
-- `parts/<sha256>.arrow`, `.json` and `.json.gz`, named by content and shared between releases. The `code_index_blocks` part is a code index document `dfo_data_tools.indexes.code_index.exchange.loader.parse_index` loads: the blocks and a stamp holding their counts and `content_hash`. The stamp keeps an empty `exported_at` and a null `coverage_build` for the document's format, and the loader reads neither. The serving release carries the index's lineage: `Release.release_id` names the coverage its export joined, and `Release.exported_at` gives the manifest's `read_timestamp` as its read time (`dfo_data_tools.release.serving.views.release_exported_at`). The part cannot hold that lineage, since its bytes feed the release id, so an unchanged index keeps its part and its `content_hash` across releases.
-- `lease.json`, the build lease, and `builder_state.json`: the last built inputs and the release they built, the last failed inputs, the last unavailable inputs and when. Ticks write the state file with and without the lease, so each write is conditional on the version it read and is applied again to a newer one, up to five times.
-- `series-cache/<key>.arrows`, the stored rows of the series statement for the current import (see Stored series table). Release pruning does not touch it.
+- **The pointer is the commit point.** The job writes the parts and the manifest under `GRAPH_RELEASE_URI`, then moves `format-<FORMAT>/current.json` to the release last. A failed build publishes nothing, and the last release keeps serving.
+- **A pointer per format.** An image reads and writes only the pointer of its own `FORMAT` (`release/format.py`, which says what needs a new one), so a rollback finds the release its image last used.
+- **The inputs decide whether to build.** They are the import, the serving revision of the Data Commons service, the format, the source of `BUILDER_MODULES` and the declarations. An edit to those modules, a comment included, starts a build.
+- **A build waits for the Data Commons service to restart after the import.** The mixer reads Spanner as of the last import it saw at start, so an older revision would disagree with the release.
+- **A finding and an outage exit 0.** Each has an alert on its log line. Only an exception the job does not classify, the task timeout or an out-of-memory kill fails the execution.
+- **The series rows are stored per import and serving revision.** That read takes most of a build, so a later build of the same import reuses them from `series-cache/`.
+- **A release has a size limit.** A serving instance has two releases in memory while it swaps. `GRAPH_RELEASE_MAX_PART_BYTES` sets the limit, 1 GiB by default.
 
-## What a tick does
+## When an alert fires
 
-Cloud Scheduler starts the job every 2 minutes. Each tick:
+The policies are in `graph_release.tf` in infra, and `graph_release_enabled` there switches them and the schedule together. Cloud Scheduler starts a run every 10 minutes, and the alert windows depend on that interval, so change both together. Start with the `outcome` on the job's latest `graph_release_heartbeat` lines.
 
-1. Reads the import key (`IngestionLock` and `IngestionHistory`) in one read-only snapshot, and exits unless the lock is free and the newest row is the newest success.
-2. Reads the DC service's serving revisions through the Cloud Run Admin API, and exits until every one was created after the import completed. The ingestion workflow restarts the DC service after each import, and the mixer reads Spanner as of the last ingestion it saw at start.
-3. Forms the inputs: the import's execution id, the serving revision, the format, a hash of the builder's source (`dfo_data_tools.release.jobs.job.BUILDER_MODULES`), the declarations hash, and `source_revisions: true` when `GRAPH_RELEASE_SOURCE_REVISIONS` is on. With that setting on, the series read also fingerprints every observation's date and value, and the release gains the `source_revisions` part, one revision per facet provenance (`dfo_data_tools.release.parts.platform`), which v2 staleness compares per source. It is off by default. It exits when they equal the last built inputs and the pointer names the release they built, when they equal the last failed inputs, when the pointer is held, or when they ended unavailable less than 600 seconds ago (outcome `unavailable_backoff`, exit 0, logging the recorded `graph_release_unavailable` line again with `backoff: true`).
-4. Takes `lease.json` until the 1800-second task timeout, counted from the run's start, would end the run, or exits (outcome `lease_held`). When the inputs equal the last unavailable inputs, of any age, the lease holder is retrying them, so the tick logs the recorded `graph_release_unavailable` line again with `backoff: true` before it exits.
-5. Reads every input in one snapshot at the current time, and discards the build when the import key in it differs from step 1's. The series rows come from the stored table when it holds them, and so from the snapshot of an earlier build of the same import and DC serving revision.
-6. Builds the parts, reads the base parties and the entity populations (`Organization`, `DACRecipientUnallocatedByCountry`, `DACUnspecifiedParty` by `<-typeOf`) from the mixer, and runs the gate: the invariants, the DFO rebuild from the staged files, the serving views, the parts' size, the mixer differential, the blind spots, the SDMX counts. The serving views are the `CoverageIndex`, the code and measure indexes and the origin view, built from the staged files through `dfo_data_tools.release.serving.views` and `dfo_data_tools.release.serving.origin`, the functions a serving process opens a release with. A view that does not build is a finding, `coverage_view_refused`, `code_index_unloadable` or `origin_view_refused`, so every published release opens. The entity records must parse, and their resolver pack and the resolver over it must build as a serving process builds them (`dfo_data_tools.indexes.entity_resolution.shared.check_pack`, about 1.6 seconds for 252 records), or the finding is `entities_refused`. Parts whose bytes sum past `GRAPH_RELEASE_MAX_PART_BYTES`, 1 GiB by default, are a finding, `release_over_size_ceiling`: a serving instance has 4 GiB and holds two releases' parts in memory, and the views of both, while it swaps, and today's parts are about 240 MB. The blind spots are the variables a member walk over the release may miss in a family the release holds, one of the five-tuples of its DFO variables (`dfo_data_tools.release.jobs.gate.check_blind_spots`). A `StatisticalVariable` the release's edges declare with no observation in its series, in such a family, is a finding, `release_family_blind_spot`: the origin catalogue leaves it out as the release does, so serving walks the release and misses it. A reverse read that stops at its ceiling is the same finding, since the gate then cannot see the whole family. A variable the mixer's reverse read finds for such a five-tuple that the release does not hold as a DFO variable is a notice, `release_family_shared_with_base`, which fails nothing. Serving walks the graph for a family whose catalogue row lists such a variable, which is correct, so a notice is wrong data only when the catalogue serving binds misses the variable too: a base variable added to Data Commons after the catalogue build that shares a release five-tuple. The gate does not read the catalogue, so `graph_release_published` carries the notices and the `blind_spots` report, and an alert on a non-zero `shared` count covers that case. An unobserved variable of no release five-tuple is counted in the same report and fails nothing. The check reads the mixer once per release five-tuple and once more per five-tuple whose read finds a variable outside the release.
-7. Re-reads the serving revision and discards the build if it moved (`graph_release_discarded`, reason `serving_revision_moved`), before acting on any finding or unavailable read from step 6, so it records nothing. A dependency unavailable during step 6 ends the build and triggers the same re-read; an Admin API that cannot answer it adds its own entry to the unavailable line. A release id equal to the serving one records the inputs and publishes nothing. Otherwise it uploads the missing parts, writes the manifest and moves the pointer, then records the inputs as the last built. A failed write of that record logs `graph_release_state_write_failed` and leaves the outcome `published`; the next tick builds the same inputs, finds the release unchanged and records them. It prunes while still holding the lease, then releases it. A failed prune logs `graph_release_prune_failed` and a failed lease release a warning. Neither changes the tick's outcome.
-8. After a publish, starts one execution of the search catalogue job `SEARCH_CATALOGUE_JOB_NAME` names, through the Cloud Run Admin API's `jobs.run`, and logs `graph_release_catalogue_started` with the operation name. The execution builds the catalogue of the release the pointer names. A failed start logs `graph_release_catalogue_trigger_failed` at `WARNING` with the job and the error, and leaves the outcome `published`, so the execution exits 0. Nothing retries it. The catalogue stays on the previous release until the next publish or deploy starts the job. With the variable unset the tick starts nothing.
+| Alert | What to read |
+| --- | --- |
+| Stale: the newest import finished over 30 minutes ago and is not served | `graph_release_stale`. With `failed: true` the import itself failed, and the line stays until one succeeds. Otherwise read the outcomes below. |
+| Blocked by a gate finding | `graph_release_gate_failed`, then [Gate outcomes](#gate-outcomes) |
+| Ended unavailable twice in 105 minutes | `graph_release_unavailable`, whose entries name the `dependency` (`mixer`, `sdmx`, `bucket`, `admin_api` or `spanner`) |
+| Catalogue trigger failed | `graph_release_catalogue_trigger_failed`. The release serves, but nothing retries the search catalogue. Execute `JOB_SEARCH_CATALOGUE` by hand once the error is fixed. |
+| Execution failed | The traceback before the heartbeat with outcome `error`. With no heartbeat, the task timed out or ran out of memory. |
+| No heartbeat for 2,700 seconds | The alert leaves out `error` and `lease_held`, so either every build is killed or fails, or Cloud Scheduler has stopped |
+| Not up to date for 6 hours | The outcomes below. A forgotten hold shows only here. |
+| Release refused, or recheck failing for 10 minutes | [A service refuses the release](#a-service-refuses-the-release) |
+| Memory above 80% on the apis service or the worker | The next swap can kill the instance. Compare `peak_rss_bytes` on `graph_release_swapped` with the service's memory. |
+| Published with blind spots | [Blind spots](#blind-spots) |
 
-Pruning keeps the ten newest manifests of this format, every manifest younger than 24 hours, the pointer's release and every manifest of another format, and deletes the parts none of them names. It deletes nothing when a manifest of this format does not parse or a manifest of another format lists parts it cannot read.
+| Outcome | Meaning |
+| --- | --- |
+| `published`, `release_unchanged`, `inputs_built` | Up to date |
+| `no_import`, `ingestion_lock_held`, `import_not_successful` | No import is ready. An import that died can leave its lock. |
+| `serving_revision_before_import` | The Data Commons service has not restarted since the import. The import workflow restarts it, so if this lasts, restart it by hand. |
+| `gate_failed`, `inputs_failed` | A finding, and the later runs that skip the same inputs |
+| `unavailable`, `unavailable_backoff` | A dependency did not answer, and the later runs that wait 10 minutes before a retry |
+| `lease_held` | Another run is building |
+| `held` | A person has held the pointer |
+| `import_moved`, `serving_revision_moved`, `pointer_moved` | The build was discarded because something changed under it. The next run builds again. |
 
-### Stored series table
+### Gate outcomes
 
-The series statement scans every observation and takes most of a build's time, so the builder stores its rows and a later build of the same import and DC serving revision reads them from the bucket (`dfo_data_tools.release.parts.series_cache`). A build for a new image, a changed declaration or a retry after an outage then runs every other statement and skips that one. The first build after an import or a DC restart reads the series from Spanner.
+An unavailable dependency clears by itself. A finding does not: the same inputs fail the same way, so the job skips them until the import, the serving revision, the builder's code or the declarations change. The previous release keeps serving.
 
-The object's name is a hash of the Spanner database, the import's execution id, the DC serving revision, the statement, its Arrow schema and the source of `dfo_data_tools.release.parts.reads`, which turns Spanner's rows into the table, so a change to any of them reads Spanner again. The builder uses the rows only when the import key in the build's snapshot equals step 1's: the lock is free and the newest import is the success the object is named for. It stores rows only after the same check, while it holds the lease, and then deletes every other object under `series-cache/`.
+`graph_release_gate_failed` gives each finding's `code`, with examples of the rows or ids at fault.
 
-The object ends in a SHA-256 of its content. A missing, unreadable or damaged object is a miss, and the build reads Spanner. A failed store leaves the build's outcome alone. Each read and store logs `graph_release_series_cache` with an `outcome`: `hit`, `miss` with its `reason` (`missing` or `unreadable`), `stored`, or `store_failed`, which covers the write and the deletion of older objects. A `miss` for `unreadable` and a `store_failed` are at `WARNING` and carry the error in `detail`.
+| Code | What to do |
+| --- | --- |
+| `mixer_arc_mismatch`, `sdmx_count_mismatch` | The release and the live graph differ. If someone edited Spanner outside an import, see [below](#after-an-edit-to-spanner-outside-an-import). |
+| `release_family_blind_spot` | A DFO variable has no observations in a family the release has, or the family is too large to check. Correct the import, or raise the ceiling in `jobs/gate.py`. |
+| `release_over_size_ceiling` | Find what grew. Raise the limit only together with the memory of the services. |
+| `coverage_view_refused`, `code_index_unloadable`, `entities_refused`, `origin_view_refused`, `source_revisions_refused` | A service could not open this release. Read the detail, then fix the import or the code. |
+| Any other | Read the detail and correct the import or the declarations. |
 
-An edit made to Spanner outside an import, with no DC restart after it, changes nothing in the name, so builds keep the stored rows. The other tables are read afresh, and the gate can then refuse the release. After such an edit, restart the DC service, or delete the stored table:
+If the cause has cleared with the inputs unchanged, run `hold retry` ([Hold and roll back](#hold-and-roll-back)).
+
+### After an edit to Spanner outside an import
+
+Builds keep using the stored series rows, and the gate can refuse the release. Restart the Data Commons service, or delete the stored rows:
 
 ```bash
 gcloud storage rm "<GRAPH_RELEASE_URI>/series-cache/**"
 ```
 
-The next build reads the series from Spanner. Deleting the table does not start a build: ticks still skip inputs that are built or failed. If a finding came from the stored rows, run `dfo_data_tools.release.jobs.hold retry` after the deletion. Deleting it while a build runs is safe, though that build may already have read the table.
+Deleting them starts no build. If the finding came from the stored rows, run `hold retry` afterwards.
 
-## Gate outcomes
+### A service refuses the release
 
-A finding is deterministic: the same inputs fail the same way. The tick logs `graph_release_gate_failed` with the findings, records the inputs as the last failed build and exits 0. Later ticks skip those inputs (`graph_release_skipped`, reason `inputs_failed`) until the import, the serving revision, the builder or the declarations changes, or until `dfo_data_tools.release.jobs.hold retry` clears them.
+`graph_release_refused` means this image cannot open the release the pointer names. Running instances keep the previous one, but a new instance fails to start. Hold the pointer at the line's `served_release_id`, then fix the cause.
 
-An unavailable dependency (Spanner, the Admin API, the mixer, SDMX, the bucket, or the credentials any of them needs) logs `graph_release_unavailable` and exits 0. A base party the mixer answers with no node counts as the mixer unavailable, since every base party is in the base graph. Once the inputs are formed, the tick records them with the time and the unavailable entries. For the next 600 seconds, ticks with the same inputs build nothing, exit 0 and log the recorded `graph_release_unavailable` line again with `backoff: true`, so the line recurs every tick while the outage lasts. The first tick after that retries, and the ticks that overlap the retry build end `lease_held` and log the line again too, so the 15-minute alert window stays filled until the retry ends.
+`graph_release_recheck_failed` with `deterministic: false` is a failed read, usually of the bucket, and is tried again at the next recheck.
 
-Any other exception ends the tick with `graph_release_heartbeat` at outcome `error`, naming the exception type, and a traceback, and exits non-zero. It records nothing, so the next tick builds again. That exception, the task timeout and an out-of-memory kill are the only ways a tick fails its Cloud Run execution. Findings and unavailable dependencies raise their alerts through their log lines.
+`graph_release_drain_slow` is a swap waiting for running dataset work to finish. New builds wait too, and are refused after 30 seconds.
+
+The other warnings need no action, since the next run or recheck tries again: `graph_release_prune_failed`, `graph_release_state_write_failed`, `graph_release_series_cache`, `graph_release_refresh_timed_out` and `graph_release_recheck_unstarted`. If pruning fails on every run, look for a manifest that does not parse.
+
+### Blind spots
+
+`blind_spots.shared` on `graph_release_published` counts variables outside the release that share a family with its variables. This is wrong data only when the origin catalogue also lacks the variable, as when base Data Commons added it after the catalogue's last build. Check that the catalogue lists it, or let the catalogue rebuild.
+
+## Hold and roll back
+
+Run these as an execution of the job, or locally with `GRAPH_RELEASE_URI` set:
+
+```bash
+gcloud run jobs execute "$JOB_GRAPH_RELEASE" --region="$REGION" --project="$PROJECT_ID" --wait \
+  --args=-m,dfo_data_tools.release.jobs.hold,set,<release_id>
+```
+
+- `set,<release_id>` points at a published release and keeps it there. **While it is held, no import reaches serving**, and no stale line is logged. Use it to roll back to an older release.
+- `clear` lifts the hold. The next run builds from the newest inputs.
+- `retry` forgets the last failed inputs, so the next run builds them again.
+
+Each exits 1 and writes nothing while a build has the lease. `gcloud storage cat <GRAPH_RELEASE_URI>/lease.json` shows `expires_at` in Unix seconds, and a lease past it is free.
+
+Pruning keeps the ten newest releases of each format, any under 24 hours old and the one a pointer names, so you can hold only one of those. A hold applies to one format: to hold the pointer of a new format, run the command on the new image. With warm startup on, first read [Warm startup](../src/dfo_apis/graph/README.md#warm-startup).
+
+A hold counts as a newer release for the datasets built from it, so a hold on an older release can mark them stale.
 
 ## Deploys
 
-The deploy workflow (`.github/workflows/deploy.yml`) points the job at the new image, by the linux/amd64 manifest's digest that Cloud Run records for the serving revision, once an origin catalogue that image can load is published, then runs `python -m dfo_data_tools.release.jobs.verify` as an execution of the job with its args overridden, beside the search catalogue's verify in the step "Check the graph release and the search catalogue", before the apis revision is staged. Verify opens the release the pointer names for the image's format through `ReleaseService`, builds the serving views and the origin view as a serving process does, compares the release's builder code hash and declarations hash with the image's (`dfo_data_tools.release.jobs.job.builder_code_hash`, and `dfo_data_tools.release.jobs.job.release_declarations` under the job's `GRAPH_RELEASE_WITHHOLD_DATASETS`), and logs one `graph_release_verify` line. The release matches when its manifest holds both hashes, or when the state file records them as the last build of that release, as a build whose release id equals the serving one does. Verify reads the pointer once and opens the release that read names, so the line's `hold` and the release it checked agree. Its outcome and exit status are `opened` (0), `refused` (1, naming the exception, a state file that is not a JSON object among them), `no_uri` (2), `no_pointer` (3, no release in this format, as after a `FORMAT` bump) or `stale_inputs` (4, a release built from another builder code hash or declarations hash, as after a deploy that changes the declarations or the builder's source). A held pointer opens with `inputs_match: false` at `WARNING` in place of `stale_inputs`, since the builder builds nothing while the pointer is held and the deploy that fixes a held-back release must still pass.
+1. After the origin catalogue check, the deploy points the job at the new image and runs `dfo_data_tools.release.jobs.verify`. It opens the release as a service does, and checks that it was built from this image's builder code and declarations.
+2. If that fails, the deploy runs one build with `--wait-for-lease`, which waits up to 1,830 seconds for a running build, then verifies again. A second failure stops the deploy before traffic moves.
+3. A deploy that stops before the traffic move points the job back at the serving image, so the release that image reads keeps moving.
 
-A deploy whose build cannot publish a release from the new image's inputs stops at the second verify with `stale_inputs`: a gate finding on the new inputs, a dependency unavailable during the build, or a lease wait that ran out. To deploy anyway on the release the pointer names, hold the pointer at it and run the deploy again. The `stale_inputs` line names the command in its `override` field, as does a `refused` line from the input check, such as a state file that does not parse, since a hold clears that too:
+| Exit | Outcome on `graph_release_verify` | After the second verify |
+| --- | --- | --- |
+| 0 | `opened` | The deploy goes on. With a held pointer it opens even when the inputs differ. |
+| 1 | `refused` | Fix what `error` and `detail` name. A hold helps only when the line has an `override`. |
+| 2 | `no_uri` | Set `GRAPH_RELEASE_URI`. |
+| 3 | `no_pointer` | No release of this format was published. Read the build's log. |
+| 4 | `stale_inputs` | The build published nothing from this image's inputs: a finding, an outage or a wait that ran out. Read its log. |
 
-```bash
-uv run python -m dfo_data_tools.release.jobs.hold set <release_id>
-```
+**To deploy anyway on the current release**, run the command in the line's `override` field, deploy again, and run `hold clear` once the cause is fixed. Until then, anything the new image declares is missing from the release. For example, without `subject_axis` Search answers "GDP of every donor" with every country.
 
-The first verify then opens the held release and the deploy moves traffic. While the hold stands the scheduled tick builds nothing (`graph_release_skipped`, reason `held`) and logs no `graph_release_stale`, so no import reaches serving. A declaration that only the new image exports is also missing from the held release's code index. Without `subject_axis`, for example, Search refuses no part that asks for each donor (`search.engine.region.result._declares_subjects`): it answers "GDP of every donor" with every country and a note that the data does not mark donors, where it would otherwise refuse. `uv run python -m dfo_data_tools.release.jobs.hold clear` lifts the hold once the cause is fixed, and the next tick builds from the new image's inputs. `hold set` refuses while a build holds the lease (see Hold and rollback).
+### A new format
 
-A builder-only hotfix still runs the deploy's build first, and that build can wait up to 1830 seconds for a scheduled tick's lease. `hold set` refuses for as long as the lease is held, so the override waits on it too: wait for the holder to finish, or for the lease to expire. `gcloud storage cat <GRAPH_RELEASE_URI>/lease.json` shows the holder's `build_id` and its `expires_at` in Unix seconds, and the job's running executions (`gcloud run jobs executions list --job=<job>`) show which run holds it. A missing lease, or one past its `expires_at`, is free.
+The first verify ends `no_pointer` and the deploy builds the first release of the new format. The old pointer stops moving once traffic has moved. If two new formats reach an environment in one deploy, the first is never published, and an image that reads it cannot start.
 
-When that verify fails, the step "Ensure a compatible graph release is published" runs one build execution on the new image, `python -m dfo_data_tools.release.jobs.job --wait-for-lease`, and then verifies again. That step is skipped when the first verify passes. A scheduled tick can hold the lease when the deploy's build starts. While it does, the build logs `graph_release_waiting` and runs the tick again every 30 seconds for up to 1830 seconds, one lease and one poll, so a dead holder's lease lapses within the wait. Each repeat reads everything afresh. Once the holder has published these inputs the build ends `inputs_built`, and once the lease is free it builds. The execution runs with `--task-timeout=3630s`, the wait plus one build, and the lease it takes lasts until then. A tick exits 0 on a gate finding, an unavailable dependency or a wait that ran out, so the second verify decides. A second failure stops the deploy with both services on their current image.
+### Rollback floor
 
-The first verify runs on every deploy, since every serving process fails startup without a release it can open.
+- An image older than `4be674b7d` cannot open a release.
+- Images from `4be674b7d` serve from the release only with `GRAPH_RELEASE_COVERAGE=1`, and images from `7175fe98e` also need `GRAPH_RELEASE_ORIGIN=1`. Infra keeps both set on the apis service, the datasets worker and the search catalogue job. The current image reads neither.
+- **Before rolling the apis service back to an image without `GET /internal/refresh`**, set `apis_refresh_probe` to false in infra's apis stack and apply it. Otherwise the liveness probe gets a 404 and Cloud Run keeps restarting the instances.
 
-A job writes only its own image's format, and the job moves to the new image before traffic does. A deploy that fails or is cancelled before the traffic move succeeded therefore ends with a step that points the job, and the search catalogue job it starts, at the image the serving revisions run, read again from `status.traffic` (`.github/scripts/deploy_reconcile.sh`). The job then goes on publishing the format the serving revisions read. A runner lost before that step leaves the job on the new image, and the next deploy's decide step finds it behind the serving image and its reconcile step moves it back before anything else.
+## Run it locally
 
-### A format bump
-
-A changed part type, key, sort order or mask definition, a removed part, or a field a reader newly requires bumps `FORMAT`, and the new image reads and writes `format-<FORMAT>/current.json`. Verify then ends `no_pointer` on the first deploy, and the build execution publishes the first release of the new format. Revisions of the old image read the old pointer, which stops moving while the job runs the new image, so they keep starting and serve the last old-format release. Until traffic moves that lasts only as long as the deploy: a deploy that stops before the traffic move returns the job to the old image, and the old pointer moves again. After the traffic move only an image rolled back by hand reads the old pointer. Manifests and parts of the old format share `manifests/` and `parts/` with the new ones. Pruning treats each format on its own: it keeps the old pointer's release and the `KEEP_RELEASES` newest old-format manifests, with the parts they name, as it does for the new format. An image keeps every manifest and part of a format newer than its own whole, so a job rolled back to the old image leaves the new format's releases for the new image to prune. A hold on the old pointer does not apply to the new one, so hold the new pointer with `dfo_data_tools.release.jobs.hold` from the new image.
-
-## Hold and rollback
-
-```bash
-uv run python -m dfo_data_tools.release.jobs.hold set <release_id>
-uv run python -m dfo_data_tools.release.jobs.hold clear
-uv run python -m dfo_data_tools.release.jobs.hold retry
-```
-
-`set` points at a published release and holds it there; the job then exits at step 3 (`graph_release_skipped`, reason `held`) and logs no `graph_release_stale`. `clear` lifts the hold. The pointer then no longer names the release the last built inputs built, so the next tick rebuilds, finds that release's manifest, and moves the pointer back to it.
-
-`retry` removes the last failed inputs from `builder_state.json`, so the next tick builds them again. Use it when a finding came from a fault that has since cleared. It logs `graph_release_retry` with the inputs it removed, or `null`.
-
-All three act on `GRAPH_RELEASE_URI`, or on `--local-dir`, and refuse while a build holds the lease.
-
-The pointer object's storage generation is the release's activation, its epoch. Every pointer write, a hold included, is a conditional write that raises the generation, and a local pointer gives its modification time in nanoseconds. A Datasets head records the activation of the pointer its build read under (`head_activation`), and a release activated after it that gives a source the head read another revision makes the head stale (`dfo_apis.datasets.serving.builds.staleness`), so a hold back to an older release counts as a move.
-
-## Monitoring
-
-Every tick logs `graph_release_heartbeat` last, with its `outcome`. `graph_release_stale` comes before it while the newest import of any status completed more than 1800 seconds ago and the serving release is not built from it, unless the pointer is held. A failed import never gets a release, so it raises the line until the next success.
-
-`graph_release_published`, `graph_release_gate_failed` and a `graph_release_unavailable` from a build carry `phases`, which gives each of `reads`, `store_series` (the write of the stored series table, absent when the build reused it), `platform`, `dfo`, `gate` and `publish` that ran its wall time in seconds and the process's peak RSS in bytes when it ended.
-
-A serving process (`dfo_data_tools.release.serving.service.ReleaseService`) logs its own lines, with the event name in `event` beside `message`. `graph_release_recheck_failed`, at WARNING, comes from every recheck that keeps the served release because of an error: it carries `served_release_id`, `pointer_release_id` (null when the pointer could not be read), `exception_type`, `detail`, and `deterministic`, true for a `ReleaseFormatError` or a `ViewRefused`. A deterministic failure of the pointer's release also logs `graph_release_refused` at ERROR, once per release id, with `release_id`, `exception_type` and the `reason`. The process remembers that id and skips it while the pointer names it, downloading nothing and entering no swap guard; each skipped recheck logs `graph_release_recheck_failed` again with `skipped` true, so the line recurs every recheck for as long as the process serves a release other than the pointer's. Any other failure, such as an unreachable bucket, is retried at the next recheck. A pointer that moves to another release is loaded as usual. A caller of `ReleaseService.refresh` whose wait runs out logs `graph_release_refresh_timed_out` at WARNING with `waited_seconds`, and the recheck carries on. A recheck whose thread cannot start logs `graph_release_recheck_unstarted` at WARNING and is tried again on the next call. Each swap logs `graph_release_swapped` with `from_release_id`, `to_release_id`, `drain_seconds` (the wait to enter the swap guards, which on the Datasets surface and worker is the wait for every frame alive to finish), `build_seconds` (the view and origin build, and the `before_serve` callbacks), `build_cpu_seconds` (the CPU time of every thread in the process over the same span), `build_thread_cpu_seconds` (the CPU time of the building thread alone; a throttled build shows `build_seconds` far above `build_thread_cpu_seconds`, and `build_cpu_seconds` above the thread figure when other threads worked meanwhile), `build_ms_by_view` (milliseconds per step it ran, keyed `code_and_measure_index`, `coverage`, `entities`, `population_check`, `origin` and `before_serve:<module>.<callback qualified name>`, with `#2`, `#3` after a key that repeats. A view's entry includes reading its inputs and computing its key, so a view taken over shows that time alone), `reused_views` (the views it took from the replaced release, whose inputs match the new release's, so it did not build them: any of `code_and_measure_index`, `coverage`, `entities` and `origin`. The code and measure indexes key on the `code_index_blocks` part alone, so a swap whose blocks are equal keeps the served index object and every memo held per index, `dfo_data_tools.indexes.code_index.model.shared.per_index`), `unkeyed_views` (the views it built because their inputs give no key, such as an argument with no JSON form, so such a view is rebuilt on every swap, and an empty list means every view it built had inputs that differ from the replaced release's), `content_key` (the new release's `Release.content_key`. A value equal to the replaced release's means every cache keyed on it stayed warm through the swap), and `rss_bytes` and `peak_rss_bytes` after the freed memory is handed back. `rss_bytes` is null off Linux. The first load at process start logs `graph_release_opened` with `release_id`, `content_key`, `build_seconds`, `build_cpu_seconds`, `build_thread_cpu_seconds`, `build_ms_by_view` (no `before_serve` entries, since callbacks register after it), `rss_bytes` and `peak_rss_bytes`. The resolver pack of each release logs `entity_pack_built` when it is ready, with `source` naming what built it: `start` (`acquire_shared`, after `graph_release_opened`, since the service opens first), `before_serve` (a swap), `request` (a request that found no pack) or `gate` (the release gate's `check_pack`, in the builder job). It carries `entities_digest`, `source`, `build_seconds`, `build_cpu_seconds` and `build_ms_by_step` (`curated_aliases`, `pack`, `alias_index`, `names`, `resolver`, `group_wordings`, `group_wordings_queue`). `group_wordings_queue` is the wait for the resolver worker; `group_wordings` is the build itself. While the drain lasts, `graph_release_drain_slow` at WARNING comes every 30 seconds with `drain_seconds` so far, since a mint that waits at the closed gate for 30 seconds is refused with `MintBackpressure`.
-
-The `infra` repository's `graph_release.tf` alerts on `graph_release_stale` or `graph_release_gate_failed` at once, on `graph_release_unavailable` logged for 15 minutes, on any failed execution, and on no heartbeat for 2100 seconds, the task timeout plus one tick. The failed-execution condition also covers a builder that has never logged a heartbeat, since an absence condition arms only once its metric has a sample. The heartbeat metric leaves out outcomes `error` and `lease_held`, so a tick that crashes on every run raises the no-heartbeat alert, and so does a build the task timeout or an out-of-memory kill ends on every run: it logs no heartbeat and keeps the lease, and the ticks that overlap it end `lease_held`. A healthy build lands its own heartbeat inside the 2100 seconds. `graph_release_enabled` in the dfo-infra env tfvars switches the Scheduler and both alert policies: false creates the Scheduler paused and the alerts disabled. Set it true once the deployed image carries `dfo_data_tools.release.jobs.job`.
-
-## Running it locally
-
-`--local-dir` publishes under a local directory, overriding `GRAPH_RELEASE_URI`. The run needs ADC with read access to the dev Spanner database, the Admin API's `run.services.get` and `run.revisions.get` on the DC service:
+You need Google credentials that can read the dev Spanner database and have `run.services.get` and `run.revisions.get` on the Data Commons service.
 
 ```bash
 export GRAPH_RELEASE_SPANNER_PROJECT=dev-fin-observatory
@@ -115,35 +141,20 @@ export DATASETS_SDMX_BASE_URL=$DATASETS_GRAPH_BASE_URL
 uv run python -m dfo_data_tools.release.jobs.job --local-dir /tmp/graph-release-local
 ```
 
-Point a local service's `GRAPH_RELEASE_URI` at `file:///tmp/graph-release-local` to load the release.
+Set `GRAPH_RELEASE_URI=file:///tmp/graph-release-local` to serve it.
 
-## Serving from a release
+## Settings
 
-Every serving process, the apis service, the datasets worker and the search catalogue job among them, opens the pointer's release at startup with its serving views and its origin view, binds it to each request and operation, and swaps to a newer one when a recheck finds the pointer moved (`dfo_data_tools.release.serving.service.get_release_service`). A request starts the recheck and does not wait for it, except on the datasets worker, which waits up to 120 seconds for the swap before it claims an operation or a v2 job (`ReleaseService.refresh`), and on the API's `GET /internal/refresh`, which a Cloud Run liveness probe calls and which waits up to 50 seconds for the swap and, on an instance's first call, for its start-up builds (`dfo_apis.serving_refresh`). Without `GRAPH_RELEASE_URI` it raises `ReleaseUriMissingError`; with no release published there, or one whose views do not build, it fails startup too.
+Every serving process reads `GRAPH_RELEASE_URI`. The builder reads all of these.
 
-The serving views are the code index, the measure index and the coverage index (`dfo_data_tools.indexes.code_index.model.shared.get_index`, `dfo_data_tools.indexes.series_coverage.shared.get_coverage_service`). The coverage stamp and build id a request records are the release id. No coverage and code index compatibility check runs, since both come from one release. With no release bound, a code index or coverage read raises `ReleaseNotBound`.
-
-A release's content key (`dfo_data_tools.release.serving.service.Release.content_key`) is a digest of the keys of all its views, or its release id when a view has no key. Two releases with equal content keys serve the same code and measure indexes, coverage, entities and origin view, so the caches whose values a request computes from those views key on it: member groups, held-family decodes, the options population memo and options response cache, the facet profile cache, schema search, origin usage, node card facts and the Datasets enrichment lookup. A publish that changes no part the views read, as after a DC serving revision that moved no part, leaves those caches warm. The caches among them that also read the mixer key on the graph generation too, so a serving revision that changes the mixer's answers empties them. The content key covers only what the views decide, so these caches hold no manifest value: no read time, ingestion id, serving revision or release id.
-
-Other values key on the release id. The coverage stamp on the wire (`Spec.coverage_stamp`, a node envelope's `built_from.coverage_index`) and in persisted Datasets state (manifests, version and operation records, head checks) is the release id, since a content key there would change a public field and mark every stored head stale once. The Search response cache and the graph API node cache embed that stamp in their bodies, so they key on the release id and start cold after every swap. The description words' build (`dfo_data_tools.indexes.binding.catalogue.current_words_build`) names the release its words were read under and is stored, so it holds the release id too.
-
-The search catalogue job (`python -m search.catalogue.job`) keys its build on the release id. It reads the release pointer to decide whether anything changed, and opens and binds the served release for the whole build only when something did. A new release therefore gives a new catalogue key, and the builder starts the job after each publish (step 8). The deploy workflow runs it once on the new image with `--wait` before traffic moves, since the key also holds `DFO_BUILD_COMMIT`.
-
-The origin view (`dfo_data_tools.release.serving.origin`) gives the origin catalogue its DFO half: each DFO variable's arcs, and the DFO members of each family, joined to the base members of the loaded catalogue build (`dfo_data_tools.indexes.origin_catalogue.serving.catalogue.CatalogueSnapshot`). The catalogue build answers base variables, schema nodes, topics and the UN tables, and a DFO variable the release does not hold is read from the mixer. Loading a catalogue build also summarises its base variables' families. A StatVar member walk (`dfo_data_tools.indexes.statvar_members.cache.MemberEnumerator`) of a family whose every member is a DFO variable of the release reads the release's own graph reader, built with the origin view, in place of the mixer, and every other family is walked on the mixer; each cached member group keys on the release's content key, and a swap to a release with another content key drops the replaced release's groups, while a swap with an equal one drops none. With no release bound, a catalogue arc or family read, or a member walk, raises `ReleaseNotBound`.
-
-## Rollback floor
-
-Rolling back the apis service, the datasets worker or the search catalogue job to an older image needs the environment that image reads. An image older than `4be674b7d` cannot open a release. Images from `4be674b7d` read `GRAPH_RELEASE_COVERAGE`, and images from `7175fe98e` also read `GRAPH_RELEASE_ORIGIN`; each serves from the release only with its flags set to `1`. The `infra` repository therefore keeps `GRAPH_RELEASE_URI`, `GRAPH_RELEASE_COVERAGE=1` and `GRAPH_RELEASE_ORIGIN=1` set on all three, though the current image reads only `GRAPH_RELEASE_URI`. `4be674b7d` is the oldest image a rollback can reach.
-
-An image without `GET /internal/refresh` answers the API's liveness probe with 404, and Cloud Run restarts each instance after five failures. Before rolling the apis service back to such an image, set `apis_refresh_probe` to false in the `infra` repository's apis stack and apply it. A deploy changes the image alone and leaves the probe in place.
-
-A rollback outside the deploy workflow to an image of the previous format starts only if a release of that format was published, which holds only when the previous format's PR deployed on its own first. When two format bumps reach dev in one deploy, the earlier format has no pointer and that image fails at startup.
-
-## Environment
-
-- `GRAPH_RELEASE_URI`: required, `gs://` or `file://`, on the builder and every serving process.
-- `GRAPH_RELEASE_SPANNER_PROJECT`, `GRAPH_RELEASE_SPANNER_INSTANCE`, `GRAPH_RELEASE_SPANNER_DATABASE`: required, the DC Spanner database.
-- `DATACOMMONS_SERVICE_NAME`: required, the DC service as `projects/<p>/locations/<r>/services/<s>`.
-- `DATASETS_GRAPH_BASE_URL`, `DATASETS_SDMX_BASE_URL`: required, our mixer's API root including `/core/api`. For a `*.run.app` host the builder mints an ID token from its Application Default Credentials, and its service account needs `roles/run.invoker` on the DC service.
-- `GRAPH_RELEASE_WITHHOLD_DATASETS`: optional, comma-separated opt-in datasets the builder leaves out of the release, each by its declared id or label (`IATI`). The build runs on the declarations less those datasets and the code systems, concepts and quantity entries declared for them alone (`dfo_data_tools.release.parts.declarations.withhold_datasets`), and the DFO layer reads the release less the withheld datasets' members' series and every StatVar binding a removed code system (`dfo_data_tools.release.parts.dfo.dfo_inputs`), so a release builds whether or not the graph holds the dataset yet. `python -m dfo_data_tools.release.jobs.rebuild` reads the same setting. The declarations hash, and so the release id, differs from a build that holds the dataset. A name that is not a declared opt-in dataset, a dataset a declared composite reads, or a code system a remaining declaration names fails the run before any read. Unset or empty withholds nothing.
-- `SEARCH_CATALOGUE_JOB_NAME`: optional, the search catalogue job as `projects/<p>/locations/<r>/jobs/<j>`, which the builder starts after each publish. Unset or empty starts nothing. The builder's service account needs `run.jobs.run` on that job (`roles/run.invoker`).
+| Variable | Meaning |
+| --- | --- |
+| `GRAPH_RELEASE_URI` | Required. `gs://` or `file://` root. |
+| `GRAPH_RELEASE_SPANNER_PROJECT`, `GRAPH_RELEASE_SPANNER_INSTANCE`, `GRAPH_RELEASE_SPANNER_DATABASE` | Required. The Data Commons Spanner database. |
+| `DATACOMMONS_SERVICE_NAME` | Required. `projects/<p>/locations/<r>/services/<s>`. |
+| `DATASETS_GRAPH_BASE_URL`, `DATASETS_SDMX_BASE_URL` | Required. Our mixer's API root, with `/core/api`. On a `*.run.app` host the builder's account needs `roles/run.invoker`. |
+| `GRAPH_RELEASE_WITHHOLD_DATASETS` | Opt-in datasets to leave out, comma-separated, each by its declared id or label (`IATI`). Use it while an environment's graph lacks the dataset. The run fails on any other name, and on a dataset that another declaration needs. |
+| `GRAPH_RELEASE_SOURCE_REVISIONS` | `true` adds a fingerprint of each source's observations, so a stored version goes stale only when its source changed. Off by default. |
+| `GRAPH_RELEASE_MAX_PART_BYTES` | The size limit. |
+| `SEARCH_CATALOGUE_JOB_NAME` | `projects/<p>/locations/<r>/jobs/<j>`, the search catalogue job to start after each publish. Empty starts nothing. The builder's account needs `roles/run.invoker` on it. |
+| `DFO_PUBLISH_DOCUMENTS` | Also publishes the Graph surface's documents. See the [Graph README](../src/dfo_apis/graph/README.md#warm-startup). |

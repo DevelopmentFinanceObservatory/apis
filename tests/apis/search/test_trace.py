@@ -1,5 +1,3 @@
-"""Tests trace-id format, context caching, and reset behaviour."""
-
 from __future__ import annotations
 
 import re
@@ -35,10 +33,8 @@ def test_new_trace_id_is_unique_per_call():
 
 
 def test_get_trace_id_mints_and_caches_within_a_context():
-    # No trace_id bound yet in this test's context: get_trace_id mints one...
     first = get_trace_id()
     assert _HEX32.match(first)
-    # ...and every subsequent call in the SAME context returns the SAME value.
     second = get_trace_id()
     assert second == first
 
@@ -49,6 +45,4 @@ def test_set_and_reset_round_trip():
         assert get_trace_id() == "a" * 32
     finally:
         reset_trace_id(token)
-    # After reset, the contextvar is back to unbound: get_trace_id mints a
-    # fresh one rather than returning the just-reset value.
     assert get_trace_id() != "a" * 32

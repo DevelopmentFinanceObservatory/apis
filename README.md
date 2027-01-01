@@ -8,7 +8,7 @@ This repository is under active development. Interfaces, schemas, and data may c
 
 ## Use the API
 
-The public API is served from the DFO website under `/v2`. Requests work without an API key. A deployment serves each group of its routes when the surface that group reads is on (`docs/reference.md`, "Surface mount toggles").
+The public API is served from the DFO website under `/v2`. Requests work without an API key. A deployment serves each group of its routes when the surface that group reads is on ([mount settings](docs/reference.md#mount-settings)).
 
 ```bash
 curl -fsS https://developmentfinance.org/v2/openapi.json
@@ -18,7 +18,7 @@ curl -fsS https://developmentfinance.org/v2/openapi.json
 
 The service is a FastAPI app in `src/dfo_apis/v2`, mounted on a shared HTTP platform at `/v2`. Its route groups cover the service and OpenAPI documents, datasets, jobs, search, graph, and components. Search, Datasets, Graph, and Presentation run as surfaces behind it: they load the stores, clients, and caches the routes read, and serve no route.
 
-Each surface, along with storage and composition, has a package in `src/`. The `packages/dfo-data-tools` workspace package contains the SDMX client, materialisation pipeline, and shared HTTP platform. Routes, response headers, and configuration variables are in the [reference](docs/reference.md). The package layout is in the [maintainer notes](docs/development.md).
+Each surface, along with storage and composition, has a package in `src/`. The `packages/dfo-data-tools` workspace package contains the SDMX client, materialisation pipeline, and shared HTTP platform. Routes are in the [contract](contract/v2/openapi.yaml), and platform headers and settings in the [reference](docs/reference.md). The package layout is in the [maintainer notes](docs/development.md).
 
 ## Getting started
 
@@ -42,7 +42,7 @@ curl http://localhost:8083/v2
 ## Documentation
 
 - [API guide](docs/guide/quickstart.md): quickstart, concepts, and how-tos for the public API.
-- [Reference](docs/reference.md): endpoints, platform headers, and configuration.
+- [Settings reference](docs/reference.md): mount settings, platform headers, and configuration.
 - [Maintainer notes](docs/development.md): package layout, evaluation harness, CI, containers, and releases.
 - [Deployment](deploy/README.md): Cloud Run, migrations, and scheduled jobs.
 

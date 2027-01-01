@@ -1,5 +1,3 @@
-"""Checks that the migration CLI uses presentation settings and migration metadata."""
-
 from __future__ import annotations
 
 import dfo_apis.presentation.store.migrate as migrate_module
@@ -23,7 +21,6 @@ def test_main_fails_fast_on_missing_env(monkeypatch, capsys):
 
 
 def test_main_is_wired_to_presentation_stores_own_dir_and_bookkeeping_table(monkeypatch, capsys):
-    """The CLI passes the presentation migration directory and bookkeeping table."""
     captured: dict[str, object] = {}
 
     def _fake_apply_pending(

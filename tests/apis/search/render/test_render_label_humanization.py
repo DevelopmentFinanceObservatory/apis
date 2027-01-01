@@ -1,5 +1,3 @@
-"""Checks label humanization and how-axis connective wording."""
-
 from __future__ import annotations
 
 import pytest
@@ -21,11 +19,8 @@ from tests.apis.search.render._helpers import (
     assert_round_trip,
 )
 
-# Identifier and indicator label normalization.
-
 
 def test_measured_property_dcid_fallback_splits_underscore_before_camel():
-    """Split underscore-joined identifiers before humanizing camelCase segments."""
     spec = _spec(
         measured_property=_ref("Percent_Person_BLS_InLaborForce", "Percent_Person_BLS_InLaborForce")
     )
@@ -52,7 +47,6 @@ def test_measured_property_dcid_fallback_splits_underscore_before_camel():
 def test_allcaps_unsplittable_measured_property_fallback_ladder(
     stat_var_labels: list[str], population_type_label: str | None, expected: str
 ):
-    """The all-caps fallback retains the StatVar and population-type branches."""
     spec = _spec(
         measured_property=_ref("who/NUTOVERWEIGHTPREV", "who/NUTOVERWEIGHTPREV"),
         population_type=(
@@ -72,7 +66,6 @@ def test_allcaps_unsplittable_measured_property_fallback_ladder(
 
 
 def test_allcaps_unsplittable_measured_property_gated_at_stopword_fallback_too():
-    """The final measured-property fallback also rejects unsplittable all-caps identifiers."""
     shape = Shape(
         shape_id="test-shape",
         label="Prevalence Shape",
@@ -109,7 +102,6 @@ def test_allcaps_unsplittable_measured_property_gated_at_stopword_fallback_too()
 
 
 def test_measurement_qualifier_bracket_becomes_sentence_cased_parenthetical():
-    """Bracketed qualifier labels render as sentence-cased parentheticals."""
     spec = _spec(
         measured_property=_ref("fertilityRate", "fertilityRate"),
         measurement_qualifier=_ref("AgeGenderQualifier", "[15 to 19 years old, Female]"),
@@ -147,7 +139,6 @@ def test_measurement_qualifier_bracket_becomes_sentence_cased_parenthetical():
     ],
 )
 def test_sentence_casing_normalizes_title_case_labels(dcid: str, label: str, expected: str):
-    """Recase title-case labels while preserving acronyms and punctuation."""
     spec = _spec(
         measured_property=_ref(dcid, label),
     )
@@ -174,7 +165,6 @@ def test_sentence_casing_normalizes_title_case_labels(dcid: str, label: str, exp
     ],
 )
 def test_sentence_casing_rejects_non_title_case_labels(dcid: str, label: str, expected: str):
-    """Leave labels already in sentence case unchanged."""
     spec = _spec(
         measured_property=_ref(dcid, label),
     )
@@ -182,7 +172,6 @@ def test_sentence_casing_rejects_non_title_case_labels(dcid: str, label: str, ex
 
 
 def test_promotion_gate_a_content_words_ignore_punctuation():
-    """Ignore punctuation when comparing the measured property with StatVar labels."""
     spec = _spec(
         measured_property=_ref("fertilityRate", "fertility rate"),
         stat_vars=[
@@ -235,18 +224,14 @@ def test_promotion_gate_a_content_words_ignore_punctuation():
     ],
 )
 def test_slice_list_bracket_renders_its_values(label: str, expected: str):
-    """A graph label's ``Key=Value`` slice list renders its values without keys, and only
-    the values the label's head does not already name."""
     assert normalize_what_label(label) == expected
 
 
 def test_single_token_title_case_label_untouched():
-    """Keep a single-token label unchanged."""
     assert normalize_what_label("Livestock") == "Livestock"
 
 
 def test_catalog_prefix_retained_and_recased():
-    """Retain the catalog prefix and recase following words."""
     spec = _spec(
         measured_property=_ref("count", "count"),
         population_type=_ref("Population6564", "Population: Years 65 Onwards"),
@@ -283,7 +268,6 @@ def test_catalog_prefix_retained_and_recased():
 def test_trailing_period_after_symbol_parenthetical_strips_both(
     dcid: str, label: str, expected: str
 ):
-    """Strip a symbol-only parenthetical and its trailing period."""
     spec = _spec(
         measured_property=_ref(dcid, label),
     )
@@ -291,7 +275,6 @@ def test_trailing_period_after_symbol_parenthetical_strips_both(
 
 
 def test_measured_property_label_ending_in_period_renders_one_terminal_period():
-    """Strip the label's terminal period before appending the where clause."""
     spec = _spec(
         measured_property=_ref(
             "GrowthRatePersonInGivenYear", "Population growth rate in a given year."
@@ -303,11 +286,7 @@ def test_measured_property_label_ending_in_period_renders_one_terminal_period():
     assert not result.endswith("..")
 
 
-# Bound-value humanization and how-axis connectives.
-
-
 def test_how_slot_raw_dcid_label_is_humanized():
-    """Humanize a raw DCID label while retaining the default `for` connective."""
     slot = Slot(
         key=_slot_key("how", "economicActivity", "Economic Activity", "activity"),
         binding=BindingValue(
@@ -322,8 +301,9 @@ def test_how_slot_raw_dcid_label_is_humanized():
 
 
 def test_where_slot_raw_dcid_label_is_humanized():
-    """An entity's dcid-equal label splits at camel case and keeps its case, as "Gavi"
-    keeps its capital (mls-029)."""
+    """An entity's dcid-equal label splits at camel case and keeps its case, as "Gavi" keeps its
+    capital (mls-029).
+    """
     slot = Slot(
         key=_slot_key("where", "DevelopmentFinanceRecipient", "Recipient", "recipient"),
         binding=BindingValue(
@@ -347,13 +327,11 @@ def test_directional_from_entity_raw_dcid_label_is_humanized():
 
 
 def test_directional_entity_real_label_never_mangled():
-    """Keep a distinct authored directional label unchanged."""
     spec = _spec(entities=[_entity_from("country/USA", "the United States")])
     assert _rendered(spec) == "The United States' development finance flow."
 
 
 def test_how_connective_adjectival_property_has_no_connective_word():
-    """Demographic values fold before the what noun without a connective."""
     slot = Slot(
         key=_slot_key("how", "maritalStatus", "Marital Status", "marital status"),
         binding=BindingValue(
@@ -370,7 +348,6 @@ def test_how_connective_adjectival_property_has_no_connective_word():
 
 
 def test_how_connective_of_property():
-    """Categorical place properties use the `of` connective."""
     slot = Slot(
         key=_slot_key("how", "placeOfBirth", "Place of Birth", "place of birth"),
         binding=BindingValue(
@@ -382,6 +359,5 @@ def test_how_connective_of_property():
 
 
 def test_humanize_real_label_passes_through_verbatim():
-    """Keep authored acronym casing."""
     label = "WHO eHealth OECD Profile"
     assert humanize_ref("SomeDcidXyz", label) == label

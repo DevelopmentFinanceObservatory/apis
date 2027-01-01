@@ -1,10 +1,5 @@
-"""A facet pin on a role-bearing spec with every role bound is judged by `pin_admitted`.
-
-The debtor-only flow below binds its one role to Kenya, so no role axis is discovered. Two
-StatVars answer: both carry a recorded series with no method, and only the first carries an
-`Estimated` projection. A resubmit that pins a value only one StatVar carries is refused, a
-pin both carry is served, and the facet options a pinned spec offers are the values a pin
-beside that pin serves.
+"""A facet pin on a role-bearing spec with every role bound is judged by `pin_admitted`. Two
+StatVars have a recorded series with no method, and only the first an `Estimated` projection.
 """
 
 from __future__ import annotations
@@ -48,7 +43,6 @@ _IDS = "source/IDS"
 _OTHER = "source/Other"
 _QUERY = "debt service"
 
-# Facet id -> (StatVar, provenance, method, unit, years).
 _FACETS = {
     "p-rec": (_SV_PROJECTED, _IDS, None, "USD", [2020, 2021]),
     "p-est": (_SV_PROJECTED, _IDS, "Estimated", "USD", [2025, 2026]),
@@ -207,9 +201,9 @@ def test_a_pin_every_statvar_carries_is_served(facets):
 def test_the_pin_check_reads_windowed_candidates_only_for_a_method_or_unit_pin(
     monkeypatch, facets, reads
 ):
-    """The bound-pin check reads each member's lifetime candidates, and their candidates in
-    the answer's years only where a method or unit pin is judged on them, so a source pin
-    alone, as on every source-menu click, reads the coverage index once."""
+    """Lifetime candidates are read always, windowed ones only for a method or unit pin, so a source
+    pin alone reads the coverage index once.
+    """
     import search.engine.region.definition_materialise as definition_materialise
 
     read = definition_materialise.role_bearing_facet_candidates_of
@@ -227,9 +221,6 @@ def test_the_pin_check_reads_windowed_candidates_only_for_a_method_or_unit_pin(
 
 
 def test_a_null_method_pin_constrains_the_provenance_pin_beside_it():
-    """The other provenance serves only Survey facets, so beside a pin on the facets with no
-    method it has nothing to serve. The refusal points at the provenance the client must
-    change, names both axes, and offers provenances rather than methods."""
     with pytest.raises(EngineInputError) as exc_info:
         _resubmit(
             {
@@ -254,10 +245,6 @@ def _offered(result) -> dict[str, list[str | None]]:
 
 
 def test_options_on_a_pinned_spec_are_admitted_beside_its_pin():
-    """With provenance pinned to IDS, the method choices are the IDS facets every StatVar
-    carries: the recorded series alone, so the method axis is omitted. Survey appears only
-    under the other provenance, and Estimated only on one StatVar. The provenance axis lists
-    both sources, each pinnable in place of IDS."""
     result = _resubmit({"provenance": IdentityBindingValue(ref=_IDS)}, include_option_coverage=True)
 
     assert result.status == "definite", result.no_data_reason
@@ -265,8 +252,6 @@ def test_options_on_a_pinned_spec_are_admitted_beside_its_pin():
 
 
 def test_options_on_a_method_pin_follow_that_pin():
-    """With the method pinned to Survey, only the other provenance serves it on both
-    StatVars, and the method axis lists the values pinnable in its place."""
     result = _resubmit(
         {"measurementMethod": IdentityBindingValue(ref="Survey")}, include_option_coverage=True
     )

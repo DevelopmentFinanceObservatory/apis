@@ -1,5 +1,3 @@
-"""How `CappedPlaceLists` answers a request when the database is slow or down."""
-
 from __future__ import annotations
 
 import threading
@@ -23,8 +21,6 @@ _LISTED = SeriesList("Count_Student", "https://graph.example/core/api/")
 
 
 class _Database:
-    """`down` refuses each transaction, and `held` keeps one open until it is set."""
-
     def __init__(self) -> None:
         self.down = False
         self.held: threading.Event | None = None

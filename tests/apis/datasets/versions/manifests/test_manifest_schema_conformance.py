@@ -1,5 +1,3 @@
-"""A manifest body, as `Manifest` dumps it, fits the schema `Manifest` states."""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -65,7 +63,6 @@ def _fully_populated_artifacts() -> list[manifest_models.ArtifactEntryModel]:
     return [
         manifest_models.ArtifactEntryModel(
             artifact_digest="sha256:aaa",
-            # A bare frame-layout Parquet file, the one file whose link states move facts.
             rendering={"format": "parquet", "bundle": False, "layout": "frame"},
             bytes=10,
             media_type="application/vnd.apache.parquet",
@@ -202,16 +199,15 @@ def test_a_served_citation_names_each_licence_member_in_both_spellings_and_store
     for preferred, deprecated in manifest_models.LICENCE_SPELLINGS.items():
         assert served[preferred] == served[deprecated] == stored[deprecated] is not None
         assert preferred not in stored
-    # A served body validates back to the citation it was dumped from.
     assert (
         manifest_models.CitationModel.model_validate(citation.model_dump(mode="json")) == citation
     )
 
 
 def _served_body(*, with_facts: bool, file_facts: bool) -> dict[str, object]:
-    """A manifest of one file, its facts stated or not, as a door dumps it: the snapshot door
-    with each entry's own facts (`FILE_FACTS_CONTEXT`), and with `exclude_none`, which leaves
-    out `move_facts` when it is None."""
+    """The snapshot door dumps each entry's facts (`FILE_FACTS_CONTEXT`), and `exclude_none` leaves
+    out a `move_facts` of None.
+    """
     [artifact] = _fully_populated_artifacts()
     if not with_facts:
         artifact = artifact.model_copy(update={"move_facts": None})
@@ -239,7 +235,6 @@ def _served_body(*, with_facts: bool, file_facts: bool) -> dict[str, object]:
 def test_a_manifest_with_or_without_move_facts_fits_the_manifest_schema(
     with_facts: bool, file_facts: bool
 ) -> None:
-    """The snapshot door dumps each entry's own facts too (`FILE_FACTS_CONTEXT`)."""
     body = _served_body(with_facts=with_facts, file_facts=file_facts)
 
     assert ("move_facts" in body) is with_facts

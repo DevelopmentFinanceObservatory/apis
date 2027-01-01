@@ -1,7 +1,3 @@
-"""`dfo_apis.stores.dataset_records.snapshot.working_tier_expired`: age-based, from
-`created_at`, against an injected `now` -- no real wall-clock time involved.
-"""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta

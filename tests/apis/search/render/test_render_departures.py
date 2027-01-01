@@ -1,6 +1,3 @@
-"""Pins departure text: the exact sentence for each code on a part that shows data and on
-one that shows none, and the second person over every code."""
-
 from __future__ import annotations
 
 import re
@@ -39,7 +36,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "You asked for cost of living. This shows healthcare expenditure per person, the "
         "closest measure the data holds.",
     ),
-    # The elected measure holds no data, so several readings stand in for it.
     (
         DepartureFact(
             code="closest_match", binding_ref=None, asked="child mortality", readings=True
@@ -47,7 +43,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         None,
         "You asked for child mortality. These readings are the closest measures the data holds.",
     ),
-    # A resubmit holds no words for the measure, so the text states only what is shown.
     (
         DepartureFact(code="closest_match", binding_ref=None, shown="neonatal mortality rate"),
         None,
@@ -58,7 +53,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         None,
         "These readings are the closest measures the data holds.",
     ),
-    # A resubmit's posted value the data cannot meet, named without quoting the request.
     (
         DepartureFact(
             code="measure_not_applied",
@@ -68,7 +62,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "aid",
         "This shows the measure without debt instruments.",
     ),
-    # A dataset that answers after the default's last year shows another measure.
     (
         DepartureFact(
             code="measure_not_applied",
@@ -79,7 +72,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "aid",
         "This shows gross disbursements, not net disbursements.",
     ),
-    # A phrase that asked to leave something out claims nothing of the measure shown.
     (
         DepartureFact(
             code="measure_not_applied",
@@ -90,7 +82,7 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "aid",
         'You asked for "excluding humanitarian aid". The search did not apply it.',
     ),
-    # A dropped phrase is the user's own words, quoted whatever it opens with (mls-030).
+    # A dropped phrase is in the user's words, so it is quoted whatever it opens with (mls-030).
     (
         DepartureFact(
             code="measure_not_applied", binding_ref="how:crsFinanceType", asked="grant equivalent"
@@ -107,8 +99,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "aid",
         'You asked for "through regional development banks". This shows the measure without it.',
     ),
-    # crs-038: a price basis is cleared by the unit token, which states the prices shown,
-    # and is stated without its leading preposition.
     (
         DepartureFact(
             code="measure_not_applied",
@@ -152,7 +142,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "You asked for a ranking. This shows the amounts behind it, because Search does not "
         "compute rankings.",
     ),
-    # ids-006: the role noun comes from the flow family.
     (
         DepartureFact(
             code="breakdown_not_applied", binding_ref="origin:", asked="by creditor", over="origin"
@@ -160,7 +149,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "debt_stock",
         "You asked for a breakdown by creditor. This is the total; name a creditor to see one.",
     ),
-    # A series that declares no role.
     (
         DepartureFact(
             code="breakdown_not_applied",
@@ -215,7 +203,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "aid",
         "You asked for a breakdown by recipient. This is the total; name a recipient to see one.",
     ),
-    # The series has no recipient to name.
     (
         DepartureFact(
             code="breakdown_not_applied", binding_ref=None, asked=None, over="destination"
@@ -223,7 +210,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         None,
         "You asked for a breakdown by recipient. This is the total.",
     ),
-    # crs-043: a named year past the data.
     (
         DepartureFact(
             code="year_unavailable",
@@ -236,7 +222,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "aid",
         "You asked for 2030. The data ends in 2024, so this shows 1973 to 2024.",
     ),
-    # A resubmit's window, stated without quoting it.
     (
         DepartureFact(
             code="year_unavailable",
@@ -248,7 +233,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "aid",
         "The data ends in 2024, so this shows 1973 to 2024.",
     ),
-    # A range partly before the data.
     (
         DepartureFact(
             code="year_unavailable",
@@ -261,7 +245,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "aid",
         "You asked for 1960 to 2020. The data starts in 1973, so this shows 1973 to 2020.",
     ),
-    # A range partly after the data.
     (
         DepartureFact(
             code="year_unavailable",
@@ -274,7 +257,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "aid",
         "You asked for 2020 to 2030. The data ends in 2024, so this shows 2020 to 2024.",
     ),
-    # A range past both ends.
     (
         DepartureFact(
             code="year_unavailable",
@@ -287,7 +269,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "aid",
         "You asked for 1950 to 2030. The data covers only 1973 to 2024.",
     ),
-    # A no-data answer (`shown` is None): a year before the data, mls-020.
     (
         DepartureFact(
             code="year_unavailable",
@@ -299,7 +280,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         None,
         "You asked for 2010. The data covers only 2011 to 2024.",
     ),
-    # A no-data answer for an open range past the data.
     (
         DepartureFact(
             code="year_unavailable",
@@ -311,7 +291,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         None,
         "You asked for 2035 or later. The data covers only 2000 to 2004.",
     ),
-    # A no-data answer for years inside the span that hold no point.
     (
         DepartureFact(
             code="year_unavailable",
@@ -323,7 +302,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         None,
         "You asked for 2015. The data covers 2010 to 2030 but holds no values for that year.",
     ),
-    # A no-data answer whose series states no span.
     (
         DepartureFact(
             code="year_unavailable",
@@ -334,7 +312,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         None,
         "You asked for 2020 to 2025. The data holds no values for those years.",
     ),
-    # A unit request whose exchange rates start after the data, on a resubmit.
     (
         DepartureFact(
             code="year_unavailable",
@@ -347,7 +324,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "aid",
         "Exchange rates start in 1980, so this shows 1980 to 2024.",
     ),
-    # The same over a range the request named.
     (
         DepartureFact(
             code="year_unavailable",
@@ -362,7 +338,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "aid",
         "You asked for 1970 to 2024. Exchange rates start in 1980, so this shows 1980 to 2024.",
     ),
-    # Deflators that start after the data and end before it.
     (
         DepartureFact(
             code="year_unavailable",
@@ -387,7 +362,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "aid",
         "Exchange rates end in 2020, so this shows 1976 to 2020.",
     ),
-    # A side listed member by member because its total holds none of the years asked.
     (
         DepartureFact(
             code="year_unavailable",
@@ -434,7 +408,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "You asked for 2020 to 2021. The source's total for every official donor holds no "
         "figure for those years, so this covers each donor with data and shows 2020.",
     ),
-    # A span counted back from now that a member passed over in election shortens.
     (
         DepartureFact(
             code="year_unavailable",
@@ -448,7 +421,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "You asked for 2022 to 2026. The series shown holds nothing newer, and earlier years "
         "would read a different series, so this shows 2019 to 2022.",
     ),
-    # The same, from data whose newest year is stale.
     (
         DepartureFact(
             code="year_unavailable",
@@ -463,8 +435,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "You asked for 2022 to 2026. The data ends in 2022, and earlier years would read a "
         "different series, so this shows 2019 to 2022.",
     ),
-    # Deflators that leave out some donors' rows: before, after and inside the years kept,
-    # every year, and a count past the third.
     (
         DepartureFact(
             code="year_unavailable",
@@ -490,7 +460,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "aid",
         "Constant prices leave out Kuwait, which the price deflators do not cover.",
     ),
-    # Entities no held name covers join the count, or make it alone.
     (
         DepartureFact(
             code="year_unavailable",
@@ -507,7 +476,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "Constant prices leave out some years of 2 entities, which the price deflators do not "
         "cover.",
     ),
-    # A conversion the loaded tables cannot read names no entity.
     (
         DepartureFact(code="year_unavailable", binding_ref="unit:", omission_undecided=True),
         "aid",
@@ -526,7 +494,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "You asked for Aid flow B. Source A holds no values for it under the unit and method "
         "read (US dollars).",
     ),
-    # A described dataset names what it lacks, and nobody asked for it.
     (
         DepartureFact(
             code="member_unavailable",
@@ -623,7 +590,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "aid",
         "You asked for Gates Foundation and Wellcome Trust. The data holds no values for them.",
     ),
-    # A latest request names the latest period the answer serves.
     (
         DepartureFact(
             code="entity_unavailable",
@@ -659,7 +625,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "aid",
         "The data holds no values in 2024 for 3 of the 27 European Union members.",
     ),
-    # crs-006: the request named the group, so the text counts its members and names none.
     (
         DepartureFact(
             code="entity_unavailable",
@@ -672,7 +637,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "aid",
         "The data holds no values for 3 of the 27 European Union members.",
     ),
-    # A region's places are in it, as the heading reads them.
     (
         DepartureFact(
             code="entity_unavailable",
@@ -686,8 +650,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         None,
         "The data holds no values for 2 of the 60 countries and territories in Africa.",
     ),
-    # A role binding a region's members beside a place: the region's members are counted
-    # and only the place named is asked for.
     (
         DepartureFact(
             code="entity_unavailable",
@@ -698,7 +660,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         None,
         "You asked for Africa. The data holds no values for 2 of the 60 countries and territories in Africa.",
     ),
-    # Parties read through their agencies are counted by the agencies' noun.
     (
         DepartureFact(
             code="entity_unavailable",
@@ -729,7 +690,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "You asked for Norway. The data holds no values for it in 2024. The data holds no "
         "values in 2024 for 1 of the 60 countries and territories in Africa and 1 of the 3 Baltic states.",
     ),
-    # ids-016: a label ending in a role noun keeps it.
     (
         DepartureFact(
             code="entity_unavailable",
@@ -742,7 +702,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "debt_service",
         "The data holds no values for 2 of the 19 G20 creditors.",
     ),
-    # The registry withholds the one source holding values there.
     (
         DepartureFact(
             code="entity_unavailable",
@@ -769,7 +728,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "The data holds no values for 2 of the 27 European Union members. Search does not "
         "read Eurostat and IMF, which hold values for them.",
     ),
-    # mls-001: every series modelled.
     (
         DepartureFact(code="modelled_values", binding_ref=None, shown="modelled"),
         "aid",
@@ -780,13 +738,11 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "aid",
         "Some of these values are modelled estimates.",
     ),
-    # crs-006: the group is named once, its members never.
     (
         DepartureFact(code="group_read_as_members", binding_ref="origin:", asked="EU institutions"),
         "aid",
         "You asked for EU institutions. This shows its members, each on its own.",
     ),
-    # A region read as members is named as the places in it.
     (
         DepartureFact(
             code="group_read_as_members",
@@ -809,7 +765,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "aid",
         "You asked for the Americas. This shows the countries and territories in it, each on its own.",
     ),
-    # The CRS publishes no Africa total, so its members leave out the regional amounts.
     (
         DepartureFact(
             code="group_read_as_members",
@@ -826,7 +781,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "and leaves out what the data allocates to no single country: Africa, unallocated by "
         "country (DAC); North of Sahara, unallocated by country (DAC).",
     ),
-    # Africa summed on the CRS counts its residual buckets beside its countries.
     (
         DepartureFact(
             code="group_read_as_members",
@@ -853,7 +807,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "aid",
         "You asked for the EU. This shows its members, each on its own.",
     ),
-    # DAC1 publishes the DAC's own figure, which one built from its members can differ from.
     (
         DepartureFact(
             code="group_read_as_members",
@@ -866,7 +819,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "You asked for DAC. This shows its members, each on its own, and the source publishes "
         "its own figure for the group, which can differ from one built from its members.",
     ),
-    # A resubmit of crs-006 posts no words for the group.
     (
         DepartureFact(
             code="group_read_as_members",
@@ -892,7 +844,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "every official donor. Private donors are outside it. To list each donor, search again "
         "with open_roles ['donor'].",
     ),
-    # DAC2b publishes no private donor, so its official donors' total leaves none out.
     (
         DepartureFact(
             code="whole_total_read",
@@ -935,7 +886,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "includes aid not allocated to a country. To list each recipient, search again with "
         "open_roles ['recipient'].",
     ),
-    # The raw-text door asks for a side's members in the question's words.
     (
         DepartureFact(
             code="whole_total_read",
@@ -1067,7 +1017,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "You named the IMF as a party to the flow. The data that best matches this question "
         "does not list the IMF as a party to a flow, so this reads it as the source of the data.",
     ),
-    # "World Bank core contributions": no World Bank table publishes the measure.
     (
         DepartureFact(
             code="organisation_read_as_party",
@@ -1079,7 +1028,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "You named World Bank. None of the data it publishes measures this, so this reads "
         "World Bank as a party to the flow.",
     ),
-    # "Norway contributions to the World Bank": no World Bank table leads the recall.
     (
         DepartureFact(
             code="organisation_read_as_party",
@@ -1091,7 +1039,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "You named the World Bank. None of the data it publishes measures this, so this reads "
         "the World Bank as a party to the flow.",
     ),
-    # "CRS World Bank disbursements to Kenya": the CRS lists IBRD and IDA as donors.
     (
         DepartureFact(
             code="organisation_read_as_party",
@@ -1104,7 +1051,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "You named World Bank. CRS lists World Bank as a party to the flow, so this reads "
         "World Bank as a party, not as the source of the data.",
     ),
-    # Words that resolve to no single source.
     (
         DepartureFact(
             code="organisation_read_as_party",
@@ -1116,8 +1062,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "You named the Fund. Its words name no single source of data, so this reads the Fund "
         "as a party to the flow.",
     ),
-    # "Ghana debt service to the World Bank": the extraction returns the World Bank as an
-    # entity, and IDS publishes IBRD and IDA as creditors.
     (
         DepartureFact(
             code="organisation_read_as_party",
@@ -1129,7 +1073,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "You named the World Bank as a party to the flow. This reads the World Bank as a party, "
         "not as the source of the data.",
     ),
-    # An undirected place whose data sits under one direction alone.
     (
         DepartureFact(
             code="direction_inferred", binding_ref="where:", asked="Kenya", over="destination"
@@ -1150,7 +1093,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "You named Kenya without a direction. Only the data with Kenya as the recipient "
         "holds values, so this reads it as the recipient.",
     ),
-    # "Low income countries budget support from Germany": Germany takes the donor side.
     (
         DepartureFact(
             code="direction_inferred",
@@ -1163,7 +1105,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "You named Low income countries without a direction. The question names the "
         "provider, so this reads it as the recipient.",
     ),
-    # "Korea's top donors": the rank takes the donor side, and names no donor.
     (
         DepartureFact(
             code="direction_inferred",
@@ -1176,7 +1117,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "You named Korea without a direction. The question looks across the providers, so "
         "this reads it as the recipient.",
     ),
-    # "Korea total aid": DAC2a lists Korea among its providers.
     (
         DepartureFact(
             code="direction_inferred",
@@ -1190,8 +1130,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "You named Korea without a direction. OECD DAC2a lists Korea among its providers, so "
         "this reads it as the provider.",
     ),
-    # A debt table by creditor lists no providers: the sentence names the aid table that
-    # declares Korea one, in that table's own word, and the answer's role in its own.
     (
         DepartureFact(
             code="direction_inferred",
@@ -1205,9 +1143,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "You named Korea without a direction. OECD DAC2a lists Korea among its providers, so "
         "this reads it as the creditor.",
     ),
-    # A DAC2a answer naming a multilateral recipient reads the donor's core contributions to
-    # it, worded by what the recipient is: an agency, the DAC's total over agencies, or the
-    # DAC's line for agencies it does not name.
     (
         DepartureFact(
             code="core_contribution_read",
@@ -1241,7 +1176,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "Other UN is the DAC's line for multilateral agencies it does not name, so these "
         "figures are core contributions to them, counted in total ODA.",
     ),
-    # "disbursements to Kenya in 2026": the CRS ends in 2025 and IATI answers.
     (
         DepartureFact(
             code="dataset_defaulted",
@@ -1253,7 +1187,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "aid",
         "OECD Creditor Reporting System (CRS) publishes data up to 2025, so this shows IATI.",
     ),
-    # "IATI disbursements by UNFPA in 2024": UNFPA files expenditure alone.
     (
         DepartureFact(
             code="codes_summed",
@@ -1266,7 +1199,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "aid",
         "These figures are expenditure (transaction type 4) alone, with no type 3 disbursements.",
     ),
-    # A publisher filing several of the types the parent adds.
     (
         DepartureFact(
             code="codes_summed",
@@ -1282,7 +1214,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         "These figures add type 3 disbursements, expenditure, and reimbursements"
         " (transaction types 3, 4, and 7).",
     ),
-    # crs-010: the check covered only the ODA default the engine chose.
     (
         DepartureFact(code="scope_limited", binding_ref="how:crsTypeOfFlow", limits=("ODA",)),
         "aid",
@@ -1300,7 +1231,6 @@ _NO_DATA_CASES: list[tuple[DepartureFact, str | None, str]] = [
             ("part", "This may leave out part of what the question asks for."),
         )
     ),
-    # crs-020: the closest measure was checked, not shown.
     (
         DepartureFact(
             code="closest_match",
@@ -1322,7 +1252,6 @@ _NO_DATA_CASES: list[tuple[DepartureFact, str | None, str]] = [
         None,
         "This checked neonatal mortality rate, the closest measure the data holds.",
     ),
-    # weo-041.
     (
         DepartureFact(code="measure_not_applied", binding_ref="how:nettingBasis", asked="gross"),
         None,
@@ -1338,7 +1267,6 @@ _NO_DATA_CASES: list[tuple[DepartureFact, str | None, str]] = [
         "aid",
         "You asked for constant 2022 dollars. This checked current US dollars.",
     ),
-    # ids-027.
     (
         DepartureFact(
             code="operation_not_applied", binding_ref=None, asked="top 10 debtors", verb="rank"
@@ -1354,7 +1282,6 @@ _NO_DATA_CASES: list[tuple[DepartureFact, str | None, str]] = [
         "You asked for a breakdown by creditor. This checked the total; name a creditor to "
         "see one.",
     ),
-    # A no-data part shows no years, whatever the fact holds as shown.
     (
         DepartureFact(
             code="year_unavailable",
@@ -1511,7 +1438,6 @@ _NO_DATA_CASES: list[tuple[DepartureFact, str | None, str]] = [
         "You named the IMF as a party to the flow. The data that best matches this question "
         "does not list the IMF as a party to a flow, so this reads it as the source of the data.",
     ),
-    # "World Bank core contributions": no World Bank table publishes the measure.
     (
         DepartureFact(
             code="organisation_read_as_party",
@@ -1523,7 +1449,6 @@ _NO_DATA_CASES: list[tuple[DepartureFact, str | None, str]] = [
         "You named World Bank. None of the data it publishes measures this, so this reads "
         "World Bank as a party to the flow.",
     ),
-    # "Norway contributions to the World Bank": no World Bank table leads the recall.
     (
         DepartureFact(
             code="organisation_read_as_party",
@@ -1535,7 +1460,6 @@ _NO_DATA_CASES: list[tuple[DepartureFact, str | None, str]] = [
         "You named the World Bank. None of the data it publishes measures this, so this reads "
         "the World Bank as a party to the flow.",
     ),
-    # "CRS World Bank disbursements to Kenya": the CRS lists IBRD and IDA as donors.
     (
         DepartureFact(
             code="organisation_read_as_party",
@@ -1548,7 +1472,6 @@ _NO_DATA_CASES: list[tuple[DepartureFact, str | None, str]] = [
         "You named World Bank. CRS lists World Bank as a party to the flow, so this reads "
         "World Bank as a party, not as the source of the data.",
     ),
-    # Words that resolve to no single source.
     (
         DepartureFact(
             code="organisation_read_as_party",
@@ -1560,8 +1483,6 @@ _NO_DATA_CASES: list[tuple[DepartureFact, str | None, str]] = [
         "You named the Fund. Its words name no single source of data, so this reads the Fund "
         "as a party to the flow.",
     ),
-    # "Ghana debt service to the World Bank": the extraction returns the World Bank as an
-    # entity, and IDS publishes IBRD and IDA as creditors.
     (
         DepartureFact(
             code="organisation_read_as_party",
@@ -1617,8 +1538,6 @@ _NO_DATA_CASES: list[tuple[DepartureFact, str | None, str]] = [
         "This check covered only ODA.",
     ),
 ]
-"""Each code's text on a no-data part, which shows nothing."""
-
 _ALL_CASES = [
     *((fact, family, True, text) for fact, family, text in _CASES),
     *((fact, family, False, text) for fact, family, text in _NO_DATA_CASES),
@@ -1668,10 +1587,9 @@ def test_cases_cover_every_code(cases):
 def test_the_raw_text_way_back_writes_a_question_that_lists_the_members(
     query: str, asked: str | None, over: RoleAxis, advised: str
 ):
-    """The raw-text way back from a side read whole quotes a phrase that, put where it says
-    in the question, gives a grammatical question listing the side's members whatever
-    operation carries the phrase: a rank reads it by `breakdown_axis`, any other verb by
-    `every_member_breakdown_axis`."""
+    """The quoted phrase must stay grammatical and list the side's members: a rank reads it by
+    `breakdown_axis`, any other verb by `every_member_breakdown_axis`.
+    """
     fact = DepartureFact(
         code="whole_total_read",
         binding_ref=f"{over}:",
@@ -1693,10 +1611,9 @@ def test_the_raw_text_way_back_writes_a_question_that_lists_the_members(
 
 @pytest.mark.parametrize(("fact", "family", "shows_data", "_text"), _ALL_CASES)
 def test_every_text_speaks_to_the_reader(fact, family, shows_data, _text):
-    """In the second person for every code but `modelled_values` and `scope_limited`,
-    which state a fact about the values and the check, a group's `entity_unavailable`,
-    whose `group_read_as_members` departure states the ask, and any departure with nothing asked, from a door that holds
-    no words of the request (a resubmit). A part that shows no data claims to show nothing."""
+    """The exceptions to the second person state a fact about values or the check, or have nothing
+    asked, as on a resubmit.
+    """
     text = departure_text(fact, family=family, shows_data=shows_data)
 
     asks = fact.asked is not None
@@ -1741,12 +1658,10 @@ def test_departures_follow_precedence_and_carry_the_fact():
     ("fact", "missing"),
     [
         (DepartureFact(code="operation_not_applied", binding_ref=None, asked="share of"), "verb"),
-        # A part states a price basis only with the prices its byline shows.
         (
             DepartureFact(code="measure_not_applied", binding_ref="unit:", asked="current prices"),
             "price basis shown",
         ),
-        # With nothing asked, the text has only the measure shown to state.
         (DepartureFact(code="closest_match", binding_ref=None), "measure shown"),
         (DepartureFact(code="member_unavailable", binding_ref=None), "variables"),
         (

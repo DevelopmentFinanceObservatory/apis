@@ -1,5 +1,3 @@
-"""Tests SQLSTATE parsing and dataset-store error classification."""
-
 from __future__ import annotations
 
 import pytest

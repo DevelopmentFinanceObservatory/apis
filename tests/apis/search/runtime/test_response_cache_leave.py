@@ -1,5 +1,3 @@
-"""Pins lease interest counts, orphan callbacks, and late settlement."""
-
 from __future__ import annotations
 
 import asyncio
@@ -28,7 +26,6 @@ async def _claim(cache: ResponseCache, key: str = "k") -> Lease:
 
 
 async def _not_woken(cache: ResponseCache, lease: Lease) -> bool:
-    """True when `lease`'s waiter stays unset for a short wait."""
     try:
         await asyncio.wait_for(cache.await_leader(lease), timeout=0.05)
     except TimeoutError:
@@ -47,7 +44,6 @@ def test_leave_with_interest_remaining_does_nothing():
         cache.leave(leader)
 
         assert orphaned == []
-        # The flight is still in place: a newcomer joins it as a follower.
         newcomer = await _claim(cache)
         assert not newcomer.is_leader
         await cache.publish(leader, b"answer", 6)
@@ -67,7 +63,6 @@ def test_last_leave_detaches_the_flight_and_calls_the_callback_once():
 
         cache.leave(leader)
         cache.leave(follower)
-        # A second leave from the same caller is not a second departure.
         cache.leave(follower)
         cache.leave(leader)
 
@@ -113,7 +108,6 @@ def test_a_detached_leases_late_settle_leaves_a_newer_flight_untouched(settle: s
         else:
             await cache.publish(old, b"late", 4)
 
-        # The newer flight's waiter is neither woken nor unregistered.
         assert await _not_woken(cache, parked)
         joiner = await _claim(cache) if settle == "abandon" else None
         if joiner is not None:
@@ -127,8 +121,7 @@ def test_a_detached_leases_late_settle_leaves_a_newer_flight_untouched(settle: s
 
 
 def test_a_detached_leases_late_publish_still_stores_its_value():
-    """A fetch that finished before its cancellation landed publishes a
-    correct answer, so the store keeps it even though nobody is parked."""
+    """A fetch that finished before its cancellation landed publishes a correct answer."""
 
     async def scenario():
         cache = _cache()
@@ -144,9 +137,7 @@ def test_a_detached_leases_late_publish_still_stores_its_value():
 
 
 def test_without_leave_calls_a_flight_outlives_every_cancelled_follower():
-    """The search response cache never calls `leave`: every follower it
-    parks can be cancelled and the flight stays claimed until the leader
-    settles it."""
+    """The search response cache never calls `leave`."""
 
     async def scenario():
         cache = _cache()

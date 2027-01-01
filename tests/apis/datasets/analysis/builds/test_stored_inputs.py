@@ -1,5 +1,3 @@
-"""What a calculation stands on is read once, a level at a time (`stored_inputs.StoredInputs`)."""
-
 from __future__ import annotations
 
 import json
@@ -38,8 +36,6 @@ _BASE = {
 
 @pytest.fixture
 def store(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
-    """A store of `top`, over `mid` and the base `low`, where `mid` is over `low` and the base
-    `gone`, whose definition is not stored. It lists what is read of it."""
     under = {"top": {"a": "mid", "b": "low"}, "mid": {"a": "low", "b": "gone"}}
     trace = {"continuations": [{"method": "Estimated"}]}
     rows = {
@@ -93,7 +89,6 @@ def test_a_lineage_is_read_once_a_level_at_a_time(store):
     for _ in range(2):
         with pytest.raises(InputUnreadable):
             inputs.definition("spec_gone")
-        # The definition of a base under it is gone, so what else it reads is not known.
         found = inputs.spliced("top")
         assert found.base_gone
         assert [read.composite for read in found.reads] == [_SPLICED]

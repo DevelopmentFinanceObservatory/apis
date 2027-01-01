@@ -1,9 +1,3 @@
-"""Test index membership and minimal StatVar selection against the fixture index and a small family.
-
-CRS rows cover undeclared modality. A synthetic Person/gender family tests aggregate reduction and
-parity with the graph walk.
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -67,7 +61,7 @@ def test_slot_keys_cover_no_row_of_a_measured_property_no_row_declares(code_inde
 
 
 def test_slot_keys_cover_no_row_for_a_denominator_unresolved_ask(code_index: CodeIndex):
-    # Exported rows are resolved, so an unresolved-denominator tuple cannot match.
+    # Exported rows are resolved, so an unresolved denominator cannot match.
     unresolved = FiveTuple(
         population_type="FinancialFlow",
         measured_property="amount",
@@ -84,7 +78,7 @@ def test_bound_and_unbound_slots_against_the_fixture_index(code_index: CodeIndex
 
 
 def test_not_declared_modality_keeps_every_row_instead_of_wrongly_reducing(code_index: CodeIndex):
-    # The "not_declared" reading keeps the unlabelled row from dominating the coded rows.
+    # "not_declared" keeps the unlabelled row from dominating the coded rows.
     rows = _minimal(code_index, _EDU_ODA_FIVE_TUPLE, _EDU_ODA_SLOTS)
     assert len(rows) == 3
 
@@ -103,8 +97,7 @@ def test_a_five_tuple_the_index_does_not_carry_returns_no_members(code_index: Co
 
 
 def test_a_constraint_property_outside_the_slot_vocabulary_is_excluded(code_index: CodeIndex):
-    # Omitted `nettingBasis` is outside the slots, so rows declaring it are excluded.
-    # `enumerate_members` applies the same rule on the graph-walked path.
+    # Omitted `nettingBasis` excludes rows declaring it, as `enumerate_members` does.
     slots = {k: v for k, v in _EDU_ODA_SLOTS.items() if k != "nettingBasis"}
     rows = _minimal(code_index, _EDU_ODA_FIVE_TUPLE, slots)
     assert rows == ()
@@ -329,8 +322,6 @@ def test_index_role_twins_resolve_to_the_breakdown_when_the_creditor_is_bound():
     ids=["unnamed-creditor", "open-creditor"],
 )
 def test_an_identitys_open_creditor_resolves_the_twins_to_the_breakdown(open_roles, expected):
-    """An open role joins the role keys the identity elects under, as a bound one does, so
-    a debtor with every creditor asked for reads the by-creditor twin."""
     index = _ids_twin_index()
     identity: dict[str, object] = {
         "shape": {
@@ -363,10 +354,9 @@ def test_an_identitys_open_creditor_resolves_the_twins_to_the_breakdown(open_rol
 def test_a_total_answers_beside_a_by_creditor_row_of_other_constraint_values(
     role_keys, open_role_keys, expected, elected_keys
 ):
-    """Equal constraint keys with another value are a different population, so the total
-    does not displace the by-creditor row as a twin. The row declares a creditor the
-    question does not ask for and leaves for the total, an open creditor no twin of the
-    total places is set aside, and a bound creditor reads the row."""
+    """Equal constraint keys with another value are another population, so the total does not
+    displace the by-creditor row as a twin.
+    """
     index = _ids_twin_index(
         by_creditor_constraints={**_IDS_CONSTRAINTS, "guaranteeStatus": "Private"}
     )
@@ -394,9 +384,7 @@ _FLOW_FIVE_TUPLE = FiveTuple(
 _NET_DISBURSEMENT = {"financialFlowType": "Disbursement", "nettingBasis": "Net"}
 _DEBTOR = ("financingRecipient",)
 _DEBTOR_AND_CREDITOR = ("financingProvider", "financingRecipient")
-# Two listed IDS-like rows of each role set, the second narrowed by a guarantee status, and
-# an index row of the same five-tuple the IDS slots cannot admit (it declares `crsPurpose`)
-# beside one they can.
+# IDS-like rows, and index rows of the five-tuple that the IDS slots do and do not admit.
 _LISTED_FAMILY: dict[str, tuple[tuple[str, ...], dict[str, str], bool]] = {
     "Ids_Net": (_DEBTOR, _NET_DISBURSEMENT, True),
     "Ids_Net_ByCreditor": (_DEBTOR_AND_CREDITOR, _NET_DISBURSEMENT, True),
@@ -470,8 +458,7 @@ def _listed_family_reader() -> FakeMemberArcReader:
 def test_a_listed_family_elects_the_walks_members_with_no_graph_read(
     slots, role_keys, open_role_keys
 ):
-    """The index's listed and exported rows of a five-tuple stand for every StatVar the walk
-    reads there, so the election over them is the walk's: same members, same family."""
+    """The listed and exported rows stand for every StatVar the walk reads there."""
     index = _listed_index("Ids_Net", "Ids_Net_ByCreditor", "Ids_Net_Ppg", "Ids_Net_Ppg_ByCreditor")
     full_slots: dict[str, SlotBinding] = {
         "financialFlowType": ("value", "Disbursement"),
@@ -502,8 +489,7 @@ def test_a_listed_family_elects_the_walks_members_with_no_graph_read(
 
 
 def test_a_family_with_no_listed_row_is_left_to_the_walk():
-    """A five-tuple with no listed row, and one whose listed rows the query admits none of,
-    return `None`, so the walk resolves them."""
+    """So the walk resolves them."""
     slots: dict[str, SlotBinding] = {
         "financialFlowType": ("value", "Disbursement"),
         "nettingBasis": ("value", "Net"),

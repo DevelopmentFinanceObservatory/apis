@@ -1,5 +1,3 @@
-"""Facet-binding traces and aggregated refusal errors from `materialise_spec`."""
-
 from __future__ import annotations
 
 import httpx
@@ -22,11 +20,8 @@ from tests.apis.search.support._fake_coverage import build_coverage_index
 from tests.data_tools.materialise.conftest import FakeGraphReader, only_chunk
 
 _STAT_VAR = "dcid:MalariaGrantDisbursements"
-# The graph and SDMX wires key on the bare dcid -- `probe_facets`/
-# `sdmx.data` receive this form from `generation.generate_member`, never the
-# `dcid:`-prefixed `MaterialisationRequest.stat_var`. `FakeGraphReader` is
-# keyed by exactly what it's called with, so these fixtures use that bare
-# form to match.
+# The graph and SDMX wires key on the bare dcid, never the `dcid:` form of
+# `MaterialisationRequest.stat_var`.
 _BARE_STAT_VAR = "MalariaGrantDisbursements"
 
 _CSV_BODY = (
@@ -65,9 +60,6 @@ def _sdmx_client(*, requests: list[httpx.Request] | None = None) -> SdmxClient:
 
 
 def _coverage_for(candidates: list[Facet], *, entity: str = "country/TGO") -> CoverageIndex:
-    """Build role-bearing coverage for each facet's id, metadata, and date.
-    The recipient is bound; donor is a placeholder because it is unbound.
-    """
     role_names = {_BARE_STAT_VAR: RoleNames(donor="donor", recipient="recipient")}
     facet_metadata = {
         candidate.facet_id: FacetMetadata(
@@ -170,9 +162,6 @@ def test_declared_default_availability_confirmed():
 
 
 def test_undeclared_default_raises_after_the_facet_probe_and_before_any_data_fetch():
-    # Each candidate matches one bound axis, but none matches both. The
-    # narrowed provenance pool is empty, so the unbound axis has no default.
-    # Coverage supplies candidates in memory; no SDMX fetch runs.
     matches_measurement_method = Facet(
         facet_id="facetA",
         provenance_id="OECD_DAC2A",
@@ -218,16 +207,12 @@ def test_undeclared_default_raises_after_the_facet_probe_and_before_any_data_fet
     assert excinfo.value.issues is not None
     assert {issue.axis for issue in excinfo.value.issues} == {"provenance"}
     (provenance_issue,) = excinfo.value.issues
-    # `default_facet_undefined` issues always leave `alternatives` unset.
     assert provenance_issue.alternatives is None
     assert provenance_issue.truncated is None
-    # Candidates come from `coverage`, an in-memory lookup: the failed
-    # default-facet check raises before any network call at all.
     assert requests == []
 
 
 def test_mixed_failure_aggregates_into_one_error_prioritising_undefined():
-    # Provenance has no default; the bound unit has no matching observation.
     graph = FakeGraphReader(facets={(_BARE_STAT_VAR, "country/TGO"): [_FACET]})
     facet_bindings = {
         "provenance": FacetBinding(state="unbound"),
@@ -251,16 +236,10 @@ def test_mixed_failure_aggregates_into_one_error_prioritising_undefined():
     assert excinfo.value.issues is not None
     issues_by_axis = {issue.axis: issue for issue in excinfo.value.issues}
     assert set(issues_by_axis) == {"provenance", "unit"}
-    # The single-facet `FakeGraphReader` fixture yields exactly 1 alternative
-    # for `unit` -- well below `_MAX_ALTERNATIVES_PER_ISSUE` -- so this axis's
-    # issue is not truncated.
     assert issues_by_axis["unit"].truncated is False
 
 
 def test_all_three_axes_unbound_bind_via_deployment_default_policy():
-    # No graph-declared policy, one probed candidate, every axis unbound --
-    # the deployment default policy binds all three axes off that one
-    # candidate.
     graph = FakeGraphReader(facets={(_BARE_STAT_VAR, "country/TGO"): [_FACET]})
     coverage = _coverage_for([_FACET])
 
@@ -306,9 +285,8 @@ def test_unbound_axis_absent_on_the_selected_facet_binds_null():
     csv_body = (
         "STRUCTURE,STRUCTURE_ID,ACTION,variableMeasured,recipient,unit,measurementMethod,"
         "observationPeriod,provenance,TIME_PERIOD,OBS_VALUE,scalingFactor,facetId\r\n"
-        # `measurementMethod`'s own cell is the `NotApplicable` sentinel, which
-        # `dfo_data_tools.datacommons.sdmx.results` parses to `None` -- matching the selected facet's
-        # own absent value on this axis, so the row survives the AND-filter.
+        # The `NotApplicable` sentinel parses to `None`, matching the facet's absent method, so the
+        # row survives.
         f"dataflow,DC:DF_OBS(1.0.0),I,{_STAT_VAR},country/TGO,USD,NotApplicable,"
         "NotApplicable,OECD_DAC2A,2015,1000,,facet1\r\n"
     )
@@ -336,8 +314,6 @@ def test_unbound_axis_absent_on_the_selected_facet_binds_null():
     )
 
     facets_by_axis = {entry["axis"]: entry for entry in result.trace.facets}
-    # The trace carries all three axes, `measurementMethod` with a null
-    # ref.
     assert len(result.trace.facets) == 3
     measurement_method_entry = facets_by_axis["measurementMethod"]
     assert measurement_method_entry["ref"] is None
@@ -346,8 +322,6 @@ def test_unbound_axis_absent_on_the_selected_facet_binds_null():
 
 
 def test_dispatch_facet_ids_include_a_sole_joint_match_not_just_the_witnesses():
-    # A/B/C each match one axis first; D matches all three. Dispatch must
-    # include D as well as the per-axis witnesses or its rows go unfetched.
     candidate_a = Facet(
         facet_id="facet1",
         provenance_id="OECD_DAC2A",
@@ -425,8 +399,6 @@ def test_dispatch_facet_ids_include_a_sole_joint_match_not_just_the_witnesses():
         coverage=coverage,
     )
 
-    # Candidates come from `coverage`, an in-memory lookup: the one
-    # dispatched fetch is the only SDMX call this test issues.
     assert len(requests) == 1
     assert "c%5BfacetId%5D=facet4" in str(requests[-1].url)
     assert len(only_chunk(result).rows) == 1
@@ -434,9 +406,6 @@ def test_dispatch_facet_ids_include_a_sole_joint_match_not_just_the_witnesses():
 
 
 def test_dispatch_skips_the_fetch_when_no_candidate_jointly_matches(caplog):
-    # No candidate matches all axes. Empty `facet_ids` disables SDMX
-    # filtering, so the fetch must be skipped and `empty_result` logged.
-    # The log distinguishes this branch from an empty upstream response.
     candidate_a = Facet(
         facet_id="facet1",
         provenance_id="OECD_DAC2A",
@@ -487,9 +456,6 @@ def test_dispatch_skips_the_fetch_when_no_candidate_jointly_matches(caplog):
             coverage=coverage,
         )
 
-    # Candidates come from `coverage`, an in-memory lookup: no candidate
-    # jointly matches every bound axis, so the data fetch itself is
-    # skipped, and no SDMX call happens at all.
     assert requests == []
     assert only_chunk(result).rows == ()
     assert result.warnings[0]["code"] == "empty_result"
@@ -500,9 +466,9 @@ def test_dispatch_skips_the_fetch_when_no_candidate_jointly_matches(caplog):
 
 
 def test_one_frame_minted_under_two_facet_bases_gets_one_token():
-    """The same rows bound explicitly on every axis and chosen by the deployment default
-    policy are one frame and so one `content_version`. The token hashes the canonical frame
-    alone, and each run's trace still records its own facet bases."""
+    """`content_version` hashes the frame alone, so explicit and default bindings of the same rows
+    share it.
+    """
     graph = FakeGraphReader(facets={(_BARE_STAT_VAR, "country/TGO"): [_FACET]})
     bound = {
         "provenance": FacetBinding(state="bound", ref="OECD_DAC2A"),

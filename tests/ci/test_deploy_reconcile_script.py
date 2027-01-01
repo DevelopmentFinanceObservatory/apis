@@ -1,5 +1,3 @@
-"""Test `deploy_reconcile.sh`, alone and after `deploy_decide.sh` on a same-commit retry."""
-
 from __future__ import annotations
 
 import os
@@ -76,7 +74,6 @@ def _updates(state: Path) -> list[str]:
 def test_each_job_moves_to_the_serving_image_only_when_it_runs_another(
     tmp_path: Path, behind: tuple[str, ...]
 ):
-    """A revision with the `candidate` tag and no traffic does not serve."""
     service = _service(
         spec_traffic=[
             {"percent": 100, "revisionName": _SERVING},
@@ -107,8 +104,6 @@ def test_each_job_moves_to_the_serving_image_only_when_it_runs_another(
 
 @pytest.mark.parametrize("fault", ["describe", "update"])
 def test_a_job_that_cannot_be_returned_leaves_no_later_job_behind(tmp_path: Path, fault: str):
-    """The first job cannot be read or updated; every later job still moves, and the script
-    fails at the end naming the first."""
     serving = [{"percent": 100, "revisionName": _SERVING}]
     service = _service(spec_traffic=serving, status_traffic=serving)
     jobs = dict.fromkeys(_JOBS, "host/repo/dfo-apis@sha256:old")
@@ -176,12 +171,11 @@ _RELEASED = [{"percent": 100, "latestRevision": True, "revisionName": _STAGED}]
 @pytest.mark.parametrize(
     ("spec_traffic", "status_traffic", "serving"),
     [
-        # Cancelled before Cloud Run received the traffic move: the stage pinned traffic to the
-        # previous revision, and nothing makes traffic follow the candidate.
+        # Cancelled before Cloud Run received the traffic move.
         (_PINNED_PREVIOUS, _PINNED_PREVIOUS, _SERVING_DIGEST),
         # Cancelled after the traffic move, before the scheduled job's update.
         (_PINNED_CANDIDATE, _PINNED_CANDIDATE, _STAGED_DIGEST),
-        # The scheduled job's update failed and the run went on to release the service.
+        # The job's update failed and the run went on to release the service.
         ([{"percent": 100, "latestRevision": True}], _RELEASED, _STAGED_DIGEST),
     ],
     ids=["cancelled-before-move", "cancelled-after-move", "failed-job-update"],
@@ -189,8 +183,6 @@ _RELEASED = [{"percent": 100, "latestRevision": True, "revisionName": _STAGED}]
 def test_a_same_commit_retry_deploys_and_points_the_job_at_the_serving_image(
     tmp_path: Path, spec_traffic: list, status_traffic: list, serving: str
 ):
-    """The job stays on the previous image in each state, and the retry's decide step deploys
-    whatever the traffic, so its reconcile step leaves the job on the image that serves."""
     repo = tmp_path / "repo"
     repo.mkdir()
     _git(repo, "init", "-q", "-b", "dev")

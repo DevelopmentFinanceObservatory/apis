@@ -1,6 +1,3 @@
-"""`WriteGrant` is the only way to a create or a copy: a writer that passes none fails the type
-check, and no service module but `write_grants` constructs one."""
-
 import ast
 import shutil
 import subprocess

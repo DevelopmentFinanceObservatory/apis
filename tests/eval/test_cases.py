@@ -1,5 +1,3 @@
-"""The case format: eight hand-converted cases, then each rule against a minimal case."""
-
 from __future__ import annotations
 
 import copy
@@ -204,13 +202,9 @@ def _minimal(**fields) -> dict:
 
 
 def _errors(raw: dict, families: dict[str, Family]) -> set[tuple[str, str]]:
-    """The (location, error type) pairs validating ``raw`` raises."""
     with pytest.raises(ValidationError) as info:
         validate_case(raw, families=families)
     return {(".".join(map(str, e["loc"])), e["type"]) for e in info.value.errors()}
-
-
-# The eight examples
 
 
 def test_the_eight_examples_load_from_a_corpus_directory(corpus_dir: Path):
@@ -324,8 +318,6 @@ def test_asserted_checks(examples: dict[str, Case], case_id: str, checks: set[st
 
 
 def test_a_repeated_case_asserts_agreement(raw_examples, families):
-    """A case that sets `repeat` asserts `agreement` beside its expectation's checks, and a
-    repeat below two runs compares nothing, so it is refused."""
     raw = raw_examples["dq-crs-031"]
     once = validate_case(raw, families=families)
     repeated = validate_case(raw | {"repeat": 5}, families=families)
@@ -368,9 +360,6 @@ def test_a_pending_activation_is_ineligible(raw_examples, families):
     raw = raw_examples["dq-crs-031"] | {"activation": "pending_data:crs"}
     case = validate_case(raw, families=families)
     assert ineligibility(case, implemented_checks=ALL_CHECKS) == ["activation pending_data:crs"]
-
-
-# Expectation hash
 
 
 def test_the_hash_ignores_fields_outside_the_request_and_expectation(raw_examples, families):
@@ -436,9 +425,6 @@ def test_the_hash_ignores_families_the_case_does_not_name(raw_examples, families
         )
     }
     assert expectation_hash(validate_case(raw, families=edited)) == before
-
-
-# Case-level rules
 
 
 def test_why_is_required(families):
@@ -513,9 +499,6 @@ def test_an_unknown_activation_is_refused(families):
     assert ("activation", "string_pattern_mismatch") in _errors(
         _minimal(activation="deferred"), families
     )
-
-
-# Expect rules
 
 
 def test_a_resolution_case_needs_a_status_key(families):
@@ -660,9 +643,6 @@ def test_status_keys_match_the_wire_statuses():
     assert get_args(StatusKey) == (*get_args(StatusLiteral), "mixed")
 
 
-# Measure rules
-
-
 @pytest.mark.parametrize(
     ("measure", "loc", "error"),
     [
@@ -730,9 +710,6 @@ def test_provenance_overrides_the_family(families):
 def test_provenance_asserts_something(families):
     raw = _minimal(expect={"definite": {"provenance": {}}})
     assert ("expect.definite.provenance", "value_error") in _errors(raw, families)
-
-
-# Entities, window, unit, operations
 
 
 def test_entities_take_known_roles_and_form_a_set(families):
@@ -888,9 +865,6 @@ def test_operations_take_known_verbs(families):
     assert ("expect.operations.0.verb", "literal_error") in errors
 
 
-# Unconfirmed values
-
-
 def test_a_gl_value_marks_the_case_unconfirmed(families):
     expect = {
         "entities": [{"dcid": {"gl": "the Sahel group dcid"}, "role": "destination"}],
@@ -920,9 +894,6 @@ def test_a_gl_in_a_named_family_marks_the_case_unconfirmed(families):
         families=pending,
     )
     assert unconfirmed_paths(case) == ["expect.definite.measure.forms[0].unconfirmed[0]"]
-
-
-# Loading
 
 
 def test_a_missing_families_directory_holds_no_families(tmp_path: Path):
@@ -982,9 +953,6 @@ def test_a_family_id_repeated_across_files_is_an_error(tmp_path: Path):
     ]
 
 
-# Tags
-
-
 def test_tags_take_one_value_or_a_list_from_each_axis(families):
     tags = {
         "theme": ["education", "health"],
@@ -1042,9 +1010,6 @@ def test_an_unknown_tag_fails_the_load_with_the_case_id(tmp_path: Path):
     assert info.value.errors[0].startswith("cases.yaml: bad-tag: tags.theme")
 
 
-# Intents
-
-
 @pytest.mark.parametrize("intent", ["oda-kenya", "oda_kenya_2022", "u5mr"])
 def test_an_intent_is_a_snake_or_kebab_id(families, intent):
     assert validate_case(_minimal(intent=intent), families=families).intent == intent
@@ -1069,7 +1034,6 @@ def _variant(case_id: str, query: str, expect: dict, **fields) -> dict:
 
 
 def _filed(cases: list[Case]) -> list[tuple[str, Case]]:
-    """Each case paired with its own file name: a.yaml, b.yaml, ..."""
     return [(f"{chr(ord('a') + index)}.yaml", case) for index, case in enumerate(cases)]
 
 

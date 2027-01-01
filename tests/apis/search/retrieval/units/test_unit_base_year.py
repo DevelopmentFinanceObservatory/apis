@@ -1,6 +1,3 @@
-"""The declared base year: read off the live conversion-table provenances, parsed strictly,
-kept once per graph client, and refused as capability_unavailable when the tables disagree."""
-
 from __future__ import annotations
 
 import pytest

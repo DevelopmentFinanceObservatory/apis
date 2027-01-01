@@ -1,5 +1,3 @@
-"""Test shape admission against entity types and declared graph roles."""
-
 from __future__ import annotations
 
 import asyncio
@@ -35,8 +33,6 @@ pytestmark = pytest.mark.usefixtures(
 
 
 class _FixedBindLLM:
-    """Elects shape index 0 unconditionally, with no constraint bindings."""
-
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
             return NO_RATING
@@ -50,8 +46,6 @@ class _FixedBindLLM:
     ids=["alone", "beside-an-admitted-country"],
 )
 def test_population_with_a_bank_entity_refuses_entity_role_not_admitted(entities):
-    """Subject-only population shapes reject the bank's Organization entity. The refusal
-    names the bank alone, since a country named beside it is admitted."""
     graph = FakeGraph()
     result: RegionResult = asyncio.run(
         resolve_variable(
@@ -78,10 +72,6 @@ def test_population_with_a_bank_entity_refuses_entity_role_not_admitted(entities
 
 
 def test_ambiguous_entity_refuses_entity_ambiguous_before_admission_ever_runs():
-    """Congo resolves to country/COD and country/COG.
-
-    Ambiguity precedes admission.
-    """
     graph = FakeGraph()
     result: RegionResult = asyncio.run(
         resolve_variable(
@@ -111,7 +101,6 @@ def test_ambiguous_entity_refuses_entity_ambiguous_before_admission_ever_runs():
 
 
 def test_unresolved_entity_alongside_not_admitted_entity_refuses_entity_not_resolved():
-    """An unresolved Atlantis entity takes precedence over the bank's role rejection."""
     graph = FakeGraph()
     result: RegionResult = asyncio.run(
         resolve_variable(
@@ -136,7 +125,6 @@ def test_unresolved_entity_alongside_not_admitted_entity_refuses_entity_not_reso
 
 
 def test_ambiguous_entity_alongside_not_admitted_entity_refuses_entity_ambiguous():
-    """Congo's ambiguity takes precedence over the bank's role rejection."""
     graph = FakeGraph()
     result: RegionResult = asyncio.run(
         resolve_variable(
@@ -178,7 +166,6 @@ _CRS_ARCS = {
 
 
 def test_crs_role_bearing_shape_admits_a_bank_on_the_provider_axis():
-    """The Organization range on financingProvider admits the bank."""
     graph = FakeGraph(
         nodes={_CRS_SV: {"label": "Test financing flow", "arcs": _CRS_ARCS}},
         detect={"aid": {"svs": [_CRS_SV], "cosine_scores": [0.9]}},
@@ -204,10 +191,6 @@ def test_crs_role_bearing_shape_admits_a_bank_on_the_provider_axis():
 
 
 def test_income_in_california_reaches_materialise_not_a_resolution_time_refusal():
-    """California's State-to-Place chain admits it.
-
-    The empty graph yields no_observations.
-    """
     graph = FakeGraph(resolve_any={"California": "geoId/06"})
     result: RegionResult = asyncio.run(
         resolve_variable(
@@ -258,8 +241,6 @@ _ROLE_BEARING_SHAPE = ShapeDraft(
 
 
 def pruning_state(place_sets: dict[str, PlaceSet]) -> ResolveState:
-    """A state naming `place_sets`, over the fixture graph's role ranges: the subject
-    admits every place, and the flow roles countries and organisations."""
     graph = FakeGraph()
     return ResolveState(
         identity_version="spec1",
@@ -291,7 +272,6 @@ def pruning_state(place_sets: dict[str, PlaceSet]) -> ResolveState:
 
 
 def test_pruning_keeps_only_the_role_bearing_shape():
-    """Prune the subject-only shape and retain the Organization-valued provider shape."""
     state = pruning_state(
         {
             "Asian Development Bank": PlaceSet(
@@ -312,7 +292,6 @@ def test_pruning_keeps_only_the_role_bearing_shape():
 def admitted_place_set(
     name: str, node: tuple[str, str] | None, member_type: str | None, kind: PlaceSetKind = "region"
 ) -> PlaceSet:
-    """A set named `name` with the node `(dcid, type)` and two members of `member_type`."""
     return PlaceSet(
         name=name,
         kind=kind,
@@ -323,9 +302,6 @@ def admitted_place_set(
 
 
 def test_a_flow_shape_admits_a_set_by_its_members_type_and_records_each_answer():
-    """A continent's node is refused by both flow roles and its countries are admitted, so
-    the flow shape survives. Both types are asked of every role, and the answers stand by
-    role and type for settling to read."""
     state = pruning_state(
         {"Africa": admitted_place_set("Africa", ("africa", "Continent"), "Country")}
     )
@@ -374,8 +350,6 @@ def test_a_flow_shape_admits_a_set_by_its_members_type_and_records_each_answer()
 def test_a_set_neither_of_whose_types_a_role_admits_is_refused(
     place_set: PlaceSet, reported: tuple[str, str]
 ):
-    """The flow roles admit neither the set's node nor its members, so no shape survives
-    and the refusal names the set by its node, or by its first member when it has none."""
     state = pruning_state({place_set.name: place_set})
 
     survivors, never_admitted = asyncio.run(
@@ -402,11 +376,6 @@ def test_a_set_neither_of_whose_types_a_role_admits_is_refused(
 def test_the_party_a_word_names_passes_role_admission_like_a_named_set(
     recipient, graph_type, survives
 ):
-    """ "Multilateral funding to Kenya" binds DAC2a's provider to the multilaterals total
-    (`place_roles.held_party_words`). The flow roles admit organisations and no continent,
-    so a party of either type survives or is refused, and the refusal names it, as a set
-    the query names would be. A region reads as its countries once the recipient role has
-    refused its own node, so the party is judged beside it too."""
     state = pruning_state({recipient.name: recipient})
     state.variable = "multilateral funding"
     state.entity_roles = door_roles_for_test_query(
@@ -435,9 +404,6 @@ def test_the_party_a_word_names_passes_role_admission_like_a_named_set(
     ids=["node-or-members", "members-asked"],
 )
 def test_a_set_asked_for_its_members_is_admitted_by_their_type_alone(reading, survives):
-    """The flow roles admit the set's node and not its members. Read by default the set
-    can bind its node, so the shape survives; asked for its members it has no reading the
-    roles admit, and the refusal names it."""
     place_set = dataclasses.replace(
         admitted_place_set("Bank group", ("TestBank", "Organization"), "State", "group"),
         reading=reading,
@@ -453,10 +419,7 @@ def test_a_set_asked_for_its_members_is_admitted_by_their_type_alone(reading, su
 
 
 def test_a_group_with_no_node_is_admitted_by_its_registry_members_type():
-    """The fixture resolver's euro area is a group with no graph node. The membership
-    registry types its members `Country`, so the role admits them, and with no observations
-    the answer is `no_observations`, not a role refusal. The refusal of a group whose members
-    carry no type is `test_a_set_neither_of_whose_types_a_role_admits_is_refused`."""
+    """The membership registry types a node-less group's members `Country`, so the role admits them."""
     graph = FakeGraph()
     result: RegionResult = asyncio.run(
         resolve_variable(

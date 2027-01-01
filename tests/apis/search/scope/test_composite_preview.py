@@ -1,7 +1,3 @@
-"""A composite answer's observation preview composes from its components' own, each read in
-the years it serves, and an empty composite says why. Its download facts count the composite
-file's rows in memory, zero rows included."""
-
 from __future__ import annotations
 
 import pytest
@@ -127,10 +123,6 @@ def _download(
     *,
     settled: bool = False,
 ) -> DownloadFacts | None:
-    """`composite_download` of the provider-inclusive composite whose bilateral and imputed
-    components serve `members` in `served`, one range for both or one each, over a snapshot
-    holding each of `series`, a (StatVar, recipient, years) from the United States, and
-    which settles each component's years when `settled`."""
     coverage = build_coverage_index(
         [(dcid, "facet", _USA, recipient, years) for dcid, recipient, years in series],
         role_names=dict.fromkeys(
@@ -165,9 +157,8 @@ def _download(
 
 
 def test_a_zero_filling_component_writes_a_row_per_member_and_cell() -> None:
-    # The bilateral rows fill three cells in the shared 2020-2021: Kenya in both years and
-    # Uganda in 2020. Its 2019 row lies outside them. Each of the three imputed members, the
-    # one holding a Kenya 2020 row among them, writes one row per cell.
+    # The 2019 bilateral row lies outside the shared years. Each imputed member writes one row per
+    # cell.
     download = _download(
         (frozenset({"a", "b"}), frozenset({"c", "d", "e"})),
         [("a", _KEN, [2019, 2020, 2021]), ("b", _UGA, [2020]), ("c", _KEN, [2020])],
@@ -184,8 +175,8 @@ def test_a_zero_filling_component_writes_a_row_per_member_and_cell() -> None:
 
 
 def test_a_component_whose_members_are_not_settled_states_no_rows() -> None:
-    # An `observationAbout` family's rows are counted from facet metadata, which a count in
-    # memory does not read.
+    # A count in memory does not read facet metadata, which `observationAbout` rows are counted
+    # from.
     download = _download(
         (frozenset({"a"}), None), [("a", _KEN, [2020]), ("c", _KEN, [2020])], range(2020, 2021)
     )
@@ -202,9 +193,8 @@ def test_a_component_whose_members_are_not_settled_states_no_rows() -> None:
 def test_a_component_serving_no_year_writes_nothing_only_where_the_snapshot_settles_it(
     settled: bool,
 ) -> None:
-    # The bilateral component serves no year and its members are not settled in memory. Where
-    # the snapshot settles its years it writes no row, and the imputed member fills its own
-    # Kenya 2020 cell. Where the snapshot may not know its years, the count is unknown.
+    # The bilateral members are not settled in memory, so the count is unknown where the snapshot
+    # may not know its years.
     download = _download(
         (None, frozenset({"c"})),
         [("c", _KEN, [2020])],

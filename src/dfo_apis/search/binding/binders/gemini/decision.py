@@ -33,9 +33,13 @@ USD_PER_INPUT_TOKEN = 0.10 / 1_000_000
 _CLIENTS: LoopLocal[httpx.AsyncClient] = LoopLocal()
 
 
+# This docstring is part of the schema digest the recorded eval bank is checked against
+# (`search.eval.bank_model`), so a change to it needs a new recording.
 @dataclass(frozen=True, slots=True)
 class DecisionAnswers:
-    """Token count and cost are `None` when the reply states no `total_input_tokens`."""
+    """The decision model's yes probabilities by question id (``split|P``, ``narrow|P``),
+    the input tokens it billed, the call's wall time in milliseconds and its list cost.
+    The tokens and cost are None when the reply states no ``total_input_tokens``."""
 
     nouls: dict[str, float]
     input_tokens: int | None

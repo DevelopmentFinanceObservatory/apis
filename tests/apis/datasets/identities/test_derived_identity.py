@@ -1,5 +1,3 @@
-"""A stored derive must validate and round trip without reading a graph or a registry."""
-
 import json
 from pathlib import Path
 

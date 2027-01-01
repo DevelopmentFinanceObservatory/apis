@@ -1,5 +1,3 @@
-"""Shared fixtures and stubs for the Search eval test suite."""
-
 from __future__ import annotations
 
 import pytest
@@ -9,8 +7,6 @@ from dfo_data_tools.datacommons.graph.wire.facets import Facet
 
 
 class StubGraphClient:
-    """In-memory graph with known dcids and facets keyed by `(stat_var, entity)`."""
-
     def __init__(
         self,
         known_dcids: set[str] | None = None,
@@ -34,8 +30,7 @@ class StubGraphClient:
 
 
 class RaisingGraphClient:
-    """Graph client whose reads raise ``error``, by default the read failure the live client
-    raises."""
+    """`error` defaults to the read failure the live client raises."""
 
     def __init__(self, error: Exception | None = None):
         self.error = error or GraphReadFailure("graph error: network unavailable")
@@ -49,7 +44,6 @@ class RaisingGraphClient:
 
 @pytest.fixture
 def stub_graph():
-    """A StubGraphClient with no pre-loaded dcids (configure in the test)."""
     return StubGraphClient()
 
 
@@ -59,7 +53,6 @@ def raising_graph():
 
 
 def make_worked_example_response() -> dict:
-    """Build the worked example response."""
     from tests.conftest import _build_worked_example_response
 
     return _build_worked_example_response()
@@ -67,5 +60,4 @@ def make_worked_example_response() -> dict:
 
 @pytest.fixture
 def worked_example_response() -> dict:
-    """Worked example response."""
     return make_worked_example_response()

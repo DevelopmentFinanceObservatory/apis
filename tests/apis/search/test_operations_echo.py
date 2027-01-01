@@ -1,5 +1,3 @@
-"""Pins the parsed door's echo of each posted part's operations onto the part it resolves."""
-
 from __future__ import annotations
 
 import pytest
@@ -74,7 +72,6 @@ def test_each_part_of_a_multi_part_request_echoes_its_own_operations():
 
 
 def test_parts_that_differ_only_in_operations_stay_distinct():
-    """Deduplication treats operations as part of a part, so neither part's operations are lost."""
     parts = [
         ParsedPart(variable_text="fertility rate", entities=[ParsedEntity(text="Kenya")]),
         ParsedPart(
@@ -134,8 +131,6 @@ def test_a_part_over_the_operations_cap_refuses():
 
 
 def test_the_phrase_cap_is_the_length_extract_echoes():
-    """A raw-text part's echoed phrase posts back unrefused, and a posted phrase reaches
-    bind at the length a dropped qualifier does."""
     default = SearchSettings.model_fields["max_dropped_qualifier_length"].default
     assert default == PARSED_MAX_OPERATION_PHRASE_CHARS
 
@@ -199,12 +194,10 @@ def test_the_target_year_description_states_what_each_door_sets():
 
 
 def test_an_untargeted_operation_serialises_without_a_target_year():
-    """The wire drops nulls, so an operation without a target posts back as it was."""
     assert "target_year" not in _GROWTH.model_dump(mode="json", exclude_none=True)
 
 
 def test_a_leg_backfilled_at_the_deadline_keeps_its_operations():
-    """The soft-deadline placeholder carries the leg's operations and restates them."""
     request = interpret_parts(
         [
             ParsedPart(

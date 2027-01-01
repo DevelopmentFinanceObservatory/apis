@@ -1,6 +1,4 @@
-"""Every emitted definition hashes to its ``spec_id`` on definite, candidate, and resubmit paths.
-
-Unchanged definitions verify and mint the same id when reposted."""
+"""Every emitted definition hashes to its `spec_id`, and reposted unchanged mints the same id."""
 
 from __future__ import annotations
 
@@ -38,7 +36,7 @@ pytestmark = pytest.mark.usefixtures(
 
 
 _GDP_SV_DCID = "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
-# Resubmit derives this five-tuple from the fixture StatVar's graph node.
+# Resubmit derives this five-tuple from the StatVar's graph node.
 _GDP_SHAPE = {
     "kind": "statvar_schema",
     "population_type": "EconomicActivity",
@@ -48,7 +46,6 @@ _GDP_SHAPE = {
 }
 _GDP_ENTITY_DCID = "country/IND"
 
-# The base and posted identities both declare this activity-source slot.
 _ACTIVITY_SOURCE_SLOT = _value_slot(
     "how",
     "activitySource",
@@ -59,18 +56,10 @@ _ACTIVITY_SOURCE_SLOT = _value_slot(
 
 
 def _assert_definition_hashes_to_spec_id(spec) -> None:
-    """The wire identity hashes to ``spec_id``.
-
-    Both copies of ``spec_id`` and schema version 1 agree."""
     dumped = spec.definition.identity.model_dump(exclude_none=True)
     assert identity.spec_id_from_value(dumped) == spec.spec_id
     assert spec.definition.spec_id == spec.spec_id
     assert spec.definition.schema_version == 1
-
-
-# ---------------------------------------------------------------------------
-# Primary spec: raw_text, place_as_constraint ON (the common case)
-# ---------------------------------------------------------------------------
 
 
 def test_primary_definite_spec_definition_hashes_to_spec_id():
@@ -81,13 +70,7 @@ def test_primary_definite_spec_definition_hashes_to_spec_id():
     _assert_definition_hashes_to_spec_id(result.spec)
 
 
-# ---------------------------------------------------------------------------
-# place_as_constraint=False mode
-# ---------------------------------------------------------------------------
-
-
 def test_place_constraint_off_spec_definition_hashes_to_spec_id():
-    """With ``pac=False``, the emitted definition hashes to ``spec_id``."""
     result = offline_resolve(
         make_request("fertility rate in Kenya"), pac=False, sdmx=FakeSdmxClient()
     ).parts[0]
@@ -97,30 +80,19 @@ def test_place_constraint_off_spec_definition_hashes_to_spec_id():
     _assert_definition_hashes_to_spec_id(spec)
 
 
-# ---------------------------------------------------------------------------
-# Candidates response: no single answer resolved
-# ---------------------------------------------------------------------------
-
-
 def _remittances_candidates():
-    """remittances-pct-gdp-nigeria's part under the hand-built `REMITTANCES_CANDIDATES` bind
-    reply, since the sampled one answers definite."""
+    """The bind reply is hand-built, since the sampled one answers definite."""
     request = make_request("remittances as percentage of GDP in Nigeria")
     return offline_resolve(request, llm=KeyedBindReplyLLM(REMITTANCES_CANDIDATES)).parts[0]
 
 
 def test_candidates_response_specs_definitions_hash_to_their_spec_ids():
-    """Every candidate definition hashes to its own ``spec_id``."""
     result = _remittances_candidates()
     assert isinstance(result, CandidatesPart)
     assert len(result.candidates.specs) >= 2
     for spec in result.candidates.specs:
         _assert_definition_hashes_to_spec_id(spec)
 
-
-# ---------------------------------------------------------------------------
-# The served wire body, hashed as a consumer hashes it
-# ---------------------------------------------------------------------------
 
 _G7_DCIDS = (
     "country/CAN",
@@ -143,8 +115,7 @@ _G7_NODE = "GroupOfSeven"
 
 
 def _group_graph(*, g7_node: bool = False) -> FakeGraph:
-    """Holds the G7 countries and the European Union's own node, and no node for the G7.
-    With `g7_node` it also holds `_G7_NODE`, which contains each G7 country."""
+    """No node for the G7 unless `g7_node`."""
     contained = {"arcs": {"containedInPlace": {"nodes": [{"dcid": _G7_NODE}]}}} if g7_node else {}
     return FakeGraph(
         nodes={
@@ -161,7 +132,7 @@ def _group_graph(*, g7_node: bool = False) -> FakeGraph:
     )
 
 
-# Count_Person and the members of its smallest recorded group, dc/g/Demographics.
+# Count_Person and the members of its smallest recorded group.
 _DEMOGRAPHICS_SVS = (
     "Count_Person",
     "GrowthRate_Count_Person",
@@ -171,8 +142,7 @@ _DEMOGRAPHICS_SVS = (
 
 
 def _related_measures_graph() -> FakeGraph:
-    """The recorded graph, with Kenya's population facets and those of its related measures
-    at every G7 country, so a G7 population answer serves related measures."""
+    """Related measures need facets at every G7 country."""
     recorded = _load_json("graph_obs.json")
     return FakeGraph(
         nodes={
@@ -191,18 +161,12 @@ def _related_measures_graph() -> FakeGraph:
 
 
 def _served_definitions(node: object) -> list[dict]:
-    """Every JSON object under `node` that carries both `spec_id` and `identity`."""
     if isinstance(node, list):
         return [found for item in node for found in _served_definitions(item)]
     if not isinstance(node, dict):
         return []
     own = [node] if "spec_id" in node and "identity" in node else []
     return own + [found for value in node.values() for found in _served_definitions(value)]
-
-
-# ---------------------------------------------------------------------------
-# the resubmit door: standard promote
-# ---------------------------------------------------------------------------
 
 
 def test_standard_resubmit_definition_hashes_to_spec_id():
@@ -222,21 +186,13 @@ def test_standard_resubmit_definition_hashes_to_spec_id():
     _assert_definition_hashes_to_spec_id(region.specs[0])
 
 
-# ---------------------------------------------------------------------------
-# Round-trip: an emitted definition, reposted unchanged, verifies and mints
-# the same spec_id
-# ---------------------------------------------------------------------------
-
-
 def test_emitted_definition_hashes_to_its_own_spec_id():
-    """An emitted candidate definition hashes to its own ``spec_id``."""
     result = _remittances_candidates()
     assert isinstance(result, CandidatesPart)
     _assert_definition_hashes_to_spec_id(result.candidates.specs[0])
 
 
 def test_reposting_emitted_definition_unchanged_mints_the_same_spec_id():
-    """Reposting an emitted definition mints the same ``spec_id``."""
     entities = [subject_entity(_GDP_ENTITY_DCID)]
     identity = make_identity(_GDP_SHAPE, [_ACTIVITY_SOURCE_SLOT], entities=entities)
     inp = DefinitionPayload(
@@ -253,8 +209,7 @@ def test_reposting_emitted_definition_unchanged_mints_the_same_spec_id():
     assert first.status == "definite"
     first_spec = first.specs[0]
 
-    # Re-post the FIRST response's own emitted definition, completely
-    # unedited, as the base for a second resubmit of the identical slots.
+    # Re-post the first response's definition unedited.
     second_base_identity = first_spec.definition.identity
     inp2 = DefinitionPayload(
         identity=second_base_identity,

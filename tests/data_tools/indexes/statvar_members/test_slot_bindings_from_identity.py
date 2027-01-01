@@ -1,14 +1,10 @@
-"""Pins identity-slot translation, including value widening, sets, and exact bindings."""
-
 from __future__ import annotations
 
 from dfo_data_tools.indexes.statvar_members.member_groups import slot_bindings_from_identity
 
 
 def _no_widening(ref: str) -> tuple[str, ...]:
-    """Stand-in for `CodeIndex.descendants` over a leaf code, a flat code
-    system, or a dcid this index carries no code row for: `descendants(ref)`
-    is `(ref,)` alone, a genuine no-op, in every one of those cases."""
+    """`CodeIndex.descendants` over a code with no descendants."""
     return (ref,)
 
 
@@ -43,9 +39,7 @@ def test_value_binding_that_widens_becomes_a_set_binding():
 
 
 def test_set_binding_widens_each_ref_and_dedupes_first_seen_but_stays_a_set():
-    # `refs` shares a widened descendant across two of its own members
-    # (`CRSFinanceLeafShared`) -- the widened tuple keeps only the first
-    # occurrence, in `refs` order.
+    # The widened tuple keeps the first occurrence of a shared descendant, in `refs` order.
     widened_by_ref = {
         "CRSTypeOfFinance100": ("CRSTypeOfFinance100", "CRSFinanceLeafShared", "CRSFinanceLeafA"),
         "CRSTypeOfFinance200": ("CRSTypeOfFinance200", "CRSFinanceLeafShared"),
@@ -73,11 +67,9 @@ def test_set_binding_widens_each_ref_and_dedupes_first_seen_but_stays_a_set():
 
 
 def test_exact_binding_maps_to_a_bare_value_binding_and_never_calls_widen():
-    """`exact(ref)` denotes `ref` alone, never its subtree -- unlike a
-    `"value"` binding, `widen` must never be called for it. This is the one
-    place `exact` is read rather than refused (see `check_no_exact_bindings`
-    in `dfo_apis.search.families.identity_edit`, which refuses it at every Search
-    door)."""
+    """This is the one place `exact` is read; `check_no_exact_bindings` refuses it at every Search
+    door.
+    """
     slots_json = [
         {
             "property": "crsPurpose",
@@ -104,8 +96,7 @@ def test_set_binding_that_does_not_widen_keeps_its_own_refs_unchanged():
 
 
 def test_set_binding_of_one_ref_maps_to_the_binding_its_value_spelling_maps_to():
-    """The spec kit hashes a one-ref set and a value to one `spec_id`, so both spellings,
-    and a set that repeats one ref, translate to one binding."""
+    """The spec kit hashes a one-ref set and a value to one `spec_id`."""
 
     def widen(ref: str) -> tuple[str, ...]:
         return (ref, f"{ref}Child") if ref == "CRSTypeOfFinance100" else (ref,)

@@ -1,11 +1,5 @@
-"""Definition mints and analysis runs stored as version 1 stored them, for tests of what this
-build reads of them.
-
-`mint_version` builds and describes a definition through the live functions and stores its frame,
-version row and description record.
-`run_analysis` computes a request through the live functions and stores its frame, version row,
-description record and recipe. `store_frame`, `store_recipe` and `store_run_warnings` each write
-one of those rows for a frame, recipe body or warnings that a test states.
+"""Definition mints and analysis runs stored as version 1 stored them, computed through the live
+functions.
 """
 
 from __future__ import annotations
@@ -99,15 +93,12 @@ _RECORDED_AT = datetime(2026, 10, 4, 9, 0, tzinfo=UTC)
 
 
 class RunStores(Protocol):
-    """Where a run is stored, at the instant `now`."""
-
     store: Any
     artifact_store: Any
     now: datetime
 
 
 def stored_definition(identity: Mapping[str, object]) -> StoredDefinition:
-    """The registry's row of `identity`."""
     recomputed = recompute_identity(identity)
     return StoredDefinition(
         spec_id=recomputed.spec_id,
@@ -121,8 +112,6 @@ def stored_definition(identity: Mapping[str, object]) -> StoredDefinition:
 def definition_deps(
     *, graph: Any, sdmx: SdmxClient, artifact_store: Any, coverage: Any, **fields: Any
 ) -> DefinitionDeps:
-    """`DefinitionDeps` over the doubles given, with the shared code index and no stores of
-    definitions, which `mint_version` does not read."""
     defaults: dict[str, Any] = {
         "registry": None,
         "spec_reader": None,
@@ -150,8 +139,6 @@ def build_definition(
     deps: DefinitionDeps,
     requests: Sequence[MaterialisationRequest] | None = None,
 ) -> tuple[MaterialisedDefinition, Described]:
-    """Build `stored` over `requests`, those of its members unless given, and describe the
-    build."""
     members = rehydrate_stored(stored, deps=deps) if requests is None else requests
     index = None if deps.coverage is None else deps.coverage.snapshot().index
     serve = serve_deps(deps)
@@ -171,8 +158,6 @@ def build_definition(
 
 @dataclass(frozen=True)
 class Built:
-    """A build of requests alone: whether its facet probe was empty, and its manifest."""
-
     probe_empty: bool
     manifest: Manifest
 
@@ -180,7 +165,6 @@ class Built:
 def build_requests(
     requests: Sequence[MaterialisationRequest], *, graph: GraphReader, sdmx: SdmxClient
 ) -> Built:
-    """Build and describe `requests` under a fixture definition, storing nothing."""
     stored = StoredDefinition(
         spec_id="spec_fixture",
         schema_version=1,
@@ -195,9 +179,6 @@ def build_requests(
 
 @dataclass(frozen=True, kw_only=True)
 class Minted:
-    """A stored version, the manifest its build described it with and the dependencies its build
-    read."""
-
     version: StoredVersion
     manifest: Manifest
     dependencies: Mapping[str, Any]
@@ -206,7 +187,6 @@ class Minted:
 def _combined(
     chunks: Iterable[Frame], overlapping: frozenset[str]
 ) -> Sequence[MaterialisationWarning]:
-    """The warning of rows that set reporters of `overlapping` side by side."""
     tables = [chunk.table for chunk in chunks]
     if any(REPORTING_ORGANISATION_COLUMN not in table.column_names for table in tables):
         return []
@@ -222,9 +202,9 @@ def mint_version(
     store: DatasetStore,
     requests: Sequence[MaterialisationRequest] | None = None,
 ) -> Minted:
-    """Build `identity` and store it in `store` and `deps.artifact_store`. Its row states
-    the count of reporters the build's rows set side by side, and its `immutable_body` repeats
-    its facts."""
+    """The row states the count of reporters set side by side, and `immutable_body` repeats its
+    facts.
+    """
     stored = stored_definition(identity)
     with bound_index(deps.code_index):
         materialised, described = build_definition(stored, deps=deps, requests=requests)
@@ -277,9 +257,6 @@ def mint_version(
 
 @dataclass(frozen=True, kw_only=True)
 class V1Run:
-    """A run as it was stored: its evaluation and roots, and the names of its frame, its frame
-    file and its recipe."""
-
     evaluation: Evaluation
     roots: tuple[ResolvedRoot, ...]
     frame_content_version: str
@@ -289,7 +266,6 @@ class V1Run:
 
     @property
     def names(self) -> tuple[object, ...]:
-        """What names the stored frame, equal for two runs of one computation."""
         ref = self.evaluation.ref
         return (ref, self.output_digest, self.artifact_digest, dict(self.recipe))
 
@@ -302,7 +278,6 @@ def run_analysis(
     bounds: AnalysisBounds = DEFAULT_BOUNDS,
     permit: Permit = nullcontext,
 ) -> V1Run:
-    """Compute `request`'s tree and store it in `stores`."""
     computed = compute_analysis(request, source=source, bounds=bounds, permit=permit)
     evaluation = computed.evaluation
     pair = evaluation.ref.model_dump()
@@ -328,7 +303,6 @@ def run_analysis(
 
 
 def run_recipe(computed: Computed) -> dict[str, Any]:
-    """The recipe body version 1 stored for `computed`."""
     evaluation = computed.evaluation
     body = recipe_body(evaluation, computed.roots)
     normal_form_hash, replay_key = recipe_hashes(body)
@@ -354,9 +328,7 @@ def store_frame(
     continuations: Sequence[Mapping[str, object]] = (),
     recorded_at: datetime = _RECORDED_AT,
 ) -> str:
-    """Store `frame` as the canonical frame and frame file of the pair, computed from the
-    versions `inputs`, with its version row and description record, and return the digest of
-    its frame file. A pair stored before keeps its rows."""
+    """A pair stored before keeps its rows."""
     canonical = render_and_store_canonical_frame(
         frame_chunks=(frame,),
         subject_id=spec_id,
@@ -435,8 +407,6 @@ def computed_description(
     continuations: Sequence[Mapping[str, object]] = (),
     prepared: date = date(2026, 10, 4),
 ) -> DescriptionRecord:
-    """The description record version 1 wrote for a computed frame. Without `steps` its inputs
-    have no id and its caveats and labels are unknown."""
     series = series_facts(
         series_figures(frame, continuing=continued_series_of_entries(continuations)),
         rows=frame.num_rows,
@@ -488,8 +458,7 @@ def store_recipe(
     content_version: str,
     recorded_at: datetime = _RECORDED_AT,
 ) -> None:
-    """Hold `recipe` as the pair's recipe, under the hashes it states, unless it has one. Another
-    pair's row at its replay key is retired, since one live row holds a key."""
+    """Another pair's row at the same replay key is retired, since a key has one live row."""
     with store.transaction() as tx:
         tx.execute(
             "UPDATE datasets.frame_recipe SET superseded_at = %s WHERE replay_key = %s "
@@ -520,8 +489,6 @@ def store_run_warnings(
     content_version: str,
     recorded_at: datetime = _RECORDED_AT,
 ) -> None:
-    """Hold `warnings` as what a run under their overlap policy raised of the pair's frame, the
-    count of reporting organisations in its own column."""
     stated = [dict(warning) for warning in warnings.warnings]
     counts = [warning.pop("reporting_organisation_count", None) for warning in stated]
     count = next((count for count in counts if count is not None), None)

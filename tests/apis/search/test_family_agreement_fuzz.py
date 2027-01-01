@@ -1,27 +1,5 @@
-"""Search and the Datasets mint resolve the same members for the same identity.
-
-A seeded fuzz draws identities from the fixture code index: ones that bind no value, sit on
-the opt-in dataset's five-tuple, name a dataset, bind values no row holds together, and declare fewer
-slots than any row carries. A slot binds a value, a set, or a set of one ref. The provenance
-facet binds a value, a set of one ref, a set of two, or a provenance the index does not hold.
-Some identities pin one StatVar. For each, every Search reader of a family agrees with
-`dfo_apis.datasets.identities.adapter.resolve_definition_members`, or both refuse. An identity that leaves
-unbound an invariant its canonical form binds (`dfo_data_tools.indexes.code_index.views.members.invariant_bindings`)
-resolves the family of its canonical form at the mint, and Search states that family for
-both, and the resubmit answers with a canonical identity.
-
-A second fuzz draws five-tuples whose members declare several role sets, with identities
-that bind entities under no role, the subject, the recipient, the provider, or both. Search's
-recall election and its options walk agree with the mint's walk on the role class. A recall
-sample that misses members answers only from the mint's family once the mint's walk narrows
-it, and a resubmit's unseeded walk resolves the mint's family. An identity that
-binds no entity on a five-tuple of subject-only and role-bearing members is answered from
-the subject-only shape's sample without a walk, and the mint elects that class too.
-
-A grid over the five-tuples several datasets publish (`tests.data_tools.indexes.code_index.family_grid`) names
-each dataset under each family's slot keys. For every identity the mint and Search both
-refuse the named dataset, both leave the family to the graph walk, or both read the same
-index rows.
+"""Search and the Datasets mint resolve the same members for the same identity, checked by seeded
+fuzzes and a grid over shared five-tuples.
 """
 
 from __future__ import annotations
@@ -139,19 +117,13 @@ pytestmark = pytest.mark.usefixtures(
 _SEED = 20261002
 _IDENTITIES = 240
 _RECALL_SAMPLE = 6
-# One drawn identity in `_PIN_EVERY` pins a StatVar.
 _PIN_EVERY = 16
-# The resubmit walk reads up to the deployment's subject ceiling.
 _SUBJECT_CEILING = 20_000
-# The resubmit sample: identities whose family the mint resolves, of at most this many members.
 _RESUBMITS = 24
-# The resubmit sample of identities that leave unbound an invariant their canonical form binds.
 _RELEASING_RESUBMITS = 10
 _RESUBMIT_FAMILY_CAP = 300
 _ROLE_NAMES = RoleNames(donor=ROLES[0], recipient=ROLES[1])
 
-# The refusals of an index-resolved identity that leave no family: no matching row, a named
-# dataset that publishes none, and several datasets with no default.
 _NO_FAMILY = (SpecNotExportable, FacetNotAvailableError, DefaultFacetUndefinedError)
 
 
@@ -171,7 +143,6 @@ def _provenances() -> dict[str, tuple[str, ...]]:
 
 
 def _arcs(row: StatVarRow) -> dict:
-    """The recall arcs of an index row."""
     arcs = {
         "populationType": {"nodes": [{"dcid": row.population_type}]},
         "measuredProperty": {"nodes": [{"dcid": row.measured_property}]},
@@ -185,7 +156,6 @@ def _arcs(row: StatVarRow) -> dict:
 
 
 def _mint_arcs(row: StatVarRow) -> dict[str, tuple[str, ...]]:
-    """The arcs the mint reads for a pinned index row."""
     arcs = {
         "typeOf": ("StatisticalVariable",),
         "populationType": (row.population_type,),
@@ -204,17 +174,11 @@ def _mint_arcs(row: StatVarRow) -> dict[str, tuple[str, ...]]:
 class _Drawn:
     identity: dict
     all_keys: bool
-    """Whether the identity declares a slot for every property its five-tuple's rows carry,
-    as an identity Search mints does."""
     rows: tuple[StatVarRow, ...]
-    """Every index row of the identity's five-tuple."""
     pinned: StatVarRow | None = None
-    """The row a pinned identity names."""
 
 
 def _slot_binding(rng: random.Random, prop: str, value: str, rows: list[StatVarRow]) -> dict:
-    """A binding of `prop` to `value`: a value, a set of that one ref, or a set of it and
-    another value a row of the five-tuple carries."""
     form = rng.random()
     if form < 0.15:
         return {"state": "set", "refs": [value]}
@@ -231,11 +195,9 @@ def _slot_binding(rng: random.Random, prop: str, value: str, rows: list[StatVarR
 def _provenance_facet(
     rng: random.Random, datasets: list[str], publishing: tuple[str, ...]
 ) -> dict | None:
-    """No facet, or one that binds a dataset as a value or as a set of one ref, two datasets
-    as a set, or a provenance the index does not hold. Half the named datasets are drawn
-    from `publishing`, the datasets publishing the row whose values the identity binds, so
-    an opt-in dataset, which serves only when named, is named on its own rows however many
-    datasets the index declares or share its five-tuple."""
+    """Half the named datasets publish the row the identity binds, so an opt-in dataset, which
+    serves only when named, is named on its rows.
+    """
     form = rng.random()
     if form < 0.35:
         return None
@@ -254,9 +216,6 @@ def _draw(rng: random.Random) -> list[_Drawn]:
     rows_by_five_tuple: dict[FiveTuple, list[StatVarRow]] = defaultdict(list)
     for row in index.statvars:
         rows_by_five_tuple[_five_tuple(row)].append(row)
-    # The opt-in datasets that declare invariants, whose canonical forms bind slots the
-    # identity can leave unbound. IATI is opt-in on the CRS five-tuples and declares none, so
-    # its rows are drawn with the rest.
     opt_in = [
         five_tuple
         for five_tuple in rows_by_five_tuple
@@ -291,7 +250,6 @@ def _draw(rng: random.Random) -> list[_Drawn]:
             if rng.random() < bind_share
         }
         if rng.random() < 0.3:
-            # Values of another row, which no row may hold beside the first's.
             other = rng.choice(rows)
             bound.update(
                 (prop, value)
@@ -341,9 +299,6 @@ def _draw(rng: random.Random) -> list[_Drawn]:
 
 
 def _mint(identity: dict, *, pinned: StatVarRow | None = None) -> tuple[frozenset[str], str | None]:
-    """The mint's family and elected dataset, or an empty family and no dataset when the
-    mint refuses the identity for holding no family. A pinned identity and a family of listed
-    rows (`dfo_data_tools.indexes.code_index.views.members.listed_group`) elect no dataset."""
     graph = FakeMintGraphReader(arcs={pinned.dcid: _mint_arcs(pinned)} if pinned else {})
     try:
         resolved = resolve_definition_members(
@@ -361,15 +316,12 @@ def _mint(identity: dict, *, pinned: StatVarRow | None = None) -> tuple[frozense
         assert not datasets, datasets
         return resolved.family, None
     if not datasets:
-        # A family elected from the index's listed rows elects no dataset, as a walk elects none.
         return resolved.family, None
     assert len(datasets) == 1, datasets
     return resolved.family, datasets.pop()
 
 
 def _first_pass_shape(drawn: _Drawn, rng: random.Random) -> ShapeDraft:
-    """The shape `derive_shapes` builds for the identity's five-tuple: a slot key for every
-    property its index rows carry and a recall sample drawn across datasets."""
     model = BaseIdentity.model_validate(drawn.identity)
     assert isinstance(model.shape, IdentityShapeSchema)
     sample = rng.sample(drawn.rows, min(_RECALL_SAMPLE, len(drawn.rows)))
@@ -386,7 +338,6 @@ def _first_pass_shape(drawn: _Drawn, rng: random.Random) -> ShapeDraft:
 
 
 def _first_pass_bindings(identity: dict) -> list[SlotBindingDraft]:
-    """The drafts bind writes for the identity's slots: a value for one ref, a set for more."""
     bindings = []
     for slot in identity["slots"]:
         binding = slot["binding"]
@@ -405,15 +356,11 @@ def _first_pass_bindings(identity: dict) -> list[SlotBindingDraft]:
 
 
 def _index_digest(model: BaseIdentity) -> str | None:
-    """The family digest Search states for `model` from the code index alone
-    (`stated_members` with no walk)."""
     stated = stated_members(model, None)
     return stated.family.digest if stated is not None and stated.family is not None else None
 
 
 def _check_pinned(drawn: _Drawn, kinds: dict[str, int]) -> list[str]:
-    """A pinned identity names its one StatVar, which the mint admits. Search reads no index
-    family for it and states no dataset and no digest."""
     assert drawn.pinned is not None
     kinds["pins a StatVar"] += 1
     model = BaseIdentity.model_validate(drawn.identity)
@@ -429,8 +376,6 @@ def _check_pinned(drawn: _Drawn, kinds: dict[str, int]) -> list[str]:
 
 
 def _check(drawn: _Drawn, rng: random.Random, kinds: dict[str, int], *, wide: bool) -> list[str]:
-    """The readers of `drawn`'s family that disagree with the mint, counting in `kinds` what
-    kind of identity it is. `wide` adds the options population and the measure family."""
     if drawn.pinned is not None:
         return _check_pinned(drawn, kinds)
     index = get_index()
@@ -471,12 +416,10 @@ def _check(drawn: _Drawn, rng: random.Random, kinds: dict[str, int], *, wide: bo
         found += _canonical_disagreements(model)
 
     facts, index_sourced = shape_member_facts(synthetic, query)
-    # A dataset named outside the publishers of the family the slot keys select
-    # (`dfo_data_tools.indexes.code_index.views.members.publishers`) is refused whatever slots the identity declares, by
-    # the mint and by Search alike, so it is checked as an index election.
+    # A dataset outside the family's publishers is refused whatever slots are declared, so it is
+    # checked as an index election.
     refused = query.source is not None and bool(owners) and query.source not in owners
     if not decided and not refused:
-        # The mint walks the graph for this identity, and Search reads its recall pool.
         if index_sourced:
             found.append("Search read the index for an identity the index does not decide")
         return found
@@ -490,7 +433,6 @@ def _check(drawn: _Drawn, rng: random.Random, kinds: dict[str, int], *, wide: bo
     if identity_dataset(model) != dataset:
         found.append(f"dataset: Search {identity_dataset(model)!r}, mint {dataset!r}")
 
-    # The digest Search may state for the identity is the digest of the mint's family.
     stated = _index_digest(model)
     if stated != (member_digest(family) if family else None):
         found.append(f"digest: Search states {stated!r} for a mint family of {len(family)}")
@@ -498,9 +440,8 @@ def _check(drawn: _Drawn, rng: random.Random, kinds: dict[str, int], *, wide: bo
     if not wide:
         return found + _first_pass_disagreements(drawn, rng, kinds, family)
 
-    # Options does not refuse a named dataset. For an identity the index does not decide it
-    # reads the walk's family, or the listed rows' (`dfo_data_tools.indexes.code_index.views.members.listed_group`), where
-    # the mint refuses the dataset, so only an identity the index decides compares.
+    # Options does not refuse a named dataset where the mint does, so only an identity the index
+    # decides compares.
     if decided:
         try:
             population = set(
@@ -527,9 +468,6 @@ def _check(drawn: _Drawn, rng: random.Random, kinds: dict[str, int], *, wide: bo
 
 
 def _canonical_disagreements(model: BaseIdentity) -> list[str]:
-    """Whether an identity that leaves unbound an invariant its canonical form binds
-    resolves, at the mint, another family than its canonical form, or Search states another
-    dataset or digest."""
     canonical = canonicalise_identity(model)
     found: list[str] = []
     if canonical == model:
@@ -549,22 +487,16 @@ def _canonical_disagreements(model: BaseIdentity) -> list[str]:
 def _first_pass_disagreements(
     drawn: _Drawn, rng: random.Random, kinds: dict[str, int], family: frozenset[str]
 ) -> list[str]:
-    """Whether the reader a resolver calls before an identity exists, over a recall sample,
-    disagrees with the mint. A shape Search derives declares every slot key, and a named
-    dataset rides in the bindings."""
     if not drawn.all_keys:
         return []
     kinds["before an identity"] += 1
     kinds["before an identity, and the mint refuses"] += not family
     shape = _first_pass_shape(drawn, rng)
     bindings = _first_pass_bindings(drawn.identity)
-    # The engine carries the dataset an identity names as one source binding.
     source = MemberQuery({"facets": drawn.identity.get("facets", {})}).named_dataset(get_index())
     if source is not None:
         bindings.append(source_binding(source))
     query = shape_query(shape, bindings, drawn.identity.get("entities", {}))
-    # A part naming two or more provenances elects among them alone, as the identity that
-    # pins them does (`MemberQuery`).
     refs = frozenset(drawn.identity.get("facets", {}).get("provenance", {}).get("refs", ()))
     if len(refs) > 1:
         query = dataclasses.replace(query, scope=DatasetScope(allowed=refs, named=True))
@@ -578,20 +510,14 @@ def _first_pass_disagreements(
 
 
 def _resubmit_disagreements(drawn: _Drawn, monkeypatch, kinds: dict[str, int]):
-    """Post `drawn`'s identity to the resubmit door as a client does, validated and with its
-    bindings as spelt, and compare each Spec it returns with the mint of that Spec's identity.
-
-    A resubmit elects one measure partition, so the identity it returns can bind more than the
-    posted one. Whatever it returns: a stated `member_digest` is the digest of the family the
-    mint resolves for the returned identity, the where slot binds the posted place, and the
-    returned identity names the dataset the posted one names.
+    """A resubmit elects one measure partition, so the returned identity can bind more than the
+    posted one.
     """
     identity = BaseIdentity.model_validate(drawn.identity)
     canonical = canonicalise_identity(identity)
     family, dataset = _mint(canonical.model_dump(mode="json", exclude_none=True))
     rows = [row for row in drawn.rows if row.dcid in family]
     graph = family_graph(rows)
-    # The family's facet carries its dataset's provenance, as the coverage build records it.
     coverage_index = patch_coverage(
         monkeypatch,
         [(row.dcid, "f1", "country/USA", KEN, [2020]) for row in rows],
@@ -621,9 +547,6 @@ def _resubmit_disagreements(drawn: _Drawn, monkeypatch, kinds: dict[str, int]):
             ),
         )
     except EngineInputError as exc:
-        # A provenance pin needs a facet of every member on the family, and the family's
-        # facets carry its one dataset, so a set naming another dataset refuses, as does a
-        # pin on a provenance the index does not declare, which scopes the reads alone.
         binding = drawn.identity.get("facets", {}).get("provenance", {})
         bound = {binding["ref"]} if "ref" in binding else set(binding.get("refs", ()))
         if exc.code == "facet_not_available" and bound - {dataset}:
@@ -681,10 +604,6 @@ _KINDS = (
 
 
 def _resubmit_sample(drawn: list[_Drawn]) -> list[int]:
-    """The first `_RESUBMITS` canonical described identities, and the first
-    `_RELEASING_RESUBMITS` that leave unbound an invariant their canonical form binds, each
-    declaring every slot key and with a canonical form whose family the mint resolves within
-    `_RESUBMIT_FAMILY_CAP` members."""
     canonical_sample: list[int] = []
     releasing_sample: list[int] = []
     for position, item in enumerate(drawn):
@@ -692,8 +611,8 @@ def _resubmit_sample(drawn: list[_Drawn]) -> list[int]:
             continue
         identity = BaseIdentity.model_validate(item.identity)
         if not index_decides(get_index(), identity_query(identity)):
-            # The resubmit's graph holds the drawn index rows alone, which a family the index
-            # does not decide, such as one of listed rows, need not be.
+            # The resubmit's graph has only index rows, which a family the index does not decide
+            # need not be among them.
             continue
         releasing = bool(invariant_bindings(get_index(), identity_query(identity)))
         sample = releasing_sample if releasing else canonical_sample
@@ -730,10 +649,6 @@ def test_search_and_the_mint_resolve_the_same_family_for_every_drawn_identity(mo
     # The agreement is vacuous for a kind of identity the draw never produces.
     assert all(count >= 10 for count in kinds.values()), kinds
 
-
-# ---------------------------------------------------------------------------
-# Five-tuples whose members declare several role sets
-# ---------------------------------------------------------------------------
 
 _ROLE_IDENTITIES = 400
 _ROLE_SETS: tuple[tuple[str, ...], ...] = (
@@ -779,7 +694,6 @@ class _RoleMember:
 
 
 def _draw_role_case(rng: random.Random) -> tuple[list[_RoleMember], dict]:
-    """A five-tuple population of mixed role sets and an identity over it."""
     role_sets = rng.sample(_ROLE_SETS, rng.choice((1, 2, 2, 3)))
     members: dict[tuple, _RoleMember] = {}
     for position in range(rng.randint(2, 9)):
@@ -821,7 +735,6 @@ def _draw_role_case(rng: random.Random) -> tuple[list[_RoleMember], dict]:
 def _mint_role_case(
     members: list[_RoleMember], identity: dict
 ) -> tuple[str, frozenset[str], frozenset[str]]:
-    """The mint's outcome: its refusal or "resolved", its family and its served members."""
     graph = FakeMintGraphReader(arcs={member.dcid: member.walk_arcs() for member in members})
     try:
         resolved = resolve_definition_members(
@@ -866,7 +779,6 @@ def _check_role_case(
     )
     found: list[str] = []
 
-    # The shape `derive_shapes` builds holds every member as its recall sample.
     shape = dataclasses.replace(
         synthetic_shape_for_identity(model.shape),
         slot_keys=tuple(
@@ -919,10 +831,6 @@ def _place_less_subject_disagreements(
     kinds: dict[str, int],
     sample_rng: random.Random,
 ) -> list[str]:
-    """An identity that binds no entity, on a five-tuple whose members are subject-only
-    and role-bearing, answered from the subject-only shape `derive_shapes` builds. That
-    shape never walks, so its recall sample, complete or not, answers only from the
-    mint's family."""
     subject = [member for member in members if not member.roles]
     if identity["entities"] or not subject or len(subject) == len(members):
         return []
@@ -961,12 +869,7 @@ def _incomplete_sample_disagreements(
     kinds: dict[str, int],
     sample_rng: random.Random,
 ) -> list[str]:
-    """A recall sample drawn from the role-bearing members, which `derive_shapes` groups
-    into one shape, may miss any of them. The shape narrowed through the mint's walk
-    answers only members of the mint's family, and a resubmit's walk, which takes no
-    sample, resolves the mint's family."""
     role_bearing = [member for member in members if member.roles]
-    # The sample leaves out at least one member of the five-tuple.
     largest = len(role_bearing) if len(role_bearing) < len(members) else len(role_bearing) - 1
     if largest < 1:
         return []
@@ -1055,7 +958,7 @@ _ROLE_KINDS = (
 
 def test_search_and_the_mint_elect_the_same_role_class_for_every_drawn_identity():
     rng = random.Random(_SEED)
-    # The incomplete samples draw from their own stream, so the drawn identities stay fixed.
+    # A separate stream keeps the drawn identities fixed.
     sample_rng = random.Random(_SEED + 1)
     kinds = dict.fromkeys(_ROLE_KINDS, 0)
     disagreements = {}
@@ -1068,13 +971,7 @@ def test_search_and_the_mint_elect_the_same_role_class_for_every_drawn_identity(
         f"{len(disagreements)} of {_ROLE_IDENTITIES} identities disagree; first: "
         f"{next(iter(disagreements.values()))}"
     )
-    # The agreement is vacuous for a kind of identity the draw never produces.
     assert all(count >= 10 for count in kinds.values()), kinds
-
-
-# ---------------------------------------------------------------------------
-# Every dataset named under every family's slot keys
-# ---------------------------------------------------------------------------
 
 
 class _Walked(Exception):
@@ -1088,9 +985,6 @@ class _NoWalk(MemberEnumerator):
 
 
 def _mint_answer(identity: dict) -> tuple:
-    """How the mint answers `identity`: it refuses the named dataset, walks the graph or
-    elects over listed rows in its place, or resolves these index rows, none when no row
-    matches."""
     graph = FakeMintGraphReader(arcs={})
     try:
         resolved = resolve_definition_members(
@@ -1104,18 +998,15 @@ def _mint_answer(identity: dict) -> tuple:
     except FacetNotAvailableError:
         return ("refused",)
     except (_Walked, OverCeilingError):
-        # Only a walk, or the election over listed rows in its place, has a member cap.
         return ("walk",)
     except SpecNotExportable:
         return ("index", frozenset())
     if not any(shape.dataset for shape in resolved.shapes):
-        # A family of listed rows (`dfo_data_tools.indexes.code_index.views.members.listed_group`) is the walk's family.
         return ("walk",)
     return ("index", resolved.family)
 
 
 def _search_answer(identity: dict) -> tuple:
-    """How Search answers `identity`, as `_mint_answer` states the mint's."""
     model = BaseIdentity.model_validate(identity)
     assert isinstance(model.shape, IdentityShapeSchema)
     try:
@@ -1131,9 +1022,6 @@ def _search_answer(identity: dict) -> tuple:
 
 
 def _overlapping_sparse_index() -> CodeIndex:
-    """Two datasets that each publish a `sector` row and a row carrying one more property
-    of its own: two families neither of whose properties hold the other's, so the keys
-    `{sector}` cover a row of each and select neither."""
     return code_index_of(
         statvar_row("plain_health", {"sector": "Health"}, PLAIN),
         statvar_row("plain_health_ngo", {"sector": "Health", "channel": "NGO"}, PLAIN),
@@ -1146,12 +1034,12 @@ def _overlapping_sparse_index() -> CodeIndex:
 
 _GRID_INDEXES = {"fixture": get_index, "overlapping-sparse": _overlapping_sparse_index}
 _GRID_PARTS = 8
-"""The fixture grid runs as this many cases, each the identities whose hash falls in one part."""
 
 
 def _grid_part(identity: dict) -> int:
-    """The part of the fixture grid `identity` belongs to, by its content, so the parts cover
-    the grid whatever order each process draws it in. A value JSON cannot hold raises."""
+    """The part is chosen by content, so the parts cover the grid whatever order each process draws
+    it in.
+    """
     return zlib.crc32(json.dumps(identity, sort_keys=True).encode()) % _GRID_PARTS
 
 

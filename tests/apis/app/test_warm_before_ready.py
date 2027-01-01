@@ -1,5 +1,3 @@
-"""Readiness covers the complete service lifespan and the first skills build."""
-
 from __future__ import annotations
 
 import logging

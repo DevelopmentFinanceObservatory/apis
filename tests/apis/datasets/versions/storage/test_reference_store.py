@@ -1,5 +1,3 @@
-"""Exercises `LiveArtifactReferenceWriter` SQL against the SQLite-backed fake store."""
-
 from __future__ import annotations
 
 from contextlib import contextmanager
@@ -40,7 +38,7 @@ def _link(store: FakeVersionRecordDatasetStore, *, digest: str) -> None:
 
 @pytest.fixture
 def store():
-    """A store whose version links `_DIGEST`, which the guarded reference writes require."""
+    """The guarded reference writes require a linked digest."""
     dataset_store = FakeVersionRecordDatasetStore()
     _link(dataset_store, digest=_DIGEST)
     try:
@@ -74,7 +72,7 @@ def _row(store: FakeVersionRecordDatasetStore) -> dict[str, object]:
 
 
 def _remove(store: FakeVersionRecordDatasetStore, *, at: datetime) -> None:
-    """Ends the row as an earlier release did. This code ends none."""
+    """This code ends no row; an earlier release did."""
     with store.transaction() as tx:
         tx.execute(
             "UPDATE datasets.artifact_reference SET removed_at = %s "
@@ -164,8 +162,9 @@ def test_claim_reference_reports_whether_it_changes_the_row(store):
     "revoked_version", [_CONTENT_VERSION, "cv_base"], ids=["the-version", "its-base-version"]
 )
 def test_claim_reference_refuses_and_writes_zero_rows_when_already_revoked(store, revoked_version):
-    """A revocation of the version, or of the base version it collapses from, that lands after
-    the pin door's read refuses the write."""
+    """A revocation of the version, or of the base it collapses from, that lands after the pin
+    door's read refuses the write.
+    """
     with store.transaction() as tx:
         tx.execute(
             "INSERT INTO datasets.version_record "
@@ -224,7 +223,7 @@ def test_claim_reference_refuses_a_digest_the_version_no_longer_links(store):
 
 
 def test_a_driver_failure_raises_datasets_store_unavailable_with_no_leaked_context():
-    """A driver failure becomes `DatasetsStoreUnavailable` without exception context or text."""
+    """Without exception context or text, which could leak."""
     distinctive_driver_text = "distinctive_driver_boom_reference_write_9c2e"
     store = DriverExplodingFakeDatasetStore(message=distinctive_driver_text)
     writer = LiveArtifactReferenceWriter(store=store)
@@ -248,10 +247,6 @@ def test_a_driver_failure_raises_datasets_store_unavailable_with_no_leaked_conte
 
 
 def test_claim_reference_driver_failure_carrying_a_sqlstate_attaches_it():
-    """A pg8000-shaped driver exception's own SQLSTATE reaches
-    `DatasetsStoreUnavailable.sqlstate` -- see `dfo_apis.datasets.store_errors
-    .extract_sqlstate`.
-    """
     store = SqlstateExplodingFakeDatasetStore(sqlstate="23503")
     writer = LiveArtifactReferenceWriter(store=store)
 
@@ -269,8 +264,6 @@ def test_claim_reference_driver_failure_carrying_a_sqlstate_attaches_it():
 
 
 class _NoRowTransaction:
-    """Answers the link read alone."""
-
     def execute(self, sql: str, params: object = ()) -> None:
         pass
 
@@ -282,8 +275,6 @@ class _NoRowTransaction:
 
 
 class _NoRowFakeDatasetStore:
-    """A `DatasetStore` whose every write succeeds but returns no row."""
-
     @contextmanager
     def transaction(self, *, deadline: float | None = None):
         yield _NoRowTransaction()

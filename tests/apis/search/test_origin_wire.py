@@ -1,5 +1,6 @@
 """Origin catalogue members on the Search wire: provenance refs, shape origins, the
-`withheld_by_registry` and `origin_catalogue_stale` warnings, and the SDMX role-series guard."""
+`withheld_by_registry` and `origin_catalogue_stale` warnings, and the SDMX role-series guard.
+"""
 
 from __future__ import annotations
 
@@ -133,11 +134,6 @@ def test_data_commons_id_mirrors_the_catalogue_origins():
     assert get_args(DataCommonsId) == get_args(OriginId.__value__)
 
 
-# ---------------------------------------------------------------------------
-# Shape: data_commons and upstream
-# ---------------------------------------------------------------------------
-
-
 def _draft(members: list[str]) -> ShapeDraft:
     return ShapeDraft(
         shape_id="shape",
@@ -189,9 +185,9 @@ def test_shape_of_a_member_no_table_lists_names_base(bind_catalogue):
 
 
 def test_an_imputed_answer_names_the_upstream_source_of_its_own_members(bind_catalogue):
-    """#1056: the recall pool holds a reported and an imputed member from different
-    sources, and the answer serves the imputed one, so the shape names the imputed
-    member's source and Data Commons. Read over the pool, it would name none."""
+    """#1056: the shape names the source of the imputed member served; read over the pool it would
+    name none.
+    """
     bind_catalogue(
         restrictive_catalogue(
             provenances=[
@@ -216,17 +212,10 @@ def test_an_imputed_answer_names_the_upstream_source_of_its_own_members(bind_cat
 
 
 def test_shape_before_materialise_states_no_origin(bind_catalogue):
-    """A shape built before materialise (`members=None`) states neither origin field,
-    whatever its recall pool holds."""
     bind_catalogue(restrictive_catalogue(dfo_variables=["Count_Person"]))
     shape = build_shape_model(_draft(["Count_Person"]), [], {}, member_count=1, members=None)
     assert shape.data_commons == []
     assert shape.upstream is None
-
-
-# ---------------------------------------------------------------------------
-# resolved.facets.provenance
-# ---------------------------------------------------------------------------
 
 
 def test_resolved_provenance_carries_the_shared_series_members():
@@ -248,8 +237,6 @@ def test_resolved_provenance_per_series_drops_the_members():
 
 
 def test_resolved_units_per_series_list_the_units_in_series_order():
-    """A unit facet the series disagree on lists their units, a unitless series adding
-    none, so the heading reads every unit (`render.what._per_head`)."""
     facets = _resolved_facets(
         [
             {"unit": SeriesFacetRef(ref="CurrencyUSD")},
@@ -269,18 +256,10 @@ def test_resolved_facet_refuses_source_without_ref():
         ResolvedFacet(basis="fallback", selection="per_series", source=_WDI_FACET.source)
 
 
-# ---------------------------------------------------------------------------
-# withheld_by_registry
-# ---------------------------------------------------------------------------
-
-
 class _WithheldGraph:
-    """Answers `withheld` and labels it from `labels`, or raises `fail` from the re-read and
-    `label_fail` from the label read. It records the deadline each re-read is bound by
-    (`bounded_deadline`), as the graph client narrows it. With `stall` set, each
-    re-read first waits up to 5 s for it, and with `label_stall` set, each label read. Each
-    stall first calls `on_stall`, from the reading thread. `finished` is set once a stall's
-    wait returns, so it reads False for an answer that did not wait for the stalled read."""
+    """With a stall set, a read waits up to 5 s. `finished` reads False for an answer that did not
+    wait for it.
+    """
 
     def __init__(
         self,
@@ -332,18 +311,12 @@ class _WithheldGraph:
 
 
 class _CutWhenStalled:
-    """Stands in for `withheld.await_read`: it cuts the await when a read reports its
-    stall through `stalled`, where the real one cuts it at a clock time. A read that returns
-    first is answered as usual. The cut leaves the stalled thread running, as the real one
-    does. The real bound is tested in `tests/apis/search/test_request_deadline_clock.py`."""
-
     def __init__(self) -> None:
         self.deadlines: list[float] = []
         self._loop: asyncio.AbstractEventLoop | None = None
         self._stalled: asyncio.Event | None = None
 
     def stalled(self) -> None:
-        """Called from the stalled read's thread."""
         assert self._loop is not None and self._stalled is not None
         self._loop.call_soon_threadsafe(self._stalled.set)
 
@@ -422,8 +395,9 @@ def test_a_withheld_source_no_label_names_is_left_out_of_the_departure():
 
 
 def test_an_unlisted_withheld_source_is_named_as_its_citation_names_it():
-    """A base provenance node is named for its import, so the departure names it by its parent
-    Dataset, the name its citation carries, read under the re-read's fail-open bound."""
+    """A base provenance node is named for its import, so the departure uses its parent Dataset's
+    name.
+    """
     who = "dc/base/WHO_GHO"
     graph = _WithheldGraph(withheld=(who,), labels={})
     arcs = {
@@ -473,8 +447,7 @@ def test_withheld_warning_skips_role_bearing_answers_and_definite_parts():
 
 
 def test_withheld_warning_skips_no_data_answers_with_another_reason():
-    # A qualifier refusal keeps the elected shape as `flagged_match`, but the shape
-    # may hold admitted data at the place, so no re-read runs and nothing is claimed.
+    # The shape may have admitted data at the place, so nothing is claimed.
     graph = _WithheldGraph()
     base = _no_data([_subject("country/KEN")])
     qualifier_refusal = dataclasses.replace(base, no_data_reason="qualifier_not_bound", gate=None)
@@ -500,8 +473,6 @@ _LOST_READS = {
     "fail", [None, *_LOST_READS.values()], ids=["nothing-withheld", *_LOST_READS]
 )
 def test_withheld_warning_absent_when_nothing_is_withheld_or_the_read_fails(fail):
-    """A failed re-read leaves the answer unwarned and notes the lost read, so no cache
-    stores an answer that may have been withheld."""
     graph = _WithheldGraph(withheld=(), fail=fail)
     with recording_degraded_reads() as lost:
         (out, _) = asyncio.run(
@@ -513,9 +484,6 @@ def test_withheld_warning_absent_when_nothing_is_withheld_or_the_read_fails(fail
 
 @pytest.mark.parametrize("label_fail", list(_LOST_READS.values()), ids=list(_LOST_READS))
 def test_a_lost_source_label_read_keeps_the_warning_without_its_sources(label_fail):
-    """A label read lost to a graph read error is noted by `refs.provenance_labels`, which
-    names the sources the catalogue lists alone; any other lost read ends the fail-open
-    scope, which notes it."""
     graph = _WithheldGraph(label_fail=label_fail)
     with recording_degraded_reads() as lost:
         (out, _) = asyncio.run(
@@ -564,9 +532,6 @@ def test_a_stalled_withheld_re_read_leaves_the_answer_unwarned_before_the_deadli
 
 
 def test_withheld_reads_that_finished_while_the_loop_was_held_are_kept(held_loop, search_settings):
-    """The loop is held past the timer of the re-read and of the label read, and each
-    finishes inside its hold, so the answer keeps the warning and its sources, and no read is
-    lost."""
     search_settings(fail_open_read_budget_s=600.0)
     result = _no_data([_subject("country/KEN")])
 
@@ -580,8 +545,6 @@ def test_withheld_reads_that_finished_while_the_loop_was_held_are_kept(held_loop
 
 
 class _RecordingAwait:
-    """Wraps `withheld.await_read`, keeping the deadline each await was given."""
-
     def __init__(self) -> None:
         self.deadlines: list[float] = []
         self._await_read = withheld.await_read
@@ -595,8 +558,6 @@ class _RecordingAwait:
 def test_the_re_read_and_the_label_read_each_run_under_the_fail_open_budget(
     request_in_s, monkeypatch
 ):
-    """Both reads fail open, so each gets the budget from its own start, or the request
-    deadline less the handoff reserve when that ends first."""
     awaited = _RecordingAwait()
     monkeypatch.setattr(withheld, "await_read", awaited)
     graph = _WithheldGraph()
@@ -639,13 +600,7 @@ def test_a_stalled_source_label_read_keeps_the_warning_without_its_sources(monke
     assert warning.code == WITHHELD_BY_REGISTRY
     (fact,) = out.departure_facts.values()
     assert (fact.code, fact.sources) == ("entity_unavailable", ())
-    # The re-read and the label read each ran under the request deadline less the reserve.
     assert cut.deadlines == [deadline - withheld._HANDOFF_RESERVE_S] * 2
-
-
-# ---------------------------------------------------------------------------
-# origin_catalogue_stale
-# ---------------------------------------------------------------------------
 
 
 def _response_event() -> ResponseEvent:
@@ -673,11 +628,6 @@ def test_stale_catalogue_adds_a_diagnostics_warning(bind_catalogue):
 def test_fresh_catalogue_passes_the_response_unchanged():
     event = _response_event()
     assert _with_stale_catalogue_warning(event) is event
-
-
-# ---------------------------------------------------------------------------
-# SDMX role-series guard
-# ---------------------------------------------------------------------------
 
 
 def test_role_series_guard_refuses_upstream_variables(bind_catalogue):
@@ -749,11 +699,6 @@ def test_role_series_refuses_a_base_only_variable_on_every_client(bind_catalogue
             )
 
 
-# ---------------------------------------------------------------------------
-# Source slot labels
-# ---------------------------------------------------------------------------
-
-
 def test_posted_source_slot_prefers_the_catalogue_label(bind_catalogue):
     row = dataclasses.replace(provenance_row(_WDI, BASE), name="World Development Indicators")
     bind_catalogue(FakeCatalogue(provenances={_WDI: row}))
@@ -777,14 +722,7 @@ def test_posted_source_slot_prefers_the_catalogue_label(bind_catalogue):
     assert labels == ["World Development Indicators", "Other", "dc/base/Unnamed"]
 
 
-# ---------------------------------------------------------------------------
-# un_system_unavailable
-# ---------------------------------------------------------------------------
-
-
 def _refusing_read(result):
-    """A read that meets a UN front-door refusal at `country/XYZ` and returns `result`."""
-
     def read(*_args, **_kwargs):
         note_un_blocked_places(["country/XYZ"])
         return result
@@ -797,8 +735,6 @@ def _refusal_warnings(warns) -> list[tuple[str, str | None]]:
 
 
 def _failing_read(result):
-    """A read whose UN part for `undata/who/MORT` at `country/KEN` fails, returning `result`."""
-
     def read(*_args, **_kwargs):
         record = un_unavailability_record()
         assert record is not None
@@ -811,9 +747,6 @@ def _failing_read(result):
 
 
 class _UnDown(FakeGraph):
-    """A graph whose UN deployment is down: every label read fails, so a warning that read
-    its variables' names would fail the answer it annotates."""
-
     def node_labels_batch(self, dcids):
         raise GraphInfraError("UN deployment unavailable")
 
@@ -845,8 +778,6 @@ def test_a_failed_un_part_of_a_mixed_read_is_reported_beside_refused_places():
     assert "refused reads for country/XYZ" in warning.message
     assert "undata/who/MORT at country/C0" in warning.message
     assert "and 2 more" in warning.message
-    # The params tell a refused place from a failed read without the message, and name each
-    # variable from the labels the emitter holds, "" where it holds none.
     assert warning.params == {
         "places": ["country/XYZ"],
         "variables": ["undata/who/MORT", "undata/who/UNNAMED"],
@@ -894,8 +825,7 @@ def test_a_resubmit_promote_reports_places_the_un_refused(monkeypatch):
 
 
 def test_a_resubmit_names_a_failed_un_part_from_its_members_with_the_un_down(monkeypatch):
-    """A resubmit's warning names the failed variable from the answer's members. The label
-    read it once made went to the deployment that just failed, and failed the answer."""
+    """A label read would go to the deployment that just failed, and fail the answer."""
     spec = conjoin_spec(shape_five_tuple("Person", "count"), "x", sv_dcid="undata/who/MORT")
     member = StatVar(
         ref=GraphRef(ref="undata/who/MORT", label="Mortality rate"),
@@ -932,8 +862,6 @@ def test_a_resubmit_names_a_failed_un_part_from_its_members_with_the_un_down(mon
 def test_a_resubmit_states_the_refused_places_it_names_as_unavailable(
     monkeypatch, sv_dcid: str, departs: bool
 ):
-    """The refused place departs as `entity_unavailable` on its role when every StatVar the
-    answer reads is a UN one. A place it does not name departs nowhere."""
     spec = conjoin_spec(
         shape_five_tuple("Person", "count"),
         "x",
@@ -995,9 +923,6 @@ def test_a_resubmit_states_the_refused_places_it_names_as_unavailable(
 def test_a_read_states_the_places_it_was_refused(
     sv_dcid: str, unserved: tuple[tuple[str, str], ...], added: tuple[str, str] | None
 ):
-    """When the UN front door refuses places in the read of a part's observations, the part
-    states one `entity_unavailable` for the role naming every place, and nothing more when
-    it names the places already."""
     from dfo_apis.search.models.parts.departure import Departure
     from search.engine.conjoin import assemble_region
 

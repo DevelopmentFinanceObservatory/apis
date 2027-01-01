@@ -1,5 +1,3 @@
-"""Exercise the published spec-kit layout."""
-
 import json
 import subprocess
 import sys

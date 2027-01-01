@@ -1,6 +1,3 @@
-"""The names of one content under each of its ids, and an answer withdrawn under any of them on either
-surface (`dfo_apis.search.families.dataset_content`)."""
-
 from __future__ import annotations
 
 import json
@@ -54,7 +51,6 @@ def _document(identity: BaseIdentity) -> dict[str, Any]:
 
 
 def _issued_on_v2(spec: Spec) -> dict[str, BaseIdentity]:
-    """The identities `/v2` gives the recorded version 1 `spec`, by the way it reaches them."""
     document = _document(spec.definition.identity)
     imported = public_base(document, rules=runtime.enabled_rules())
     fresh = runtime.import_search_query(
@@ -67,7 +63,6 @@ def _issued_on_v2(spec: Spec) -> dict[str, BaseIdentity]:
 
 
 def _naming_its_source(identity: BaseIdentity, source: str) -> BaseIdentity:
-    """`identity` with the dataset `source` it reads named, as a user who picks it gets."""
     document = _document(identity)
     named = {"provenance": {"state": "value", "ref": source}}
     document = {**document, "facets": {**document.get("facets", {}), **named}}
@@ -84,7 +79,6 @@ _CONSTANT = {
 
 
 def _in_unit(identity: BaseIdentity, unit: dict[str, Any] = _CONSTANT) -> BaseIdentity:
-    """`identity` with its figures in `unit`, as a user who picks one gets."""
     document = _document(identity)
     with admitting(2):
         return BaseIdentity.model_validate(
@@ -93,10 +87,9 @@ def _in_unit(identity: BaseIdentity, unit: dict[str, Any] = _CONSTANT) -> BaseId
 
 
 def _ids_of(spec: Spec) -> dict[str, BaseIdentity]:
-    """Every id the content of the recorded version 1 `spec` has on either surface, with its
-    identity: the two of `/v2` with party totals kept and left out, and that of `/api`, each with
-    its source left open and, where it read one, with that source named. The first and the last of
-    them are there in another unit too."""
+    """The two `/v2` ids and the `/api` id, each with the source open and named, and two of them in
+    another unit too.
+    """
     identities = [spec.definition.identity]
     for identity in _issued_on_v2(spec).values():
         totals = (None,) if identity.party_totals is None else ("kept", "left_out")
@@ -114,8 +107,6 @@ def _ids_of(spec: Spec) -> dict[str, BaseIdentity]:
 
 
 def _stored(identity: BaseIdentity, sources: Collection[str] = ()) -> frozenset[str]:
-    """The names of `identity` as a takedown reads it, from the bytes in the registry and the
-    `sources` its version records."""
     document = _document(identity)
     version = str(document["identity_version"])
     stored = runtime.registry_bytes(document) if version == "2" else json.dumps(document).encode()
@@ -123,9 +114,6 @@ def _stored(identity: BaseIdentity, sources: Collection[str] = ()) -> frozenset[
 
 
 def test_a_recorded_answer_is_withheld_from_either_side_and_with_no_other_content() -> None:
-    """Whichever id of a content is taken down, an answer with any other one finds it, and a build
-    under any other one is refused. Two contents that neither surface gives one id share no name, and
-    two that share one have one subject."""
     specs = {spec.spec_id: spec for _, a in RECORDED for spec in iter_response_specs(a.parts)}
     assert len(specs) > 100
     issued = {spec_id: _ids_of(spec) for spec_id, spec in specs.items()}
@@ -153,7 +141,6 @@ def test_a_recorded_answer_is_withheld_from_either_side_and_with_no_other_conten
 
 
 def _question(spec: Spec) -> tuple[object, ...]:
-    """What two definitions of one content agree on, whatever their version, source, unit or slots."""
     document = _document(spec.definition.identity)
     return (
         json.dumps(document["shape"], sort_keys=True),
@@ -168,8 +155,6 @@ def _question(spec: Spec) -> tuple[object, ...]:
 def test_an_answer_shows_no_figure_while_it_is_withdrawn_under_any_id_it_has(
     issued: IdentityVersion, case: str, way: str
 ) -> None:
-    """The recorded answer as `/api` gives it, and with the id `/v2` gives it. Its three contents
-    are a plain one, one with an open side and a composite."""
     response = _recorded(case)
     (part,) = response.parts
     assert isinstance(part, DefinitePart)
@@ -207,9 +192,6 @@ def test_an_answer_shows_no_figure_while_it_is_withdrawn_under_any_id_it_has(
 def test_a_definition_with_a_slot_open_that_its_dataset_fixes_is_withdrawn_under_both_spellings(
     monkeypatch: pytest.MonkeyPatch, slot: str
 ) -> None:
-    """A stored version 1 definition can leave open a slot that every row of the dataset it names
-    has one value of. It is described under its stored id, and an answer to a question reads the
-    same rows under its canonical id, which states the value."""
     spellings = with_slots(IMPUTED, **{slot: UNBOUND}), IMPUTED
     stored, canonical = (stored_version_1(document) for document in spellings)
     part = _described(stored, imputed_world(monkeypatch))
@@ -235,8 +217,6 @@ def test_a_definition_with_a_slot_open_that_its_dataset_fixes_is_withdrawn_under
     response = _recorded("crs-001").model_copy(update={"parts": [part]})
 
     def shown(withdrawn: StoredDefinition | None) -> tuple[bool, bool, bool]:
-        """Whether the answer goes out whole, and whether the option of CRS purpose 111 states its
-        rows in the slot menu and its years in the switch menu."""
         names = {_UNRELATED}
         if withdrawn is not None:
             stored = stored_names(withdrawn.identity_bytes, "spec1")
@@ -271,7 +251,6 @@ def test_a_definition_with_a_slot_open_that_its_dataset_fixes_is_withdrawn_under
 def test_a_content_has_the_same_names_whatever_unit_its_definition_states(
     unit: dict[str, Any],
 ) -> None:
-    """A measurement method beside the unit still tells two contents apart."""
     (part,) = _recorded("crs-001").parts
     assert isinstance(part, DefinitePart)
     for plain in (part.spec.definition.identity, *_issued_on_v2(part.spec).values()):
@@ -292,7 +271,6 @@ def test_a_content_has_the_same_names_whatever_unit_its_definition_states(
 def test_a_definition_stored_with_graph_role_names_is_the_content_of_its_flow_axes(
     way: str,
 ) -> None:
-    """The Datasets mint takes `financingProvider` for `origin` and stores it under its own id."""
     (part,) = _recorded("crs-001").parts
     assert isinstance(part, DefinitePart)
     identity = part.spec.definition.identity
@@ -322,8 +300,6 @@ def test_a_definition_stored_with_graph_role_names_is_the_content_of_its_flow_ax
 
 
 def _of_a_measure_with_several() -> list[Family]:
-    """Each family of the measures that several families publish, and that one version 2 definition
-    can state (`Taxonomy.families_for`)."""
     by_measure: dict[str, list[Family]] = {}
     for family in runtime.enabled_rules().working.families:
         if family.five_tuple.endswith("|"):
@@ -340,8 +316,6 @@ def _shape(family: Family) -> dict[str, str]:
 
 
 def _stating(family: Family, stated: str) -> dict[str, Any]:
-    """A version 2 definition in `family` whose slots are all open, or all absent but the one every
-    family has: only the family then says which source it is."""
     shared = {"financialFlowType", "financialObligationType"}
     return {
         "identity_version": 2,
@@ -363,8 +337,6 @@ def _stating(family: Family, stated: str) -> dict[str, Any]:
 def test_a_definition_of_a_measure_with_several_sources_meets_those_of_its_family_alone(
     stated: str,
 ) -> None:
-    """Version 1 states no family, so a definition can be of several sources there. It meets a
-    dataset of each, from either side, and the datasets of two sources do not meet."""
     first, second = dict[str, frozenset[str]](), dict[str, frozenset[str]]()
     families = _of_a_measure_with_several()
     assert len(families) > 10
@@ -389,8 +361,6 @@ def test_a_definition_of_a_measure_with_several_sources_meets_those_of_its_famil
 
 
 def test_a_content_reads_the_source_that_the_engine_read() -> None:
-    """The slot both the CRS and DAC1 have leaves the choice to the source. The definition alone is
-    withheld with either, and a build of it is refused with the block of neither."""
     crs, dac1 = (f"provenance/OECD{name}@{_ODA}" for name in ("CreditorReportingSystem", "DAC1"))
     families = {each.id: each for each in _of_a_measure_with_several()}
     slots = [
@@ -420,7 +390,6 @@ def test_a_content_reads_the_source_that_the_engine_read() -> None:
 
 
 def test_a_family_that_gained_a_dataset_since_the_import_is_read_as_it_is_now() -> None:
-    """DAC1 publishes `Person|count` in the working taxonomy and not in that of the import."""
     source = "provenance/OECDDAC1"
     rules = runtime.enabled_rules()
     changed = {
@@ -458,7 +427,6 @@ def test_a_family_that_gained_a_dataset_since_the_import_is_read_as_it_is_now() 
 
 
 def test_a_measure_with_no_family_is_found_without_the_slots_left_unbound() -> None:
-    """Version 2 states no unbound slot, and with no family nothing else names them."""
     document = {
         "identity_version": "spec1",
         "shape": {
@@ -481,8 +449,6 @@ def test_a_measure_with_no_family_is_found_without_the_slots_left_unbound() -> N
 
 
 def test_the_names_of_a_dataset_outlive_its_definition(caplog: pytest.LogCaptureFixture) -> None:
-    """The block of one keeps them. One with neither a name nor a definition is looked up by its
-    ids, and withholds no other dataset."""
     kept = KnownDataset(id="spec_a", ids=frozenset({"spec_a"}), names=frozenset({"content_a"}))
     lost = KnownDataset(id="spec_b", ids=frozenset({"spec_b", "spec_c"}))
     broken = KnownDataset(id="spec_d", ids=frozenset({"spec_d"}), definitions=(("2", b"{"),))
@@ -498,9 +464,6 @@ def test_the_names_of_a_dataset_outlive_its_definition(caplog: pytest.LogCapture
 
 
 def test_no_dataset_is_ruled_out_by_subject_while_that_of_one_withdrawn_is_unknown() -> None:
-    """A dataset with no definition that can be read can have any subject, unless it shares a name
-    with one whose subject is known. A dataset made from others, or known by the id of an analysis,
-    has the subject of no identity."""
     identity = next(iter_response_specs(_recorded("crs-001").parts)).definition.identity
     definition = ("spec1", json.dumps(_document(identity)).encode())
     known = KnownDataset(id="spec_a", ids=frozenset({"spec_a"}), definitions=(definition,))

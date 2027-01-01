@@ -1,11 +1,9 @@
-"""Search states the partly reported and projected years an answer's sources hold, whatever
-its window (`resolved.coverage.held_back`), and a window the request's words close opts in to the
-held-back years it names (`region.facets.settled_opt_in`). Engine tests pin today to 2026.
+"""Search states the partly reported and projected years in a source, and a window the request's
+words close opts in to those it names.
 
-The partial fixture is a CRS-sourced series to 2025, which the dev graph marks partial from
-2025 (`tests.data_tools.indexes.origin_catalogue.fake_catalogue.dev_provenance_nodes`). The projected fixture
-is an IDS-shaped series: reported to 2025 under no method, then `Estimated`, a declared
-projection pair (`member_folds.projection_methods`), from 2026 to 2030."""
+Engine tests pin today to 2026. The partial fixture is a CRS series marked partial from 2025; the
+projected one is an IDS-shaped series reported to 2025 and `Estimated` from 2026 to 2030.
+"""
 
 from __future__ import annotations
 
@@ -99,7 +97,6 @@ def catalogue():
 
 
 def _answer(facets: list[dict], date_request: DateRequest | None) -> RegionResult:
-    """Resolve "population of zeta" over one shape whose series holds `facets`."""
     nodes = {
         _PERSON: {
             "label": "Population",
@@ -141,7 +138,6 @@ def _answer(facets: list[dict], date_request: DateRequest | None) -> RegionResul
 
 
 def _request(text: str) -> DateRequest:
-    """The request a time phrase read in 2026 makes (`time_bind`, `dates_to_request`)."""
     dates, _warning = parse_time_text(text, current_year=2026)
     request = dates_to_request(dates)
     assert request is not None
@@ -165,8 +161,6 @@ def _since(year: int) -> DateRequest:
 
 
 def test_an_open_read_states_the_partial_year_it_holds_back():
-    """An open window over a CRS series to 2025 serves 2000 to 2024, counts its 25 points
-    there, and states 2025 held back as partly reported."""
     spec = _spec(_answer(_PARTIAL, _since(2000)))
 
     assert spec.resolved.coverage.window == TimeWindow(start_year=2000, end_year=2024)
@@ -180,8 +174,6 @@ def test_an_open_read_states_the_partial_year_it_holds_back():
 
 
 def test_a_named_partial_year_opts_in_and_states_it_served():
-    """ "2025" names the partial year, so the identity's window opts in to it, the answer
-    serves it, and the run is stated served."""
     spec = _spec(_answer(_PARTIAL, _request("2025")))
 
     window = spec.definition.identity.requested_window
@@ -189,7 +181,6 @@ def test_a_named_partial_year_opts_in_and_states_it_served():
     assert (window.start_year, window.end_year, window.include) == (2025, 2025, ["partial"])
     assert spec.resolved.coverage.window == TimeWindow(start_year=2025, end_year=2025)
     assert _held(spec) == [("partial", True, CRS, "OECD CRS", 2025, 2025, None)]
-    # The years with data are those a request naming no window is served, without 2025.
     assert _years_with_data(spec) == (2000, 2024, None)
     unnamed = _spec(_answer(_PARTIAL, _request("2024")))
     assert unnamed.spec_id != spec.spec_id
@@ -197,8 +188,6 @@ def test_a_named_partial_year_opts_in_and_states_it_served():
 
 @pytest.mark.parametrize("text", ["2024", "2020 to 2024"])
 def test_a_named_window_before_the_partial_year_opts_in_to_nothing(text):
-    """A window ending at the newest complete year names no partial year, so its identity
-    carries no opt-in, and it states the partial year held back."""
     spec = _spec(_answer(_PARTIAL, _request(text)))
 
     assert spec.definition.identity.requested_window.include is None
@@ -206,7 +195,6 @@ def test_a_named_window_before_the_partial_year_opts_in_to_nothing(text):
 
 
 def test_a_trailing_span_opts_in_to_nothing():
-    """ "the last 2 years" names no year, so it settles on 2023 to 2024 and writes no opt-in."""
     spec = _spec(_answer(_PARTIAL, _request("the last 2 years")))
 
     window = spec.definition.identity.requested_window
@@ -216,8 +204,6 @@ def test_a_trailing_span_opts_in_to_nothing():
 
 
 def test_an_open_read_states_the_projections_it_holds_back():
-    """An open window over an IDS-shaped series serves its reported years to 2025 and states
-    2026 to 2030 held back as projections. The answer names no projection."""
     spec = _spec(_answer(_PROJECTED, _since(2000)))
 
     assert spec.resolved.coverage.window is not None
@@ -240,9 +226,8 @@ def test_an_open_read_states_the_projections_it_holds_back():
             (2000, 2025, None),
             id="ending-inside-the-run",
         ),
-        # The window holds projected years alone, so its read elects the `Estimated` facet,
-        # and the part names the projections, not that method's modelled estimates. That
-        # facet holds projected years alone, so the answer states no years with data.
+        # The window has projected years alone, so the part names the projections, not the
+        # `Estimated` method's modelled estimates.
         pytest.param(
             "2027 to 2029", (2027, 2029), (2027, 2029), None, id="starting-inside-the-run"
         ),
@@ -251,9 +236,6 @@ def test_an_open_read_states_the_projections_it_holds_back():
 def test_a_range_to_a_projected_year_opts_in_and_names_the_projections(
     text, window, projected, stated
 ):
-    """A range reaching the projected years opts the identity in, the answer serves them,
-    the run is stated served whole, and the part names the projected years it serves,
-    those of the run inside the window ("IDS debt service 2020 to 2028")."""
     spec = _spec(_answer(_PROJECTED, _request(text)))
 
     identity_window = spec.definition.identity.requested_window
@@ -261,8 +243,6 @@ def test_a_range_to_a_projected_year_opts_in_and_names_the_projections(
     assert identity_window.include == ["projected"]
     assert spec.resolved.coverage.window == TimeWindow(start_year=window[0], end_year=window[1])
     assert _held(spec) == [("projected", True, _IDS, "World Bank IDS", 2026, 2030, None)]
-    # The years with data are those of the facets the window elected, read over every date
-    # with no opt-in, so no projected year counts.
     assert _years_with_data(spec) == stated
     facts = spec_departure_facts(spec, operations=())
     assert "year_unavailable" not in {fact.code for fact in facts}
@@ -305,15 +285,13 @@ def test_a_range_to_a_projected_year_opts_in_and_names_the_projections(
     ids=["no-opt-in", "opt-in-normal-form", "empty-opt-in-omitted"],
 )
 def test_an_identity_window_round_trips_its_opt_in(window, member):
-    """A resubmitted range keeps its opt-in in the identity core's normal form, and one
-    without an opt-in omits the `include` key."""
     assert requested_window_member(_requested_window_from_identity(window)) == member
 
 
 def test_a_posted_range_keeps_its_opt_in_whatever_its_window_holds():
-    """A resubmitted 2010 to 2015 posting `include: ["partial"]` holds no partial year, and
-    its opt-in stands as posted, so Search answers under the posted spec_id, as a stored
-    identity does once its partial year completes; the run is stated, not served."""
+    """The posted opt-in stands although the window has no partial year, so a stored identity keeps
+    its spec_id once the year completes.
+    """
     posted = IdentityWindowRange(start_year=2010, end_year=2015, include=["partial"])
 
     spec = _spec(_answer(_PARTIAL, posted_date_request(posted)))
@@ -323,8 +301,9 @@ def test_a_posted_range_keeps_its_opt_in_whatever_its_window_holds():
 
 
 def test_a_latest_window_with_an_opt_in_is_refused():
-    """Search reads held-back years on a range alone, so a `latest` window carrying an
-    opt-in is refused rather than answered under another spec_id."""
+    """Search reads held-back years on a range alone, so this is refused rather than answered under
+    another spec_id.
+    """
     with pytest.raises(EngineInputError) as raised:
         _requested_window_from_identity(IdentityWindowLatest(include=["partial"]))
     assert raised.value.code == "request_invalid"
@@ -341,8 +320,6 @@ _LATEST = DateRequest(window=None, latest=True)
     ],
 )
 def test_every_window_states_the_same_runs(facets, named, kind):
-    """One series read at 2010 to 2015, at its latest, from 2000 and over a window naming its
-    held-back years states the same runs. Only the window opting in to them serves them."""
     requests = {
         "2010-2015": _request("2010 to 2015"),
         "latest": _LATEST,
@@ -366,8 +343,6 @@ def test_every_window_states_the_same_runs(facets, named, kind):
 
 
 def test_held_back_is_absent_from_the_wire_when_nothing_is_held():
-    """A coverage block of a source holding no partial or projected year carries no
-    `held_back` key."""
     held = HeldBack(
         kind="partial",
         served=False,
@@ -392,9 +367,6 @@ def _role_answer(
     bulk: bool,
     date_request: DateRequest | None = None,
 ) -> Spec:
-    """Resolve a creditor's flows to Aland over `date_request`, by default an open window
-    from 2000, per pair or in bulk, over coverage `rows` of `(facet, years)` described by
-    `metadata`."""
     from dfo_data_tools.indexes.series_coverage.schema import RoleNames
     from tests.apis.search import test_role_bearing_pipeline_e2e as role_bearing
     from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
@@ -426,10 +398,6 @@ def _role_answer(
 
 @pytest.mark.parametrize("bulk", [False, True], ids=["per_pair", "bulk"])
 def test_a_role_answer_states_the_years_it_holds_back(monkeypatch, search_settings, bulk):
-    """A creditor's flows to Aland read per pair or in bulk over an open window. An
-    IDS-shaped annual series reported to 2025 and projected 2026 to 2030 states the projections
-    held back, and a CRS series to 2025 states 2025 held back as partly reported. Only the
-    mint, which reads the rows, states the share reported, so Search states none."""
     from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 
     projected = _role_answer(
@@ -454,7 +422,6 @@ def test_a_role_answer_states_the_years_it_holds_back(monkeypatch, search_settin
 
     assert _held(projected) == [("projected", False, _IDS, "World Bank IDS", 2026, 2030, None)]
     assert _held(partial) == [("partial", False, CRS, "OECD CRS", 2025, 2025, None)]
-    # The years with data are those a request naming no window is served.
     assert _years_with_data(projected) == (2000, 2025, None)
     assert _years_with_data(partial) == (2000, 2024, None)
 
@@ -476,9 +443,6 @@ _GAPPED = [*range(2000, 2006), *range(2008, 2016)]
 def test_a_role_answer_states_every_year_its_series_hold(
     monkeypatch, search_settings, bulk, years, stated
 ):
-    """A creditor's flows to Aland asked for 2010 to 2012. The answer serves those three
-    years and states the years its series hold outside them too, with any years between
-    them that none holds, on the wire as in the model."""
     from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 
     spec = _role_answer(
@@ -509,8 +473,6 @@ def test_a_role_answer_states_every_year_its_series_hold(
     ids=["whole", "gap"],
 )
 def test_a_standard_answer_states_every_year_its_series_hold(years, stated):
-    """The population of Zeta (a series at one place with no directional role) asked for
-    2010 to 2012 states the years its series holds outside them too, and its gap."""
     spec = _spec(_answer([_facet("fIds", _IDS, years)], _request("2010 to 2012")))
 
     assert spec.resolved.coverage.window == TimeWindow(start_year=2010, end_year=2012)
@@ -520,8 +482,6 @@ def test_a_standard_answer_states_every_year_its_series_hold(years, stated):
 def test_a_resubmitted_role_identity_states_the_years_the_parsed_answer_states(
     monkeypatch, search_settings
 ):
-    """The identity of a parsed answer reading 2010 to 2012, resubmitted as it stands with no
-    parse, states the same years with data, its gap included."""
     from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
     from search.engine.region.definition_read import resolve_definition
     from search.engine.region.definition_request import DefinitionPayload
@@ -574,8 +534,6 @@ def test_a_resubmitted_role_identity_states_the_years_the_parsed_answer_states(
 
 @pytest.mark.parametrize("bulk", [False, True], ids=["per_pair", "bulk"])
 def test_a_named_partial_year_counts_its_headline_on_that_year(monkeypatch, search_settings, bulk):
-    """ "Aid from France to Kenya in 2025" over a CRS series to 2025. The answer opts in to
-    2025, and its headline counts 2025, the year it serves."""
     from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 
     spec = _role_answer(
@@ -592,12 +550,10 @@ def test_a_named_partial_year_counts_its_headline_on_that_year(monkeypatch, sear
     headline = spec.resolved.headline
     assert headline is not None
     assert (headline.year, headline.series) == (2025, 1)
-    # The years with data are those a request naming no window is served, without 2025.
     assert _years_with_data(spec) == (2000, 2024, None)
 
 
 def _counting_runs(monkeypatch) -> list[object]:
-    """Every plan whose runs are read (`held_back.held_runs`), wherever they are read."""
     import dfo_apis.search.retrieval.plans.held_back as held_back_module
     import search.engine.region.facets as facets_module
 
@@ -622,9 +578,6 @@ def _counting_runs(monkeypatch) -> list[object]:
     ],
 )
 def test_an_answer_reads_its_runs_once(monkeypatch, facets, text):
-    """An answer reads its sources' runs once, where it states its plan
-    (`facets.plan_answer`): settling the opt-in and stating `held_back` read them from the
-    plan."""
     calls = _counting_runs(monkeypatch)
 
     spec = _spec(_answer(facets, _request(text)))
@@ -635,8 +588,6 @@ def test_an_answer_reads_its_runs_once(monkeypatch, facets, text):
 
 @pytest.mark.parametrize("bulk", [False, True], ids=["per_pair", "bulk"])
 def test_a_role_answer_reads_its_runs_once(monkeypatch, search_settings, bulk):
-    """A role-bearing answer, whose runs read each member's coverage probe, reads them once
-    per pair and in bulk."""
     from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 
     calls = _counting_runs(monkeypatch)

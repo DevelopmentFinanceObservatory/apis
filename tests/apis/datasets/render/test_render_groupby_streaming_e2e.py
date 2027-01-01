@@ -1,7 +1,3 @@
-"""A groupby collapse renders to identical CSV bytes from one chunk or three through
-`render_and_store`, and refuses a frame past its fold ceiling before folding.
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -167,12 +163,10 @@ def test_a_three_way_split_matches_the_single_chunk_artifact_digest(monkeypatch)
 
 
 def _frames() -> tuple[Frame, ...]:
-    """`_ROWS` as three one-row Arrow frames."""
     return tuple(frame_chunks_of(_TABLE_COLUMNS, [(row,) for row in _ROWS])())
 
 
 def _parquet_frame() -> ParquetFrameChunks:
-    """`_ROWS` held as a one-row-group Parquet frame, as a mint holds its frame."""
     frame = build_frame(
         role_keys=("recipient",),
         rows=[
@@ -198,9 +192,6 @@ def _parquet_frame() -> ParquetFrameChunks:
 def test_a_frame_past_the_fold_ceiling_refuses_before_any_fold(
     monkeypatch, chunks, frame_rows, fold_functions
 ):
-    """A collapse of a frame of more rows than the fold ceiling refuses `too_many_rows` (`rows`)
-    before any fold runs, and codes only the slices within the ceiling, and not the one that
-    crosses it. A frame at the ceiling renders as an uncapped render does."""
     monkeypatch.setattr(render, "RESHAPE_CHUNK_ROWS", 1)
 
     uncapped, uncapped_bytes = _render(chunks())
@@ -241,8 +232,7 @@ def test_a_frame_past_the_fold_ceiling_refuses_before_any_fold(
 def test_a_frame_whose_rows_are_known_refuses_past_the_ceiling_before_it_is_read(
     monkeypatch, chunks, frame_rows
 ):
-    """A frame whose rows are known before it is read, stated or in a Parquet footer, and are
-    past the fold ceiling refuses over_ceiling before any fold runs."""
+    """Known before it is read: stated, or in a Parquet footer."""
 
     def unreached(*_args, **_kwargs):
         raise AssertionError("the fold ran")

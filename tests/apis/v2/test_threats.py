@@ -1,9 +1,3 @@
-"""What the whole service refuses a page of another site and a caller that names itself, on every
-route it serves. `deploy/README.md` ("Security checks and their tests") lists each defence with
-all of its tests. Those that need a database are in `test_threats_live.py`.
-
-The routes are read from the app `create_app` builds, so a new one is held to the same rules."""
-
 from __future__ import annotations
 
 import json
@@ -32,8 +26,8 @@ _OWN = "https://site.example.com"
 _FOREIGN = "https://elsewhere.example.com"
 _READS = {"GET", "HEAD", "OPTIONS"}
 _ANY_ORIGIN = ("POST", "/v2/datasets")
-"""Stores a definition, which any caller may. It calls no model and builds nothing."""
-# What an HTML form, or a script that asks no permission, can send across sites.
+"""Any caller may store a definition, which calls no model and builds nothing."""
+# What an HTML form, or a script that needs no permission, can send across sites.
 _FORM_TYPES = (
     None,
     "text/plain",
@@ -50,8 +44,6 @@ def _filled(path: str) -> str:
 
 @pytest.fixture
 def served(composed, monkeypatch) -> tuple[TestClient, Routes]:
-    """The composed service with every surface and its public address on, not started, and the
-    method and path of each operation it offers."""
     for surface in ("DATASETS", "GRAPH", "PRESENTATION"):
         monkeypatch.setenv(f"DFO_{surface}_SURFACE", "true")
     monkeypatch.setenv("DFO_CORS_ORIGINS", _OWN)
@@ -76,7 +68,7 @@ def served(composed, monkeypatch) -> tuple[TestClient, Routes]:
 
 
 def _first_party(routes: Routes) -> Routes:
-    """The operations for services alone. Cloud Run's probe has no credential to send."""
+    """Cloud Run's probe has no credential to send."""
     found = [(m, path) for m, path in routes if path.startswith("/internal/")]
     found = [(m, path) for m, path in found if not _is_probe(path)]
     assert {path.split("/")[2] for _, path in found} >= {
@@ -148,8 +140,9 @@ def test_no_first_party_route_answers_a_caller_without_a_service_account(
 
 
 def test_every_first_party_route_refuses_an_account_without_its_grant(served, monkeypatch) -> None:
-    """The account is verified and gets past the public address on its `pin` grant, which opens
-    no route. A route that checks no grant of its own would answer it."""
+    """The account passes the public address on its `pin` grant, so a route that checks no grant
+    would answer it.
+    """
     client, routes = served
     settings = DatasetsBuildSettings.from_env()
     runtime = SimpleNamespace(settings=settings, principals=Principals.resolve(settings=settings))

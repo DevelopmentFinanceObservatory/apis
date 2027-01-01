@@ -1,6 +1,7 @@
 # ruff: noqa: F811 (tests take the imported fixtures by name)
-"""Takedowns over generated stores of both APIs, against what each version really holds. The rows of
-a version stand in its trace, so no file is read: `test_matching_versions_live` reads files."""
+"""Takedowns over generated stores of both APIs. A version's rows stand in its trace, so no file is
+read.
+"""
 
 from __future__ import annotations
 
@@ -51,9 +52,10 @@ _NOW = datetime(2026, 1, 1, tzinfo=UTC)
 
 @dataclass(frozen=True)
 class _Version:
-    """A version of a generated store. `rows` are the variables it has a figure of or was computed
-    from, and `made_from` the versions it reads, groups or cuts. `lost` says that one of those has
-    no row in the store any more, and `twin` is the v2 version the map binds a v1 pair to."""
+    """`rows` are the variables it has a figure of or was computed from, `made_from` the versions it
+    reads, groups or cuts, `lost` that one of those has no row any more, and `twin` the v2
+    version the map binds a v1 pair to.
+    """
 
     name: VersionReference
     rows: frozenset[str]
@@ -61,7 +63,6 @@ class _Version:
     lost: bool = False
     twin: str | None = None
     vague: bool = field(default=False)
-    """Its record does not say which variables it has."""
 
 
 def _generated(choose: random.Random) -> list[_Version]:
@@ -148,8 +149,6 @@ def _stored(tx: Transaction, versions: list[_Version]) -> None:
 
 
 def _tainted(versions: list[_Version], named: VersionReference) -> set[VersionReference]:
-    """The versions that a takedown of `named` must close: it, those with the wrong row, and those
-    made from, or bound to, one of either."""
     bad = {named} | {each.name for each in versions if _WRONG in each.rows}
     grown = True
     while grown:
@@ -174,8 +173,6 @@ def _closed(tx: Transaction) -> set[VersionReference]:
 
 
 class _OneTransaction:
-    """A store whose every transaction is the open one."""
-
     def __init__(self, tx: Transaction) -> None:
         self._tx = tx
 
@@ -217,8 +214,6 @@ def rows_in_the_trace(monkeypatch) -> None:
 def test_a_takedown_closes_every_version_with_the_row_and_no_other(
     store, buckets, rows_in_the_trace, part
 ):
-    """Whichever version with the row the operator names. The dry run says the same, and a repeat
-    finds nothing."""
     run = {"reason": "licence", "withdrawn_by": "ops"}
     artifacts = SimpleNamespace(named_objects=buckets.__getitem__)
     takedowns = 0
@@ -229,7 +224,6 @@ def test_a_takedown_closes_every_version_with_the_row_and_no_other(
                 versions = _generated(random.Random(seed))
                 _stored(tx, versions)
                 for down in versions:
-                    # The first run is refused for a version without the row.
                     if _WRONG not in down.rows:
                         continue
                     with _undone(tx):

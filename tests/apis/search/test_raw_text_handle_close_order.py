@@ -95,7 +95,7 @@ def _drive(log: list[str]) -> None:
                     break
             await gen.aclose()
             log.append("aclose returned")
-            # Let any deferred async-generator finalizer run before checking order.
+            # Let any deferred async-generator finaliser run before checking order.
             await asyncio.sleep(0)
             await asyncio.sleep(0)
 

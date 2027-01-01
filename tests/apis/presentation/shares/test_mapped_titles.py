@@ -1,6 +1,3 @@
-"""The payload reads that judge the titles of listed pages: the request deadline they keep, the
-connection they give back, the batches an instance holds, and a payload that does not come back."""
-
 from __future__ import annotations
 
 import threading
@@ -18,9 +15,6 @@ _SHARES = {f"page{n}": {"id": f"share{n}", "kind": "card", "title": "A title"} f
 
 
 class _Connection:
-    """One small payload per share, over the driver interface. `asked` lists the reads, and `after`
-    runs once `last` of them have."""
-
     def __init__(self, *, last=0, after=None, missing=()) -> None:
         self.asked: list[str] = []
         self.busy = False
@@ -63,7 +57,6 @@ class _Connection:
 
 
 def _store(connection: _Connection) -> LiveDatasetStore:
-    """A store over a pool of `connection` alone."""
     return LiveDatasetStore(connections=ConnectionPool(connect=lambda: connection, size=1))
 
 
@@ -73,8 +66,6 @@ def _store(connection: _Connection) -> LiveDatasetStore:
     ids=["before-a-measure", "before-the-first-batch", "before-the-second-batch"],
 )
 def test_no_payload_is_asked_for_once_the_request_deadline_has_passed(monkeypatch, statements):
-    """Each share is a batch of its own. The read ends with an error, so no title is returned, and
-    the one connection is free again."""
     monkeypatch.setattr(mapped_titles, "_PAYLOAD_BYTES", 10)
     clock = time.monotonic
     late = []
@@ -129,7 +120,6 @@ def test_a_payload_that_does_not_come_back_costs_its_page_the_title(monkeypatch)
 
 
 def test_a_page_with_words_is_known_by_its_first_entry_that_has_them(monkeypatch):
-    """The page with its notices is a second copy of it, so the search for words builds none."""
     replaced = []
     message = withdrawn_cards._wordless_message
     monkeypatch.setattr(

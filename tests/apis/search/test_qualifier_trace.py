@@ -1,5 +1,3 @@
-"""Pins query qualifier validation and compatibility with payloads that omit the field."""
-
 from __future__ import annotations
 
 import pytest
@@ -27,7 +25,6 @@ def _minimal_trace(**overrides: object) -> ResolutionTrace:
 
 
 def test_resolution_trace_defaults_query_qualifiers_to_empty_list():
-    # Hand-built fixtures and resubmits omit this field.
     trace = _minimal_trace()
     assert trace.query_qualifiers == []
 
@@ -49,8 +46,6 @@ def test_resolution_trace_round_trips_query_qualifiers():
 
 
 def test_resolution_trace_validates_from_a_payload_predating_the_field():
-    # Mirrors a serialized Spec minted before query_qualifiers existed: the
-    # key is simply absent from the payload, not present-and-null.
     payload = {
         "resolved_entities": [],
         "resolved_sources": [],
@@ -74,8 +69,6 @@ def test_resolved_qualifier_named_empty_for_no_vocabulary_disposition():
 
 
 def test_resolved_qualifier_carries_every_named_row_any_system():
-    # "debt relief" names four rows across three systems -- named is not
-    # limited to one code system.
     named = [
         GraphRef(ref="CRSPurposeCode600", label="Action relating to debt"),
         GraphRef(ref="CRSTypeOfFinance421", label="Debt forgiveness: ODA claims"),

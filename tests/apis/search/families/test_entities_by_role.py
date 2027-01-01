@@ -1,5 +1,3 @@
-"""Tests conversion from flow axes to declared role names."""
-
 from __future__ import annotations
 
 import pytest

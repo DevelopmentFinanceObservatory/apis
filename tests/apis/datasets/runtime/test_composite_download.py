@@ -1,10 +1,6 @@
-"""A composite Search answer states the rows its Datasets mint writes: `composite_download`,
-counted in memory from the coverage snapshot, equals the minted frame's `coverage.rows`,
-`series_count` and years for each declared composite.
-
-Each case mints over the fixture index's members with SDMX rows written for these tests, as
-`test_mint_composite` does, and counts the same rows from the coverage snapshot that serves
-them."""
+"""A composite Search answer's `composite_download`, counted from the coverage snapshot, equals the
+minted frame's rows, series and years.
+"""
 
 from __future__ import annotations
 
@@ -57,9 +53,9 @@ type _Populated = Mapping[str, tuple[str, int, tuple[int, ...]]]
 
 
 def _stacked_crs() -> _Populated:
-    """`test_mint_composite`'s rows with every CRS member the snapshot must hold: each over
-    2019 to 2021, the first two valued 100 and 50, and one imputed member over 2020 and 2021,
-    so the imputed table's other members fill zeros in two cells."""
+    """The imputed member covers 2020 and 2021 only, so the imputed table's other members fill zeros
+    in two cells.
+    """
     members = _members()
     bilateral = [member.removeprefix("dcid:") for member in members["bilateral"]]
     imputed = members["imputed"][0].removeprefix("dcid:")
@@ -73,7 +69,7 @@ def _stacked_crs() -> _Populated:
 
 
 def _recipient(facet: str) -> str:
-    """The recipient a facet's rows name: none for DAC1, which counts a donor's totals."""
+    """DAC1 names no recipient, since it counts a donor's totals."""
     return ABSENT_ENTITY if facet == _DAC1_FACET else _RECIPIENT
 
 
@@ -101,9 +97,7 @@ def _coverage(populated: _Populated) -> FakeCoverageService:
 
 
 def test_a_member_the_snapshot_does_not_hold_leaves_the_counts_null_and_keeps_the_licence():
-    """A CRS member with no row in the snapshot adds rows the count cannot see, so the rows,
-    series and window are null, where the same composite counts them with the member held. The
-    imputed table's members the snapshot lacks are zero-filled, which the count covers."""
+    """The imputed table's members the snapshot lacks are zero-filled, which the count covers."""
     populated = _stacked_crs()
     missing = next(
         dcid for dcid, (facet, _value, _years) in populated.items() if facet == _CRS_FACET
@@ -136,9 +130,7 @@ def test_a_member_the_snapshot_does_not_hold_leaves_the_counts_null_and_keeps_th
 
 
 def test_the_snapshot_settles_a_component_s_years_only_while_it_holds_every_member():
-    """A component's years are settled (`YearCounts.settled`) while the snapshot holds a row
-    of each StatVar of its family, so an empty count there is one no series holds, and not
-    once it lacks one, where an empty count may be the snapshot not knowing."""
+    """Without every member, an empty count may be the snapshot not knowing."""
     populated = _stacked_crs()
     missing = next(
         dcid for dcid, (facet, _value, _years) in populated.items() if facet == _CRS_FACET
@@ -164,7 +156,6 @@ type _SnapshotRow = tuple[str, str, str, str, list[int]]
 
 
 def _rows_of(populated: _Populated) -> list[_SnapshotRow]:
-    """The snapshot rows of France to Kenya `populated` holds."""
     return [
         (dcid, facet, _PROVIDER, _RECIPIENT, list(years))
         for dcid, (facet, _value, years) in populated.items()
@@ -172,7 +163,6 @@ def _rows_of(populated: _Populated) -> list[_SnapshotRow]:
 
 
 def _dac2a_coverage(snapshot: Sequence[_SnapshotRow]) -> FakeCoverageService:
-    """A coverage snapshot of DAC2a rows `snapshot`."""
     return FakeCoverageService(
         build_coverage_index(
             list(snapshot),
@@ -191,10 +181,7 @@ def _dac2a_coverage(snapshot: Sequence[_SnapshotRow]) -> FakeCoverageService:
 
 
 def test_a_part_s_source_scope_leaves_a_composite_s_component_reads_alone():
-    """A part read under the CRS's source scope builds its scope over the DAC2a composite.
-    Each component reads under its own DAC2a pin alone, as the composite answer
-    (`region.composite_answer.composite_served`) and the mint read it, so the composite
-    serves the years and counts it serves under no source scope."""
+    """Each component reads under its DAC2a pin alone, as the composite answer and the mint read it."""
     populated: _Populated = {
         _BILATERAL_206: (_DAC2A_FACET, 100, (2018, 2019, 2020, 2021)),
         _DAC2A_IMPUTED: (_DAC2A_FACET, 7, (2020, 2021)),
@@ -218,9 +205,7 @@ def test_a_part_s_source_scope_leaves_a_composite_s_component_reads_alone():
 
 
 def test_a_plain_pinned_table_read_keeps_the_part_s_source_scope():
-    """The DAC2a imputed line, read as a plain table pinned to DAC2a, holds 2020 and 2021.
-    Under a part's CRS source scope its pin narrows that scope, which admits none of its
-    rows, as a plain answer read under that scope admits none."""
+    """The pin narrows the CRS source scope, which admits none of the table's rows."""
     populated: _Populated = {_DAC2A_IMPUTED: (_DAC2A_FACET, 7, (2020, 2021))}
     facts = ScopeFacts(
         identity_version="spec1",
@@ -250,9 +235,7 @@ def _composite_reads(mint: CompositeMint) -> tuple[object, ...]:
 
 
 def test_a_composite_mint_reads_its_counts_under_the_request_s_catalogue():
-    """A `CompositeMint` given the request's catalogue reads its headline, StatVar counts and
-    parties under it, so a context binding the request's release and no catalogue reads what
-    the bound one reads."""
+    """A context binding the release and no catalogue must read what the bound one reads."""
     populated: _Populated = {
         _BILATERAL_206: (_DAC2A_FACET, 100, (2020, 2021)),
         _DAC2A_IMPUTED: (_DAC2A_FACET, 7, (2020, 2021)),
@@ -287,8 +270,6 @@ def test_a_composite_mint_reads_its_counts_under_the_request_s_catalogue():
 
 
 def test_a_pinned_component_s_years_refuse_a_read_with_no_catalogue_bound():
-    """The DAC2a composite's imputed line reads its years pinned to DAC2a under the caller's
-    catalogue, so a context with none bound refuses."""
     components = component_identities(get_index(), _dac2a_oda_identity("Net"))
     assert components is not None
     component = next(c for c in components if c.role == "imputed")

@@ -1,4 +1,4 @@
-"""Test doubles for the artifact store, GCS, inventory, and inventory SQL."""
+"""Test doubles for the artifact store, GCS, inventory and inventory SQL."""
 
 from __future__ import annotations
 
@@ -28,24 +28,17 @@ from dfo_apis.stores.artifacts.store import (
 
 @pytest.fixture(autouse=True)
 def _fresh_process_credentials(monkeypatch):
-    """Give each test its own ADC cache, so a test's stubbed `google.auth.default` is the one
-    signing discovers."""
+    """A fresh ADC cache, so a test's stubbed `google.auth.default` is the one signing discovers."""
     monkeypatch.setattr(signing, "process_credentials", signing.ProcessCredentials())
 
 
 @pytest.fixture(autouse=True)
 def _no_storage_emulator(monkeypatch):
-    """Sign as production does, even in a shell that has sourced the local stack's env."""
+    """Sign as production does, even in a shell with the local stack's env."""
     monkeypatch.delenv(signing.STORAGE_EMULATOR_ENV, raising=False)
 
 
 class _BufferedSink(io.BytesIO):
-    """A plain in-memory `ArtifactSink` stand-in: `io.BytesIO` already
-    satisfies `write`/`tell`/`flush`/`readable`/`writable`/`seekable`, so
-    only `result()` needs adding, set once by the fake's own `open_put`
-    once its `with` block exits without raising.
-    """
-
     def __init__(self) -> None:
         super().__init__()
         self._result: StoredArtifact | None = None
@@ -62,13 +55,8 @@ class _BufferedSink(io.BytesIO):
 
 
 class FakeArtifactStore:
-    """In-memory store keyed by `(tier, digest)`; records calls in order.
-
-    Repeated puts deduplicate within a tier. Reads return stored bytes or
-    raise `ArtifactNotFoundError`; this fake cannot model digest corruption.
-    Signed URLs are deterministic, enforce TTL bounds, and record response
-    headers. Bucket and object names are derived, so use `LiveArtifactStore`
-    with `RecordingArtifactInventory` to test location drift or conflicts.
+    """Cannot model digest corruption. Use `LiveArtifactStore` with `RecordingArtifactInventory` to
+    test location drift or conflicts.
     """
 
     def __init__(self) -> None:
@@ -94,7 +82,6 @@ class FakeArtifactStore:
 
     @contextmanager
     def open_put(self, *, tier: Tier) -> Generator[ArtifactSink, None, None]:
-        """Buffer writes and call `put()` on clean exit; no staging path is modelled."""
         sink = _BufferedSink()
         yield sink
         sink._set_result(self.put(sink.getvalue(), tier=tier))
@@ -132,18 +119,11 @@ class FakeArtifactStore:
         )
 
     def deferred(self, batch: InventoryBatch) -> FakeArtifactStore:
-        """This store: it records no inventory, so a write owes no row."""
         return self
 
 
 class RecordingArtifactInventory:
-    """Records accepted inventory calls and returns locations from them.
-
-    Conflicting size, bucket, or object names raise
-    `ArtifactRecordConflictError`; identical repeats remain separate calls.
-    `uploaded` is recorded but no row state is modelled: every location reads as stored
-    at construction time, so it is never past retention, and a `renew` call replaces it.
-    """
+    """Every location reads as stored at construction, so it is never past retention."""
 
     def __init__(self) -> None:
         self.calls: list[dict[str, object]] = []
@@ -185,11 +165,7 @@ class RecordingArtifactInventory:
                 incoming_object_name=object_name,
                 incoming_size_bytes=size_bytes,
             )
-        # Either a fresh (digest, tier) or an identical repeat of one
-        # already recorded, not a conflict; either way this call is
-        # appended, so `calls` keeps tracking every accepted invocation,
-        # not distinct rows (a test counting concurrent-writer calls
-        # relies on that).
+        # Identical repeats are appended too: a test counting concurrent writers reads `calls`.
         self.calls.append(
             {
                 "digest": digest,
@@ -248,7 +224,7 @@ class FakeGCSBlob:
         self.name = name
         # The generation a read requires, as a handle made with `generation=` does.
         self._pinned_generation = generation
-        # A landed upload stores this value; new blobs read the stored value back.
+        # A landed upload stores this value; new blobs read it back.
         self.cache_control: str | None = bucket.cache_control.get(name)
         self._content_type: str | None = bucket.content_types.get(name)
         self.metadata: dict[str, str] | None = bucket.metadata.get(name)
@@ -290,18 +266,14 @@ class FakeGCSBlob:
 
     @property
     def time_created(self) -> datetime | None:
-        """Return when the object landed, or `None` when it is absent."""
         return self._bucket.time_created.get(self.name)
 
     @property
     def generation(self) -> int | None:
-        """The stored object's generation, or `None` when it is absent."""
         return self._bucket.generations.get(self.name)
 
     @property
     def crc32c(self) -> str | None:
-        """Return the stored bytes' CRC32C as GCS states it, base64 of the big-endian checksum,
-        or `None` when the object is absent."""
         import google_crc32c
 
         data = self._bucket.objects.get(self.name)
@@ -311,7 +283,6 @@ class FakeGCSBlob:
 
     @property
     def md5_hash(self) -> str | None:
-        """The stored object's MD5 (base64), or `None` when it is absent or composite."""
         data = self._bucket.objects.get(self.name)
         if data is None or self.name in self._bucket.composite:
             return None
@@ -332,9 +303,6 @@ class FakeGCSBlob:
         if_generation_match: int | None = None,
         **options: object,
     ) -> tuple[str | None, int, int]:
-        """Rewrite `source`'s bytes into this object, one token round per call until
-        `rewrite_rounds` are done, as GCS does for a large object. The source generation
-        `source` read must still stand. `corrupt_next_rewrite` lands other bytes."""
         from google.api_core.exceptions import NotFound, PreconditionFailed
 
         bucket = self._bucket
@@ -355,7 +323,7 @@ class FakeGCSBlob:
         bucket.cache_control[self.name] = self.cache_control
         bucket.content_types[self.name] = self.content_type
         bucket.metadata[self.name] = self.metadata
-        # The client sets the new object's resource, its generation included, on this handle.
+        # The client sets the new object's generation on this handle.
         self._read_generation = bucket.generations[self.name]
         return None, len(data), len(data)
 
@@ -367,7 +335,6 @@ class FakeGCSBlob:
 
     @property
     def size(self) -> int | None:
-        """Return the stored byte length, or `None` when the object is absent."""
         data = self._bucket.objects.get(self.name)
         return len(data) if data is not None else None
 
@@ -392,7 +359,6 @@ class FakeGCSBlob:
         content_type: str | None = None,
         if_generation_match: int | None = None,
     ) -> FakeGCSBlobWriter | io.BytesIO:
-        """Open for writing, or for reading the stored bytes."""
         if mode == "rb":
             return io.BytesIO(self.download_as_bytes())
         if mode != "wb":
@@ -403,11 +369,7 @@ class FakeGCSBlob:
 
 
 class FakeGCSBlobWriter:
-    """Buffer writes and commit on clean close, enforcing `if_generation_match=0`.
-
-    An exception terminates the upload without committing, matching GCS
-    resumable-upload semantics.
-    """
+    """An exception ends the upload without committing, as a GCS resumable upload does."""
 
     def __init__(self, blob: FakeGCSBlob, *, if_generation_match: int | None) -> None:
         self._blob = blob
@@ -462,12 +424,6 @@ class FakeGCSBlobWriter:
 
 
 class DiscardingFakeGCSBlobWriter(FakeGCSBlobWriter):
-    """Discard each full chunk while recording call sizes and peak residency.
-
-    `landed` preserves the final bytes for assertions; it is test bookkeeping,
-    not part of the residency measurement.
-    """
-
     def __init__(self, blob: FakeGCSBlob, *, if_generation_match: int | None) -> None:
         super().__init__(blob, if_generation_match=if_generation_match)
         self.chunk_size = SPILL_THRESHOLD_BYTES
@@ -515,35 +471,25 @@ class FakeGCSBucket:
         self.name = name
         self.objects: dict[str, bytes] = {}
         self.upload_log: list[str] = []
-        # Set when an object lands; a test planting an object sets its own.
         self.time_created: dict[str, datetime] = {}
-        # Populated only when an upload lands.
         self.cache_control: dict[str, str | None] = {}
-        # Fail the next upload in this bucket when set.
         self.raise_on_next_upload: Exception | None = None
-        # Fail the next copy in this bucket when set.
         self.raise_on_next_copy: Exception | None = None
-        # Most recent staging writer opened in this bucket.
         self.last_writer: FakeGCSBlobWriter | None = None
         # GCS answers 404 to a copy into a bucket that does not exist.
         self.missing = False
-        # Each landed object's generation, content type and custom metadata.
         self.generations: dict[str, int] = {}
         self.content_types: dict[str, str | None] = {}
         self.metadata: dict[str, dict[str, str] | None] = {}
         # Objects GCS keeps no MD5 for, as for a composed object.
         self.composite: set[str] = set()
-        # Every `rewrite` call: source name, target name, token sent.
         self.rewrites: list[tuple[str, str, str | None]] = []
-        # How many token rounds a rewrite takes, and whether the next one lands other bytes.
         self.rewrite_rounds = 1
         self.corrupt_next_rewrite = False
-        # Every `download_as_bytes` of an object in this bucket.
         self.downloads: list[str] = []
         self._next_generation = 1
 
     def _land(self, name: str, data: bytes) -> None:
-        """Store `data` under `name` as a new generation."""
         self.objects[name] = data
         self.time_created[name] = datetime.now(UTC)
         self.upload_log.append(name)
@@ -586,8 +532,6 @@ class FakeGCSBucket:
 
 
 class FakeGCSClient:
-    """In-memory GCS client for the methods called by `LiveArtifactStore`."""
-
     def __init__(self) -> None:
         self.buckets: dict[str, FakeGCSBucket] = {}
 
@@ -615,10 +559,6 @@ class FakeGCSClient:
 
 
 def _glob_matcher(pattern: str) -> Callable[[str], bool]:
-    """Match GCS glob patterns used here: `*` and `?` exclude `/`, while `**` spans it.
-
-    Other characters match literally. See the GCS list-object glob syntax.
-    """
     segments: list[str] = []
     i = 0
     while i < len(pattern):
@@ -639,8 +579,7 @@ def _glob_matcher(pattern: str) -> Callable[[str], bool]:
     return lambda name: compiled.match(name) is not None
 
 
-# Attach an in-memory database as `datasets` so inventory SQL runs unchanged.
-# Translate unquoted `%s` placeholders to SQLite's `?` paramstyle.
+# Attach as `datasets` so inventory SQL runs unchanged, with unquoted `%s` translated to `?`.
 _QUOTED_LITERAL_OR_PERCENT = re.compile(r"('(?:[^']|'')*')|%(.)")
 
 
@@ -700,7 +639,6 @@ class _FakeTransaction:
 
 
 def _decode_timestamps(row: dict[str, object]) -> dict[str, object]:
-    """SQLite stores `timestamptz` columns as text; decode them as Postgres does."""
     for key in ("stored_at", "created_at"):
         if isinstance(row.get(key), str):
             row[key] = datetime.fromisoformat(cast(str, row[key]))
@@ -708,11 +646,7 @@ def _decode_timestamps(row: dict[str, object]) -> dict[str, object]:
 
 
 class FakeArtifactInventoryDatasetStore:
-    """SQLite `DatasetStore` double for `LiveArtifactInventory` SQL.
-
-    One connection shares writes across transactions; create its schema up
-    front because SQLite DDL survives rollback.
-    """
+    """Create the schema up front: SQLite DDL survives rollback."""
 
     def __init__(self) -> None:
         self._conn = sqlite3.connect(":memory:")

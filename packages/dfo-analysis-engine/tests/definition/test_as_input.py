@@ -1,5 +1,3 @@
-"""The `as_input` of a dataset reads back as the lines it was written from."""
-
 from __future__ import annotations
 
 import json

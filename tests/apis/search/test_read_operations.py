@@ -1,10 +1,3 @@
-"""Tests the operations the door reads from a request's parts (`entry.operations`).
-
-Each case is a part as a reader posts it, read through `parsed.interpret_parts` as the
-raw_text door reads it, so the operation it carries and the phrases its bind reads are
-the ones the fan-out gets.
-"""
-
 from __future__ import annotations
 
 import json
@@ -131,7 +124,6 @@ def test_a_qualifier_reads_as_the_rank_it_states(part, operations):
 
 
 def test_a_threshold_keeps_its_phrase_for_the_bind():
-    """A threshold over a set ranks it and still reaches the bind, which reads the bar."""
     part = ParsedPart(
         variable_text="ODA as a share of GNI",
         entities=[ParsedEntity(text="DAC", role_text="from", members=True)],
@@ -145,8 +137,6 @@ _2050 = [ParsedDate(kind="point", start=2050)]
 
 
 def test_a_stated_forecast_is_its_part_alone():
-    """'forecast standard grants and population in Kenya in 2050': where no source projects
-    2050, the grants forecast to it and population has no other answer."""
     grants, population = _read(
         ParsedPart(
             variable_text="standard grants", entities=[_KENYA], qualifiers=["forecast"], dates=_2050
@@ -175,8 +165,6 @@ def test_with_no_stated_forecast_each_future_part_asks_for_one():
 
 
 def test_a_restated_forecast_posts_back_as_the_same_forecast():
-    """The restatement states the forecast beside its qualifier; posted back by a client,
-    the forecast is taken as given and its qualifier reaches no bind."""
     (dated,) = _read(
         ParsedPart(
             variable_text="population", entities=[_KENYA], qualifiers=["forecast"], dates=_2050
@@ -193,7 +181,6 @@ _CORPUS = Path(__file__).parents[3] / "corpus"
 
 
 def _expected_operations() -> dict[str, list[dict]]:
-    """Each corpus query's expected operations, where its case states them."""
     expected: dict[str, list[dict]] = {}
     for path in sorted(_CORPUS.glob("*.yaml")):
         for case in yaml.safe_load(path.read_text()) or ():
@@ -211,8 +198,6 @@ def _expected_operations() -> dict[str, list[dict]]:
 
 
 def _matches(derived: set[tuple[str, str | None]], expected: list[dict]) -> bool:
-    """Whether `derived`, the (verb, axis) pairs read for a query, holds exactly the rank,
-    forecast and share verbs `expected` asks for, each rank over its stated axis."""
     verbs = {"rank", "forecast", "share_of"}
     if {verb for verb, _ in derived} != {op["verb"] for op in expected} & verbs:
         return False
@@ -224,11 +209,6 @@ def _matches(derived: set[tuple[str, str | None]], expected: list[dict]) -> bool
 
 
 def test_the_cue_lists_on_the_recorded_reader_bank():
-    """The operations read from every recorded resolution reading of `corpus/readers.jsonl`,
-    the exp9-D-all bank (962 readings), against the 168 readings whose corpus case states its
-    operations: all match on verb and rank axis. A part's forecast of a year that a source may
-    project (`PartOperations.unprojected`) matches a case whether it states the forecast or
-    not, since the data decides."""
     expected = _expected_operations()
     stated = matched = readings = 0
     for line in (_CORPUS / "readers.jsonl").read_text().splitlines():

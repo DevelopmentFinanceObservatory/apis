@@ -1,6 +1,3 @@
-"""The v2 contract text states present facts: no working labels,
-decision references, internal documents or provisional markers."""
-
 import importlib.util
 import re
 from pathlib import Path
@@ -15,7 +12,6 @@ _spec = importlib.util.spec_from_file_location("policy", _V2 / "policy.py")
 policy: ModuleType = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(policy)
 
-# Each pattern is a label that names a working document, a decision or an open value.
 _LABELS = {
     "open-value marker": r"\[A\]",
     "issue label": r"\bI-\d+\b",
@@ -52,7 +48,6 @@ def test_the_policy_check_refuses_a_route_number(
         policy.render()
 
 
-# The public repositories that call an operation, this repository's evaluation, and the analytics jobs.
 _CALLERS = {"website", "ai", "evaluation", "analytics jobs"}
 
 

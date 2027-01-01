@@ -1,5 +1,3 @@
-"""Recheck ingestion after Graph document preparation, including on retries."""
-
 from contextlib import contextmanager
 from types import SimpleNamespace
 

@@ -1,8 +1,3 @@
-"""A named measure-family identity can recover its StatVar without a posted
-seed. The real FinancialFlow/grantEquivalent fixture also pins shape mismatch,
-empty election, and the standard-shape refusal.
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -48,10 +43,8 @@ _B_SV = (
     "GrantEquivalent_FinancialFlow_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_"
     "CRSCooperationModalityA01_CRSPurposeCode51010_Nominal"
 )
-# The posted what/how slots: every constraint property _B_SV's own graph node
-# declares below, financialFlowType included. It appears on both the base
-# and the posted identity below, satisfying identity_edit.check_slots_declared's
-# posted-covers-base requirement.
+# Every constraint property of `_B_SV`'s node, posted on base and posted identity alike, as
+# `identity_edit.check_slots_declared` requires.
 _CONSTRAINT_SLOTS = [
     value_slot("how", "crsTypeOfFlow", "crsTypeOfFlow", "CRSTypeOfFlow10"),
     value_slot("how", "crsTypeOfFinance", "crsTypeOfFinance", "CRSTypeOfFinance110"),
@@ -104,8 +97,7 @@ def _graph(*, sv_arcs: dict | None = None) -> FakeGraph:
     }
     obs = {
         f"{_B_SV}|{_ENTITY_DCID}": [
-            # No `provenanceId`: the member's facet is its code-index dataset's
-            # (`fixtures.provenance.facet_provenance`), the one a resubmit reads it from.
+            # No `provenanceId`: a resubmit reads it from the member's code-index dataset.
             {"earliestDate": "2020", "latestDate": "2020", "obsCount": 1}
         ]
     }
@@ -118,7 +110,6 @@ def _b_identity(slots: list = _CONSTRAINT_SLOTS) -> tuple[str, BaseIdentity]:
 
 
 def test_named_family_round_trip_with_no_seed():
-    """Recover the named-family member without a posted seed."""
     _spec_id, identity = _b_identity()
     inp = DefinitionPayload(identity=identity)
     region = resolve_definition(
@@ -134,8 +125,7 @@ def test_named_family_round_trip_with_no_seed():
 
 
 def test_a_standard_identity_declaring_none_of_its_members_constraints_answers_no_data():
-    """A catch-all identity elects its members by the graph walk. GDP's members each assert
-    `activitySource`, which the identity does not declare, so no member answers."""
+    """GDP's members each assert `activitySource`, which a catch-all identity does not declare."""
     entities = [subject_entity(_ENTITY_DCID)]
     inp = DefinitionPayload(identity=make_identity(GDP_SHAPE, entities=entities))
     region = resolve_definition(
@@ -150,8 +140,6 @@ def test_a_standard_identity_declaring_none_of_its_members_constraints_answers_n
 
 
 def test_recovered_member_disagreeing_with_posted_shape_raises_shape_mismatch():
-    """Recovered arcs that disagree with the posted five-tuple raise
-    `shape_mismatch`."""
     _spec_id, identity = _b_identity()
     inp = DefinitionPayload(identity=identity)
     graph = _graph(sv_arcs=_sv_arcs(stat_type="medianValue"))
@@ -168,7 +156,6 @@ def test_recovered_member_disagreeing_with_posted_shape_raises_shape_mismatch():
 
 
 def test_named_family_with_no_recoverable_members_refuses_as_no_data():
-    """A constraint combination with no indexed member returns no_data."""
     bogus_slots = [
         value_slot("how", "crsTypeOfFlow", "crsTypeOfFlow", "CRSTypeOfFlow10"),
         value_slot("how", "crsTypeOfFinance", "crsTypeOfFinance", "CRSTypeOfFinance110"),
@@ -195,8 +182,7 @@ def test_named_family_with_no_recoverable_members_refuses_as_no_data():
 
 
 def test_named_family_with_an_empty_election_answers_no_data_beside_a_posted_seed(monkeypatch):
-    """If election returns no rows, the posted seed does not stand in for the family. The
-    test patches only recovery's index; validation sees the real family."""
+    """The patch covers only recovery's index; validation sees the real family."""
     real_index = get_index()
     empty_statvars_index = CodeIndex(
         stamp=real_index.stamp,
@@ -223,9 +209,7 @@ def test_named_family_with_an_empty_election_answers_no_data_beside_a_posted_see
 
 
 def test_named_family_whose_index_family_holds_no_row_answers_no_matching_slice(monkeypatch):
-    """An election that settles values but whose index family reads no row, as when the
-    family's dataset election refuses (`shape_member_facts`), answers `no_matching_slice`,
-    where the mint refuses `spec_not_exportable`."""
+    """An index family reads no row when its dataset election refuses."""
     monkeypatch.setattr(definition_reread, "shape_member_facts", lambda shape, query: ({}, True))
     _spec_id, identity = _b_identity()
     region = resolve_definition(

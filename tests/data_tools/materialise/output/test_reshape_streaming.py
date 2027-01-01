@@ -1,5 +1,3 @@
-"""Checks streamed pivot results against the whole-table implementation."""
-
 from __future__ import annotations
 
 from collections.abc import Iterator

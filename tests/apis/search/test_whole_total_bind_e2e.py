@@ -1,19 +1,5 @@
-"""End-to-end tests for a side read as its whole population.
-
-The packaged code index marks "Official Donors, Total" (`DACOfficialDonors`) as the total of
-every `official` donor in DAC2a and DAC2b, "Private Donors, Total" (`DACPrivateDonors`) as the
-total of every `private` donor in DAC2a, and "All Recipients, Total" (`DACAllRecipients`) as
-the total of every `official` and `residual` recipient in DAC2a from 1984 to 2024. "All donors
-including private" joins the first two.
-
-Each question goes through the parsed door as an outside client sent it to the `search`
-tool, its part copied from the recorded client transcripts of the "all donors" questions
-(q06, q12, q17) and of the questions that list donors (q13, q35, q37), with the recipient
-moved to Ethiopia where the client asked about Kenya. The graph's search finds
-DAC2a's official development assistance member first and the CRS's second, unless a test
-says otherwise, and the scripted model elects the first shape it is offered. Coverage holds
-series to Ethiopia from France, from the official donors' total and from the private
-donors' total in DAC2a, and from France in the CRS.
+"""End-to-end tests for a side read as its whole population, each part as an outside client's
+recorded `search` call sent it, with the recipient moved to Ethiopia.
 """
 
 from __future__ import annotations
@@ -132,10 +118,9 @@ VARIABLE = "official development assistance"
 
 
 CRS_ONLY = (CRS_MEMBER,)
-"""A search that finds the CRS's member alone. A recipient question whose binder elects the
-CRS beside DAC2a moves to DAC2a, the house rule's dataset for it
-(`phase_rank_bind._house_dataset_step`), so a test of the CRS's own reading offers the CRS
-alone."""
+"""A recipient question whose binder elects the CRS beside DAC2a moves to DAC2a
+(`phase_rank_bind._house_dataset_step`), so a test of the CRS reading offers it alone.
+"""
 
 
 def whole_total_graph(
@@ -144,10 +129,6 @@ def whole_total_graph(
     variable: str = VARIABLE,
     members: tuple[str, ...] | None = None,
 ) -> FakeGraph:
-    """A graph whose search finds `members` for `variable`, by default DAC2a's member and
-    the CRS's, DAC2a first unless `crs_first`. It holds Ethiopia, France, Germany, India,
-    Korea, Turkey, the three whole totals, which the resolver reads "all donors", "all
-    recipients" and "private donors" as, and the developing countries' total."""
     if members is None:
         members = (CRS_MEMBER, DAC2A_MEMBER) if crs_first else (DAC2A_MEMBER, CRS_MEMBER)
     return FakeGraph(
@@ -197,11 +178,6 @@ def coverage(
     years: tuple[int, ...] = (2019, 2020, 2021),
     total_years: tuple[int, ...] | None = None,
 ) -> None:
-    """DAC2a holds series to Ethiopia from France and, unless told otherwise, from the
-    private donors' total, which the coverage view leaves out of ODA, and from the official
-    donors' total, and from France to every recipient; the CRS holds France's series to
-    Ethiopia. The totals' series run over `total_years` where given, the others' over
-    `years`."""
     names = RoleNames(donor="financingProvider", recipient="financingRecipient")
     span = list(years)
     totals = span if total_years is None else list(total_years)
@@ -223,8 +199,6 @@ def coverage(
 
 
 def parsed(part: dict[str, Any]) -> ResolveRequest:
-    """The parsed request data-mcp's `search` tool posts for one part a client sent it, in
-    the tool's own field names (`data_mcp.search_tool._wire_part`)."""
     wire: dict[str, Any] = {"variable_text": part["variable"]}
     if "entities" in part:
         wire["entities"] = [
@@ -267,7 +241,6 @@ def _part(response: ResolveResponse) -> DefinitePart:
 
 
 def _whole_read(part: DefinitePart) -> tuple[str, str | None] | None:
-    """The `whole_total_read` departure's binding and the request words it asks, if any."""
     found = [
         (departure.binding_ref, departure.asked)
         for departure in part.departures
@@ -278,7 +251,6 @@ def _whole_read(part: DefinitePart) -> tuple[str, str | None] | None:
 
 
 def _available(part: DefinitePart) -> list[dict[str, Any] | None]:
-    """The params of each `whole_total_available` warning the part carries."""
     return [warning.params for warning in part.warnings if warning.code == "whole_total_available"]
 
 
@@ -298,7 +270,6 @@ def _under_total_oda(spec: Spec) -> DefinitePart:
 
 
 def _described(identity: BaseIdentity) -> DefinitePart:
-    """The part a describe of `identity` answers."""
     return _part(
         offline_resolve(
             describe_request(identity),
@@ -321,8 +292,7 @@ def _group(spec: Spec, role: str) -> dict[str, Any] | None:
 
 TO_ETHIOPIA = {"role": "to", "text": "Ethiopia"}
 FROM_FRANCE = {"role": "from", "text": "France"}
-# DAC2a's ODA donor side holds official and residual donors: its private donors are no
-# members of it (`dfo_data_tools.indexes.code_index.views.donor_classes`).
+# DAC2a's private donors are not members of its ODA donor side.
 _OFFICIAL_GROUP = {
     "label": "official donors (DAC)",
     "side_classes": ["official", "residual"],
@@ -330,8 +300,7 @@ _OFFICIAL_GROUP = {
     "whole_of": ["official"],
 }
 _CRS_NAMED = [{"ref": CRS_PROVENANCE}]
-# DAC2a and DAC2b both publish IDA, a multilateral, as a donor in the fixture index, so the
-# official donors' population served from either holds a multilateral.
+# Both DAC2a and DAC2b publish IDA, a multilateral, as a donor in the fixture index.
 _OFFICIAL_SERVED = {**_OFFICIAL_GROUP, "holds_multilaterals": True}
 
 
@@ -395,12 +364,6 @@ _OFFICIAL_SERVED = {**_OFFICIAL_GROUP, "holds_multilaterals": True}
 def test_a_totalled_or_whole_named_donor_side_binds_the_official_donors_total(
     monkeypatch: pytest.MonkeyPatch, part: dict[str, Any], asked: str | None
 ):
-    """Each "all donors" question an outside client sent reads DAC2a's official donors'
-    total on the donor side: no donor named, "official donors", "All Donors, Total" or the
-    total's label named, and a sum or report over no axis. The role carries the population
-    as its group, the part departs as `whole_total_read` asked in the request's words for
-    the population, and no side is listed member by member, so no `whole_total_available`.
-    A sum over no axis departs as not applied, as any operation Search does not run."""
     coverage(monkeypatch)
 
     answer = _part(_resolve(part))
@@ -541,16 +504,6 @@ def test_a_totalled_or_whole_named_donor_side_binds_the_official_donors_total(
 def test_a_listed_donor_side_keeps_its_members(
     monkeypatch: pytest.MonkeyPatch, part: dict[str, Any]
 ):
-    """A donor side the part opens with no operation, or runs any operation over, lists its
-    donors, as the questions asking for the top donors, for how many donors gave and for a
-    sum over the donors past a threshold send it: an operation over the side may filter or
-    count its members, so no total stands in for them. The identity leaves the donor side
-    open and carries no group, and each operation over it that Search does not run departs
-    as not applied. DAC2a
-    publishes the official donors' total, so the part states it beside the listed donors,
-    whether `open_roles` opened the side or an operation over it did. The coverage view
-    left the private donors' rows out of ODA, so the listed side departs
-    `official_donors_read`."""
     coverage(monkeypatch)
 
     answer = _part(_resolve(part))
@@ -579,11 +532,9 @@ def test_a_listed_donor_side_keeps_its_members(
 def test_official_donors_read_the_official_total_where_the_crs_holds_private_donors(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """ "Official donors" names the official donors' total, whose markers hold official
-    donors alone. The CRS publishes no such total and holds private donors beside official
-    ones, so its sum over every donor cannot stand in for it: the CRS shape binds the total
-    as a named party, holds no series from it, and DAC2a answers with the total read whole,
-    though the search ranks the CRS first."""
+    """The CRS publishes no official donors' total and has private donors too, so its sum over every
+    donor cannot stand in for it.
+    """
     coverage(monkeypatch)
     named = {
         "entities": [TO_ETHIOPIA, {"role": "from", "text": "official donors"}],
@@ -624,15 +575,13 @@ def test_all_donors_binds_the_official_donors_total_on_oda(
         ("whole_total_read", text),
         ("official_donors_read", text),
     ]
-    # The text naming the population states the total it bound.
     assert [(e.text, e.refs) for e in response.parts[0].entity_refs] == [
         ("Ethiopia", [ETH]),
         (text, [OFFICIAL]),
     ]
 
 
-# The CRS's ODA donor side holds its official donors alone (`dfo_data_tools.indexes.code_index.views.donor_classes`), so
-# the text names no private donor among them.
+# The CRS's ODA donor side has no private donor, so the text names none.
 _CRS_DONORS_COVERED = (
     "OECD Creditor Reporting System (CRS) publishes no total of every donor, so this covers "
     "every donor it holds with data."
@@ -719,12 +668,6 @@ def test_a_population_covering_its_side_on_the_crs_reads_as_every_party_it_holds
     side: str,
     text: str,
 ):
-    """The CRS marks no whole total. Every donor it holds is an official or a private one,
-    the classes "all donors" covers, and every recipient a country or an unallocated residual,
-    the classes "all recipients" covers, and each on the bilateral side, which "developing
-    countries" totals, so the side reads as unnamed and the answer covers every party the
-    CRS holds there. It departs `whole_total_unpublished` in the request's
-    words, and no `role_scope_defaulted` says that nothing was named there."""
     if "sources" in part:
         request.getfixturevalue(source_catalogue.__name__)
     coverage(monkeypatch)
@@ -750,11 +693,9 @@ def test_a_population_covering_its_side_on_the_crs_reads_as_every_party_it_holds
 
 
 def _crs_and_imputed_answer(monkeypatch: pytest.MonkeyPatch, text: str) -> Any:
-    """The one part answering education aid from `text` to Ethiopia in 2021, where the bind
-    elects the CRS commitments shape and nominates the imputed multilateral shape beside it,
-    and coverage holds France's series to Ethiopia on both. "Education" names a sector only
-    the imputed table breaks down on its five-tuple, so a part naming no source keeps the
-    opt-in shape (`_without_unasked_opt_in`)."""
+    """ "Education" names a sector only the imputed table breaks down, so a part naming no source
+    keeps the opt-in shape (`_without_unasked_opt_in`).
+    """
     names = RoleNames(donor="financingProvider", recipient="financingRecipient")
     patch_coverage(
         monkeypatch,
@@ -819,11 +760,6 @@ def test_a_population_covering_its_side_states_so_beside_each_reading_of_a_candi
 def test_official_donors_on_oda_leave_each_reading_s_donor_side_unnamed(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """ "Official donors" covers the donors of the CRS's ODA, whose donor side holds its
-    official donors alone, and of the imputed multilateral dataset, all official. Neither
-    publishes a donor total, so each reading of the candidate set leaves its donor side
-    unnamed, as for "all donors", departs `whole_total_unpublished` once for each dataset,
-    and warns no `role_scope_defaulted`."""
     answer = _crs_and_imputed_answer(monkeypatch, "official donors")
 
     assert isinstance(answer, CandidatesPart), answer
@@ -846,14 +782,6 @@ def test_official_donors_on_oda_leave_each_reading_s_donor_side_unnamed(
 def test_an_alternate_match_states_the_total_its_reading_lists_beside(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """The bind elects the CRS commitments shape for aid to Ethiopia from every donor and
-    nominates DAC2a's official development assistance shape beside it. Coverage holds
-    series in DAC2a alone, so the part refuses `no_observations` and offers DAC2a's reading
-    as its match (`only_alternate_has_data`). That reading lists its donors, and DAC2a
-    publishes the official donors' total with a series to Ethiopia, so the part states the
-    total, stamped with the match, as the match's definite answer would. The match reads
-    DAC2a's bilateral destinations, as that definite answer would, so a client fetching it
-    reads no agency."""
     names = RoleNames(donor="financingProvider", recipient="financingRecipient")
     patch_coverage(
         monkeypatch,
@@ -906,10 +834,7 @@ _BLOOMBERG = "BloombergPhilanthropies"
 def test_oda_from_a_named_private_foundation_has_no_data_and_says_why(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """ "ODA from Bloomberg Philanthropies to Ethiopia": DAC2a publishes the foundation on
-    its donor side, but ODA counts official finance, so the index drops that publication and
-    the part has no data. It departs `official_donors_read` naming the foundation, though the
-    coverage holds no private donor's rows to leave out."""
+    """The index drops a private foundation's publication because ODA counts official finance."""
     original = whole_total_graph
 
     def graph(**kwargs: Any) -> FakeGraph:
@@ -984,9 +909,6 @@ def test_a_donor_named_alone_binds_no_whole_total(monkeypatch: pytest.MonkeyPatc
 def test_a_total_holding_no_series_leaves_the_side_to_its_parties(
     monkeypatch: pytest.MonkeyPatch, part: dict[str, Any]
 ):
-    """Where the coverage snapshot holds no DAC2a series from the official donors' total
-    to Ethiopia, DAC2a answers from its donors, as with no total marked, and states no
-    total beside them, since none would answer."""
     coverage(monkeypatch, official=False)
 
     answer = _part(_resolve(part))
@@ -1056,13 +978,6 @@ def test_a_total_missing_the_years_asked_states_its_years(
     listed: bool,
     text: str,
 ):
-    """France's series to Ethiopia runs 2019 to 2021 and the official donors' total holds
-    `total_years`. Asked for years the donors hold and the total does not, the part lists
-    the donors and says the total ends before those years or holds no figure for them
-    between its first and last. Asked for 2021 to 2022, past the donors' years too, it says
-    so once, with the year it shows. Asked for a year no series holds, the part reads the
-    total, and its no-data text states the total's years, the span the answer would have
-    read."""
     coverage(monkeypatch, total_years=total_years)
 
     (answer,) = _resolve({"entities": [TO_ETHIOPIA], "time": time, "variable": VARIABLE}).parts
@@ -1080,10 +995,6 @@ def test_a_total_missing_the_years_asked_states_its_years(
 def test_a_named_whole_population_holding_no_series_reads_the_crs_official_donors(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """ "Official donors" names the official donors' total, which holds no series to
-    Ethiopia in the coverage snapshot. The CRS's ODA donor side holds its official donors
-    alone, so the part answers there with the side unnamed, the CRS's sum of them, and
-    departs `whole_total_unpublished` in the request's words."""
     coverage(monkeypatch, official=False)
     part = {
         "entities": [TO_ETHIOPIA, {"role": "from", "text": "official donors"}],
@@ -1165,10 +1076,6 @@ def test_a_whole_population_directed_to_the_other_side_refuses(
 def test_a_total_holding_series_only_for_another_aid_type_leaves_the_side_to_its_parties(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Coverage holds the official donors' total to Ethiopia only for another aid type
-    than the one the part binds, so the part's own variables hold no series at the total:
-    DAC2a answers from its donors, as with no total series at all, and states no total
-    beside them."""
     aid_type = "dac2aAidType"
     bound = DAC2A_MEMBER.split("AidType")[1].split("_")[0]
     other = DAC2A_MEMBER.replace(f"AidType{bound}_", "AidType207_")
@@ -1212,11 +1119,6 @@ def test_a_total_holding_series_only_for_another_aid_type_leaves_the_side_to_its
 def test_a_declared_default_settles_the_bindings_before_the_places_bind(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """The bind leaves the aid type open and DAC2a's declared default binds it. Coverage
-    holds the official donors' total to Ethiopia only for another aid type, so the bindings
-    settled under the total's role keys hold no series at it: the places leave the donor
-    side to its parties, and the bindings are settled again under the role keys the answer
-    states."""
     bound = DAC2A_MEMBER.split("AidType")[1].split("_")[0]
     other = DAC2A_MEMBER.replace(f"AidType{bound}_", "AidType207_")
     names = RoleNames(donor="financingProvider", recipient="financingRecipient")
@@ -1259,19 +1161,12 @@ def test_a_declared_default_settles_the_bindings_before_the_places_bind(
 
 
 def _never_offered(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No shape reads any population whole, so no side is offered a total."""
     monkeypatch.setattr(place_roles, "whole_reading", lambda *_args, **_kwargs: None)
 
 
 def test_a_total_the_measure_vote_leaves_without_series_settles_as_never_offered(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """The graph holds DAC2a's gross and net disbursements. Coverage holds the official
-    donors' total to Ethiopia only for the gross ones, and the measure vote elects the net
-    ones the recipient convention counts, a step that runs after the places offer the
-    total. The bindings settled under the total's role keys hold no series at it, so the
-    donor side is left to its parties, and the answer, bindings included, is the one a
-    request offered no total gives, settled under the role keys it states."""
     net = DAC2A_MEMBER.replace("_Gross_", "_Net_")
     assert net != DAC2A_MEMBER
     names = RoleNames(donor="financingProvider", recipient="financingRecipient")
@@ -1292,7 +1187,7 @@ def test_a_total_the_measure_vote_leaves_without_series_settles_as_never_offered
     pin = phase_election.canonical_pin_bindings
 
     def recording_pin(shape: Any, bindings: Any, role_keys: Any) -> Any:
-        # The DAC2a shape's settlings alone: the guard settles the CRS alternate too.
+        # The guard settles the CRS alternate too.
         if DAC2A_MEMBER in (shape.sv_arc_facts or {}):
             pinned_under.append(role_keys.bound)
         return pin(shape, bindings, role_keys)
@@ -1320,10 +1215,6 @@ def test_a_total_the_measure_vote_leaves_without_series_settles_as_never_offered
 def test_the_election_names_its_dataset_from_the_named_places_alone(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """The election names the dataset the part is served from before any binding is
-    settled, so it reads the places the request names and no whole total, which only
-    binding repair can judge: Ethiopia alone, though the answer binds the official donors'
-    total."""
     coverage(monkeypatch)
     read_under: list[frozenset[str]] = []
     name = phase_election._name_served_dataset
@@ -1341,8 +1232,6 @@ def test_the_election_names_its_dataset_from_the_named_places_alone(
 
 
 def field_copies(state: ResolveState) -> dict[str, Any]:
-    """A deep copy of each field of `state` that compares by value, and the value itself
-    where it compares by identity alone, as a client does, or cannot be copied."""
     copies: dict[str, Any] = {}
     for item in dataclasses.fields(state):
         value = getattr(state, item.name)
@@ -1409,10 +1298,6 @@ def test_settling_the_elected_shape_writes_nothing_to_the_state(
 def test_a_place_named_without_a_direction_reads_the_total_its_direction_leaves(
     monkeypatch: pytest.MonkeyPatch, official: bool, origin: list[str] | None
 ):
-    """Ethiopia named with no direction holds data only as a recipient, so the answer reads
-    it there and states the direction. The donor side that direction leaves unnamed binds
-    the official donors' total where coverage holds a series at it, and its donors where
-    none."""
     coverage(monkeypatch, official=official)
 
     answer = _part(
@@ -1436,9 +1321,6 @@ _FLOW_ROLES = RoleNames(donor="financingProvider", recipient="financingRecipient
 
 
 def _both_tables_coverage(monkeypatch: pytest.MonkeyPatch, year: int) -> None:
-    """DAC1 holds Germany's ODA as grant equivalents and gross and net flows. DAC2a holds
-    gross and net disbursements to Ethiopia from the official donors' total, France and
-    Germany. The CRS holds France's and Germany's to Ethiopia. Every series covers `year`."""
     dac2a = (DAC2A_MEMBER, _DAC2A_NET)
     patch_coverage(
         monkeypatch,
@@ -1464,7 +1346,6 @@ def _both_tables_coverage(monkeypatch: pytest.MonkeyPatch, year: int) -> None:
 
 
 def _basis_choice(spec: Spec) -> tuple[str, str] | None:
-    """The active option and rule of `spec`'s measure-basis choice, or None when it has none."""
     scope = spec.resolved.scope_choices
     return next(
         ((c.active, c.rule) for c in (scope.choices if scope else ()) if c.axis == "measure_basis"),
@@ -1507,12 +1388,6 @@ def test_a_place_named_without_a_direction_answers_as_its_directed_twin(
     side: str,
     reason: str,
 ):
-    """A place named without a direction is read on the side one rule settles. "ODA in
-    Ethiopia in 2020" holds data only with Ethiopia as recipient, so it answers as "ODA to
-    Ethiopia in 2020", with DAC2a's net receipts. "ODA in Germany in 2023" holds data only
-    with Germany as donor, so it answers as "ODA from Germany in 2023", with DAC1's grant
-    equivalents. Each states the direction it read and why, and a
-    resubmit of the served identity states the measure-basis rule its search stated."""
     _both_tables_coverage(monkeypatch, year)
     members = (DAC2A_MEMBER, _DAC2A_NET, *DAC1_ODA, CRS_MEMBER)
     undirected, twin = (
@@ -1536,7 +1411,7 @@ def test_a_place_named_without_a_direction_answers_as_its_directed_twin(
             f"You named {place} without a direction. {reason}, so this reads it as the {side}.",
         )
     ]
-    # A resubmit, which runs no binder, records the basis its identity reads.
+    # A resubmit runs no binder.
     resubmitted = identity_basis_record(identity, get_index(), [])
     assert _basis_choice(undirected.spec) == (
         f"measure_basis:{'net' if netting else 'grant_equivalent'}",
@@ -1548,9 +1423,6 @@ DAC2A_PAIR = (DAC2A_MEMBER, _DAC2A_NET)
 
 
 def _both_sides_coverage(monkeypatch: pytest.MonkeyPatch, place: str, *, gives_in_dac2a: bool):
-    """DAC1 holds `place`'s ODA as a donor, and DAC2a holds its receipts from the official
-    donors and France as a recipient. Where `gives_in_dac2a`, DAC2a and the CRS also hold
-    `place`'s ODA to Ethiopia."""
     given = [
         *((member, "dac2a", place, ETH, [2023]) for member in DAC2A_PAIR),
         (CRS_MEMBER, "crs", place, ETH, [2023]),
@@ -1579,8 +1451,6 @@ def _both_sides_coverage(monkeypatch: pytest.MonkeyPatch, place: str, *, gives_i
 
 
 def _oda_2023(name: str) -> Part:
-    """The one part "ODA in `name` in 2023" answers, over DAC2a's, DAC1's and the CRS's
-    ODA."""
     response = _resolve(
         {"entities": [{"text": name}], "time": "2023", "variable": VARIABLE},
         members=(*DAC2A_PAIR, *DAC1_ODA, CRS_MEMBER),
@@ -1600,11 +1470,6 @@ def _oda_2023(name: str) -> Part:
 def test_a_place_holding_data_on_both_sides_offers_each_direction(
     monkeypatch: pytest.MonkeyPatch, name: str, dcid: str
 ):
-    """India and Turkey hold DAC1's ODA as donors and, here, DAC2a's receipts as recipients.
-    No dataset declares India a provider, and the non-DAC providers' total Turkey belongs to
-    declares no providers (`TotalGroup.declares_providers`), so "ODA in Turkey in
-    2023" settles no direction before election and offers both readings, with Turkey as the
-    donor and as the recipient."""
     _both_sides_coverage(monkeypatch, dcid, gives_in_dac2a=True)
 
     part = _oda_2023(name)
@@ -1620,10 +1485,6 @@ def test_a_place_holding_data_on_both_sides_offers_each_direction(
 def test_a_declared_provider_holding_data_on_both_sides_reads_as_the_donor(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Korea, a DAC member, holds ODA as a donor and as a recipient. DAC1 and DAC2a declare
-    it a provider (`undirected.declared_providers`), so "ODA in Korea in 2023" answers as
-    "ODA from Korea in 2023", with DAC1's grant equivalents, and states why it reads the
-    place as the donor."""
     _both_sides_coverage(monkeypatch, _KOR, gives_in_dac2a=True)
 
     part = _oda_2023("Korea")
@@ -1643,9 +1504,6 @@ def test_a_declared_provider_holding_data_on_both_sides_reads_as_the_donor(
 
 
 def korea_coverage(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Korea's ODA as the dev graph holds it: DAC1 and DAC2a hold Korea as a donor from
-    1987, and DAC2a holds its receipts from the official donors and France until 1999, when
-    Korea left the DAC list of recipients."""
     given, received = list(range(1987, 2025)), list(range(1960, 2000))
     patch_coverage(
         monkeypatch,
@@ -1697,11 +1555,6 @@ def korea_coverage(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_a_declared_provider_reads_on_the_side_its_data_holds_in_the_years_asked(
     monkeypatch: pytest.MonkeyPatch, year: int, side: str, reason: str
 ):
-    """Korea, a DAC member, gives ODA from 1987 and received it until 1999. "ODA in Korea"
-    reads Korea on the one side the data holds in the years asked, the recipient in 1980
-    and the donor in 2005. In 1995 both sides hold data, and the declaration that DAC1 and
-    DAC2a list Korea among their providers reads it as the donor. The text names the
-    declaring dataset, and `shown` stays null under every rule."""
     korea_coverage(monkeypatch)
 
     response = _resolve(
@@ -1719,12 +1572,6 @@ def test_a_declared_provider_reads_on_the_side_its_data_holds_in_the_years_asked
 def test_a_place_only_one_table_holds_as_a_donor_settles_no_direction_before_election(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """India holds DAC1's ODA as a donor, which DAC1 binds it as, and DAC2a's receipts as a
-    recipient, with no DAC2a series as a donor. DAC1's donor series counts as data on the
-    donor side, so the direction stays open before election, as on a part whose data holds
-    both sides. The house default reads DAC2a gross, whose data reads India as the
-    recipient alone. The answer states that direction and records the basis rule a resubmit
-    of its identity records."""
     _both_sides_coverage(monkeypatch, IND, gives_in_dac2a=False)
 
     part = _oda_2023("India")
@@ -1749,10 +1596,6 @@ def test_a_place_only_one_table_holds_as_a_donor_settles_no_direction_before_ele
 
 
 class _MemberPickBinder(GeminiBinder):
-    """Elects the menu shape holding `member`, or the first where the menu offers none, and
-    records whether each menu offered it and the members each menu holds. The house
-    policies keep the pick."""
-
     def __init__(self, member: str) -> None:
         self._member = member
         self.offered: list[bool] = []
@@ -1778,11 +1621,6 @@ class _MemberPickBinder(GeminiBinder):
 def test_a_place_without_a_direction_beside_a_donor_offers_no_donor_only_table(
     monkeypatch: pytest.MonkeyPatch, pick: str, offered: bool
 ):
-    """ "ODA from Germany in Ethiopia in 2020" holds data only with Ethiopia as the
-    recipient, so Ethiopia is read on that side before the menu seats. DAC1's donor tables
-    publish no recipient and could read Ethiopia only as a second donor, so they leave the
-    menu, and whichever reading the binder would pick, the part answers DAC2a's ODA from
-    Germany to Ethiopia."""
     _both_tables_coverage(monkeypatch, 2020)
     binder = _MemberPickBinder(pick)
     variable = VARIABLE
@@ -1809,12 +1647,6 @@ def test_a_place_without_a_direction_beside_a_donor_offers_no_donor_only_table(
 def test_a_place_without_a_direction_and_no_directed_place_keeps_every_table(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """ "ODA in Ethiopia in 2020" holds data only with Ethiopia as the recipient, so that axis
-    settles and the menu holds every reading "ODA to Ethiopia in 2020" seats. DAC1's
-    donor-only grant equivalents could read Ethiopia only as a donor, but the part names no
-    donor for them to merge it into, so they stay on the menu, as the debt stocks of
-    "Germany external debt stocks" stay beside a creditor-side share that settles Germany
-    as a creditor."""
     _both_tables_coverage(monkeypatch, 2020)
     menus = []
     for posted in ({"text": "Ethiopia"}, {"text": "Ethiopia", "role": "to"}):
@@ -1833,9 +1665,8 @@ def test_a_place_without_a_direction_and_no_directed_place_keeps_every_table(
     assert DAC1_ODA[0] in undirected - twin
 
 
-# A sole-option claim on DAC2a's aid type that a recall sample alone backs. The walk refutes
-# it, so the answer binds the slot open, and the official donors' total holds a series only
-# under the open slot.
+# A sole-option claim that only a recall sample backs. The walk refutes it, and the official donors'
+# total has a series only with the slot open.
 _SAMPLED_CLAIM = SlotBindingDraft(
     axis="how",
     property_dcid="dac2aAidType",
@@ -1887,8 +1718,6 @@ def test_binding_repair_judges_a_whole_total_on_the_bindings_without_their_sampl
 def test_a_direction_settled_after_repair_judges_its_whole_total_without_sampled_claims(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Ethiopia named with no direction holds data as a recipient alone, and the donor side
-    that leaves binds the total the bindings hold read without their claim."""
     monkeypatch.setattr(
         phase_place_materialise, "series_at_places", lambda _state: lambda *_args: True
     )
@@ -1943,10 +1772,6 @@ def test_an_alternate_judges_its_whole_total_without_the_sampled_claims_its_bind
 def test_a_place_without_a_direction_beside_a_named_population_takes_the_other_side(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Coverage holds no series, so no reading of Ethiopia, named with no direction, holds
-    data and the part refuses `role_not_resolved`. "Official donors" names the official
-    donors' total on the donor side, so the refusal asks only Ethiopia's direction and
-    offers the one reading that side leaves."""
     names = RoleNames(donor="financingProvider", recipient="financingRecipient")
     patch_coverage(monkeypatch, [], role_names={DAC2A_MEMBER: names})
     part = {
@@ -1966,11 +1791,6 @@ def test_a_place_without_a_direction_beside_a_named_population_takes_the_other_s
 def _india_coverage(
     monkeypatch: pytest.MonkeyPatch, *, aid_type: str = "own", developing: bool = False
 ) -> None:
-    """DAC2a holds series in 2021 to India from Germany and from the official donors'
-    total, the latter for the official development assistance member's own aid type or for
-    `aid_type`, and from India to every recipient and to Ethiopia, and with `developing` to
-    the developing countries' total; the CRS holds India's series to Ethiopia. No dataset
-    declares India a provider."""
     bound = DAC2A_MEMBER.split("AidType")[1].split("_")[0]
     held = (
         DAC2A_MEMBER
@@ -2006,12 +1826,6 @@ def _india_coverage(
 def test_an_alternate_judges_the_total_under_its_own_bindings(
     monkeypatch: pytest.MonkeyPatch, aid_type: str, origin: list[str] | None
 ):
-    """India named with no direction holds data as a donor and as a recipient, so the
-    answer reads it as the donor to all recipients and offers the recipient reading beside
-    it, an alternate walked under its own representative's bindings. That alternate's
-    donor side binds the official donors' total only where coverage holds a series at it
-    for the aid type those bindings bind; held for another aid type alone, the side is left
-    to its donors, as Germany's series to India serves."""
     _india_coverage(monkeypatch, aid_type=aid_type)
 
     response = _resolve({"entities": [{"text": "India"}], "time": "2021", "variable": VARIABLE})
@@ -2053,13 +1867,6 @@ def test_a_candidate_set_states_the_total_beside_the_reading_that_lists_its_side
     listed: dict[str, list[str]],
     params: dict[str, str],
 ):
-    """India named with no direction offers a reading of each direction. Opening one role
-    lists that side member by member in the reading where India stands on the other side.
-    Each reading reads DAC2a's bilateral destinations, as a definite answer does. DAC2a
-    publishes the donors' total with a series beside India, so the set states it once,
-    stamped with that reading. Beside the recipients it states the developing countries'
-    total, the total of the bilateral side, in place of the total of every recipient, which
-    holds the core contributions the reading leaves out."""
     _india_coverage(monkeypatch, developing=True)
 
     response = _resolve(
@@ -2091,9 +1898,6 @@ def test_a_candidate_set_states_the_total_beside_the_reading_that_lists_its_side
 def test_a_recipients_reading_under_total_oda_states_the_total_beside_its_recipients(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Under `provider:contributions`, DAC2a's aid type 206 read bare, the recipients
-    listed beside India hold the core contributions the all-recipients total holds, so the
-    reading states that total as a `DACAllRecipients` warning."""
     _india_coverage(monkeypatch)
     response = _resolve(
         {
@@ -2214,10 +2018,7 @@ def test_an_alternate_no_member_of_which_holds_the_drafted_aid_type_leaves_it_op
 def test_imputed_aid_drafted_with_another_aid_type_binds_its_own_and_departs_the_other(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """ "imputed multilateral aid to Ethiopia" elects DAC2a's imputed multilateral aid shape, whose one member binds aid type 106, and the reply
-    drafts aid types 106 and 206 there. Grounding narrows the set to 106
-    (`bind.grounded_drafts`), so the answer binds 106 and departs 206
-    (`measure_not_applied`)."""
+    """Grounding narrows the drafted set to 106 (`bind.grounded_drafts`)."""
     names = RoleNames(donor="financingProvider", recipient="financingRecipient")
     patch_coverage(
         monkeypatch,
@@ -2262,11 +2063,6 @@ def test_imputed_aid_drafted_with_another_aid_type_binds_its_own_and_departs_the
 def test_a_resubmit_refusing_its_posted_aid_type_states_the_total_beside_its_flagged_match(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A reading that lists DAC2a's donors to Ethiopia is posted back after the graph has
-    given its member another aid type, so the resubmit cannot apply the aid type the
-    identity posts and refuses `qualifier_not_bound` with the read without it as its flagged
-    match. DAC2a publishes the official donors' total with a series to Ethiopia, so the part
-    states the total, stamped with the match, as a fresh request's refusal does."""
     coverage(monkeypatch)
     opened = {
         "entities": [TO_ETHIOPIA],
@@ -2348,11 +2144,6 @@ def test_a_whole_total_named_beside_another_donor_binds_as_a_named_party(
 def test_a_whole_total_named_beside_another_donor_departs_where_no_series_holds_it(
     monkeypatch: pytest.MonkeyPatch, crs_first: bool, official: bool
 ):
-    """ "Official donors" beside France names a party on any shape that declares the donor
-    side. The CRS publishes no total of its providers, and DAC2a holds no series at it
-    where coverage records none, so the total binds beside France as named and the answer
-    departs `entity_unavailable` for it under its graph label, which the test graph gives as
-    its dcid, as for any party with no data."""
     coverage(monkeypatch, official=official)
     part = {
         "entities": [TO_ETHIOPIA, FROM_FRANCE, {"role": "from", "text": "official donors"}],
@@ -2474,10 +2265,6 @@ def test_official_donors_beside_all_donors_read_the_official_donors_on_oda(
     origin: list[str] | None,
     departures: list[tuple[str, str]],
 ):
-    """ "Official donors and all donors to Ethiopia" names two populations on the donor
-    side. ODA counts official finance, so on DAC2a and the CRS both are the official
-    donors: with the CRS searched first, DAC2a reads the side whole as its official donors'
-    total, and with the CRS named, the CRS leaves the side unnamed for both texts."""
     part: dict[str, Any] = {
         "entities": [
             TO_ETHIOPIA,
@@ -2510,11 +2297,6 @@ def test_official_donors_beside_all_donors_read_the_official_donors_on_oda(
 def test_a_whole_population_asked_member_by_member_lists_its_members(
     monkeypatch: pytest.MonkeyPatch, text: str
 ):
-    """A whole population posted with `members: true` asks for each of its donors, so the
-    donor side lists them as `open_roles` does, and no total stands in for them. It lists
-    on the CRS, whose donors are official and private ones alone, and answers the Spec
-    `open_roles` answers there; DAC2a, offered first, also holds a residual donor ("other
-    multilaterals (DAC)") the population's markers leave out."""
     coverage(monkeypatch)
     part = {
         "entities": [TO_ETHIOPIA, {"role": "from", "text": text, "members": True}],
@@ -2539,10 +2321,7 @@ def test_a_whole_population_asked_member_by_member_lists_its_members(
 
 
 def _off_official_finance(monkeypatch: pytest.MonkeyPatch, *members: str) -> None:
-    """Have `members` count no official finance alone, as a CRS variable of private
-    development finance (flow 30) does, so their donor side keeps every donor
-    (`CodeIndex.official_exclusions`). Call it before the coverage is patched, which reads
-    the exclusions."""
+    """Call before the coverage is patched, which reads the exclusions."""
     index = get_index()
     monkeypatch.setattr(
         index,
@@ -2630,19 +2409,6 @@ def test_official_donors_asked_member_by_member_list_where_no_private_donor_stan
     held: str | None,
     asked: dict[str, Any],
 ):
-    """ "Official donors" posted with `members: true`, or named under an operation over the
-    donors, which may filter or count them, opens the donor side only on a shape whose
-    datasets hold official donors alone there. On an official-finance measure the donor side
-    is its official donors, so DAC2a and the CRS's ODA open it as `open_roles` does, with the
-    same Spec. Off official finance (`off_official`) the CRS holds private donors beside them,
-    which an open side would list, so the imputed multilateral table lists in its place, and
-    a part offered the CRS alone refuses `entity_role_not_admitted` for the population,
-    naming the class it holds beside it. Where the index reads no class of donor in the
-    imputed table (`unread`), as for a shape no declared dataset publishes, nothing shows
-    what its open side would list, so it lists no population either and the part refuses
-    with no account of what the population leaves out. The imputed rows ask education aid,
-    a sector only the imputed table breaks down on its five-tuple, so a part naming no
-    source keeps its opt-in shape."""
     names = RoleNames(donor="financingProvider", recipient="financingRecipient")
     _off_official_finance(monkeypatch, *off_official)
     patch_coverage(
@@ -2727,11 +2493,6 @@ def test_official_donors_asked_member_by_member_list_where_no_private_donor_stan
 def test_official_donors_listed_beside_a_listing_population_open_as_open_roles_does(
     monkeypatch: pytest.MonkeyPatch, beside: dict[str, Any], opened: dict[str, Any]
 ):
-    """ "Official donors" posted with `members: true` on ODA opens the donor side, which
-    holds the official donors alone. Beside "all recipients" posted so, both sides open on
-    DAC2a. Beside "all donors" posted so, which lists exactly on the CRS alone, since
-    DAC2a's donor side also holds a residual donor, the donor side opens on the CRS. Each
-    answers as the `open_roles` request opening the same sides there does."""
     coverage(monkeypatch)
     part = {
         "entities": [
@@ -2758,13 +2519,6 @@ def test_official_donors_listed_beside_a_listing_population_open_as_open_roles_d
 
 
 def test_populations_each_listed_alone_refuse_together(monkeypatch: pytest.MonkeyPatch):
-    """ "Official donors" and "all recipients", both posted with `members: true`, on the
-    imputed multilateral table and the CRS, where the table also holds a class of recipient
-    "all recipients" leaves out: "official donors" lists exactly on the table alone and "all
-    recipients" on the CRS alone, so no shape lists both and neither is unlistable on its
-    own. The CRS variable is taken off official finance, where its donor side holds private
-    donors (`_off_official_finance`). The refusal names both as ones no source lists
-    together."""
     _off_official_finance(monkeypatch, COMMITMENTS_MEMBER)
     names = RoleNames(donor="financingProvider", recipient="financingRecipient")
     members = (COMMITMENTS_MEMBER, IMPUTED_MEMBER)
@@ -2811,11 +2565,9 @@ def test_populations_each_listed_alone_refuse_together(monkeypatch: pytest.Monke
 
 
 def _index_declared_roles(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Have the fake graph answer every code index member's declared roles, as the
-    catalogue's arc tables answer them live (`dfo_data_tools.indexes.origin_catalogue.serving.graph`), where `_graph` holds
-    arcs only for the recalled members. A side opened with no place named elects its role
-    class over the whole index family, and a member the fake graph has no arcs for would
-    read as declaring no role."""
+    """A member the fake graph has no arcs for would read as declaring no role, and a side opened
+    with no place named elects its role class over the whole index family.
+    """
     rows = {row.dcid: row for row in get_index().statvars}
     recorded = FakeGraph.node_observation_properties_batch
 
@@ -2837,12 +2589,6 @@ def _index_declared_roles(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_three_populations_each_take_their_own_outcome(
     monkeypatch: pytest.MonkeyPatch, official: bool
 ):
-    """ "All donors" posted with `members: true` lists exactly on the CRS, "official donors"
-    posted so lists on the CRS and DAC2a, whose ODA donor sides hold the official donors,
-    and "all recipients" is named on its own side. With or without "official donors" the
-    part answers on the CRS, the one shape both populations list on: it lists the donors and
-    reads the recipient side as every recipient the CRS holds, departing
-    `whole_total_unpublished` for "all recipients" and warning no `role_scope_defaulted`."""
     coverage(monkeypatch)
     _index_declared_roles(monkeypatch)
     part = {
@@ -2888,9 +2634,6 @@ def test_three_populations_each_take_their_own_outcome(
 def test_a_side_a_listed_population_opens_warns_no_role_scope_defaulted(
     monkeypatch: pytest.MonkeyPatch, listed: dict[str, Any], named: dict[str, Any], side: str
 ):
-    """A whole population posted with `members: true` names its side, so the side it opens
-    warns no `role_scope_defaulted` that nothing was named there, where `open_roles` naming
-    the same side does."""
     coverage(monkeypatch)
     part = {"entities": [named, listed], "time": "2021", "variable": VARIABLE}
     role = "donor" if side == "origin" else "recipient"
@@ -2908,9 +2651,6 @@ def test_a_side_a_listed_population_opens_warns_no_role_scope_defaulted(
 def test_a_whole_population_asked_member_by_member_beside_a_named_donor_warns(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """France beside "all donors" posted with `members: true` binds France, which wins over
-    the side the population opens, so the part warns that the breakdown over every donor was
-    not applied, as for France beside `open_roles: ["donor"]`."""
     coverage(monkeypatch)
     listed = {
         "entities": [
@@ -2936,8 +2676,7 @@ def test_a_whole_population_asked_member_by_member_beside_a_named_donor_warns(
     assert dropped(listed) == dropped(opened) != []
 
 
-# DAC2a's ODA donor side holds no private donor, so the text names none outside the total;
-# `official_donors_read` beside it says where private donors' flows are.
+# The text names no donor outside the total, since DAC2a's ODA donor side has no private donor.
 _OFFICIAL_SHOWN = "official donors (DAC), the source's total for every official donor."
 
 
@@ -2986,10 +2725,6 @@ _OFFICIAL_SHOWN = "official donors (DAC), the source's total for every official 
 def test_a_side_read_whole_departs_with_the_way_back_to_its_members(
     monkeypatch: pytest.MonkeyPatch, part: dict[str, Any], text: str
 ):
-    """The `whole_total_read` departure says what the side's total holds and how to list
-    its members: the request's words for the population are replaced by `open_roles`. A
-    donor side of ODA also departs `official_donors_read`, which says where private donors'
-    flows are."""
     coverage(monkeypatch)
 
     departures = _part(_resolve(part)).departures
@@ -3027,9 +2762,6 @@ def _raw(
     entities: tuple[dict, ...] = (),
     members: tuple[str, ...] = (),
 ) -> DefinitePart:
-    """The one part the raw-text door answers `query` with, the reading posting the
-    variable with the `dropped` qualifiers, `breakdowns` and `members` axes, and Ethiopia as
-    recipient and `entities`."""
     part = {
         "measure": VARIABLE,
         "qualifiers": list(dropped),
@@ -3079,10 +2811,6 @@ def _raw(
 def test_a_raw_text_breakdown_by_a_role_lists_its_members(
     monkeypatch: pytest.MonkeyPatch, query: str, extracted: dict[str, Any]
 ):
-    """On the raw-text door, "by donor", "each donor" and "every donor" ask for one value
-    per donor, however the reading carries them: the part opens the donor side as
-    `open_roles: ["donor"]` does on the parsed door, reads no whole total, runs no
-    operation for the phrase and drops no qualifier."""
     coverage(monkeypatch)
 
     answer = _raw(query, **extracted)
@@ -3139,8 +2867,6 @@ def test_a_sum_tagged_with_breakdown_words_keeps_its_operation(
 def test_a_raw_text_side_read_whole_names_the_words_that_list_its_members(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """The raw-text door cannot post `open_roles`, so a donor side read whole names the
-    words that list its donors, which the door reads as the breakdown."""
     coverage(monkeypatch)
 
     answer = _raw("official development assistance to Ethiopia")
@@ -3165,8 +2891,6 @@ _DAC2B_DRAFTED = tuple(
 def _dac2b_part(
     monkeypatch: pytest.MonkeyPatch, part: dict[str, Any], *, origin: str, destination: str
 ) -> DefinitePart:
-    """The one part answering `part` from DAC2b's member, whose coverage holds a series
-    from `origin` to `destination` in 2020."""
     patch_coverage(
         monkeypatch,
         [(_DAC2B_MEMBER, "dac2b", origin, destination, [2020])],
@@ -3187,10 +2911,6 @@ def _dac2b_part(
 def test_a_total_dac2b_publishes_unmarked_binds_as_a_named_party(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """DAC2b publishes "All Recipients, Total" with no whole marker, so "other official
-    flows from France to all recipients" binds it as a named party there: the recipient side
-    is not left unnamed as on a dataset publishing no recipients' total, and reads no whole
-    population."""
     part = {
         "entities": [FROM_FRANCE, {"role": "to", "text": "all recipients"}],
         "time": "2020",
@@ -3223,10 +2943,6 @@ def test_a_total_dac2b_publishes_unmarked_binds_as_a_named_party(
 def test_all_donors_keys_the_official_label_where_some_shape_reads_official_donors_alone(
     elected: str, menu: tuple[str, ...], official_keyed: bool
 ):
-    """ "All donors" keys the official donors' label by its words where the elected shape or
-    a bind menu alternate answers from DAC2a, which reads that population as its official
-    donors, so a DAC2a alternate's departure quotes "all donors"; DAC2b alone reads both
-    totals and keys only their set's label."""
     state = SimpleNamespace(
         entities=[],
         place_sets={},
@@ -3245,12 +2961,6 @@ def test_all_donors_keys_the_official_label_where_some_shape_reads_official_dono
 def test_the_official_donors_total_departs_official_donors_read_on_oda_alone(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """DAC2a and DAC2b both mark "Official Donors, Total" whole, and neither donor side
-    holds a private donor on the measures asked: DAC2a's ODA leaves its private donors out,
-    and DAC2b publishes none. Both groups list the same classes and neither
-    `whole_total_read` names private donors. DAC2a's ODA, which left private donors' rows
-    out, departs `official_donors_read`; DAC2b's other official flows, which left none
-    out, do not."""
     coverage(monkeypatch)
     dac2a = _part(_resolve({"entities": [TO_ETHIOPIA], "time": "2021", "variable": VARIABLE}))
     dac2b = _dac2b_part(
@@ -3277,10 +2987,6 @@ def test_the_official_donors_total_departs_official_donors_read_on_oda_alone(
 def test_a_describe_restores_the_whole_population_from_the_identity(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A describe of the answer's identity reads the official donors' total as the donor
-    side's whole population again, and answers the same Spec, with the classes DAC2a
-    publishes on the donor side. It holds no words of the request, so the departures state
-    only what the answer shows: the total read whole, and the official donors ODA reads."""
     coverage(monkeypatch)
     first = _spec(_resolve({"entities": [TO_ETHIOPIA], "time": "2021", "variable": VARIABLE}))
 
@@ -3318,10 +3024,6 @@ def test_a_describe_restores_the_whole_population_from_the_identity(
     ],
 )
 def test_a_side_reads_whole_where_every_dataset_marks_its_parties(dcids, datasets, years, reading):
-    """A side reads as its whole population only where each dataset marks its parties
-    within the asked years and the population covers the official parties: DAC2b marks the
-    official donors' total and not the recipients', and the recipients' total holds only
-    from 1984 in DAC2a."""
     asked = None if years is None else YearsAsked(*years)
     result = whole_reading(dcids, datasets=datasets, years=asked)
 
@@ -3355,14 +3057,6 @@ def test_a_side_reads_whole_where_every_dataset_marks_its_parties(dcids, dataset
     ],
 )
 def test_a_population_covers_a_side_its_datasets_publish_no_total_of(dcids, datasets, covers):
-    """A whole population reads as its side left unnamed where none of the datasets publishes
-    it and every party they hold there, totals aside, is of a class it covers. The CRS's
-    recipients are all countries or residuals, its donors official or private, and DAC1's
-    donors official alone; DAC2a marks the recipients' total, and DAC2b publishes it
-    unmarked; a dataset holding no party on the side covers nothing. The developing
-    countries' total carries no marker and covers the side only on a dataset declared to hold
-    the DAC's recipient list, as the CRS and the imputed table are; DAC1 and the World Bank's
-    debt statistics hold countries alone on the side and are not."""
     assert covers_unpublished(dcids, datasets=datasets) is covers
 
 
@@ -3436,13 +3130,6 @@ def test_a_recipient_side_reads_whole_inside_the_window(
     whole: bool,
     listed: list[dict[str, str]],
 ):
-    """DAC2a's all-recipients total holds every recipient from 1984 to 2024: France's aid
-    to all recipients, or to no recipient named, in 2021 reads it whole. Named in 1983, it
-    binds as a named party outside the window, with no whole reading. To no recipient named
-    over no stated period, or ranked over the recipients, the part reads the recipients.
-    Only the ranked recipients are listed inside the total's window, and they read DAC2a's
-    bilateral destinations, which leave out the core contributions the total holds, so no
-    part states the total beside its recipients."""
     coverage(monkeypatch, years=(1983, 2021))
 
     answer = _part(_resolve(part))
@@ -3458,9 +3145,6 @@ def test_a_recipient_side_reads_whole_inside_the_window(
 def test_ranked_recipients_under_total_oda_state_the_total_beside_them(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """The ranked recipients of France's aid read DAC2a's aid type 206 bare under
-    `provider:contributions`, which holds the core contributions the all-recipients total
-    holds, so the part states that total as a `DACAllRecipients` warning."""
     coverage(monkeypatch, years=(1983, 2021))
     ranked = _part(
         _resolve(
@@ -3491,11 +3175,6 @@ def test_ranked_recipients_under_total_oda_state_the_total_beside_them(
 def test_both_sides_unnamed_bind_one_total(
     monkeypatch: pytest.MonkeyPatch, official: bool, entities: dict[str, list[str]]
 ):
-    """A part naming neither side binds the official donors' total and leaves the
-    recipients unnamed: the source publishes no figure from every donor to every recipient,
-    so the recipients' total is not stated beside them either. Where no series holds the
-    donors' total, the part binds the recipients' total in its place, which France's series
-    to all recipients holds, and states no total beside it."""
     coverage(monkeypatch, official=official)
 
     answer = _part(_resolve({"time": "2021", "variable": VARIABLE}))
@@ -3507,10 +3186,6 @@ def test_both_sides_unnamed_bind_one_total(
 def test_a_named_whole_population_leaves_the_other_side_without_a_total(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """ "ODA from official donors in 2021" names the donors whole and no recipient. The
-    recipients are totalled, but the source publishes no figure between two whole totals,
-    so the part offers no recipients' total beside the named donors even where coverage
-    holds a series between the two: the donor side alone reads whole."""
     names = RoleNames(donor="financingProvider", recipient="financingRecipient")
     patch_coverage(
         monkeypatch,
@@ -3537,9 +3212,6 @@ def test_a_named_whole_population_leaves_the_other_side_without_a_total(
 
 
 def test_a_named_whole_population_asks_for_its_side():
-    """ "France to all recipients" names the recipient side as a whole population, so a
-    shape must declare that side, as it must for a named recipient: a donor-only table
-    cannot answer it."""
     france = PlaceSet(
         name="France", kind="place", node=PlaceNode(dcid=FRA, graph_types=("Country",))
     )
@@ -3558,8 +3230,6 @@ def test_a_named_whole_population_asks_for_its_side():
 
 
 def _answers_for(response: ResolveResponse, text: str, side: str) -> bool:
-    """Whether the one part of `response` answers for the request's `text` on `side`: it
-    refuses, binds a party on `side`, or departs asking `text`."""
     (part,) = response.parts
     if not isinstance(part, DefinitePart):
         return True
@@ -3670,13 +3340,6 @@ def test_a_whole_population_no_total_reads_still_answers_for_its_text(
     side: str,
     crs_first: bool,
 ):
-    """A whole population named where the elected shape offers no total for it binds a
-    party on its side, departs asking for it, or refuses. DAC2a's all-recipients total
-    holds from 1984, so France's aid to all recipients over no period or in 1983 reads no
-    total; the CRS marks no donor total, so "all donors" and "official donors" read none
-    there, whether the CRS is searched first or named as the source. "All donors including
-    private" and "all recipients" cover the CRS's donors and recipients, so the CRS reads
-    their side as unnamed, and says so."""
     if "sources" in part:
         request.getfixturevalue(source_catalogue.__name__)
     coverage(monkeypatch, years=(1983, 2021))
@@ -3689,12 +3352,6 @@ def test_a_whole_population_no_total_reads_still_answers_for_its_text(
 def test_an_alternate_is_walked_once_under_the_assignment_judged_before_its_walk(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A part naming neither side offers the imputed multilateral alternate the donors'
-    total and the recipients' total, and coverage holds neither for the alternate's
-    variable. The assignment it is walked under is judged once, as the election's pipeline
-    settles the reply on its shape before the walk (`phase_election.settle_shape`), and the
-    alternate is walked once, under that assignment: a member walk of the mint's graph is a
-    few graph round trips, and none runs for a total the judgement left out."""
     names = RoleNames(donor="financingProvider", recipient="financingRecipient")
     patch_coverage(
         monkeypatch,
@@ -3749,21 +3406,15 @@ def test_an_alternate_is_walked_once_under_the_assignment_judged_before_its_walk
 
 
 def test_naming_the_served_dataset_leaves_the_declared_datasets_as_they_were():
-    """Binding repair binds the query's places (`place_roles.bind_place_roles`) and offers
-    whole totals (`place_roles.whole_total_candidates`) on the elected shape before it
-    names the dataset the part is served from (`phase_election._served`), and both read
-    the shape's declared datasets (`measure_election.declared_datasets`). Naming picks one of
-    the datasets publishing the shape's family, so it leaves them unchanged only while
-    every family of the packaged index has one publisher."""
+    """This is true only while every family of the packaged index has one publisher."""
     families = [family for found in get_index().families_by_five_tuple.values() for family in found]
 
     assert families
     assert [family.datasets for family in families if len(family.datasets) != 1] == []
 
 
-# The grid of trailing asks whose whole-total reading a resubmit of their Spec must repeat:
-# the all-recipients marker's last year, the years asked, the stale years a newest year may
-# lie before them, and how many years before the marker's last year France's series ends.
+# Each grid entry: the all-recipients marker's last year, the years asked, how stale the newest year
+# may be, and how far before the marker's last year France's series ends.
 _TRAILING_GRID = [
     pytest.param(
         named,
@@ -3780,8 +3431,7 @@ _TRAILING_GRID = [
     for stale in (0, 3)
     for lag in (0, 1)
 ] + [
-    # The read's first year (`scope_min_year`) falls after the span would start, so the range
-    # settles from it (`dates.TrailingSpan.settled`), inside the marker's years or before them.
+    # The read's first year falls after the span would start (`dates.TrailingSpan.settled`).
     pytest.param(
         named,
         last,
@@ -3808,13 +3458,6 @@ def test_a_trailing_ask_and_the_describe_of_its_spec_read_the_whole_total_alike(
     lag: int,
     first: int,
 ):
-    """France's aid to all recipients, named or left unnamed, over "the last N years" in
-    2026, binds and labels its recipient side as a describe of the Spec it answers with does:
-    the same entities, the same group with its whole reading, and the same `whole_total_read`
-    departure, whatever the marker's years, the stale years, the first year a read lists and
-    where France's series ends.
-    The all-recipients marker covers 1984 to `last`, so "the last 41 years" reaches its first
-    year exactly when the answer settles on a range ending in 2024."""
     _with_recipients_marker(monkeypatch, (1984, last))
     _in_2026(monkeypatch, stale=stale, min_year=first)
     coverage(monkeypatch, years=tuple(range(1960, last - lag + 1)))
@@ -3831,7 +3474,6 @@ def test_a_trailing_ask_and_the_describe_of_its_spec_read_the_whole_total_alike(
 
 
 def _with_private_donors_marker(monkeypatch: pytest.MonkeyPatch, years: tuple[int, int]) -> None:
-    """The private donors' total marked whole in DAC2a over `years`."""
     party = get_index().parties[PRIVATE]
     monkeypatch.setitem(
         get_index().parties,
@@ -3847,7 +3489,6 @@ def _with_private_donors_marker(monkeypatch: pytest.MonkeyPatch, years: tuple[in
 
 
 def _described_over(ask: DefinitePart, year: int | None) -> DefinitePart:
-    """The answer to a describe of `ask`'s identity, over `year` where given."""
     identity = ask.spec.definition.identity
     if year is not None:
         identity = identity.model_copy(
@@ -3868,10 +3509,6 @@ def _described_over(ask: DefinitePart, year: int | None) -> DefinitePart:
 def test_a_whole_total_set_and_the_describe_of_its_spec_state_the_donor_group_alike(
     monkeypatch: pytest.MonkeyPatch, asked: int, moved_to: int | None
 ):
-    """ "All donors including private" to Ethiopia reads DAC2a's official donors' total on
-    ODA, whose donor side holds no private donor, whatever years the private donors' marker
-    holds (2009 to 2024). The role reads the official donors whole, and a describe of the
-    Spec states the same group, its window moved or not."""
     _with_private_donors_marker(monkeypatch, (2009, 2024))
     coverage(monkeypatch, years=tuple(range(1990, 2024)))
     entities = [TO_ETHIOPIA, {"role": "from", "text": "all donors including private"}]
@@ -3923,11 +3560,6 @@ def test_a_whole_group_posted_on_a_role_not_read_whole_is_checked_as_any_group(
     year: int,
     refused: bool,
 ):
-    """A whole group posted on a donor role the identity does not read whole (France) is
-    checked as any posted group is: a dcid whose members are not the role's parties drops
-    the group, and a retired group id refuses at its pointer. Neither is carried as posted.
-    A retired group id refuses on a role read whole too, whose reading would replace the
-    posted group, so a request refuses alike whatever its years."""
     _with_private_donors_marker(monkeypatch, (2009, 2024))
     coverage(monkeypatch, years=tuple(range(1990, 2024)))
     entities = [TO_ETHIOPIA, donors]
@@ -3947,12 +3579,6 @@ def test_a_whole_group_posted_on_a_role_not_read_whole_is_checked_as_any_group(
 def test_a_trailing_ask_naming_all_recipients_reads_them_whole_as_its_resubmit_does(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """France's aid to "all recipients" over "the last 45 years" in 2026, the marker holding
-    1984 to 2024. Over the 45 years to 2024 the span would start in 1980, before the marker,
-    but a member passed over in election holds 1989, so the answer settles on 1990 to 2024,
-    inside the marker's years. The answer reads the side it named whole over the range it
-    settled on, whatever the binding judged of the span before, so it labels the side as a
-    describe of its Spec does."""
     _with_recipients_marker(monkeypatch, (1984, 2024))
     _in_2026(monkeypatch)
     coverage(monkeypatch, years=tuple(range(1960, 2025)))
@@ -3977,7 +3603,6 @@ def test_a_trailing_ask_naming_all_recipients_reads_them_whole_as_its_resubmit_d
 
 
 def _with_recipients_marker(monkeypatch: pytest.MonkeyPatch, years: tuple[int, int]) -> None:
-    """The all-recipients total marked whole in DAC2a over `years`."""
     party = get_index().parties[ALL_RECIPIENTS]
     monkeypatch.setitem(
         get_index().parties,
@@ -4012,11 +3637,6 @@ def _in_2026(monkeypatch: pytest.MonkeyPatch, *, stale: int = 3, min_year: int =
 def test_a_trailing_span_whose_series_runs_past_the_marker_binds_the_total_as_a_party(
     monkeypatch: pytest.MonkeyPatch, entities: list[dict[str, str]]
 ):
-    """The all-recipients marker ends in 2024 while France's series runs to 2025: "the last 5
-    years" in 2026 binds the total under the provisional check, which reads the five years
-    to 2024, and settles on 2021 to 2025. The marker does not hold in 2025, so the Spec reads
-    no whole population there: the total binds as a party, with no group and no
-    `whole_total_read`, and the heading names it on the recipient side."""
     _with_recipients_marker(monkeypatch, (1984, 2024))
     _in_2026(monkeypatch)
     coverage(monkeypatch, years=tuple(range(1960, 2026)))
@@ -4031,7 +3651,7 @@ def test_a_trailing_span_whose_series_runs_past_the_marker_binds_the_total_as_a_
     )
     assert _group(answer.spec, "destination") is None
     assert _whole_read(answer) is None
-    # The heading names the party on the recipient side, its one where token.
+    # The heading has one where token, the recipient side's.
     (named,) = [
         token.text
         for token in answer.spec.resolved.sentence_plan or []
@@ -4050,10 +3670,6 @@ def test_a_trailing_span_whose_series_runs_past_the_marker_binds_the_total_as_a_
 def test_a_trailing_span_whose_newest_year_precedes_the_judged_years_answers_no_data(
     monkeypatch: pytest.MonkeyPatch, entities: list[dict[str, str]]
 ):
-    """France's series ends in 2017, before 2019, the first year "the last 5 years" in 2026
-    lets its newest year lie in, so no range settles and no Spec states a whole population:
-    the part answers `no_observations` and departs `year_unavailable` naming 2022 to 2026,
-    the years the words cover."""
     _with_recipients_marker(monkeypatch, (1984, 2024))
     _in_2026(monkeypatch)
     coverage(monkeypatch, years=tuple(range(1960, 2018)))
@@ -4075,10 +3691,6 @@ def test_a_trailing_span_whose_newest_year_precedes_the_judged_years_answers_no_
 def test_two_named_donor_totals_read_as_the_whole_set_on_a_describe_of_their_identity(
     monkeypatch: pytest.MonkeyPatch, beside: dict[str, str]
 ):
-    """ "Official donors" beside "private donors" binds the two totals as named parties,
-    though together they are the whole total set "all donors including private". The
-    Spec's identity does not carry the request's words, so a describe of it reads the side
-    as that set and departs `whole_total_read`."""
     coverage(monkeypatch)
     ask = _part(
         _resolve(
@@ -4133,13 +3745,6 @@ def test_a_role_is_read_whole_only_where_its_group_and_identity_do(
     posted: EntityGroup | None,
     whole: str | None,
 ):
-    """An identity read with a group on a role reads it as a whole population only where the
-    identity reads the role whole and the group states one (`EntityGroup.whole_of`) or is the
-    plain set a first answer states for a whole total set, posting no dcid, total or
-    `group_id`, as a first answer's relabel does: such a group posted on official and private
-    donors reads as "all donors including private". The whole recipients' group an answer
-    served, posted beside its identity moved to years before the total's marker (1984),
-    drops: the role binds the total as a party, as a first answer over those years does."""
     coverage(monkeypatch, years=(1970, 1971, 2019, 2020, 2021))
     first = _spec(_resolve({"entities": part, "time": "2021", "variable": VARIABLE}))
     identity = first.definition.identity
@@ -4170,8 +3775,6 @@ _DEVELOPING_TEXTS = (
 
 
 def _developing_coverage(monkeypatch: pytest.MonkeyPatch) -> None:
-    """DAC2a holds series from France and from the official donors' total to the developing
-    countries' total and to Ethiopia; the CRS holds France's series to Ethiopia."""
     names = RoleNames(donor="financingProvider", recipient="financingRecipient")
     patch_coverage(
         monkeypatch,
@@ -4193,10 +3796,6 @@ def _developing_coverage(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_developing_countries_bind_dac2a_s_own_total_and_leave_the_crs_unnamed(
     monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest, text: str
 ):
-    """ "Developing countries" names DAC2a's total of the bilateral destinations, which
-    carries no whole marker. DAC2a publishes it, so a DAC2a shape binds it as a named party;
-    the CRS publishes none and holds bilateral destinations alone, so a CRS shape leaves the
-    recipient side unnamed."""
     request.getfixturevalue(source_catalogue.__name__)
     _developing_coverage(monkeypatch)
     destinations: dict[tuple[str, ...], list[str] | None] = {}
@@ -4226,8 +3825,6 @@ def test_developing_countries_bind_dac2a_s_own_total_and_leave_the_crs_unnamed(
 def test_a_recipient_phrase_naming_no_dac_total_stays_unresolved(
     monkeypatch: pytest.MonkeyPatch, text: str
 ):
-    """ "ODA recipients" could be either recipient total and "low and middle income
-    countries" is the World Bank's list, so neither names a DAC total."""
     _developing_coverage(monkeypatch)
 
     (part,) = _resolve(
@@ -4245,9 +3842,6 @@ def test_a_recipient_phrase_naming_no_dac_total_stays_unresolved(
 def test_aid_to_developing_countries_from_no_donor_named_reads_the_official_donors_total(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """The developing countries' total holds the bilateral side alone and DAC2a publishes the
-    official donors' total to it, so the donor side the part totals still binds that total
-    beside it, as beside any recipient named."""
     _developing_coverage(monkeypatch)
 
     answer = _part(
@@ -4301,11 +3895,6 @@ def test_developing_countries_listed_read_the_bilateral_recipients(
     sources: list[dict[str, str]] | None,
     source: str,
 ):
-    """Posted with `members: true`, or under a ranking over the recipients, "developing
-    countries" opens the recipient side on a shape that lists the bilateral destinations
-    alone: DAC2a through its bilateral composite, which reads that side's population, and the
-    CRS, which holds the DAC's recipient list. Each answers the Spec `open_roles` answers
-    there."""
     _developing_coverage(monkeypatch)
     extra: dict[str, Any] = {"time": "2021", "variable": VARIABLE}
     if sources is not None:
@@ -4325,10 +3914,6 @@ def test_developing_countries_listed_read_the_bilateral_recipients(
 def test_developing_countries_listed_under_total_oda_list_off_dac2a(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A carried `provider:contributions` entry keeps DAC2a's total ODA, whose open recipient
-    side lists the multilateral agencies beside the developing countries, so "developing
-    countries" posted with `members: true` lists on no DAC2a shape and answers on the CRS,
-    which holds the DAC's recipient list."""
     _developing_coverage(monkeypatch)
     request = parsed(
         {
@@ -4366,10 +3951,6 @@ def test_developing_countries_listed_under_total_oda_list_off_dac2a(
 def test_developing_countries_on_the_raw_door_name_one_population_read_whole_or_listed(
     monkeypatch: pytest.MonkeyPatch, text: str
 ):
-    """The reading's part lists the destination axis among its `members` or lists none.
-    Either way the text states the developing countries' total as its ref; read whole DAC2a
-    binds that total as the recipient, and read as its members the recipient side opens on
-    the listing gate's shape."""
     _developing_coverage(monkeypatch)
     france = entity("France", "origin")
     recipient = entity(text, "destination")
@@ -4400,10 +3981,6 @@ def test_developing_countries_on_the_raw_door_name_one_population_read_whole_or_
 def test_developing_countries_as_the_donor_refuse_as_misdirected(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """ "Developing countries" names recipients alone, so "aid from developing countries to
-    Africa", a South-South question, directs it to the providing side and refuses
-    `role_incompatible`, naming it. The refusal says what it names and offers no swap, which
-    would ask about aid to developing countries in its place."""
     _developing_coverage(monkeypatch)
 
     (part,) = _resolve(

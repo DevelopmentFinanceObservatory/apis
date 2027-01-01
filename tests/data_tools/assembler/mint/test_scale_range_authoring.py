@@ -1,5 +1,3 @@
-"""Tests authored scales, ranges, constraints, and defaults on line and bar charts."""
-
 from __future__ import annotations
 
 import jsonschema
@@ -14,7 +12,6 @@ from tests.stored_components import create_component
 
 
 def _non_positive_frame():
-    """A negative observation for the log-scale constraint."""
     return build_resolved_frame(
         frame_ref=FrameRef(spec_id="spec_" + "4" * 32, content_version="cv_" + "5" * 32),
         role_keys=("recipient",),
@@ -196,9 +193,8 @@ def test_authored_line_chart_scale_and_range_containing_data_resolve_and_validat
 def test_authored_bar_chart_scale_and_range_containing_data_resolve_and_validate(
     frame_store, revision_store, release_registry
 ):
-    # A half-open bound (only `max` set) contains the visible data without
-    # excluding zero, so `bar_zero_in_domain` stays quiet alongside
-    # `range_contains_visible_data`.
+    # A half-open `max` contains the data without excluding zero, so `bar_zero_in_domain` stays
+    # quiet.
     frame, intent = bar_chart_intent(scale="linear", range={"min": None, "max": 460})
     frame_store.put(resolved_frame=frame)
 

@@ -1,5 +1,3 @@
-"""Tests that the bulk role builder names each role-tuple entity by its wire role key."""
-
 from __future__ import annotations
 
 import pytest

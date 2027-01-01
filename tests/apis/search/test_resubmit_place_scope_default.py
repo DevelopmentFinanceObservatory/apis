@@ -1,7 +1,4 @@
-"""Entity-less resubmits use the same Earth/Country default scope as fresh
-queries. Tests cover bulk observations, empty country coverage, and Earth-only
-data; split ownership is covered by the no-entity gate tests.
-"""
+"""Resubmits with no where-slot use the same Earth/Country default scope as fresh queries."""
 
 from __future__ import annotations
 
@@ -88,25 +85,15 @@ def _listed_catalogue(bind_catalogue) -> None:
 
 
 def entity_less_input() -> DefinitionPayload:
-    """An unedited resubmit of the SAME identity a fresh unbound query would
-    have minted: no where-slot posted at all (BaseIdentity.entities == {}),
-    resolved_stat_var_dcids echoing the single confirmed member back."""
     return DefinitionPayload(
         identity=make_identity(_SHAPE),
     )
 
 
-# ---------------------------------------------------------------------------
-# (a) real data across the default scope -> definite, CoverageExact,
-#     place_scope_defaulted, bulk series (never per-pair previews)
-# ---------------------------------------------------------------------------
-
-
 def test_no_where_slot_resubmit_is_definite_with_bulk_series():
-    """Two of five countries carry data, sharing one facet_id, so availability lists those
-    two: definite, CoverageExact naming the real place count, place_scope_defaulted
-    fires, and the observations preview comes from ONE subject_observations
-    call across the whole scope, never a per-(stat_var, entity) preview."""
+    """Two of five countries have data and share one `facet_id`. The preview comes from one
+    `subject_observations` call across the scope.
+    """
     obs = {
         f"{_SV}|{_COUNTRIES[0]}": [
             {"earliestDate": "2020", "latestDate": "2020", "obsCount": 1, "facetId": "F1"}
@@ -147,7 +134,6 @@ def test_no_where_slot_resubmit_is_definite_with_bulk_series():
     assert len(defaulted) == 1
     assert "every place with data" in defaulted[0].message
 
-    # The bulk-series branch dispatched, never the per-pair preview path.
     assert len(sdmx.subject_observations_calls) == 1
     call = sdmx.subject_observations_calls[0]
     assert call["variables"] == [_SV]
@@ -155,14 +141,10 @@ def test_no_where_slot_resubmit_is_definite_with_bulk_series():
     assert call["facet_ids"] == ["F1"]
 
 
-# ---------------------------------------------------------------------------
-# (c) no country in the default scope has data -> no_observations
-# ---------------------------------------------------------------------------
-
-
 def test_a_resubmit_over_an_unsettled_default_scope_is_degraded(monkeypatch):
-    """A countries fallback holds for this request only, so the region is degraded and the
-    answer states no count of the whole as exact."""
+    """A countries fallback applies to this request only, so the region is degraded and states no
+    exact count.
+    """
     obs = {
         f"{_SV}|{_COUNTRIES[0]}": [
             {"earliestDate": "2020", "latestDate": "2020", "obsCount": 1, "facetId": "F1"}
@@ -201,9 +183,6 @@ def test_a_resubmit_over_an_unsettled_default_scope_is_degraded(monkeypatch):
 
 
 def test_no_where_slot_resubmit_no_country_has_data_reports_no_observations():
-    """No where-slot posted, the SV re-reads fine, but no default-scope
-    country carries any observation: honest no_data (genuine data gap), never
-    a fabricated definite from StatVar existence alone."""
     graph = FakeGraph(nodes=NODES, obs={}, children=EARTH_CHILDREN)
     region = resolve_definition(
         identity_version="spec1",
@@ -223,16 +202,7 @@ def test_no_where_slot_resubmit_no_country_has_data_reports_no_observations():
     assert any(w.code == PLACE_SCOPE_DEFAULTED for w in region.warnings)
 
 
-# ---------------------------------------------------------------------------
-# (iv) earth-only SV -> same worldwide fallback as the fresh-query door
-# ---------------------------------------------------------------------------
-
-
 def test_no_where_slot_resubmit_earth_only_data_resolves_worldwide():
-    """No where-slot posted, no default-scope country carries any data for
-    the SV, but Earth itself does: the resubmit door reaches the same
-    definite/worldwide outcome the fresh-query door does for the identical
-    identity -- countries and resubmit must never disagree on one identity."""
     obs = {
         f"{_SV}|Earth": [
             {
@@ -283,10 +253,6 @@ def test_no_where_slot_resubmit_earth_only_data_resolves_worldwide():
     )
 
 
-# ---------------------------------------------------------------------------
-# (v) the scope covers the StatVars the identity's mint serves, not the posted ones
-# ---------------------------------------------------------------------------
-
 _SV_FEMALE = "TEST/ResubmitPlaceScopeDefault_PopulationFemale"
 _TOTAL_AND_PART_NODES: dict = {
     **NODES,
@@ -315,12 +281,11 @@ def _scope_members(region) -> list[str]:
     return [entity.ref for entity in spec.resolved.scope.members]
 
 
-# The served total's places and the probed part's are checked at once.
 @pytest.mark.unordered_runs("FakeGraph.node_arcs_many")
 def test_a_resubmitted_total_and_its_part_are_scoped_over_the_total_their_mint_serves():
-    """The posted total and its female part share the identity, and `gender` reads
-    `aggregate`, so the mint serves the total alone. The part's data in the second country
-    stays out of the answer's scope, which is the total's own country."""
+    """`gender` reads `aggregate`, so the mint serves the total alone and the female part's second
+    country stays out of scope.
+    """
     graph = FakeGraph(nodes=_TOTAL_AND_PART_NODES, obs=_TOTAL_AND_PART_OBS, children=EARTH_CHILDREN)
     base_identity = make_identity(_SHAPE, [unbound_slot("how", "gender", "gender")], entities=[])
 
@@ -344,12 +309,8 @@ def test_a_resubmitted_total_and_its_part_are_scoped_over_the_total_their_mint_s
     assert "every place with data" in defaulted.message
 
 
-# The served total's places and the probed part's are checked at once.
 @pytest.mark.unordered_runs("FakeGraph.node_arcs_many")
 def test_a_resubmit_leaving_the_part_open_answers_the_total_its_mint_serves():
-    """The resubmit leaves `gender` unbound. The mint's walk finds the female part and the
-    total beside it and serves the total, so the answer lists the total under the posted
-    identity and is scoped over the total's own country."""
     graph = FakeGraph(nodes=_TOTAL_AND_PART_NODES, obs=_TOTAL_AND_PART_OBS, children=EARTH_CHILDREN)
     member_graph = member_walk_reader(graph)
     base_spec_id, base_identity = make_base(
@@ -388,9 +349,9 @@ def test_a_resubmit_leaving_the_part_open_answers_the_total_its_mint_serves():
 
 
 def test_a_resubmit_the_index_decides_is_scoped_over_the_family_its_mint_serves():
-    """The code index decides the education aid identity, so the mint resolves it through
-    the index and ignores the posted member, an imputed multilateral series of another
-    dataset. The served StatVars are the mint's own."""
+    """The index decides the education aid identity, so the posted member, of another dataset, is
+    ignored.
+    """
     document = education_aid_identity()
     identity = BaseIdentity.model_validate(document)
     imputed = next(row.dcid for row in get_index().statvars if IMPUTED_PROVENANCE in row.datasets)
@@ -415,10 +376,6 @@ def test_a_resubmit_the_index_decides_is_scoped_over_the_family_its_mint_serves(
     assert sorted(served) == sorted(shape.stat_var.removeprefix("dcid:") for shape in minted.shapes)
 
 
-# ---------------------------------------------------------------------------
-# (vi) members with data in different countries -> each member at its own
-# ---------------------------------------------------------------------------
-
 _SV_OVER65 = "TEST/ResubmitPlaceScopeDefault_PopulationOver65"
 _FEMALE_AND_OVER65_NODES: dict = {
     _SV_FEMALE: _TOTAL_AND_PART_NODES[_SV_FEMALE],
@@ -436,8 +393,6 @@ _FEMALE_AND_OVER65_NODES: dict = {
 
 
 class _ProbeLogGraph(FakeGraph):
-    """Records the StatVars and places of every observation probe."""
-
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.probes: list[tuple[list[str], list[str]]] = []
@@ -448,10 +403,7 @@ class _ProbeLogGraph(FakeGraph):
 
 
 def test_a_resubmitted_member_is_counted_and_grounded_at_its_own_scope():
-    """Neither posted member dominates the other: the female member holds data in the first
-    country and the 65-and-over member in the second. One batch reads both at the union of
-    their scopes, and the answer serves both, as a mint of the identity does: it counts each
-    member's one observation and is scoped over the two countries, each member's own."""
+    """Each member has data in a different country, and neither dominates the other."""
     obs = {
         f"{_SV_FEMALE}|{_COUNTRIES[0]}": [
             {

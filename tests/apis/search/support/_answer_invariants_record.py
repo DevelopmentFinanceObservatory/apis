@@ -64,8 +64,6 @@ _OUT_ENV = "ANSWER_INVARIANTS_RECORD_OUT"
 _GRID = "tests/apis/search/test_answer_invariants.py"
 _GRID_TEST = "test_every_cell_holds_every_invariant"
 _FIELDS = ("outcome", "served", "requests", "depth")
-# Recorded only for a door whose nearest-real relaxations, or whose alternates and
-# re-election siblings, walked their members, or whose Specs built facet options.
 _WALK_FIELDS = ("relaxation_walk", "alternate_walk", "facet_options")
 
 type DoorKey = tuple[str, str, int]
@@ -74,10 +72,6 @@ type Doors = dict[DoorKey, dict[str, Any]]
 
 @pytest.fixture(autouse=True, scope="session")
 def _write_measurements() -> Iterator[None]:
-    """Under `measure`, replace the grid's checks with one that writes every door's
-    measurement to this worker's file, and for a preview-on cell its preview-off cell's
-    doors, which `i9_latency` runs to bound it, when the covering array does not hold that
-    cell. Without `measure` the fixture does nothing."""
     out = os.environ.get(_OUT_ENV)
     if out is None:
         yield
@@ -113,7 +107,6 @@ def _write_measurements() -> Iterator[None]:
 
 
 def measure(out: Path, *, workers: int) -> None:
-    """Run the grid on the tree in the working directory and write its doors to `out`."""
     for stale in out.parent.glob(f"{out.name}.*"):
         stale.unlink()
     env = {k: v for k, v in os.environ.items() if not k.startswith("SEARCH_GRAPH_")}
@@ -144,7 +137,6 @@ def _measured(path: Path) -> Doors:
 
 
 def _held(path: Path) -> Doors:
-    """The doors a fixture holds, none when it does not exist."""
     if not path.exists():
         return {}
     data = json.loads(path.read_text())
@@ -158,9 +150,6 @@ def _held(path: Path) -> Doors:
 
 
 def dump(doors: Doors) -> str:
-    """`doors` as fixture text: each distinct record once, then each cell's doors as indices
-    into the records, one cell a line. A door's list holds null at each position `doors`
-    does not hold, so each index stands at its door's position."""
     records: list[str] = []
     index: dict[str, int] = {}
     cells: dict[str, dict[str, list[int | None]]] = {}
@@ -181,8 +170,6 @@ def dump(doors: Doors) -> str:
 
 
 def uncompared(base: Doors, branch: Doors, *, cells: frozenset[str]) -> Doors:
-    """The branch doors of `cells` that `i9_latency` holds to neither a door at c669cc874
-    nor their own preview-off door."""
     from tests.apis.search.test_answer_invariants import same_answer
 
     doors: Doors = {}
@@ -204,18 +191,11 @@ def uncompared(base: Doors, branch: Doors, *, cells: frozenset[str]) -> Doors:
 def rerecord(
     held: Doors, base: Doors, branch: Doors, *, cells: frozenset[str]
 ) -> tuple[Doors, list[str]]:
-    """The list to write from the doors `branch` measured, and each way it grows on the
-    list `held`.
-
-    A door leaves the list without growth when it lies outside `cells` or when a door at
-    c669cc874 with its answer bounds it (`base`), which `i9_latency` reads first. Every
-    other door `held` holds, and every door `uncompared` lists, keeps its held record when
-    `i9_latency` passes it against that record: the same answer, and no request or serial
-    step beyond it (`_beyond` with `_held_grants`). The record then bounds every door it
-    bounded before, and a held door its preview-off door now bounds stays held to it too.
-    Any other such door grows the list: a door not measured, a door added, a door answering
-    differently, or a door requesting more or running deeper than its held record allows.
-    A door that grows takes its measurement."""
+    """The list to write from the doors `branch` measured, and each way it grows on the list `held`.
+    A door leaves without growth when it lies outside `cells` or a door at c669cc874 bounds it. A
+    door grows the list when it is not measured, is added, answers differently, or requests more
+    or runs deeper than its held record allows; it then takes its measurement.
+    """
     from tests.apis.search.test_answer_invariants import (
         DOOR_KEYS,
         held_grants,
@@ -256,7 +236,6 @@ def rerecord(
 
 
 def write(*, base: Path | None, branch: Path, grow: str | None) -> None:
-    """Write the uncompared list from `branch`, and the base fixture from `base` when given."""
     # `dfo_apis.search.runtime.config` needs a graph base at import; `write` reads no graph.
     os.environ.setdefault("SEARCH_GRAPH_BASE", "https://graph.offline.invalid")
     from tests.apis.search.test_answer_invariants import I9_CELLS

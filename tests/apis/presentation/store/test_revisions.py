@@ -1,5 +1,3 @@
-"""Checks `LivePresentationStore` id-grant, transaction, revision, and reclaim behaviour."""
-
 from __future__ import annotations
 
 import ast
@@ -64,7 +62,6 @@ class _Stored:
 
 
 def _create(store: LivePresentationStore, *, composition_id: str | None = None) -> _Stored:
-    """Store a component at revision 1, in a new composition when `composition_id` is `"new"`."""
     if composition_id == "new":
         composition_id = mint_composition_id()
     component_id = mint_component_id()
@@ -74,9 +71,6 @@ def _create(store: LivePresentationStore, *, composition_id: str | None = None) 
         composition_id=composition_id,
     )
     return _Stored(component_id, composition_id, revision)
-
-
-# -- no caller check: unknown ids raise DraftNotFound
 
 
 def test_read_current_raises_draft_not_found_for_an_unknown_component():
@@ -101,7 +95,6 @@ def test_read_revision_of_a_missing_revision_on_a_known_component_is_none():
 
 
 def test_a_second_store_over_the_same_database_reads_and_revises_by_id():
-    """A store holding no state of its own reads and revises a draft another store created."""
     creator, fake = _make_store()
     ctx = _create(creator)
     other = LivePresentationStore(store=FakePresentationStore(fake.state), check=none_withdrawn)
@@ -129,7 +122,6 @@ def test_begin_write_revise_raises_draft_not_found_for_an_unknown_component():
 
 
 def test_the_store_issues_no_draft_lease_statement():
-    """Reads, creates and revises leave `presentation.draft_lease` untouched."""
     store, fake = _make_store()
     ctx = _create(store, composition_id="new")
     with store.begin_write(
@@ -145,9 +137,6 @@ def test_the_store_issues_no_draft_lease_statement():
 
     assert fake.statement_log
     assert not [sql for sql in fake.statement_log if "draft_lease" in sql]
-
-
-# -- reads: current vs a specific revision
 
 
 def test_read_current_returns_the_latest_revision():
@@ -186,10 +175,6 @@ def test_series_coordinates_and_formatter_profile_round_trip_through_create_and_
 
 
 def test_series_coordinates_is_none_when_the_record_never_set_it():
-    """`_minimal_record` builds a `RevisionRecord` naming no
-    `series_coordinates` -- the same shape a revision written before this
-    field existed carries -- and the store round-trips that absence as
-    `None`, not an empty list."""
     store, _fake = _make_store()
     ctx = _create(store)
 
@@ -212,9 +197,6 @@ def test_every_read_returns_the_instant_the_insert_stamped():
     assert current.created_at is not None
     assert before <= current.created_at <= after
     assert revision.created_at == current.created_at
-
-
-# -- composition_of: membership plus the composition's current head revision
 
 
 def test_composition_of_returns_the_composition_id_and_head_revision():
@@ -253,10 +235,8 @@ def test_composition_of_an_unknown_component_raises_draft_not_found():
 
 
 def test_composition_of_while_a_begin_write_context_is_open_is_unavailable():
-    # `begin_write` and `composition_of` both open `self._store.transaction()`
-    # on the same underlying store. A second, nested open on the same
-    # thread is exactly what the fake's own same-thread guard (mirroring
-    # `LiveDatasetStore.transaction`) refuses.
+    # The fake's same-thread guard, which mirrors `LiveDatasetStore.transaction`, refuses a second
+    # nested transaction.
     store, _fake = _make_store()
     ctx = _create(store)
 
@@ -265,9 +245,6 @@ def test_composition_of_while_a_begin_write_context_is_open_is_unavailable():
         pytest.raises(PresentationStoreUnavailable),
     ):
         store.composition_of(component_id=ctx.component_id)
-
-
-# -- lock order and locking
 
 
 def test_a_revise_locks_the_composition_before_the_component():
@@ -295,9 +272,6 @@ def test_revise_locks_the_latest_revision_row_for_update():
 
     issued = fake.statement_log[before:]
     assert any("FOR UPDATE" in sql and "component_revision" in sql for sql in issued), issued
-
-
-# -- revision insert, N+1, and the PK-backstop conflict conversion
 
 
 def test_append_inserts_revision_two_on_a_revise():
@@ -329,15 +303,12 @@ def test_append_raises_edit_conflict_when_the_revision_already_exists():
         ) as write,
         pytest.raises(EditConflict),
     ):
-        # Revision 1 already exists -- simulates the PK backstop firing
-        # for a caller (or a would-be race) that computed a stale target.
+        # Revision 1 already exists: the PK backstop fires for a caller that computed a stale
+        # target.
         write.append(
             record=_minimal_record(component_id=ctx.component_id, revision=1),
             composition_entry=None,
         )
-
-
-# -- composition block synthesis
 
 
 def test_composition_touch_creates_a_first_revision_with_one_block():
@@ -382,17 +353,11 @@ def test_revising_a_component_already_in_a_composition_updates_its_block_in_plac
     with fake.state.lock:
         revisions = fake.state.composition_revisions[ctx.composition_id]
     assert len(revisions) == 2
-    # Position preserved -- one block, its revision advanced, not a second
-    # entry for the same component.
     assert revisions[-1]["blocks"] == [{"component_id": ctx.component_id, "revision": 2}]
 
 
 def test_revise_recovers_the_persisted_composition_id_without_the_caller_supplying_one():
-    """A revise reaches `begin_write` with no `composition_id` of its own
-    -- the pipeline raises before `begin_write` is ever called if a revise
-    supplies one. Recovering the component's own persisted composition
-    membership lets it advance the composition's own blocks anyway.
-    """
+    """A revise that supplies a `composition_id` raises before `begin_write`."""
     store, _fake = _make_store()
     created = _create(store, composition_id="new")
 
@@ -439,9 +404,6 @@ def test_append_returns_none_when_no_composition_is_touched():
             composition_entry=None,
         )
     assert result is None
-
-
-# -- failures and orphans
 
 
 def test_a_failed_append_names_the_component_by_its_digest():
@@ -495,9 +457,6 @@ def test_list_orphaned_presentation_references_skips_the_query_for_an_empty_inpu
     assert fake.statement_log == []
 
 
-# -- driver failure conversion
-
-
 def test_read_current_wraps_a_driver_failure_with_no_leaked_context():
     distinctive = "distinctive_driver_boom_presentation_read_f7a1"
     store = LivePresentationStore(
@@ -515,12 +474,6 @@ def test_read_current_wraps_a_driver_failure_with_no_leaked_context():
 
 
 def test_a_driver_failure_carrying_a_sqlstate_attaches_it_to_the_raised_exception():
-    """A pg8000-shaped driver exception's own SQLSTATE (`args[0]["C"]`)
-    reaches `PresentationStoreUnavailable.sqlstate`, extracted via
-    `dfo_data_tools.platform.wire.store_errors.extract_sqlstate` -- not lost the way a bare
-    `RuntimeError(message)` (`DriverExplodingFakePresentationStore`'s own
-    shape) would leave it.
-    """
     store = LivePresentationStore(
         store=SqlstateExplodingFakePresentationStore(sqlstate="42601"),
         check=none_withdrawn,
@@ -564,10 +517,6 @@ def test_begin_write_wraps_a_driver_failure_with_no_leaked_context():
 
 
 def test_begin_write_wraps_a_failure_borrowing_the_transactions_own_connection():
-    """Distinct from `test_begin_write_wraps_a_driver_failure_...` above:
-    that one fails once the block issues its first statement; this fails
-    opening the transaction itself, before `_prepare_write` ever runs.
-    """
     distinctive = "distinctive_driver_boom_presentation_borrow_c481"
     store = LivePresentationStore(
         store=TransactionEntryExplodingFakePresentationStore(message=distinctive),
@@ -587,9 +536,6 @@ def test_begin_write_wraps_a_failure_borrowing_the_transactions_own_connection()
 
 
 def test_begin_write_wraps_a_failure_committing_after_a_clean_exit():
-    """The block's own body succeeds -- every statement it issues lands --
-    but the transaction's own commit-on-clean-exit itself fails.
-    """
     distinctive = "distinctive_driver_boom_presentation_commit_e930"
     fake = CommitExplodingFakePresentationStore(message=distinctive)
     fake.state.components["cmp_x"] = {"composition_id": None}
@@ -608,11 +554,6 @@ def test_begin_write_wraps_a_failure_committing_after_a_clean_exit():
 
 
 def test_begin_write_attaches_the_sqlstate_of_a_failure_committing_after_a_clean_exit():
-    """A pg8000-shaped commit-on-clean-exit failure reaches
-    `PresentationStoreUnavailable.sqlstate` the same way a read-path
-    failure does (`test_a_driver_failure_carrying_a_sqlstate_attaches_it_
-    to_the_raised_exception`), with no leaked `__context__`.
-    """
     fake = CommitExplodingFakePresentationStore(message="commit boom", sqlstate="42601")
     fake.state.components["cmp_x"] = {"composition_id": None}
     store = LivePresentationStore(store=fake, check=none_withdrawn)
@@ -629,11 +570,6 @@ def test_begin_write_attaches_the_sqlstate_of_a_failure_committing_after_a_clean
 
 
 def test_begin_write_lets_the_callers_own_exception_propagate_through_rollback_unwrapped():
-    """The caller's own business logic, raised from inside the
-    `with begin_write(...)` block, must reach the caller unchanged: the
-    same rollback path that wraps a genuine commit failure leaves it
-    alone rather than reclassifying it as `PresentationStoreUnavailable`.
-    """
     store, _fake = _make_store()
 
     component_id = _create(store).component_id
@@ -648,14 +584,10 @@ def test_begin_write_lets_the_callers_own_exception_propagate_through_rollback_u
         raise _CallerOwnError("business logic failed, not a store failure")
 
 
-# -- the check each loaded revision passes
-
-
 def test_only_the_named_callers_load_a_revision_on_a_withdrawn_version():
-    """The callers that load a stored revision without the check. Each gives out no value it
-    stores: each answers for the version it draws, which can be another one. The mapper copies the
-    card into a component, and every read of that component checks its version.
-    The compatibility reader checks both mapped and original drawings before use."""
+    """None of these gives out a value it stores, and each read of what they make checks its
+    version.
+    """
     src = Path(store_module.__file__).parents[3]
     exempt: dict[str, set[str]] = {}
     for path in src.rglob("*.py"):

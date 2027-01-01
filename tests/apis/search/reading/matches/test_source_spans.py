@@ -1,5 +1,3 @@
-"""The stretches of a query that no reading of it claims (`source_spans.unclaimed_stretches`)."""
-
 from __future__ import annotations
 
 import pytest
@@ -44,8 +42,6 @@ _COMPARE = "compare aid to health and education"
     ],
 )
 def test_unclaimed_stretches_are_the_runs_of_words_nothing_claims(query, claimed, read, stretches):
-    """A claimed word or a read connective ends a stretch, and a function word joins the
-    words around it."""
     read_connectives = frozenset(read)
     assert (
         unclaimed_stretches(query, claimed=claimed, read_connectives=read_connectives) == stretches

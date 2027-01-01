@@ -1,5 +1,3 @@
-"""Exercise registry comparisons on both the full and cached CI paths."""
-
 import gzip
 import json
 import shutil
@@ -71,9 +69,8 @@ def checkout(tmp_path, monkeypatch, small_taxonomy):
         (taxonomy / name).write_bytes(gzip.compress(json.dumps(small_taxonomy).encode()))
     git("add", "contract", "packages", "src", "tests")
     git("commit", "-qm", "fold")
-    # Exercise the registry-only invocation without downloading uv dependencies.
     uv = tmp_path / "uv"
-    # `uv run [options] [python] <script>` runs the script under this interpreter.
+    # Runs `uv run [options] [python] <script>` under this interpreter.
     uv.write_text(
         '#!/bin/sh\n[ "$1" = run ] || exit 2\nshift\n'
         'while [ "${1#-}" != "$1" ]; do shift; done\n'

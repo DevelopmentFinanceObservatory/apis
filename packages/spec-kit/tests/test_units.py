@@ -1,6 +1,3 @@
-"""Tests for dfo_spec_kit.units: the unit vector suite, the registry mirror,
-and the typed values' invariants."""
-
 from __future__ import annotations
 
 import json
@@ -90,8 +87,7 @@ _CURRENCY_CODES = json.loads(_CANONICAL_PATH.read_text(encoding="utf-8"))[
 
 @pytest.mark.parametrize("code", sorted({*_CURRENCY_CODES, "ANG", "BGN", "ZWL"}))
 def test_every_listed_currency_code_alone_is_money_in_it(code: str) -> None:
-    """A bare code the registry lists reads as money in that currency, the withdrawn codes
-    Data Commons still serves (`ANG`, `BGN`, `ZWL`) among them."""
+    """This includes the withdrawn codes Data Commons still serves (`ANG`, `BGN`, `ZWL`)."""
     unit = parse_unit(code)
     assert isinstance(unit, UnpricedMoney)
     assert unit.currency == code

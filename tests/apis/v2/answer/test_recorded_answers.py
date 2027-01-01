@@ -1,10 +1,5 @@
-"""Each recorded engine answer projects to the `/v2` answer committed for it.
-
-`tests/fixtures/recorded_answers/v2` holds one answer for each recorded engine answer, named
-for its recording and exchange. Every answer is projected under one fixed context: the
-committed origin catalogue build, the committed coverage (`projection_coverage`), the session's
-graph release, and edits as the projection builds them. After a deliberate change to an answer,
-run this file with `RECORD_V2_ANSWERS=1` and read the diff.
+"""Each recorded engine answer projects to the `/v2` answer committed for it. After a deliberate
+change, run with `RECORD_V2_ANSWERS=1` and read the diff.
 """
 
 from __future__ import annotations
@@ -55,8 +50,6 @@ def _load(body: Any) -> ResolveResponse:
 
 
 def _answers() -> dict[str, tuple[Any, list[Any] | None]]:
-    """Each recorded answer the engine's models read, by name, with its recorded re-asks and
-    their replies where the recording holds them."""
     found: dict[str, tuple[Any, list[Any] | None]] = {}
     for path in sorted(RECORDED_DIR.glob("*.json")):
         for number, body in exchange_answers(path):
@@ -97,7 +90,6 @@ def _key(query: ParsedInput) -> str:
 
 
 def _expanded(response: ResolveResponse, reasks: list[Any]) -> Any:
-    """`response` with its candidates expanded over the recorded replies, each read."""
     replies = {_key(ParsedInput.model_validate(r["input"])): _load(r["v1"]) for r in reasks}
     asked: set[str] = set()
 

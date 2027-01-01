@@ -1,7 +1,3 @@
-"""The service with a public address (`DFO_PUBLIC_EDGE`) and API keys, composed by `create_app`
-over a migrated Postgres clone: what it refuses a stranger, what a key may use, and what its log
-keeps."""
-
 from __future__ import annotations
 
 import json
@@ -90,8 +86,6 @@ def client(
     request,
     _shared_resolvekit_pack,
 ) -> Iterator[TestClient]:
-    """The composed service with its key issuer, models, graph and storage replaced. Its callers,
-    limits, counts and logs are its own."""
     versions._enable_v2_identity(monkeypatch, request)
     accounts = {"component_accounts": [public_edge.identities._ACCOUNT]}
     monkeypatch.setenv("DATASETS_PRINCIPAL_ACCOUNTS", json.dumps(accounts))
@@ -147,7 +141,7 @@ def client(
         mount, "build_v2_app", lambda *a, **kw: build(*a, **kw, component_store=component_store)
     )
     monkeypatch.setattr(mount, "api_key_verifier", lambda: ApiKeyVerifier((SECRET,), issuer))
-    # A test before this one can leave a ledger over its own database, which is gone.
+    # An earlier test can leave a ledger over its database, which is gone.
     monkeypatch.setattr(spend, "_live", None)
     monkeypatch.setattr(spend, "shared_pool", lambda: rig.store.connections)
     monkeypatch.setattr(spend, "close_shared_pool", lambda: None)

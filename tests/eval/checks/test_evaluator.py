@@ -1,5 +1,3 @@
-"""The check registry's verdicts as one Pydantic Evals evaluator."""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -35,7 +33,6 @@ MANIFEST = RunManifest(
     headline_check=ANSWER,
 )
 
-# Recorded responses with expectations that pass, fail, read unreached and read n/a.
 SCORED = [
     ("crs-032", {"entities": CRS_032_ENTITIES, "definite": {}}),
     ("crs-032", {"definite": {"measure": {"family": "crs.commitment"}}}),
@@ -47,7 +44,6 @@ SCORED = [
 
 
 def evaluate(case: Case, answer: ScoredAnswer) -> Any:
-    """Evaluate one case whose task returns ``answer``, labelled by ``SearchChecks``."""
     dataset = Dataset[CaseInputs, ScoredAnswer, CorpusCase](
         name=SUITE,
         cases=[
@@ -67,7 +63,6 @@ def evaluate(case: Case, answer: ScoredAnswer) -> Any:
 
 
 def scored(case: Case, row_id: str, ctx: ScoreContext) -> ScoredAnswer:
-    """A recorded response scored as a run scores its modal sample."""
     return ScoredAnswer(
         results=score_with_answer(case, panel(row_id), ctx), infra=False, trace_id=None
     )
@@ -148,7 +143,6 @@ def test_a_labelling_error_is_a_grader_fault_on_the_headline(
 
 
 def scored_results(known: frozenset[str] = frozenset(), **checks: Result) -> dict[str, Result]:
-    """Check results with ``answer`` derived from them as the registry derives it."""
     return {**checks, ANSWER: answer_result(checks, known=known)}
 
 

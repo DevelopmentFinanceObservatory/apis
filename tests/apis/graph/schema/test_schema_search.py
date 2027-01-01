@@ -1,6 +1,3 @@
-"""Tests for `GET /internal/graph/schema/search`: its legs, their order, the switches, failing,
-late and refused legs and label reads, validation and the answer cache."""
-
 from __future__ import annotations
 
 import asyncio
@@ -53,10 +50,9 @@ _UN = {"undata/sdg/SH_OOP": _node("Out-of-pocket share", _SV, "undata/sdg")}
 
 
 class _Reader(FakeGraphNodeReader):
-    """A node view reader over `arc_targets` that raises a read error for any batch naming a
-    dcid in `failing`, and records every batch it is asked for in `batches`. Like the graph
-    client, it answers `None` for a node holding none of the properties a read names, and its
-    `->*` read takes a byte cap."""
+    """Raises a read error for a batch naming a dcid in `failing`. As the graph client does, answers
+    `None` for a node with none of the named properties.
+    """
 
     def __init__(
         self,
@@ -88,11 +84,6 @@ type _Answer = Sequence[
 
 
 class _Indicators:
-    """Indicator resolves answered from `answers`, keyed by `(target, un)`, each a list of
-    `(dcid, typeOf)` scored 0.9 or `(dcid, typeOf, score)`, where a `None` typeOf leaves the
-    member out, or a raw candidate. A key in `failing` raises its exception, and a key in `slow`
-    sleeps that many seconds first. `calls` records `(query, target, un)`."""
-
     def __init__(
         self,
         answers: Mapping[tuple[str, bool], _Answer],
@@ -298,8 +289,6 @@ def test_an_indicator_leg_keeps_its_first_valid_statvars_and_untyped_candidates(
 
 
 def test_indicator_hits_merge_by_score_above_the_floor(serve_catalogue, shared_resolver):
-    """Every indicator leg's hits merge by descending score after the name hit, a tie keeping
-    leg order, a candidate under the floor is dropped, and a ref keeps its first place."""
     serve_catalogue(FakeCatalogue())
     answers: dict[tuple[str, bool], _Answer] = {
         ("custom_only", False): [("sv/0", _SV, 0.75), ("sv/1", _SV, 0.55), ("sv/2", _SV, 0.7)],
@@ -324,8 +313,6 @@ def test_indicator_hits_merge_by_score_above_the_floor(serve_catalogue, shared_r
 def test_a_ref_typed_by_any_source_survives_an_untyped_better_score(
     serve_catalogue, shared_resolver
 ):
-    """A ref one source types `StatisticalVariable` and another, scoring higher, leaves untyped
-    stays when the graph names it but gives no type."""
     serve_catalogue(FakeCatalogue())
     answers: dict[tuple[str, bool], _Answer] = {
         ("custom_only", False): [("sv/LabelOnly", _SV, 0.7)],
@@ -374,15 +361,12 @@ def test_a_failing_leg_is_named_and_the_rest_answer(
     assert body["unavailable"] == unavailable
     assert body["hits"][0]["ref"] == "country/KEN"
     assert ("dfo/OOP" in [hit["ref"] for hit in body["hits"]]) == ("dfo" not in unavailable)
-    # A partial answer is not kept, so the repeat resolves again.
     assert len(indicators.calls) == 2 * calls
 
 
 def test_indicator_hits_the_graph_does_not_hold_as_statvars_are_dropped(
     serve_catalogue, shared_resolver
 ):
-    """A candidate the label read does not find is dropped, and so is an untyped one the graph
-    types other than StatisticalVariable. The answer is complete and kept."""
     serve_catalogue(FakeCatalogue())
     answers: dict[tuple[str, bool], _Answer] = {
         ("custom_only", False): [
@@ -408,9 +392,6 @@ def test_indicator_hits_the_graph_does_not_hold_as_statvars_are_dropped(
     ("changed", "shared"), KEYED_ALIKE_CHANGES.values(), ids=KEYED_ALIKE_CHANGES
 )
 def test_a_new_graph_release_misses_the_cache(serve_catalogue, shared_resolver, changed, shared):
-    """The entity resolver admits by the bound release's code index, so an answer is kept per
-    set of views a release serves: a release serving other views misses, and one serving the
-    same views hits."""
     serve_catalogue(FakeCatalogue())
     indicators = _Indicators(_ANSWERS)
     releases = SwappableReleases(release_keyed_alike("rev-1"))
@@ -433,8 +414,7 @@ async def _no_names(deps, body, **kwargs):
 def test_names_legs_run_one_at_a_time_without_near_matches(
     serve_catalogue, shared_resolver, monkeypatch
 ):
-    """Two searches at once share the shared resolver one names leg at a time, and each asks
-    for no near matches."""
+    """Two searches at once share one resolver names leg at a time."""
     serve_catalogue(FakeCatalogue())
     running = 0
     most = 0
@@ -466,9 +446,9 @@ def test_names_legs_run_one_at_a_time_without_near_matches(
 
 
 def test_a_late_leg_and_a_refused_leg_are_named(serve_catalogue, shared_resolver, monkeypatch):
-    """With one worker the mixer resolve, submitted first, holds it, so the UN resolve is
-    refused. With a short leg cap, a mixer resolve slower than the cap is late. The names leg
-    answers at once, so the cap reaches only the legs under test."""
+    """With one worker the mixer resolve, submitted first, occupies it, so the UN resolve is
+    refused. The short leg cap makes the slow mixer leg late.
+    """
     serve_catalogue(FakeCatalogue())
     monkeypatch.setattr(schema_search, "run_resolve", _no_names)
     monkeypatch.setattr(schema_search, "SCHEMA_SEARCH_WORKERS", 1)

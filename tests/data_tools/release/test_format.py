@@ -1,6 +1,3 @@
-"""Pins the release format: part round trips, the provenance split, the
-manifest refusals and the download hash check."""
-
 from __future__ import annotations
 
 import gzip
@@ -302,7 +299,7 @@ def test_reader_refuses_a_part_whose_bytes_do_not_match_its_hash(tmp_path):
 
 
 def test_reader_ignores_unknown_parts_and_columns_and_nulls_absent_optional_ones(tmp_path):
-    """An unknown part with a suffix this reader has never seen still loads."""
+    """The unknown part has a suffix the reader has never seen."""
     root = f"file://{tmp_path}"
     series = pa.table(
         {
@@ -389,8 +386,7 @@ def test_open_release_without_a_pointer_raises_file_not_found(tmp_path):
 
 
 def test_parts_download_side_by_side_and_map_in_manifest_order(tmp_path, monkeypatch):
-    """Each download waits for the next file's download, so the files arrive last first. The
-    release still maps exactly as a one-at-a-time open does."""
+    """Each download waits for the next file's, so files arrive last first."""
     root = f"file://{tmp_path / 'bucket'}"
     manifest = build_test_release(root, tables=sample_tables(), blobs={"declarations": b'{"a":1}'})
     monkeypatch.setattr(release_format, "FETCH_WORKERS", 1)

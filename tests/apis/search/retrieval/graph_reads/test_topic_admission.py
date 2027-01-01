@@ -1,5 +1,3 @@
-"""Tests admission of expanded topic members before the member cap."""
-
 from __future__ import annotations
 
 import pytest
@@ -46,10 +44,6 @@ def _catalogue(
     excluded_series: tuple[str, ...] = (),
     successors: dict[str, str | None] | None = None,
 ):
-    """Admits `base_variables` and refuses `withheld`, the variables whose data only
-    unadmitted provenances hold, and `excluded_series`, which the registry excludes under
-    `_BASE_PROVENANCE`; `successors` names the superseded ones among them. The UN
-    tables hold `undata/who/U5MR` and exclude `undata/who/ODA`."""
     catalogue = restrictive_catalogue(
         provenances=[
             provenance_row(_BASE_PROVENANCE, BASE, source="dc/s/WorldHealthOrganization"),
@@ -133,8 +127,6 @@ class TestTopicMemberAdmission:
     def test_a_member_under_a_superseded_base_provenance_stands_as_its_successor_or_drops(
         self, bind_catalogue
     ):
-        """`sdg/SH_DYN_MORT` is superseded with a successor and `sdg/SH_DYN_GONE` with none:
-        the first stands as the UN variable, the second is dropped."""
         superseded = {"sdg/SH_DYN_MORT": "undata/who/U5MR", "sdg/SH_DYN_GONE": None}
         bind_catalogue(
             _catalogue(

@@ -1,6 +1,3 @@
-"""The op-spec schema: closed verb set, keyword-only params, the pair-shaped
-`frame_ref`."""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -65,7 +62,6 @@ def test_every_verb_round_trips_through_the_adapter() -> None:
             payload["right_frame_ref"] = SNAPSHOT_REF
         op_spec = OpSpecAdapter.validate_python(payload)
         assert op_spec.verb == verb
-        # round-trips through JSON, not only the Python object
         dumped = op_spec.model_dump(mode="json")
         assert OpSpecAdapter.validate_python(dumped) == op_spec
 
@@ -76,8 +72,6 @@ def test_aggregate_requires_the_aggregation_field() -> None:
 
 
 def test_aggregate_aggregation_is_not_schema_closed() -> None:
-    """The vocabulary is closed at the engine, not the schema -- see
-    `AggregateOpSpec`'s docstring for why."""
     op_spec = AggregateOpSpec(frame_ref=SNAPSHOT_REF, aggregation="not_a_real_reduction")
     assert op_spec.aggregation == "not_a_real_reduction"
 
@@ -120,10 +114,9 @@ EUR_PER_PERSON_CELL = ComposedUnit(
 def test_a_unit_pin_is_a_ref_a_converted_unit_or_a_composed_unit(
     pin: object, parsed: object
 ) -> None:
-    """Every verb's unit pin parses a converted-unit object into the
-    `UnitRequest`, and a composed-unit object into the `ComposedUnit`, that
-    a frame's `unit` cell has, so the engine compares the two by
-    equality."""
+    """A `UnitRequest` or `ComposedUnit`, as a frame's `unit` cell has, so the engine compares by
+    equality.
+    """
     specs = [
         AggregateOpSpec(frame_ref=SNAPSHOT_REF, aggregation="sum", unit=pin),
         GrowthOpSpec(frame_ref=SNAPSHOT_REF, window_start="2020", window_end="2021", unit=pin),
@@ -144,8 +137,6 @@ def test_a_unit_pin_is_a_ref_a_converted_unit_or_a_composed_unit(
 
 
 def test_a_converted_pin_dumps_as_its_request_object() -> None:
-    """The op-spec's JSON, and so its identity preimage, includes a converted
-    pin as the request object, with no `base_year` key at current prices."""
     current = AggregateOpSpec(
         frame_ref=SNAPSHOT_REF, aggregation="sum", unit={"currency": "USD", "prices": "current"}
     )
@@ -291,7 +282,7 @@ def test_a_strict_country_predicate_changes_the_approved_operation_identity() ->
 
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
 def test_ordered_threshold_predicate_refuses_non_finite_numeric_values(value: float) -> None:
-    """A non-finite numeric predicate value refuses at parse, not at `op_spec_hash_for`."""
+    """Refused at parse, not at `op_spec_hash_for`."""
     with pytest.raises(ValidationError):
         OrderedThresholdPredicate(column="value", op="gt", value=value)
 
@@ -300,8 +291,8 @@ def test_ordered_threshold_predicate_refuses_non_finite_numeric_values(value: fl
     "period",
     [
         pytest.param("2015-06", id="month"),
-        # The longest period the frame grammar accepts. The filter engine
-        # refuses it as an interval operand.
+        # The longest period the frame grammar accepts, which the filter engine refuses as an
+        # interval operand.
         pytest.param("2015-01-01/2016-12-31", id="day-span"),
     ],
 )
@@ -317,9 +308,7 @@ def test_ordered_threshold_predicate_refuses_a_malformed_period_string(period: s
 
 
 def test_value_threshold_kind_is_refused_by_the_discriminator() -> None:
-    """The `value_threshold` kind has no schema to parse against -- a spec
-    naming it fails on `Predicate`'s discriminator, the same as any
-    other unrecognised `kind`."""
+    """`value_threshold` has no schema."""
     with pytest.raises(ValidationError):
         FilterOpSpec(
             frame_ref=SNAPSHOT_REF,
@@ -336,7 +325,6 @@ def test_predicate_outside_the_closed_vocabulary_is_refused() -> None:
 
 
 def test_filter_predicates_cannot_carry_scope_narrowing_fields() -> None:
-    """Filter's grammar has no field for a role, window, or facet binding."""
     with pytest.raises(ValidationError):
         FilterOpSpec(frame_ref=SNAPSHOT_REF, role="reporter")  # type: ignore[call-arg]
 
@@ -426,8 +414,6 @@ def test_share_of_denominator_by_pairing_by_name_round_trips() -> None:
 
 
 def test_share_of_denominator_by_key_not_in_numerator_by_refuses() -> None:
-    """The `ShareOfOpSpec` validator rejects a `denominator_by` key absent from
-    `numerator_by` at construction."""
     with pytest.raises(ValidationError, match="denominator_by names column"):
         ShareOfOpSpec(
             frame_ref=SNAPSHOT_REF,
@@ -437,11 +423,7 @@ def test_share_of_denominator_by_key_not_in_numerator_by_refuses() -> None:
 
 
 def test_share_of_denominator_by_may_leave_a_numerator_by_column_out_at_the_op_spec() -> None:
-    """A partial mapping (every `denominator_by` key identifies a real
-    `numerator_by` column, but not every `numerator_by` column has one) is
-    schema-legal here -- the engine, not this class, refuses it
-    (`ShareOfKeyUnknownError`), since "every numerator_by column has an
-    entry" only reads naturally once both fields are compared together."""
+    """Legal in the schema: the engine refuses it with `ShareOfKeyUnknownError`."""
     op_spec = ShareOfOpSpec(
         frame_ref=SNAPSHOT_REF,
         numerator_by=["donor", "sector"],
@@ -477,8 +459,7 @@ def test_quotient_of_keyed_numerator_with_no_denominator_by_is_a_pooled_denomina
 def test_quotient_of_refuses_a_denominator_by_that_does_not_map_numerator_by_exactly(
     denominator_by: dict[str, str], match: str
 ) -> None:
-    """Unlike `share_of`, a partial mapping is refused here, so the engine
-    never sees one."""
+    """Unlike `share_of`, a partial mapping is refused by the op-spec."""
     numerator_by = ["donor"] if "sector" in denominator_by else ["donor", "sector"]
     with pytest.raises(ValidationError, match=match):
         QuotientOfOpSpec(
@@ -487,10 +468,7 @@ def test_quotient_of_refuses_a_denominator_by_that_does_not_map_numerator_by_exa
 
 
 def test_category_match_predicate_values_are_nfc_normalised() -> None:
-    """An NFD-decomposed value (e.g. 'e' + combining acute) construction-time
-    normalises to its NFC form -- the same normalisation `Frame.build`
-    applies to every cell, and `dfo_analysis_engine.identity.identity` applies again before
-    hashing (idempotently)."""
+    """`Frame.build` and `identity.identity` normalise to NFC too."""
     nfd = "café"  # "café" spelled with a combining acute accent
     nfc = "café"  # "café" as one precomposed code point
     predicate = CategoryMatchPredicate(column="reporter", values=(nfd,))
@@ -546,8 +524,6 @@ def test_rank_limit_outside_its_bounds_refuses(limit: int) -> None:
         RankOpSpec(frame_ref=SNAPSHOT_REF, rank_by=["reporter"], limit=limit)
 
 
-# Rolling overlay ---------------------------------------------------------------
-
 LATEST = {"anchor": "latest", "offset": 0, "rule": "half1"}
 ROOT = "spec_" + "c" * 32
 OTHER_ROOT = "spec_" + "d" * 32
@@ -565,8 +541,6 @@ def _pairing(
     right: list[dict[str, object]] | None = None,
     keys: dict[str, str] | None = None,
 ) -> dict[str, object]:
-    """A pairing population over `left` and `right`, by default every observation group of
-    each root, paired on `keys`, by default `recipient` on both sides."""
     return {
         "pair": [
             [{"spec_id": ROOT}] if left is None else left,
@@ -717,7 +691,7 @@ def test_populations_have_one_spelling() -> None:
     ]
     assert op_spec_hash_for(growth_over(listed)) == op_spec_hash_for(growth_over(respelled))
     assert op_spec_hash_for(growth_over(listed)) != op_spec_hash_for(growth_over([usa]))
-    # A pairing is spelled as `dfo_analysis_engine.spec.rolling` spells it, after every flat entry.
+    # A pairing comes after every flat entry, as `spec.rolling` spells it.
     paired = [_pairing(left=listed, keys={"recipient": "observationAbout"}), *listed]
     assert build_op_spec_preimage(growth_over(paired))["parameters"]["rolling"]["population"] == (
         canonical_populations(paired)
@@ -797,8 +771,6 @@ def test_a_malformed_on_list_refuses_op_spec_invalid(on: list[object]) -> None:
 
     assert caught.value.refusal.code is RefusalCode.OP_SPEC_INVALID
 
-
-# Relative years ---------------------------------------------------------------
 
 RELATIVE = {"anchor": "latest", "offset": 0}
 
@@ -909,8 +881,7 @@ _THRESHOLD_FIELDS = ("kind", "column", "op", "value", "rolling")
 def test_both_op_spec_families_keep_one_field_order(
     model: type[BaseModel], fields: tuple[str, ...]
 ) -> None:
-    """Field order sets the order of a multi-field refusal's detail lines, of a dump's
-    keys, and of a listed schema's properties."""
+    """Field order sets the order of refusal detail lines, dumped keys and listed schema properties."""
     assert tuple(model.model_fields) == fields
 
 
@@ -987,5 +958,5 @@ def test_a_window_bound_lists_a_relative_year_as_the_model_reads_one() -> None:
         0,
     )
     assert offset["description"] == RelativeYear.model_fields["offset"].description
-    # A verb called alone refuses a relative year, so the listing says where it is taken.
+    # A verb called alone refuses a relative year, so the listing says where one is taken.
     assert relative["description"]

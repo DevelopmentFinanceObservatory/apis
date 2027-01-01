@@ -1,5 +1,3 @@
-"""`excluded_series`: whether a stored version has rows of a series the registry excludes."""
-
 import pytest
 
 from dfo_apis.datasets.versions.manifests import excluded_series

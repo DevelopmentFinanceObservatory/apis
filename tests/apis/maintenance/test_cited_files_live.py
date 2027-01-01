@@ -1,5 +1,3 @@
-"""`admin check-cited-files` counts each file a version 1 link names by what the link gives."""
-
 import json
 from collections.abc import Mapping
 from datetime import UTC, datetime

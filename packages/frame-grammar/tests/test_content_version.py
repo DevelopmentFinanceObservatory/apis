@@ -1,10 +1,4 @@
-"""`content_version` minting and recompute -- the preimage rules from
-`docs/frame-grammar-v1.md`.
-
-Every token here is proved by perturbation: a rule is exercised by changing
-one input and observing whether the minted token moves, never by asserting
-a docstring's claim in isolation.
-"""
+"""Each minting rule of `docs/frame-grammar-v1.md` is tested by changing one input."""
 
 from __future__ import annotations
 
@@ -52,9 +46,7 @@ class TestPreimage:
         )
 
     def test_separator_differs_from_the_lineage_family(self):
-        # `cv1` is the retired family whose preimage also hashed lineage. A
-        # distinct separator keeps a `cv2` token from ever equalling a `cv1`
-        # token minted over a different preimage.
+        # `cv1` hashed lineage too, and the separator keeps the two families apart.
         assert IDENTITY_VERSION == "cv2"
         assert _mint() != _token(
             {"identity_version": "cv1", "frame_sha256": _FRAME_SHA256_A}
@@ -62,10 +54,6 @@ class TestPreimage:
 
 
 class TestLineageExclusion:
-    """The preimage is the frame digest alone. Neither function accepts a
-    lineage or request field, so one frame minted under any lineage, or for
-    any definition, is one `content_version`."""
-
     def test_mint_accepts_the_frame_digest_only(self):
         assert list(inspect.signature(mint_content_version).parameters) == [
             "frame_sha256"
@@ -116,10 +104,7 @@ class TestFrameSha256:
         assert excinfo.value.category == "invalid_digest"
 
     def test_a_32_hex_public_token_shaped_string_refuses(self):
-        # A caller who passes a public token's 32-hex digest slice
-        # (the shape a `spec_`/`cv_` token's suffix contains) where the full
-        # 64-hex frame digest belongs must refuse, not mint over a
-        # truncated, non-recomputable value.
+        # A public token's 32-hex digest slice is not the 64-hex frame digest.
         with pytest.raises(ContentVersionError) as excinfo:
             _mint(frame_sha256=_FRAME_SHA256_A[:32])
         assert excinfo.value.category == "invalid_digest"
@@ -136,10 +121,6 @@ class TestFrameSha256:
 
 
 class TestFrameSha256Helper:
-    """`frame_sha256(frame)`, the exported helper composing
-    `canonical_frame_bytes` and SHA-256 so a caller never hand-rolls the
-    digest `mint_content_version`'s `frame_sha256` keyword requires."""
-
     def test_matches_the_hand_rolled_digest(self):
         frame = Frame.build(
             role_keys=["provider"],
@@ -230,11 +211,7 @@ print(content_version)
 
 
 class TestCrossProcessDeterminism:
-    """Nothing about `hashlib.sha256`, JCS canonicalisation, or this
-    module's sorting proves stable across a fresh interpreter or a
-    different `PYTHONHASHSEED` -- Python's hash randomisation affects
-    dict and set iteration order, and a preimage built by iterating a dict
-    would be exactly the kind of defect this proves absent."""
+    """`PYTHONHASHSEED` changes set and dict order, which the preimage must not depend on."""
 
     def test_canonical_bytes_and_cv_are_stable_across_hash_seeds(self):
         outputs = []

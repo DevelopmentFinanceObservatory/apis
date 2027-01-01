@@ -1,6 +1,3 @@
-"""A sum over codes that a derived build's input keeps apart, where it lacks a code whose amount is
-not known (`absent_codes`), and the caution of a value that adds two organisations' rows."""
-
 from __future__ import annotations
 
 from collections import Counter
@@ -110,12 +107,10 @@ def _source(
     uganda: tuple[str, ...] = (),
     reporters: bool = True,
 ) -> StoredVersions:
-    """A build over the rows of Kenya that North files on health in the years `health` and South
-    files on malaria from `first_year` to `last_year`. North has no data in 2024. The definition
-    resolved to both, and `absent_zero` is whether the dataset counts a code with no row as zero.
-    South files the purposes `net` too in the years of each, under another measure, and malaria in
-    Uganda in the years `uganda`. `reporters` is whether the dataset says that its members report
-    overlapping accounts, and `summable` whether the purposes are declared to add up."""
+    """`health` and `first_year` to `last_year` are the years North and South file. `net` purposes
+    are filed under another measure, `uganda` years for malaria in Uganda, `reporters` is whether
+    members report overlapping accounts and `summable` whether purposes are declared to add up.
+    """
     years = range(first_year, last_year + 1)
     rows = [
         *(("SV_health", year, 10.0, _NORTH) for year in health),
@@ -171,8 +166,6 @@ def _source(
 def _stored(
     monkeypatch: pytest.MonkeyPatch, frame: Frame, *, resolved: list[str], index: CodeIndex
 ) -> StoredVersions:
-    """A build over the one base version `frame`, whose definition resolved to the variables
-    `resolved`."""
     monkeypatch.setattr(stored_versions, "read_version_frame", lambda version, *, reads: frame)
     parties = {"provider": ["country/USA"], "recipient": ["country/KEN"]}
     source = StoredVersions(
@@ -214,7 +207,6 @@ def _stored(
 
 
 def _computed(source: StoredVersions, *steps: dict[str, Any]) -> tuple[Computed, AbsentCodes]:
-    """The calculation of `steps` over `source`, and the codes it lacks as a build checks them."""
     computed = compute_plan(
         calculation_plan(_definition(*steps), versions={"a": _A}, lines=_LINES),
         source=source,
@@ -239,7 +231,6 @@ _TOP = {"as": "kept", "op": "rank", "input": "a", "by": "value", "limit": 1, "pe
     ("steps", "refused"),
     [
         ([_sum("recipient")], True),
-        # The purposes stay apart, so no total lacks one.
         ([_BY_PURPOSE], False),
         ([_filter("crsPurpose", _PURPOSE_MALARIA.dcid), _sum("recipient", source="kept")], False),
         (
@@ -273,7 +264,6 @@ _TOP = {"as": "kept", "op": "rank", "input": "a", "by": "value", "limit": 1, "pe
             ],
             True,
         ),
-        # The sum adds the codes that the rank chose.
         ([_TOP, _sum("recipient", source="kept")], False),
     ],
     ids=[
@@ -309,7 +299,6 @@ def test_a_value_that_adds_two_reporting_organisations_is_known(monkeypatch, apa
     )
 
     assert findings.adds_reporters(computed.evaluation) == (not apart)
-    # Each purpose is filed by one organisation, so the read itself adds none.
     assert source.run.adds_reporters == set()
 
 
@@ -318,7 +307,6 @@ def test_a_read_that_adds_codes_counts_a_missing_one_as_zero_in_a_year_its_repor
 ):
     source = _source(monkeypatch, last_year=2023)
 
-    # North has no health row in 2022, and data of another recipient.
     by_modality = {"by": ["crsCooperationModality", "time_period"], "op": "sum"}
     frame = source.root_frame(source.version(_A.version_id), groupby=by_modality)
 
@@ -340,7 +328,7 @@ def test_a_read_that_adds_codes_counts_a_missing_one_as_zero_in_a_year_its_repor
 def test_a_code_with_no_row_is_unknown_where_its_dataset_does_not_count_it_as_zero(
     monkeypatch, steps, refused, health
 ):
-    # North has data of other recipients up to 2023, so only the dataset's rule refuses here.
+    # North has other recipients' data up to 2023, so only the dataset's rule refuses.
     source = _source(monkeypatch, last_year=2023, health=health, absent_zero=False)
 
     if refused:
@@ -376,7 +364,6 @@ def test_a_code_missing_of_one_measure_is_missed_beside_rows_of_another(monkeypa
 
 @pytest.mark.parametrize("absent_zero", [True, False])
 def test_a_sum_of_one_measure_passes_where_a_filter_removes_the_other(monkeypatch, absent_zero):
-    # Net aid lacks a code in two years, which the filter leaves out of the sum.
     net = {_SCHOOLS: _EARLY[:1], _WATER: _EARLY}
     source = _source(monkeypatch, last_year=2023, health=_EARLY, absent_zero=absent_zero, net=net)
     kept = _filter("crsPurpose", _PURPOSE_MALARIA.dcid, _PURPOSE_HEALTH.dcid)
@@ -405,7 +392,6 @@ def test_a_code_that_one_measure_alone_has_is_not_missed_of_the_other(monkeypatc
 
 @pytest.mark.parametrize("health", [_EARLY, ()], ids=["both-codes", "one-code"])
 def test_the_total_of_a_measure_with_rows_of_one_code_misses_the_other(monkeypatch, health):
-    """Of net aid malaria alone has rows, so its total lacks health."""
     net = {_PURPOSE_HEALTH: health, _PURPOSE_MALARIA: _EARLY}
     source = _source(monkeypatch, last_year=2023, health=_EARLY, absent_zero=False, net=net)
     version = source.version(_A.version_id)
@@ -430,7 +416,6 @@ _LESS = {"as": "t", "op": "compare", "input": "a", "of": "a", "operation": "diff
 
 @pytest.mark.parametrize(
     ("step", "first_year"),
-    # With malaria from 2024 on, each year has a row of one purpose.
     [(_sum("provider"), 2021), (_LESS, 2021), (_LESS, 2024)],
     ids=["aggregate", "compare", "compare-of-one-row-a-year"],
 )
@@ -486,7 +471,6 @@ def test_a_total_over_unnamed_codes_lacks_none_in_a_year_its_reporter_has_no_dat
 def test_a_total_over_a_stored_filter_lacks_the_codes_its_base_does(
     monkeypatch, step, base, kept, refused
 ):
-    """Of the rows its filter keeps, whether it is stored or a step of the same definition."""
     filtered = _definition(kept)
     stored = InputVersion(dataset_id="spec_" + "b" * 32, version_id="cv_" + "b" * 32)
     base = _source(monkeypatch, **base)
@@ -540,7 +524,6 @@ def test_a_total_over_a_stored_filter_lacks_the_codes_its_base_does(
 
 
 def test_the_rows_held_for_the_check_of_codes_are_counted_once_a_frame(monkeypatch):
-    """Both measures of the base are read from the one frame of the version."""
     source = _source(monkeypatch, net={_SCHOOLS: ("2021",)})
     version = source.version(_A.version_id)
     frame = source.stored_frame(version)
@@ -595,7 +578,6 @@ def test_a_total_over_unnamed_codes_that_adds_two_reporting_organisations_is_kno
 
 
 def test_the_latest_year_of_a_breakdown_is_counted_where_its_total_lacks_a_code(monkeypatch):
-    """The year is counted over the lines that have a row, and no total is made for it."""
     rank = {"as": "r", "op": "rank", "input": "t", "by": "value", "limit": 1, "period": "latest"}
     definition = _definition(_sum("crsPurpose"), rank)
     source = _source(monkeypatch).reading(definition)
@@ -623,7 +605,6 @@ def test_the_latest_year_of_a_breakdown_is_counted_where_its_total_lacks_a_code(
             False,
             0,
         ),
-        # The source says that a code with no row is zero.
         ([_sum("recipient")], True, 0),
     ],
     ids=["all-years", "to-2023", "complete-year", "codes-apart", "one-code", "read-as-zero"],
@@ -631,7 +612,6 @@ def test_the_latest_year_of_a_breakdown_is_counted_where_its_total_lacks_a_code(
 def test_a_sum_over_codes_not_declared_to_add_up_is_served_and_names_the_ones_it_lacks(
     monkeypatch, steps, absent_zero, years
 ):
-    # North has no health row in 2022 and 2024.
     source = _source(monkeypatch, absent_zero=absent_zero, summable=False)
 
     computed, absent = _computed(source, *steps)
@@ -648,7 +628,6 @@ def test_a_sum_over_codes_not_declared_to_add_up_is_served_and_names_the_ones_it
         ([_LESS], (1, 2)),
         ([_years(2023), {**_LESS, "input": "recent", "of": "recent"}], (0, 2)),
         ([_years(2021, 2021), {**_LESS, "input": "recent", "of": "recent"}], (0, 1)),
-        # A year that the steps count from the rows.
         (
             [
                 {**_LESS, "operation": "sum"},
@@ -656,7 +635,6 @@ def test_a_sum_over_codes_not_declared_to_add_up_is_served_and_names_the_ones_it
             ],
             (1, 0),
         ),
-        # A growth reads its first year and its last.
         (
             [
                 {**_LESS, "operation": "sum"},
@@ -671,9 +649,7 @@ def test_a_sum_over_codes_not_declared_to_add_up_is_served_and_names_the_ones_it
 def test_a_total_of_one_row_a_year_of_codes_not_declared_to_add_up_names_the_ones_it_lacks(
     monkeypatch, steps, lacking
 ):
-    """In the years that the steps keep."""
     definition = _definition(*steps)
-    # Health has rows in 2021 and 2023, and malaria in 2024.
     source = _source(monkeypatch, first_year=2024, absent_zero=False, summable=False)
     source = source.reading(definition)
 
@@ -725,12 +701,10 @@ def _in_year(year: int) -> dict[str, Any]:
         ([_ranked(**_IN_2023), _then(_UGANDA_ALONE)], 1, 1),
         ([_ranked(**{**_IN_2023, "limit": "all"}), _then(_UGANDA_ALONE)], 1, 1),
         ([_ranked(**_POSITIONS), _then(_UGANDA_ALONE)], 3, 3),
-        # Each year is ranked apart.
         ([_ranked(**_POSITIONS), _then(_in_year(2022))], 1, 1),
         ([_ranked(**_IN_2023, partition_by=["recipient"]), _then(_UGANDA_ALONE)], 0, 1),
         ([_ranked(**_IN_2023), _then(_AT_COUNTRY_ALONE)], 1, 1),
         ([_ranked(**_IN_2023, partition_by=["recipient"]), _then(_AT_COUNTRY_ALONE)], 0, 1),
-        # The year of a peak rests on the other years.
         (
             [
                 {**_sum("recipient", source="t"), "as": "r", "operation": "max", "period": "all"},
@@ -739,7 +713,6 @@ def _in_year(year: int) -> dict[str, Any]:
             3,
             3,
         ),
-        # The denominator is the total of both.
         ([{**_SHARE, "match": "pooled"}, _then(_UGANDA_ALONE)], 3, 3),
         ([{**_SHARE, "match": "keyed"}, _then(_UGANDA_ALONE)], 0, 3),
     ],
@@ -751,7 +724,6 @@ def _in_year(year: int) -> dict[str, Any]:
 def test_a_total_that_a_step_rests_on_is_checked_though_a_later_filter_drops_it(
     monkeypatch, steps, kenya, uganda
 ):
-    """Kenya and Uganda have malaria alone in each year from 2021 to 2023."""
     typed = {"country/KEN": "City", _UGANDA: "Country"}
 
     def fields(enrichment, refs, *, deadline):
@@ -780,7 +752,6 @@ def test_a_total_that_a_step_rests_on_is_checked_though_a_later_filter_drops_it(
 
 
 def test_an_average_position_rests_on_the_codes_of_every_party_ranked(monkeypatch):
-    """Kenya and Uganda have malaria alone in each year from 2021 to 2023."""
     monkeypatch.setattr(
         step_columns,
         "row_party_cell",
@@ -807,8 +778,7 @@ def test_an_average_position_rests_on_the_codes_of_every_party_ranked(monkeypatc
 
 @pytest.mark.parametrize("chooses", [False, True], ids=["every-row", "chosen-by-value"])
 def test_a_group_total_that_a_sum_leaves_out_lacks_no_code(monkeypatch, chooses):
-    """Each donor's total has bilateral aid alone, and that of all DAC countries is the sum of the
-    others. A step that chooses rows by their values may have cut one off by the group's total."""
+    """A step choosing rows by value may have cut one off by the group's total."""
     index = current_release().views.code_index
     variables = [
         f"Amount_FinancialFlow_Net_Disbursement_DAC1AidType{code}_Nominal"
@@ -881,7 +851,6 @@ def test_the_caution_of_absent_codes_names_five_and_counts_the_rest():
             "The types of aid are Bilateral and Multilateral. The places or donors are Ghana and "
             "Kenya.",
         ),
-        # Two sums, of which one has several donors and the other several of both.
         (
             [("country/USA", "country/KEN"), ("country/USA",)],
             {"places": 2},
@@ -926,7 +895,7 @@ def test_codes_and_parties_are_listed_apart_where_some_pairs_have_a_figure(parti
 def test_a_sum_over_codes_not_declared_to_add_up_is_refused_where_one_is_in_another(
     monkeypatch, codes, by, refused
 ):
-    """Bilateral aid (1015) and multilateral aid (2000) are the two parts of ODA (1010)."""
+    """Bilateral (1015) and multilateral aid (2000) are the two parts of ODA (1010)."""
     index = current_release().views.code_index
     variables = [f"Amount_FinancialFlow_Net_Disbursement_DAC1AidType{c}_Nominal" for c in codes]
     frame = Frame.build(
@@ -963,7 +932,6 @@ def test_a_sum_over_codes_not_declared_to_add_up_is_refused_where_one_is_in_anot
 
 
 def test_the_variables_of_a_column_are_read_whatever_the_codes_of_each_chunk():
-    """Each chunk numbers its own words, so one code stands for two of them."""
     chunks = [
         pa.array(words, pa.string()).dictionary_encode()
         for words in (["b", "a", "b"], ["c", "b", None], ["", "a"])
@@ -986,15 +954,13 @@ _KENYA_LESS = {"as": "t", "op": "compare", "input": "ken", "operation": "differe
     ("steps", "totals"),
     [
         ([_KENYA, _sum("provider", source="ken")], [14.0, 4.0, 14.0]),
-        # Uganda's total lacks a code, and a step reads it.
         ([_KENYA, {**_KENYA_LESS, "of": "a", "by": ["provider"]}], None),
         ([_KENYA, _IN_UGANDA, {**_KENYA_LESS, "of": "uga", "by": ["provider"]}], None),
         ([_IN_UGANDA, _KENYA, {**_KENYA_LESS, "of": "uga", "by": ["provider"]}], None),
-        # What a filter keeps is not known before the latest year is.
         ([_years(2024, {"latest": 0}), _sum("provider", source="recent")], None),
-        # The latest year is counted over Kenya, which has 2022 and 2023.
+        # Counted over Kenya, which has 2022 and 2023.
         ([_KENYA, {**_TWO_YEARS, "input": "ken"}], [18.0]),
-        # It is counted over every year, so of 2023 and 2024 the filter keeps one.
+        # Counted over every year, so one of 2023 and 2024 is kept.
         ([_years(2023), {**_TWO_YEARS, "input": "recent"}], [14.0]),
     ],
     ids=[
@@ -1033,8 +999,6 @@ def test_a_total_is_refused_for_a_code_missing_in_any_row_that_a_step_reads(
 def test_a_dropped_line_counts_to_the_latest_year_as_its_total_would(
     monkeypatch, health, last_year
 ):
-    """Of the lines of Kenya and Uganda one has `last_year`, half of them, whether the sum of the
-    rows kept has the name of the dataset or of the one variable they are of."""
     before = {"from": {"latest": 2022 - last_year}, "to": {"latest": 2023 - last_year}}
     growth = {"as": "g", "op": "growth", "input": "recent", "operation": "difference"}
     definition = _definition(_years(2023), {**growth, "period": before})
@@ -1053,14 +1017,12 @@ def test_a_dropped_line_counts_to_the_latest_year_as_its_total_would(
     [
         (2023, {"health": ()}),
         (2024, {"health": ()}),
-        # Kenya's row of 2024 is of health, of which the filter keeps none.
         (2024, {"health": ("2024",), "last_year": 2023}),
     ],
     ids=["every-row", "rows-kept", "other-code-dropped"],
 )
 def test_an_amount_added_twice_is_found_beside_a_dropped_line(monkeypatch, last_year, stored, net):
-    """Uganda's aid in one dataset is added to that of Kenya in another, which is here a part of it,
-    in a year with rows of one measure. A total of 2024, which the filter on years drops, lacks a code."""
+    """A total of 2024, which the year filter drops, lacks a code."""
     in_2022 = _years(2023, {"latest": 2022 - last_year})
     other = InputVersion(dataset_id="spec_" + "b" * 32, version_id="cv_" + "b" * 32)
     definition = _definition(
@@ -1099,7 +1061,6 @@ def test_an_amount_added_twice_is_found_beside_a_dropped_line(monkeypatch, last_
 @pytest.mark.parametrize(
     ("dataset", "copied"),
     [
-        # Every code with no row counts as zero, so no total is made again.
         ({"reporters": False}, False),
         ({"reporters": True}, True),
         ({"absent_zero": False, "reporters": False}, True),
@@ -1113,7 +1074,6 @@ def test_a_copy_of_the_rows_a_filter_keeps_is_priced_where_a_total_can_lack_a_co
         source = _source(monkeypatch, **dataset).reading(_definition(*steps))
         return source.copy_bytes(source.version(_A.version_id), groupby=TOTAL, rows=1_800_000)
 
-    # A step that reads every row refuses a total that lacks a code, with no copy.
     assert priced(_KENYA, {**_KENYA_LESS, "of": "a", "by": ["provider"]}) == 0
     assert priced(_KENYA, _sum("provider", source="ken")) == copied * 630_000_000
 
@@ -1150,7 +1110,7 @@ _AT_COUNTRY = {
 def test_a_code_that_only_a_place_at_no_kept_level_lacks_refuses_nothing(
     monkeypatch, steps, types, refused
 ):
-    """Kenya has every code. Uganda, of the graph's `types`, has no health row."""
+    """Kenya has every code and Uganda no health row."""
     typed = {"country/KEN": "Country,Place", _UGANDA: types}
 
     def fields(enrichment, refs, *, deadline):
@@ -1240,7 +1200,6 @@ def test_the_types_are_read_and_priced_for_the_inputs_a_filter_on_a_level_reads_
 def test_a_calculation_with_no_room_for_a_copy_is_refused_for_a_missing_code_alone(
     monkeypatch, rows, lacks, total
 ):
-    """Uganda, which the filter drops, lacks a code in 2024 where `lacks`."""
     definition = _definition(
         _KENYA,
         {"as": "g", "op": "growth", "input": "ken", "operation": "difference"}
@@ -1276,7 +1235,7 @@ def test_a_calculation_with_no_room_for_a_copy_is_refused_for_a_missing_code_alo
         with pytest.raises(RollupNotSummableError) as missing:
             run()
         assert missing.value.precondition == "missing_members"
-    # 1,800,000 rows and a copy of them come to 3,764,326,592 bytes.
+    # 1,800,000 rows and a copy come to 3,764,326,592 bytes.
     assert reserved == [3_134_326_592 if rows == 1_800_000 else 3_377_326_592]
     assert reserved[0] <= ledger.budget
 

@@ -1,5 +1,3 @@
-"""Synthetic annual observations for the question-to-chart rehearsal."""
-
 QUESTION = "population of Kenya"
 # Match the recorded Search fixture's source, coverage and granularity.
 YEARS = [str(year) for year in range(1960, 2025)]

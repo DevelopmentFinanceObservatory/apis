@@ -1,9 +1,7 @@
-"""A resubmit that names a dataset resolves the members the Datasets mint resolves.
+"""A resubmit naming a dataset resolves the members the Datasets mint resolves.
 
-The imputed education-aid identity sits on the imputed multilateral table's
-`attributedAmount` five-tuple and binds `facets.provenance` to that table. Without posted
-`resolved_stat_var_dcids` the resubmit elects its members from the fixture index. The
-GDP identity sits outside the index, so its resubmit serves the posted seed.
+The imputed education-aid identity is in the fixture index. The GDP identity is not, so its resubmit
+serves the posted seed.
 """
 
 from __future__ import annotations
@@ -111,14 +109,12 @@ def _mint_family(identity: dict, spec_id: str = "spec_test") -> frozenset[str]:
 def _resubmit_education(
     monkeypatch, identity: BaseIdentity, spec_id: str, *, seed: list[str] | None = None
 ) -> RegionResult:
-    """Resubmit `identity` against a graph and a coverage index that hold every member of the
-    CRS and the imputed education families, so the index election alone decides which the
-    resubmit serves."""
+    """Every member of both families is in the graph and coverage index, so the index election alone
+    decides which is served.
+    """
     served = _mint_family(imputed_education_aid_identity()) | _mint_family(education_aid_identity())
     rows = [row for row in get_index().statvars if row.dcid in served]
     graph = family_graph(rows)
-    # Each member's facet carries the provenance of the dataset that publishes it, as the
-    # coverage build records it.
     coverage_index = patch_coverage(
         monkeypatch,
         [
@@ -151,13 +147,10 @@ def _resubmit_education(
 
 
 def _canonical_spec_id(document: dict) -> str:
-    """The spec_id of `document`'s canonical form (`dfo_data_tools.indexes.code_index.views.members.canonical_identity`),
-    which binds the imputed table's invariants."""
     return mint_identity(canonical_identity(get_index(), document))[0]
 
 
 def _where_dcid(spec: Spec) -> str | None:
-    """The dcid the spec's where slot binds, or None when it binds no value."""
     where = next(slot for slot in spec.resolved.slots if slot.key.axis == "where")
     return where.binding.value.ref.ref if isinstance(where.binding, BindingValue) else None
 
@@ -186,14 +179,11 @@ def test_a_resubmit_naming_the_imputed_dataset_resolves_the_mints_family(monkeyp
     }
     assert {stat_var.ref.ref for stat_var in spec.resolved.members} == family
     assert spec.resolved.shape.member_digest == member_digest(family)
-    # The served members' measure family is read under the dataset the identity names.
     assert [query.source for query in measure_queries] == [IMPUTED_PROVENANCE]
-    # The named dataset binds the source slot and leaves the where slot its place.
     assert _where_dcid(spec) == KEN
 
 
 def _aid_type_binding(spec: Spec) -> object:
-    """The binding of the spec's aid-type slot."""
     return next(
         slot.binding
         for slot in spec.resolved.slots
@@ -203,10 +193,7 @@ def _aid_type_binding(spec: Spec) -> object:
 
 @pytest.mark.parametrize("seeded", [False, True], ids=["unseeded", "seeded"])
 def test_a_resubmit_leaving_a_pinned_slot_unbound_mints_the_canonical_spec_id(monkeypatch, seeded):
-    """The imputed table declares its one aid type as an invariant. The resubmit of an
-    identity naming the table that leaves the aid type unbound and of one binding it mint
-    one canonical spec_id, which binds the aid type as a first answer does, and serve the
-    family the mint resolves for the identity binding it."""
+    """The imputed table declares its one aid type as an invariant."""
     pinned = imputed_education_aid_identity(source=IMPUTED_PROVENANCE)
     pinned_spec_id, _ = mint_identity(pinned)
     family = _mint_family(pinned)
@@ -234,8 +221,7 @@ def test_a_resubmit_leaving_a_pinned_slot_unbound_mints_the_canonical_spec_id(mo
 
 
 def test_a_provenance_set_of_one_names_the_dataset_its_value_spelling_names(monkeypatch):
-    """The spec kit hashes a one-ref `set` and a `value` to one `spec_id`, so Search and the
-    mint resolve the imputed family for both spellings of the facet."""
+    """The spec kit hashes a one-ref `set` and a `value` to one `spec_id`."""
     value_document = imputed_education_aid_identity(source=IMPUTED_PROVENANCE)
     set_document = imputed_education_aid_identity()
     set_document["facets"] = {"provenance": {"state": "set", "refs": [IMPUTED_PROVENANCE]}}
@@ -245,7 +231,6 @@ def test_a_provenance_set_of_one_names_the_dataset_its_value_spelling_names(monk
     assert _mint_family(set_document) == family
     assert len(family) == IMPUTED_MEMBER_COUNT
 
-    # The identity as a client posts it: validated, with the facet left a set.
     region = _resubmit_education(monkeypatch, BaseIdentity.model_validate(set_document), spec_id)
 
     assert region.status == "definite", region.no_data_reason
@@ -256,9 +241,7 @@ def test_a_provenance_set_of_one_names_the_dataset_its_value_spelling_names(monk
 
 
 def test_a_provenance_set_of_two_names_no_dataset(monkeypatch):
-    """Two refs name no single dataset, so the mint resolves the family the default
-    election picks. That family publishes no facet of the imputed dataset, and a set binding
-    needs a facet of every ref it names, so the resubmit refuses the binding."""
+    """A set binding needs a facet of every ref it names."""
     document = education_aid_identity()
     document["facets"] = {
         "provenance": {"state": "set", "refs": [CRS_PROVENANCE, IMPUTED_PROVENANCE]}
@@ -277,11 +260,9 @@ def test_a_provenance_set_of_two_names_no_dataset(monkeypatch):
 
 @pytest.mark.parametrize("draft", ["aid-type-bound", "aid-type-unbound", "purpose-no-row-holds"])
 def test_a_posted_seed_does_not_stand_in_for_a_family_the_election_refuses(monkeypatch, draft):
-    """The identity names the CRS dataset on the five-tuple only the imputed dataset
-    publishes. The mint refuses it `facet_not_available`, and the resubmit refuses the same
-    way and names CRS, with the imputed members posted as a seed and with none. CRS pins
-    nothing on that five-tuple, so an aid-type slot left unbound refuses the same way, and
-    the refusal reads the five-tuple alone, so a purpose no row holds refuses the same way."""
+    """CRS pins nothing on this five-tuple, so an unbound aid type refuses the same way, and so does
+    a purpose no row has.
+    """
     document = imputed_education_aid_identity(source=CRS_PROVENANCE)
     if draft == "aid-type-unbound":
         next(slot for slot in document["slots"] if slot["property"] == AID_TYPE)["binding"] = {
@@ -308,8 +289,6 @@ def test_a_posted_seed_does_not_stand_in_for_a_family_the_election_refuses(monke
 
 
 def _resubmit_gdp_of_india(facets: dict[str, IdentityBindingValue]) -> Spec:
-    """Resubmit nominal GDP of India, an identity the index does not carry, with one posted
-    StatVar and `facets`. The graph holds one facet of each of two provenances."""
     entities = [subject_entity(GDP_ENTITY_DCID)]
     graph = FakeGraph(
         obs={
@@ -353,9 +332,6 @@ def test_a_resubmit_naming_a_source_keeps_its_where_slot_and_its_sentence():
 
 
 def test_an_identity_the_mint_walks_states_the_walked_family():
-    """The index does not resolve the GDP identity, so the mint walks the graph for its
-    family, and the resubmit runs the same walk. Search serves its one member and states
-    the mint's served count and family digest."""
     spec = _resubmit_gdp_of_india(
         {"measurementMethod": IdentityBindingValue(ref=MEASUREMENT_METHOD_A)}
     )

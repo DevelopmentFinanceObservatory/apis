@@ -1,6 +1,6 @@
-"""A slot the bind leaves open binds the one value the variable phrase names by its label
-or through a measure noun it names (`phase_rank_bind._with_named_values`), whatever the
-binder drafted for it."""
+"""A slot the bind leaves open binds the one value the variable phrase names by its label or a
+measure noun, whatever the binder drafted.
+"""
 
 from __future__ import annotations
 
@@ -44,8 +44,6 @@ def _member(name: str, **constraints: str) -> dict:
     }
 
 
-# The emissions family "greenhouse gas emissions in Nigeria" recalls: one member per gas,
-# one of them by source.
 _EMISSIONS = ShapeDraft(
     shape_id="emissions",
     label="Annual Amount Of Emissions: Greenhouse Gas",
@@ -73,15 +71,14 @@ _EMISSIONS = ShapeDraft(
         "how:emissionSource": ["ForestryAndLandUse"],
     },
     value_labels={
-        # The graph labels the gas with its dcid.
         "GreenhouseGas": "GreenhouseGas",
         "CarbonDioxide": "Carbon Dioxide",
         "ForestryAndLandUse": "Forestry And Land Use",
     },
 )
 
-# Infant mortality: the headline series is named "Infant mortality rate" and selects deaths
-# under one year by age, while another member selects the Infant age group.
+# The headline series selects deaths under one year by age, while another member selects the Infant
+# age group.
 _INFANT_MORTALITY = ShapeDraft(
     shape_id="infant_mortality",
     label="Infant mortality rate",
@@ -104,7 +101,6 @@ _INFANT_MORTALITY = ShapeDraft(
 )
 
 
-# The emissions of carbon dioxide alone: every member holds the gas.
 _CARBON_DIOXIDE = replace(
     _EMISSIONS,
     shape_id="carbon_dioxide",
@@ -196,12 +192,6 @@ _EVERY_GAS = _open(_GAS, evidence="requested_all", requested_all_phrase="by gas"
     ],
 )
 def test_an_open_slot_binds_the_one_value_the_phrase_names(shape, variable, drafted, bound):
-    """A slot the reply left open binds the value the phrase names by its label, and is
-    reported as text-recognised, by its dcid in words where the graph labels it with its
-    dcid. A slot asked for in full, a phrase naming two values or excluding the one it
-    names, a value the reply bound, a value no member holds with the rest of the bindings,
-    a value every member holds, and a word a member's name holds without the value, as
-    "infant" in the infant mortality rate, leave the bindings as they were."""
     result, named = _with_named_values(drafted, shape, variable)
 
     assert {b.property_dcid: b.value_dcids for b in result if b.value_dcids} == bound
@@ -210,10 +200,9 @@ def test_an_open_slot_binds_the_one_value_the_phrase_names(shape, variable, draf
 
 
 def test_settlement_binds_the_gas_a_reply_left_open():
-    """The recorded Gemini reply to "greenhouse gas emissions" on the Nigeria menu left
-    ``emittedThing`` unbound, so the answer read every gas with data there, the OECD's
-    carbon dioxide, and never handed the part to the UN SDG series. Settlement binds the
-    gas the phrase names, as text-recognised, so the part asks for greenhouse gas alone."""
+    """The recorded Gemini reply left `emittedThing` unbound, so the answer read every gas and never
+    handed the part to the UN SDG series.
+    """
     state = qualifier_state(
         variable="greenhouse gas emissions",
         shape_draft=_EMISSIONS,
@@ -234,8 +223,6 @@ def test_settlement_binds_the_gas_a_reply_left_open():
 
 _ACTIVITY = SlotKeyDraft(axis="what", property_dcid="activitySource", label="activitySource")
 
-# Real-value economic activity as "global GDP" recalls it: gross domestic product beside
-# gross value added, one member each.
 _REAL_ACTIVITY = ShapeDraft(
     shape_id="real_activity",
     label="Real gross domestic product by economic activity",
@@ -279,7 +266,6 @@ _GVA = _noun(
     ("measuredProperty", "amount"),
     ("activitySource", "GrossValueAdded"),
 )
-# GDP as another population declares it, as WEO's economic production does.
 _OTHER_GDP = _noun(
     "GDP",
     ("populationType", "EconomicProduction"),
@@ -320,11 +306,6 @@ def _named(*nouns: MeasurePartitionLabel) -> tuple[NamedMeasure, ...]:
     ],
 )
 def test_an_open_slot_binds_the_value_a_named_measure_noun_declares(nouns, drafted, bound):
-    """ "global GDP" names the noun GDP, whose declaration holds ``activitySource`` at
-    GrossDomesticProduction, so a real-value economic-activity shape that also holds gross
-    value added binds GDP alone, as text-recognised. A noun of another population, nouns
-    naming two held values, a slot asked for in full and a value the reply bound leave the
-    bindings as they were."""
     result, named = _with_named_values(drafted, _REAL_ACTIVITY, "global GDP", nouns)
 
     assert {b.property_dcid: b.value_dcids for b in result if b.value_dcids} == bound

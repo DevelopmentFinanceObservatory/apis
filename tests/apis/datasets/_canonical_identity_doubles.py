@@ -1,5 +1,3 @@
-"""Shared test data and doubles for Dataset readers."""
-
 from __future__ import annotations
 
 from tests.data_tools.indexes.code_index.aid_identity import (

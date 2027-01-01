@@ -1,12 +1,6 @@
-"""The per-row serialisation of the canonical frame document, kept as the
-oracle for `dfo_frame_grammar.frame.stream_canonical_frame_bytes`.
-
-`reference_stream_bytes` builds each row as the list of Python cells
-`to_pylist` reads, the `unit` cell in its JSON form, and serialises it with
-one `rfc8785.dumps`, comparing each row's `collation_sort_keys` tuple with
-the previous row's in Python. It slices and buffers chunks as the package
-does, reading `frame.CANONICAL_SLICE_ROWS` at call time, so the two stream the
-same rows before any refusal.
+"""The per-row serialisation of the canonical frame document, the oracle for
+`stream_canonical_frame_bytes`. It reads `CANONICAL_SLICE_ROWS` at call time, so both stream the
+same rows before a refusal.
 """
 
 from __future__ import annotations
@@ -29,7 +23,6 @@ from dfo_frame_grammar.grammar import FrameError
 
 
 def reference_stream_bytes(chunks: Iterable[Frame]) -> Iterator[bytes]:
-    """The pieces of the canonical document of `chunks`, one row at a time."""
     columns: tuple[str, ...] | None = None
     last_key: tuple | None = None
     pending: list[pa.Table] = []

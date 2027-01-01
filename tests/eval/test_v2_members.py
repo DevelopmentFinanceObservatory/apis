@@ -1,5 +1,3 @@
-"""The native gate needs complete, authorised StatVar membership."""
-
 import httpx
 import pytest
 

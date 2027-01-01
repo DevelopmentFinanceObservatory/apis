@@ -1,8 +1,5 @@
-"""Background mint admission (`dfo_apis.datasets.admission.background_admission`): work of
-the background caller class is admitted only without
-waiting and within its seats and its ledger cap, and is refused 503 `mint_background_declined`
-otherwise. Once admitted it runs as a foreground mint does, so a foreground caller of the same
-subject joins it. A foreground caller takes every limit as usual.
+"""Background work is admitted only without waiting and within its seats and ledger cap, else
+refused 503 `mint_background_declined`.
 """
 
 from __future__ import annotations
@@ -43,7 +40,6 @@ def test_acquire_leaving_takes_a_unit_only_above_the_headroom(units, held, headr
         assert semaphore.acquire(blocking=False)
 
     assert semaphore.acquire_leaving(headroom) is taken
-    # A refused attempt takes nothing, so the units it left are still there to take.
     free = units - held - (1 if taken else 0)
     assert [semaphore.acquire(blocking=False) for _ in range(free)] == [True] * free
     assert semaphore.acquire(blocking=False) is False
@@ -51,9 +47,6 @@ def test_acquire_leaving_takes_a_unit_only_above_the_headroom(units, held, headr
 
 @pytest.mark.parametrize(("held", "admitted"), [(0, True), (1, False)])
 def test_an_executor_seats_a_background_job_only_on_its_background_threads(held, admitted):
-    """With one background thread beside three others and `held` background jobs seated, a
-    background job runs only while that thread is free and is refused at once, never submitted,
-    otherwise. A foreground job takes a seat either way."""
     background = build_class_executor(1, "background")
     executor = build_class_executor(3, "build", background=background)
     seats = [executor.take_seat(CallerClass.background) for _ in range(held)]
@@ -94,9 +87,7 @@ def test_an_executor_seats_a_background_job_only_on_its_background_threads(held,
 def test_the_ledger_admits_a_background_mint_only_within_the_background_cap(
     caller, held_background, outcome
 ):
-    """Of a ledger of two builds whose background cap is one, with `held_background` held by
-    background work, a background mint enters only within the cap, and its refusal comes at
-    once although the wait setting is ten seconds. A foreground mint takes the other build."""
+    """The refusal comes at once although the wait setting is ten seconds."""
     ledger = ledger_of(2)
     held = [
         ledger.try_reserve(BUILD_CHARGE, caller=CallerClass.background)
@@ -123,7 +114,6 @@ def test_the_ledger_admits_a_background_mint_only_within_the_background_cap(
     for reservation in held:
         assert reservation is not None
         reservation.release()
-    # The slot gave back what it took, so the whole ledger is free.
     assert ledger.held_by_class() == dict.fromkeys(CallerClass, 0)
 
 
@@ -132,9 +122,6 @@ def test_the_ledger_admits_a_background_mint_only_within_the_background_cap(
     [pytest.param(0, 1, id="before-the-reservation"), pytest.param(1, 2, id="once-it-is-held")],
 )
 def test_a_replaced_release_declines_a_background_mint(swapped_after, looks):
-    """A background mint whose bound release is replaced, seen before it reserves or once it
-    holds its bytes, answers the background refusal, takes nothing and gives back what it
-    took."""
     ledger = ledger_of(2)
     release = _ServedRelease(swapped_after=swapped_after)
     with (

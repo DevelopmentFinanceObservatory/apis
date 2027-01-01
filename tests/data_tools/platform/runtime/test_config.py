@@ -1,7 +1,3 @@
-"""dfo_data_tools.platform.runtime.config: the platform-wide CORS allowlist parser, the
-shared executor's default capacity, and the message a settings load fails with.
-"""
-
 from __future__ import annotations
 
 import pydantic

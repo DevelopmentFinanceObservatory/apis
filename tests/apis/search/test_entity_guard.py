@@ -1,6 +1,4 @@
-"""Pins the parser entity guard (`entry.entity_guard`): a country or region the query does not
-name is caught, its names in any language and its code pass, and anything else passes. Before
-the parser, a country's or region's name in another language becomes its English one."""
+"""The parser entity guard catches a country or region the query does not name."""
 
 from __future__ import annotations
 

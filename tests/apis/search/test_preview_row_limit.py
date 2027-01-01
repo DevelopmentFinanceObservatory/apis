@@ -1,10 +1,3 @@
-"""A per-series preview under a row limit below its data: every series keeps its own latest
-rows and its whole count, and the preview says it was cut.
-
-Each case runs the whole answer path over the fake coverage index and SDMX doubles with
-`obs_preview_max_rows` below the rows a series holds.
-"""
-
 from __future__ import annotations
 
 import httpx
@@ -31,8 +24,6 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# One debtor and two creditors left open: one holds four observations, the other one older
-# observation.
 _FOUR_AND_ONE: OpenOriginHoldings = {
     (CRA, AAA): [("f1", range(2019, 2023))],
     (CRB, AAA): [("f1", range(2015, 2016))],
@@ -40,8 +31,6 @@ _FOUR_AND_ONE: OpenOriginHoldings = {
 
 
 def _points_and_totals(spec: Spec) -> dict[str, tuple[list[str], int]]:
-    """Each served series' dates and its whole count, keyed by its creditor, or by its debtor
-    for a series with no creditor."""
     observations = spec.resolved.observations
     assert observations is not None and observations.omitted is None
     return {
@@ -57,9 +46,6 @@ def _points_and_totals(spec: Spec) -> dict[str, tuple[list[str], int]]:
 def test_an_open_role_read_limits_each_creditor_and_keeps_its_whole_count(
     monkeypatch, search_settings, discovered: bool
 ) -> None:
-    """A row limit of two over creditors holding four and one observations: the first keeps
-    its latest two, the second its one, both state their whole counts, and the preview is
-    marked as cut. The read stays one request for the bound debtor."""
     search_settings(obs_preview_max_rows=2)
     requests: list[httpx.Request] = []
 
@@ -86,8 +72,6 @@ def test_an_open_role_read_limits_each_creditor_and_keeps_its_whole_count(
 def test_a_creditor_outside_coverage_leaves_each_planned_creditor_its_row_limit(
     monkeypatch, search_settings
 ) -> None:
-    """Coverage holds two creditors and the live read returns a third. Under a row limit of
-    two each planned creditor keeps its latest two rows, as it would without the third."""
     search_settings(obs_preview_max_rows=2)
     planned = {(creditor, AAA): [("f1", range(2016, 2020))] for creditor in (CRA, CRB)}
 
@@ -129,8 +113,6 @@ def test_an_open_role_read_within_its_row_limit_is_whole(monkeypatch, search_set
 def test_a_latest_read_serves_one_row_per_creditor_under_any_row_limit(
     monkeypatch, search_settings
 ) -> None:
-    """CRA's series ends in 2022 and CRB's in 2015, so a `latest` read serves the variable's
-    2022 period from CRA alone, one row under a one-row limit."""
     search_settings(obs_preview_max_rows=1)
 
     spec = open_origin_answer(
@@ -144,8 +126,7 @@ def test_a_latest_read_serves_one_row_per_creditor_under_any_row_limit(
 
 
 def test_a_fully_bound_series_cut_by_the_row_limit_says_so(monkeypatch, search_settings) -> None:
-    """Three named debtors, each one series read alone, asked for 2015 to 2020 under a row
-    limit of two: Kenya and Uganda hold six points there and Norway five."""
+    """Kenya and Uganda have six points in the window and Norway five."""
     search_settings(obs_preview_max_rows=2)
 
     spec = answer(monkeypatch, search_settings, bulk=False, discovered=False, request="closed")

@@ -1,5 +1,3 @@
-"""`python -m dfo_apis.stores.specs.held_digests` against a migrated Postgres clone."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -36,7 +34,6 @@ _STALE = "0" * 64
 
 @pytest.fixture
 def store() -> Iterator[LiveDatasetStore]:
-    """The migrator's connection, as the migration job runs the check."""
     pool = ConnectionPool(connect=connect_live, size=1)
     try:
         yield LiveDatasetStore(connections=pool)
@@ -108,9 +105,7 @@ def test_an_alias_table_keyed_by_a_stored_name_refuses_the_image(
     aliases: dict[str, str],
     held: str | None,
 ):
-    """A first name never changes, so the check refuses an alias table one of whose keys a
-    registry definition or a definition row contains, naming the key and the documents, and
-    passes a table that only maps new names to first names."""
+    """A first name never changes, so an alias table keyed by a stored name refuses the image."""
     for name, value in live_params().items():
         monkeypatch.setenv(name, value)
     _enable_v2_identity(monkeypatch, request)

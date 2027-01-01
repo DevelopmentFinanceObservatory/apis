@@ -1,5 +1,3 @@
-"""Test axis overrides and date/place classification rules."""
-
 import pytest
 
 from dfo_apis.search.families.axis import AXIS_OVERRIDES, classify_axis
@@ -45,7 +43,6 @@ def test_time_named_props_are_how() -> None:
 
 
 def test_classify_place_of_birth_override() -> None:
-    # placeOfBirth is a how axis, even for place values.
     result = classify_axis("placeOfBirth", ["country/USA", "country/FRA"])
     assert result == "how"
 
@@ -63,7 +60,6 @@ def test_classify_date_iso_formats(date_vals: list[str]) -> None:
 
 
 def test_classify_date_mixed_does_not_trigger_on_non_date() -> None:
-    # Non-date values use the how default.
     assert classify_axis("someHowProp", ["Rural", "Urban"]) == "how"
 
 
@@ -105,6 +101,5 @@ def test_classify_empty_values_is_how() -> None:
 
 
 def test_classify_purpose_values_is_how() -> None:
-    # org/ values use the how default.
     values = ["org/Health", "org/BasicHealth", "org/Agriculture"]
     assert classify_axis("grantPurpose", values) == "how"

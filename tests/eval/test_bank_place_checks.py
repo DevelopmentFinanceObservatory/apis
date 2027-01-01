@@ -1,5 +1,3 @@
-"""Overlapping place probes must replay even when callers change order."""
-
 import json
 from time import monotonic
 from unittest.mock import patch

@@ -1,5 +1,3 @@
-"""Old inline statistics do not become series counts on a stored snapshot."""
-
 from __future__ import annotations
 
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
@@ -17,7 +15,6 @@ from tests.apis.datasets._version_facts import facts_from_body
 
 
 def test_an_old_records_inline_statistics_key_is_dropped_not_translated():
-    """A legacy inline `statistics` key is dropped; `series_count` stays unset."""
     store = FakeArtifactStore()
     location = _store_and_locate(store, b"inline-statistics-body")
     reader = FakeSnapshotReader(

@@ -1,27 +1,10 @@
-"""Every corpus case resolves offline without raising, and serves what its question pins.
+"""Every corpus case resolves offline without raising and serves what its question pins.
 
-Each case in `corpus/` runs once through `offline_resolve` with the suite's fake graph, the
-recorded FakeLLM bank, fixture-backed SDMX and empty materialise doubles. A refusal
-(`EngineInputError`) is an answer and passes. Any other exception fails, and the suite's miss
-guard fails a case that missed a recorded LLM fixture. The test scores nothing. The eval gate
-scores answers.
+Nothing is scored, and a refusal passes. Definite parts and candidates must pass
+`pinned_part_violations`, and the closest-match rule fires on exactly `CLOSEST_MATCH_FIRES`.
 
-Every definite part of an answer then holds the pinned-part invariant
-(`pinned_part_violations`): it departs no code the question names on a property its Spec's
-slots hold, its elected shape's class honours every form its frame names, and its resolved
-denominator matches the one the question names. Every candidate of a candidates part holds
-the form and denominator clauses, so a candidate set never offers a reading the gate
-refuses. A part is matched to the region pass that produced it by `spec_id`, through a spy
-on `pipeline._run_phases`.
-
-The closest-match rule fires at assembly, on one reading (`closest_match.spec_closest_match_fact`)
-or on a candidates part's readings together (`closest_match.substituted_readings_fact`), on
-exactly the cases `CLOSEST_MATCH_FIRES` names, recorded by a spy on both assembly calls.
-
-The module keeps every corpus case runnable offline, and it is how
-`scripts/harvest_llm_fixtures.py` reaches the corpus's LLM fixture keys. The harvest's pytest
-pass collects it with the rest of the suite and prunes the bank to the keys that pass reached.
-It therefore carries no skip or deselecting marker, so a run of the suite always runs every case.
+`scripts/harvest_llm_fixtures.py` prunes the LLM bank to the keys this run reaches, so the module
+must have no skip or deselecting marker.
 """
 
 from __future__ import annotations
@@ -75,14 +58,12 @@ from tests.apis.search.support._harness import (
 
 _CASES = load_cases()
 _GRAPH = graph_with_conversion_tables()
-"""The suite's fake graph with the conversion-table provenances, so a constant-price case
-completes to their base year."""
+"""Conversion tables let a constant-price case complete to their base year."""
 
 CLOSEST_MATCH_FIRES: frozenset[str] = frozenset()
-"""The corpus cases whose answer the closest-match rule flags: none. std-02 ("GDP India") binds
-`activitySource=GrossDomesticProduction` from the measure noun "GDP" the question names
-(`phase_rank_bind._noun_value_bindings`), so its served members agree on the source and the
-rule has nothing to flag."""
+"""None: std-02 binds `activitySource=GrossDomesticProduction` from "GDP", so its members agree on
+the source.
+"""
 
 type Pass = tuple[ResolveState, RegionResult]
 
@@ -138,10 +119,6 @@ def test_the_invariant_fails_a_definite_part_that_breaks_a_pinned_part(
     violation: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """remittances-pct-gdp-nigeria answers definite with a share of GDP over a transferType
-    slot, and holds the invariant. The same answer breaks it once its frame names a form a
-    share of GDP does not honour, once the question names GNI as the denominator, and once
-    it departs a code on its transferType slot."""
     (case,) = [case for case in _CASES if case.id == "remittances-pct-gdp-nigeria"]
     resolved = _resolve(case, monkeypatch)
     assert resolved is not None
@@ -160,9 +137,6 @@ def test_the_invariant_fails_a_definite_part_that_breaks_a_pinned_part(
 def test_the_invariant_fails_a_candidate_that_breaks_a_pinned_part(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """sdg-06 answers with two candidates and names no form, so it holds the invariant.
-    Once its frame names a per-area form neither candidate honours, each candidate breaks
-    it."""
     (case,) = [case for case in _CASES if case.id == "sdg-06"]
     resolved = _resolve(case, monkeypatch)
     assert resolved is not None
@@ -180,8 +154,6 @@ def test_the_invariant_fails_a_candidate_that_breaks_a_pinned_part(
 
 
 def _resolve(case: Case, monkeypatch: pytest.MonkeyPatch) -> tuple[Resolution, list[Pass]] | None:
-    """Resolve `case` offline, with its region passes recorded (`_record_passes`).
-    `None` when the answer is a refusal (`EngineInputError`) or answers no resolution."""
     posted = build_request(case)
     stored = described_identity(posted)
     request = (
@@ -201,15 +173,11 @@ def _resolve(case: Case, monkeypatch: pytest.MonkeyPatch) -> tuple[Resolution, l
             rate_cache=RateTableCache(),
         )
     except EngineInputError:
-        # A refusal is an answer.
         return None
     return (response, passes) if isinstance(response, Resolution) else None
 
 
 def _record_closest_matches(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """Record, for the rest of the test, the variable text of each closest match assembly
-    raises: on one reading (`spec_closest_match_fact`) and on a candidates part's readings
-    together (`substituted_readings_fact`)."""
     flagged: list[str] = []
     reading_rule = assemble.spec_closest_match_fact
     readings_rule = assemble.substituted_readings_fact
@@ -234,7 +202,6 @@ def _record_closest_matches(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 
 def _record_passes(monkeypatch: pytest.MonkeyPatch) -> list[Pass]:
-    """Record each region pass's final state and result for the rest of the test."""
     passes: list[Pass] = []
     run_phases = pipeline._run_phases
 
@@ -250,17 +217,11 @@ def _record_passes(monkeypatch: pytest.MonkeyPatch) -> list[Pass]:
 def pinned_part_violations(
     response: Resolution, passes: list[Pass], *, posted_identity: bool = False
 ) -> list[str]:
-    """One message per pinned part a definite part, or a candidate of a candidates part,
-    of `response` does not serve.
+    """One message per definite part or candidate that does not serve a pinned part.
 
-    A definite part departs a code the question names (`measure_not_applied` on
-    `how:<property>`) on a property its Spec's slots hold. Or the pass that produced a
-    definite Spec or a candidate (`passes`, by `spec_id`) names a form its shape's class
-    does not honour (`quantity.serves_every_form`), or a denominator the shape's resolved
-    denominator does not match (`quantity.check_denominator`). A text-door Spec no pass
-    produced is reported. A part of a `posted_identity` request that no pass produced
-    answers the identity alone, which names no form or denominator, so only its departures
-    are read."""
+    A part of a `posted_identity` request that no pass produced names no form or denominator, so
+    only its departures are read. A text-door Spec no pass produced is reported.
+    """
     messages: list[str] = []
     for index, part in enumerate(response.parts):
         if isinstance(part, DefinitePart):
@@ -288,8 +249,6 @@ def pinned_part_violations(
 def _quantity_violations(
     index: int, spec: Spec, status: str, passes: list[Pass], posted_identity: bool
 ) -> list[str]:
-    """The form and denominator clauses of `pinned_part_violations` for `spec`, judged in
-    each pass that produced it with `status`."""
     messages: list[str] = []
     produced = [
         state
@@ -320,8 +279,6 @@ def _quantity_violations(
 
 
 def _elected_shape(state: ResolveState, spec: Spec) -> ShapeDraft | None:
-    """The shape of the pass whose five-tuple `spec` reads: the elected shape first, then
-    the shapes the pass capped and admitted, one of which a candidate survivor is."""
     shape = spec.resolved.shape
 
     def dcid(ref: GraphRef | None) -> str:

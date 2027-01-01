@@ -1,5 +1,3 @@
-"""Tests coverage from a read plan, source counts, and coverage headlines."""
-
 from __future__ import annotations
 
 import pytest
@@ -52,11 +50,6 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-
 # The graph names a provenance on every facet it serves; `select_facet` refuses one without.
 _PROVENANCE = "dc/base/CoverageFixture"
 
@@ -80,20 +73,17 @@ def _facet(
 
 
 def _one_series(facets: list[Facet]) -> dict[tuple[str, str], list[Facet]]:
-    """`facets` as the candidates of one preview series."""
     return {("sv", "country/KEN"): list(facets)}
 
 
 def _series_each(facets: list[Facet]) -> dict[tuple[str, str], list[Facet]]:
-    """Each of `facets` as the only candidate of its own variable's series. The variables
-    elect one group, so every facet sharing the first's id and provenance is served."""
+    """The variables elect one group, so every facet sharing the first's id and provenance is
+    served.
+    """
     return {(f"sv{i}", "country/KEN"): [facet] for i, facet in enumerate(facets)}
 
 
 def _served_each(facets: list[Facet], **form) -> object:
-    """Coverage of a plan serving each of `facets` at its own variable's series, whatever
-    their sources: coverage counts what a plan serves, apart from the election that chose
-    it (`plan_standard` serves one group, so one source)."""
     series = tuple(
         PlanSeries(
             stat_var=f"sv{i}",
@@ -120,7 +110,6 @@ def _coverage(
     scope: bool = False,
     **form,
 ):
-    """Coverage of the per-series plan a resolver builds over `series`."""
     stat_vars = list(dict.fromkeys(sv for sv, _entity in series))
     plan = plan_standard(
         series,
@@ -138,13 +127,7 @@ def _candidate(facet_id: str = "f1", latest: str | None = "2024") -> RoleFacetCa
 
 
 def _one_index(candidates: list[RoleFacetCandidate]) -> dict[str, list[RoleFacetCandidate]]:
-    """`candidates` as one StatVar's role index."""
     return {"sv": list(candidates)}
-
-
-# ---------------------------------------------------------------------------
-# No-request path (full history)
-# ---------------------------------------------------------------------------
 
 
 def test_no_request_returns_coverage_exact() -> None:
@@ -177,11 +160,6 @@ def test_no_request_dimensions_two() -> None:
     assert len(dimensions_of(cov)) == 2
 
 
-# ---------------------------------------------------------------------------
-# Concrete window: full cover (all dates inside)
-# ---------------------------------------------------------------------------
-
-
 def test_concrete_window_full_cover_counts_all_dates() -> None:
     dates_in = ["2015", "2016", "2017", "2018", "2020"]
     facets = [_facet(obs_count=5, dates=dates_in)]
@@ -192,7 +170,6 @@ def test_concrete_window_full_cover_counts_all_dates() -> None:
 
 
 def test_a_range_states_the_years_it_serves() -> None:
-    """ "2010 to 2024" served in 2015 and 2016 states 2015 to 2016."""
     req = DateRequest(window=TimeWindow(start_year=2010, end_year=2024), latest=False)
     cov = _coverage(_one_series([_facet(obs_count=2, dates=["2015", "2016"])]), date_request=req)
     assert isinstance(cov, CoverageExact)
@@ -203,11 +180,6 @@ def test_concrete_window_full_cover_dimensions_two() -> None:
     req = DateRequest(window=TimeWindow(start_year=2010, end_year=2024), latest=False)
     cov = _coverage(_one_series([_facet(obs_count=2, dates=["2015", "2016"])]), date_request=req)
     assert len(dimensions_of(cov)) == 2
-
-
-# ---------------------------------------------------------------------------
-# Partial overlap
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -240,11 +212,6 @@ def test_partial_overlap(
     assert len(dimensions_of(cov)) == 2
 
 
-# ---------------------------------------------------------------------------
-# Exclude all
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("dates", "obs_count"),
     [
@@ -258,15 +225,11 @@ def test_exclude_all_window(dates: list[str], obs_count: int) -> None:
     assert isinstance(cov, CoverageExact)
     assert cov.observation_count == 0
     assert len(dimensions_of(cov)) == 2
-    # The observations dimension narrows with observation_count, not just
-    # positionally present: a window that excludes every date must not
-    # print a stale lifetime obs_count beside a zero observation_count.
     obs_dim = next(d for d in dimensions_of(cov) if d.label == "observations")
     assert obs_dim.count == 0
 
 
 def test_exclude_all_window_has_data_false() -> None:
-    """Exact windowed coverage reports no data when every observation is outside it."""
     dates = ["2000", "2001"]
     facets = [_facet(obs_count=2, dates=dates)]
     req = DateRequest(window=TimeWindow(start_year=2015, end_year=2020), latest=False)
@@ -275,10 +238,7 @@ def test_exclude_all_window_has_data_false() -> None:
 
 
 def test_windowed_observations_dim_agrees_with_observation_count_not_lifetime_max() -> None:
-    """A facet with 33 lifetime observations but none inside the requested
-    window must print an `observations` dimension of 0, matching
-    observation_count, rather than the pre-window lifetime max of 33
-    (the "observations: 33 beside observation_count: 0" defect)."""
+    """Guards "observations: 33" beside observation_count 0 when no point is inside the window."""
     facets = [_facet(obs_count=33, dates=[str(y) for y in range(1970, 1970 + 33)])]
     req = DateRequest(window=TimeWindow(start_year=2015, end_year=2020), latest=False)
     cov = _coverage(_one_series(facets), date_request=req)
@@ -289,10 +249,6 @@ def test_windowed_observations_dim_agrees_with_observation_count_not_lifetime_ma
 
 
 def test_windowed_observations_dim_counts_the_richest_facet_in_window() -> None:
-    """Two facets, only one of which has dates inside the window: the
-    observations dimension takes the max per-facet in-window count, the
-    same "richest facet" identity it applies lifetime, just narrowed to
-    the window."""
     facets = [
         _facet(obs_count=10, dates=["2010", "2011"]),
         _facet(obs_count=10, dates=["2016", "2017", "2018"]),
@@ -306,8 +262,6 @@ def test_windowed_observations_dim_counts_the_richest_facet_in_window() -> None:
 
 
 def test_unwindowed_observations_dim_stays_lifetime_max() -> None:
-    """No date_request at all: the observations dimension is the largest series' lifetime
-    count, since there is no windowed observation_count for it to disagree with."""
     facets = [_facet(obs_count=34), _facet(obs_count=402), _facet(obs_count=18)]
     cov = _coverage(_series_each(facets))
     assert isinstance(cov, CoverageExact)
@@ -316,10 +270,6 @@ def test_unwindowed_observations_dim_stays_lifetime_max() -> None:
 
 
 def test_windowed_without_dates_observations_dim_stays_lifetime() -> None:
-    """The breadth (windowed-without-dates) arm keeps a lifetime observations
-    dimension: there is no windowed observation_count on CoverageBreadth for
-    it to disagree with, and incomplete dates leave no in-window count to
-    report instead."""
     facets = [_facet(obs_count=40, earliest="2010", latest="2020", dates=[])]
     req = DateRequest(window=TimeWindow(start_year=2012, end_year=2018), latest=False)
     cov = _coverage(_one_series(facets), date_request=req)
@@ -328,13 +278,7 @@ def test_windowed_without_dates_observations_dim_stays_lifetime() -> None:
     assert obs_dim.count == 40
 
 
-# ---------------------------------------------------------------------------
-# latest → TimeWindow(maxYear, maxYear) and in-that-year count
-# ---------------------------------------------------------------------------
-
-
 def _one_provenance_facets(second_provenance: str) -> list[Facet]:
-    """A 55-point facet to 2024 that the ranking elects, and a 7-point facet to 2026."""
     return [
         _facet(
             obs_count=55,
@@ -355,9 +299,7 @@ def _one_provenance_facets(second_provenance: str) -> list[Facet]:
 
 
 def test_latest_dates_a_series_by_its_joint_dispatch_groups_latest_point() -> None:
-    """Both facets share provenance, method and unit, so the preview dispatches both and a
-    `latest` read keeps their latest period, 2026: coverage names 2026 and counts that one
-    point, where the elected facet alone would read 2024."""
+    """Both facets share provenance, method and unit, so `latest` dispatches both and reads 2026."""
     req = DateRequest(window=None, latest=True)
     cov = _coverage(_one_series(_one_provenance_facets("prov-a")), date_request=req)
     assert isinstance(cov, CoverageExact)
@@ -366,8 +308,6 @@ def test_latest_dates_a_series_by_its_joint_dispatch_groups_latest_point() -> No
 
 
 def test_latest_leaves_out_a_facet_of_another_provenance() -> None:
-    """A facet from another provenance is outside the dispatched group, so the elected
-    facet's 2024 point dates the series."""
     req = DateRequest(window=None, latest=True)
     cov = _coverage(_one_series(_one_provenance_facets("prov-b")), date_request=req)
     assert isinstance(cov, CoverageExact)
@@ -376,9 +316,9 @@ def test_latest_leaves_out_a_facet_of_another_provenance() -> None:
 
 
 def test_dateless_counts_the_points_the_joint_dispatch_group_collapses_to() -> None:
-    """A dateless preview serves every date of the group once, since materialise collapses
-    the two facets' rows to one per date: 1970 to 2026, 57 points (55 + 7 less the five
-    shared years 2020 to 2024)."""
+    """Materialise collapses the two facets to one row per date: 55 + 7 less the five shared years
+    2020 to 2024 is 57.
+    """
     cov = _coverage(_one_series(_one_provenance_facets("prov-a")))
     assert isinstance(cov, CoverageExact)
     assert cov.observation_count == 57
@@ -387,8 +327,6 @@ def test_dateless_counts_the_points_the_joint_dispatch_group_collapses_to() -> N
 
 
 def test_latest_serves_one_period_across_the_read() -> None:
-    """Two StatVars ending in 2021 and 2023 serve the read's one period, 2023, from the
-    series holding it alone."""
     facets = [
         _facet(obs_count=3, latest="2021", dates=["2019", "2020", "2021"]),
         _facet(obs_count=2, latest="2023", dates=["2022", "2023"]),
@@ -405,11 +343,6 @@ def test_latest_dimensions_two() -> None:
     req = DateRequest(window=None, latest=True)
     cov = _coverage(_one_series(facets), date_request=req)
     assert len(dimensions_of(cov)) == 2
-
-
-# ---------------------------------------------------------------------------
-# No facets → CoverageBare
-# ---------------------------------------------------------------------------
 
 
 def test_no_facets_returns_coverage_bare() -> None:
@@ -431,8 +364,6 @@ def test_default_labels_are_sources_and_observations() -> None:
 
 
 def test_sources_dim_count_equals_distinct_provenance_count() -> None:
-    """Three served facets citing two distinct provenances count as two sources,
-    not three."""
     facets = [
         _facet(obs_count=100, provenance_id="prov-a"),
         _facet(obs_count=150, provenance_id="prov-a"),
@@ -465,8 +396,6 @@ def test_devfinance_labels_donors_and_years() -> None:
 
 
 def test_devfinance_donors_dim_count_equals_distinct_provenance_count() -> None:
-    """Four served facets citing three distinct provenances count as three donors,
-    not four."""
     facets = [
         _facet(obs_count=100, provenance_id="prov-a"),
         _facet(obs_count=75, provenance_id="prov-a"),
@@ -487,16 +416,7 @@ def test_devfinance_years_dim_count_is_max_obs_count() -> None:
     assert years_dim.count == 402
 
 
-# ---------------------------------------------------------------------------
-# Sources dimension identity: distinct citable provenances, not raw facet
-# count. citable_source_ids is the single rule coverage and grounding
-# (region/facets.py's cited_facets) apply.
-# ---------------------------------------------------------------------------
-
-
 def test_three_facets_sharing_one_provenance_report_one_source() -> None:
-    """Three facets citing one provenance (e.g. differing on measurement
-    method) collapse to one source, not three."""
     facets = [
         _facet(obs_count=10, provenance_id="prov-a"),
         _facet(obs_count=20, provenance_id="prov-a"),
@@ -510,8 +430,7 @@ def test_three_facets_sharing_one_provenance_report_one_source() -> None:
 
 
 def test_sources_and_observations_count_only_the_served_facet() -> None:
-    """One series serves its most-observed facet, so a second source it passes over counts
-    neither as a source nor for its observations."""
+    """One series serves its most observed facet, so a passed-over source counts for nothing."""
     facets = [
         _facet(obs_count=200, provenance_id="prov-a", facet_id="fa"),
         _facet(obs_count=3, provenance_id="prov-b", facet_id="fb"),
@@ -524,8 +443,6 @@ def test_sources_and_observations_count_only_the_served_facet() -> None:
 
 
 def test_a_facet_without_provenance_id_serves_and_cites_no_source() -> None:
-    """A facet without a provenance_id serves its series, read by its facet id, and cites no
-    source: its observations count and the sources dimension counts the other's alone."""
     facets = [_facet(obs_count=10, provenance_id=None), _facet(obs_count=5, provenance_id="prov-a")]
     cov = _served_each(facets)
     assert isinstance(cov, CoverageExact)
@@ -560,8 +477,7 @@ def _usd_facet(facet_id: str, provenance_id: str | None, years: range) -> Facet:
 def test_a_filter_that_removes_nothing_leaves_the_count_unchanged(
     date_request: DateRequest | None, served_points: int
 ) -> None:
-    """Kenya's series serves `fA` (2010-2019); `fB` from another import is passed over. A USD
-    filter keeps both, so the narrowed count stays the served facet's, never the pool's."""
+    """`fB` is passed over, so the narrowed count is the served facet's, never the pool's."""
     fa = _usd_facet("fA", "prov/A", range(2010, 2020))
     fb = _usd_facet("fB", "prov/B", range(2012, 2020))
     series = {("sv", "country/KEN"): [fa, fb]}
@@ -582,10 +498,9 @@ def test_a_filter_that_removes_nothing_leaves_the_count_unchanged(
 
 
 def test_a_series_whose_top_facet_has_no_provenance_serves_it() -> None:
-    """The variable's most observed facet `fX` names no import and covers both places; the
-    preview reads it by its facet id, so Kenya serves its 2024 point, the variable's latest
-    period, which Ethiopia's series, ending in 2020, does not reach: coverage names 2024 and
-    counts one point."""
+    """`fX` names no import and is read by its facet id; Ethiopia's series ends in 2020, before the
+    variable's latest period, 2024.
+    """
     kept = _usd_facet("fA", "prov/A", range(2010, 2021))
     series = {
         ("sv", "country/KEN"): [_usd_facet("fX", None, range(2000, 2025)), kept],
@@ -600,9 +515,9 @@ def test_a_series_whose_top_facet_has_no_provenance_serves_it() -> None:
 
 
 def test_a_scope_range_elects_the_facet_inside_the_window() -> None:
-    """`fA` covers three places from 1990 to 2010 and `fB` two from 2015 to 2020. A 2015 to
-    2020 request ranks inside its window, so `fB` serves and its 12 points count; ranking
-    over whole histories would elect `fA` and report no data."""
+    """Ranking inside 2015 to 2020 elects `fB`; over whole histories `fA` would win and report no
+    data.
+    """
     fa = _usd_facet("fA", "dc/base/A", range(1990, 2011))
     fb = _usd_facet("fB", "dc/base/B", range(2015, 2021))
     series = {
@@ -618,12 +533,6 @@ def test_a_scope_range_elects_the_facet_inside_the_window() -> None:
     assert (cov.has_data, cov.observation_count) == (True, 12)
 
 
-# ---------------------------------------------------------------------------
-# Degrade to breadth: a windowed request over facets that carry no
-# per-observation dates.
-# ---------------------------------------------------------------------------
-
-
 def test_windowed_without_dates_keeps_family_dimensions() -> None:
     facets = [_facet(obs_count=5, dates=[]), _facet(obs_count=3, dates=[])]
     req = DateRequest(window=TimeWindow(start_year=2012, end_year=2018), latest=False)
@@ -633,8 +542,6 @@ def test_windowed_without_dates_keeps_family_dimensions() -> None:
 
 
 def test_windowed_without_dates_degrades_to_breadth() -> None:
-    """A data-bearing facet with no per-observation dates cannot be counted in-window,
-    so coverage emits breadth. Breadth avoids a misleading observation_count=0."""
     facets = [_facet(obs_count=40, earliest="2010", latest="2020", dates=[])]
     req = DateRequest(window=TimeWindow(start_year=2012, end_year=2018), latest=False)
     cov = _coverage(_one_series(facets), date_request=req)
@@ -644,7 +551,6 @@ def test_windowed_without_dates_degrades_to_breadth() -> None:
 
 
 def test_incomplete_dates_breadth_keeps_lifetime_has_data() -> None:
-    """Breadth cannot use its known out-of-window date to rule out missing in-window data."""
     facets = [
         Facet(
             earliest_date="2000",
@@ -672,8 +578,6 @@ def test_latest_without_dates_degrades_to_breadth() -> None:
 
 
 def test_partial_dates_missing_degrades_to_breadth() -> None:
-    """A mixed set, where one facet has dates and another data-bearing facet lacks them,
-    degrades to breadth."""
     facets = [
         _facet(obs_count=2, dates=["2015", "2016"]),
         _facet(obs_count=9, dates=[]),
@@ -684,7 +588,6 @@ def test_partial_dates_missing_degrades_to_breadth() -> None:
 
 
 def test_windowed_with_dates_stays_exact() -> None:
-    """Sanity: when every data-bearing facet has dates, a window still yields exact."""
     facets = [_facet(obs_count=3, dates=["2012", "2015", "2030"])]
     req = DateRequest(window=TimeWindow(start_year=2010, end_year=2020), latest=False)
     cov = _coverage(_one_series(facets), date_request=req)
@@ -693,7 +596,6 @@ def test_windowed_with_dates_stays_exact() -> None:
 
 
 def test_zero_obs_facets_without_dates_stay_exact() -> None:
-    """A facet with obs_count == 0 and no dates keeps exactness (no data to miss)."""
     facets = [_facet(obs_count=2, dates=["2015"]), _facet(obs_count=0, dates=[])]
     req = DateRequest(window=TimeWindow(start_year=2010, end_year=2020), latest=False)
     cov = _coverage(_one_series(facets), date_request=req)
@@ -701,29 +603,14 @@ def test_zero_obs_facets_without_dates_stay_exact() -> None:
     assert cov.observation_count == 1
 
 
-# ---------------------------------------------------------------------------
-# CoverageExact.window carries the resolved concrete window
-# ---------------------------------------------------------------------------
-
-
 def test_window_on_exact_is_concrete_time_window() -> None:
-    """CoverageExact.window is a resolved TimeWindow, the span the answer serves."""
     req = DateRequest(window=TimeWindow(start_year=2015, end_year=2020), latest=False)
     cov = _coverage(_one_series([_facet(obs_count=5, dates=["2016", "2018"])]), date_request=req)
     assert isinstance(cov, CoverageExact)
     assert cov.window == TimeWindow(start_year=2016, end_year=2018)
 
 
-# ---------------------------------------------------------------------------
-# Facet count reflects parse_ordered_facets's facetId merge: repeated blocks
-# already folded into one Facet per distinct id.
-# ---------------------------------------------------------------------------
-
-
 def test_sources_dim_count_after_facet_id_merge_excludes_an_id_less_block() -> None:
-    """Repeated facet IDs merge; the id-less block has no provenance or import name.
-    Only the two provenance-bearing facets count as sources.
-    """
     facets_raw = [
         {"facetId": "A", "obsCount": 1, "earliestDate": "2020", "latestDate": "2020"},
         {"facetId": "A", "obsCount": 1, "earliestDate": "2021", "latestDate": "2021"},
@@ -745,7 +632,6 @@ def test_sources_dim_count_after_facet_id_merge_excludes_an_id_less_block() -> N
 
 
 def test_windowed_duplicate_facet_id_with_undated_block_stays_breadth() -> None:
-    """Merging dated and undated blocks preserves inexact windowed coverage."""
     facets = parse_ordered_facets(
         [
             {
@@ -776,11 +662,6 @@ def test_windowed_duplicate_facet_id_with_undated_block_stays_breadth() -> None:
     assert isinstance(cov, CoverageBreadth)
 
 
-# ---------------------------------------------------------------------------
-# A bulk role plan: its elected facet across every pair, in its served years.
-# ---------------------------------------------------------------------------
-
-
 def _bulk_plan(years, candidates: list[RoleFacetCandidate]) -> BulkPlan:
     merged = merge_role_candidates(_one_index(candidates), ["sv"])
     facet_id, selected, _unserved, _continuing = role_election(
@@ -806,7 +687,6 @@ def _pairs(latest: str, counts: dict[str, int]) -> RoleFacetCandidate:
 
 
 def test_bulk_coverage_counts_the_elected_facet_across_every_pair() -> None:
-    """Three debtors with 4, 2 and 1 points: seven observations, the largest series four."""
     cov = answer_coverage(
         _bulk_plan(None, [_pairs("2024", {"A": 4, "B": 2, "C": 1})]), CoverageForm(variables=True)
     )
@@ -841,7 +721,6 @@ def test_bulk_coverage_without_a_facet_serves_nothing() -> None:
 
 
 def test_a_discovered_bulk_scope_counts_the_members_it_serves() -> None:
-    """An open-axis form leads with the members holding the elected facet's data."""
     cov = answer_coverage(
         _bulk_plan(None, [_pairs("2024", {"A": 4, "B": 2})]),
         CoverageForm(variables=True, open_axis=("recipients", "recipient")),
@@ -855,11 +734,6 @@ def test_a_discovered_bulk_scope_counts_the_members_it_serves() -> None:
     ]
 
 
-# ---------------------------------------------------------------------------
-# The `variables` dimension counts the StatVars a plan serves.
-# ---------------------------------------------------------------------------
-
-
 def test_the_variables_dimension_follows_the_two_count_dimensions() -> None:
     cov = _coverage(
         {("sv1", "country/KEN"): [_facet(obs_count=100)], ("sv2", "country/KEN"): [_facet()]},
@@ -871,8 +745,6 @@ def test_the_variables_dimension_follows_the_two_count_dimensions() -> None:
 
 
 def test_the_variables_dimension_counts_only_served_stat_vars() -> None:
-    """`sv2`'s only facet carries no facet id, so no read dispatches it: it serves nothing
-    and is not counted."""
     cov = _coverage(
         {
             ("sv1", "country/KEN"): [_facet(obs_count=1)],
@@ -883,16 +755,9 @@ def test_the_variables_dimension_counts_only_served_stat_vars() -> None:
     assert dimensions_of(cov)[-1] == BreadthDim(label=MEMBER_VARIABLES_LABEL, count=1)
 
 
-# ---------------------------------------------------------------------------
-# headline_from_coverage_index: reads CoverageIndex.headline and takes
-# year_named and named_window from date_request's own window, whether or not
-# that window holds the year CoverageIndex.headline returns.
-# ---------------------------------------------------------------------------
-
 _ROLE_DCID_BY_COVERAGE_ROLE = {"donor": "financingProvider", "recipient": "financingRecipient"}
 
-# V1's rows: two active in 2024 (donors KEN, FRA; recipient USA on both),
-# one active only in 2010 -- the latest bit across all three is 2024.
+# V1 has two rows active in 2024 and one only in 2010.
 _HEADLINE_ROWS = [
     ("V1", "f1", "KEN", "USA", [2020, 2024]),
     ("V1", "f2", "FRA", "USA", [2024]),
@@ -922,8 +787,6 @@ def test_headline_from_coverage_index_explicit_year_matching_latest_is_named() -
 
 
 def test_headline_from_coverage_index_explicit_year_before_the_latest_is_named() -> None:
-    """A request naming 2020, before 2024, the latest year coverage holds, reads 2020 as
-    its plan does (`answer_headline` passes the plan's years), and is named a year."""
     req = DateRequest(window=TimeWindow(start_year=2020, end_year=2020), latest=False)
     headline = headline_from_coverage_index(
         _headline_index(),
@@ -954,9 +817,6 @@ def test_headline_from_coverage_index_dateless_request_is_not_named() -> None:
 
 
 def test_headline_from_coverage_index_latest_request_is_not_named() -> None:
-    """A `latest` ask never "names" a particular year: this deployment
-    always resolves `latest` to coverage's own latest year regardless of
-    what that year turns out to be."""
     req = DateRequest(window=None, latest=True)
     headline = headline_from_coverage_index(
         _headline_index(),
@@ -983,8 +843,6 @@ def test_headline_from_coverage_index_latest_request_is_not_named() -> None:
 def test_headline_from_coverage_index_carries_the_years_the_request_names(
     window, year, observations
 ) -> None:
-    """A range names years as a single year does, and the counts are those of the latest
-    year with data inside it, the years its plan reads."""
     headline = headline_from_coverage_index(
         _headline_index(),
         variables=["V1"],
@@ -1018,10 +876,7 @@ def test_headline_from_coverage_index_names_no_window_without_one(date_request) 
 
 
 def test_headline_from_coverage_index_role_counts_and_observations_series() -> None:
-    """observations/series count the two rows active in 2024 (f1, f2);
-    role_counts is the distinct-dcid count per role among those active
-    rows: donors {KEN, FRA} -> 2, recipients {USA} -> 1 (both rows share
-    the same recipient)."""
+    """Donors {KEN, FRA} give 2; recipient USA is shared, giving 1."""
     headline = headline_from_coverage_index(
         _headline_index(),
         variables=["V1"],
@@ -1037,7 +892,6 @@ def test_headline_from_coverage_index_role_counts_and_observations_series() -> N
 
 
 def test_a_plain_dump_of_a_headline_leaves_the_counts_beside_its_year_out() -> None:
-    """`/api` serves the plain dump, and `/v2` reads the one under `ROW_IDENTITY_CONTEXT`."""
     headline = Headline(
         year=2025,
         year_named=False,
@@ -1053,9 +907,6 @@ def test_a_plain_dump_of_a_headline_leaves_the_counts_beside_its_year_out() -> N
 
 
 def test_headline_from_coverage_index_multi_role_dcid_mapping_omits_unmapped_role() -> None:
-    """A coverage role absent from role_dcid_by_coverage_role (an
-    undeclared or unbound opposite axis) is omitted from role_counts
-    entirely, never surfaced as a 0 entry."""
     headline = headline_from_coverage_index(
         _headline_index(),
         variables=["V1"],
@@ -1069,8 +920,7 @@ def test_headline_from_coverage_index_multi_role_dcid_mapping_omits_unmapped_rol
 
 
 def test_headline_counts_only_the_served_facets() -> None:
-    """With f2 left out, its 2024 row is not counted and the 2024 headline holds f1's row
-    alone. With f1 left out as well, f3's 2010 row dates it."""
+    """Leaving out f2 drops its 2024 row; leaving out f1 too lets f3's 2010 row date the headline."""
     served_f1_f3 = headline_from_coverage_index(
         _headline_index(),
         variables=["V1"],
@@ -1095,9 +945,7 @@ def test_headline_counts_only_the_served_facets() -> None:
 
 
 def test_headline_counts_a_facet_only_for_the_pair_that_serves_it() -> None:
-    """Kenya's pair serves f-A and Norway's f-B, while each pair also holds the other facet in
-    2024. A mask keyed by variable alone would count all four rows; keyed by pair it counts
-    Kenya's f-A row and Norway's f-B row."""
+    """A mask keyed by variable alone would count all four rows; keyed by pair it counts two."""
     index = build_coverage_index(
         [
             ("V1", "f-A", ABSENT_ENTITY, "KEN", [2024]),

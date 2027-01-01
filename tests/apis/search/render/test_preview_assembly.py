@@ -1,5 +1,3 @@
-"""Tests the preview-mode rule and the assembly from series in hand to `SpecObservations`."""
-
 from __future__ import annotations
 
 from functools import partial
@@ -42,7 +40,6 @@ _LABELS = {
     "gender-value/Female": "Female",
 }
 _BOTH_SIDES: tuple[tuple[str, RoleAxis], ...] = (("p1", "origin"), ("p1", "destination"))
-"""A publication on both flow axes, so a fixture party reads its kind on either."""
 _INDEX = CodeIndex(
     stamp=IndexStamp(
         graph_endpoint="test",
@@ -65,15 +62,12 @@ _INDEX = CodeIndex(
 
 @pytest.fixture(autouse=True)
 def _listed_provenance(bind_catalogue) -> None:
-    """The catalogue lists `_PROV`, as production lists every provenance it admits."""
     bind_catalogue(
         FakeCatalogue(provenances={_PROV: provenance_row(_PROV, BASE, name="World Bank")})
     )
 
 
 class _Labels:
-    """A label source answering from `_LABELS` and recording each batch."""
-
     def __init__(self) -> None:
         self.batches: list[list[str]] = []
 
@@ -107,22 +101,14 @@ def _conversion() -> SeriesConversion:
     )
 
 
-# ---------------------------------------------------------------------------
-# preview_mode
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("role_bearing", "places_defaulted", "bound_pairs", "series", "expected", "counted"),
     [
-        # A defaulted standard scope reads in bulk at any size.
         (False, True, 1, 999, PreviewMode.SCOPE_BULK, False),
         (False, False, 999, 2, PreviewMode.PER_SERIES, True),
         (False, False, 1, 3, PreviewMode.TOO_LARGE, True),
-        # Defaulted places say nothing about a role-bearing answer.
         (True, True, 1, 1, PreviewMode.PER_SERIES, True),
         (True, False, 2, 2, PreviewMode.PER_SERIES, True),
-        # Bound pairs over the cap decide without a count.
         (True, False, 3, 1, PreviewMode.ROLE_BULK, False),
         (True, False, 2, 3, PreviewMode.ROLE_BULK, True),
     ],
@@ -157,11 +143,6 @@ def test_too_large_names_the_count_and_the_cap(search_settings) -> None:
     omitted = observations_too_large(9).omitted
     assert omitted is not None
     assert (omitted.reason, omitted.pairs, omitted.cap) == ("observations_preview_too_large", 9, 4)
-
-
-# ---------------------------------------------------------------------------
-# assemble_per_series
-# ---------------------------------------------------------------------------
 
 
 def test_per_series_ranks_by_latest_value_and_labels_from_one_batch() -> None:
@@ -205,8 +186,8 @@ def test_per_series_ranks_within_unit_groups_ordered_by_their_best_series() -> N
         member_constraints={},
         target_currency_ref=None,
     )
-    # Norway's 20 leads its US dollar group, so the group outranks Ghana's percent group,
-    # and the United States' older year sorts last within percent.
+    # Norway's 20 leads its US dollar group, so that group outranks Ghana's percent group; the
+    # United States' older year sorts last within percent.
     assert [(s.entities[0].label, s.facet["unit"].ref) for s in observations.series] == [
         ("Norway", "USDollar"),
         ("Kenya", "USDollar"),
@@ -220,7 +201,6 @@ _ASSEMBLERS = [
     partial(assemble_role_bulk, order="ranked", stated_units={}),
     partial(assemble_scope_bulk, stated_units={}),
 ]
-# The bulk assemblers, which take the unit each member's rows with none are in.
 _BULK_ASSEMBLERS = [partial(assemble_role_bulk, order="ranked"), assemble_scope_bulk]
 
 
@@ -350,8 +330,6 @@ def test_a_lost_label_read_keeps_the_figures_and_calls_on_names_unread(assemble)
 
 
 def test_a_caller_that_refuses_a_lost_label_read_reads_no_provenance_name():
-    """The Datasets observations door refuses, so it waits for one lost read alone."""
-
     class _Failing(_Labels):
         def node_labels_batch(self, dcids: list[str]) -> dict[str, str]:
             raise GraphReadError("graph down")
@@ -398,11 +376,6 @@ def test_a_failed_provenance_name_read_calls_on_names_unread_and_leaves_the_sour
     assert observations.series[0].facet["provenance"].label is None
 
 
-# ---------------------------------------------------------------------------
-# assemble_role_bulk
-# ---------------------------------------------------------------------------
-
-
 def _flow(recipient: str) -> tuple[tuple[str, str], ...]:
     return (("provider", "country/USA"), ("recipient", recipient))
 
@@ -426,7 +399,7 @@ def test_role_bulk_ranked_shows_the_most_recent_and_largest_and_counts_every_row
         order="ranked",
         unread_obs=10,
     )
-    # Kenya's 99 is a year older than Ghana's and Norway's points, so it is left out.
+    # Kenya's 99 is a year older than the other points, so it is left out.
     assert [[e.label for e in s.entities] for s in observations.series] == [
         ["United States", "Ghana"],
         ["United States", "Norway"],
@@ -438,8 +411,6 @@ def test_role_bulk_ranked_shows_the_most_recent_and_largest_and_counts_every_row
 
 @pytest.mark.parametrize("assemble", _ASSEMBLERS)
 def test_each_flow_entity_carries_the_party_kind_the_index_lists(assemble) -> None:
-    """A party the index does not list carries no kind. The label source holds no arc read,
-    so the kinds cost no request."""
     labels = _Labels()
     observations = assemble(
         {
@@ -482,8 +453,8 @@ def test_role_bulk_fixed_takes_stat_vars_newest_year_first_round_robin(search_se
         stated_units={},
         order="fixed",
     )
-    # The newer StatVar gives its first series by identity, then the older its first, then
-    # the newer its second. The three show in rank order, newest year first.
+    # Each StatVar gives one series in turn, newer first; the three then show in rank order, newest
+    # year first.
     assert [(s.stat_var.ref, s.entities[1].ref) for s in observations.series] == [
         (new, "country/KEN"),
         (new, "country/GHA"),
@@ -504,11 +475,6 @@ def test_role_bulk_over_the_inline_cap_keeps_each_series_latest_points(search_se
     )
     assert [p.value for p in observations.series[0].points] == [3.0]
     assert observations.truncated
-
-
-# ---------------------------------------------------------------------------
-# assemble_scope_bulk
-# ---------------------------------------------------------------------------
 
 
 def test_scope_bulk_shows_each_place_latest_point_ranked_by_value() -> None:
@@ -546,7 +512,6 @@ _GROWTH = "GrowthRate_Amount_EconomicActivity_GrossDomesticProduction"
 
 
 def _growth_index(stat_type: str | None) -> CodeIndex:
-    """An index whose one `StatVar` row is the growth rate's, stating `stat_type`."""
     row = StatVarRow(
         dcid=_GROWTH,
         population_type="EconomicActivity",
@@ -577,10 +542,7 @@ def _growth_index(stat_type: str | None) -> CodeIndex:
 def test_a_series_whose_source_states_no_unit_shows_the_stated_unit(
     assemble, facets: dict[str, str], stated_units: dict[str, str], unit: str | None
 ) -> None:
-    """A bulk series whose source states no unit shows the unit the caller's `stated_units`
-    names for its `StatVar`, and only that: the assembly reads no `statType` of its own, so a
-    stored version's read, which passes none, shows its stored cell. A unit its source
-    states is kept."""
+    """The assembly reads no `statType`, so only the caller's `stated_units` fills a missing unit."""
     observations = assemble(
         {(_GROWTH, _KEN): _read(5.6, facets=facets)},
         label_source=_Labels(),
@@ -607,8 +569,6 @@ def test_a_series_whose_source_states_no_unit_shows_the_stated_unit(
 def test_a_live_preview_states_the_unit_a_mint_of_its_member_states(
     graph_stat_type: str | None, stated: dict[str, str]
 ) -> None:
-    """A live preview resolves the unit each member's rows with none are in as the mint
-    does: from the `statType` its facts read from the graph."""
     facts = (
         {}
         if graph_stat_type is None

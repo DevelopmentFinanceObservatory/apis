@@ -1,7 +1,5 @@
-"""A role-bearing FinancialFlow/amount candidate that differs only in measured property folds into
-the elected grantEquivalent spec. The two differ in measure basis, which the spec's
-measure-basis scope choice offers, so once the choice attaches the folded sibling rides no
-`alternative_measures` entry.
+"""A `FinancialFlow` amount candidate differing only in measured property folds into the elected
+grantEquivalent spec, and the measure-basis choice offers it in place of `alternative_measures`.
 """
 
 from __future__ import annotations
@@ -37,7 +35,6 @@ pytestmark = pytest.mark.usefixtures(
 _QUERY = "grant equivalent flows or gross disbursements to Kenya"
 _KEN_DCID = "country/KEN"
 
-# Elected FinancialFlow/grantEquivalent shape.
 _POP_TYPE = "FinancialFlow"
 _MEAS_PROP = "grantEquivalent"
 _STAT_TYPE = "measuredValue"
@@ -56,8 +53,7 @@ _EXTRA_PURPOSE = "CRSPurposeCode51010"
 _ROLES = ("financingProvider", "financingRecipient")
 _ROLE_RECIPIENT = "financingRecipient"
 
-# Alternate FinancialFlow/amount measure sibling, holding the purpose the reply drafts, which
-# it binds as a question electing it does.
+# The sibling has the purpose the reply drafts, which it binds as a question electing it does.
 _ALT_SV = (
     "Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_"
     "CRSCooperationModalityA01_CRSPurposeCode51010_Nominal"
@@ -87,7 +83,7 @@ _NODES = {
         "type": "StatisticalVariable",
         "arcs": _sv_arcs_from_real_row(_RECALLED_SV),
     },
-    # Grounding reads this index-only member by name. Its node also declares its flow roles.
+    # Grounding reads this index-only member by name, and its node declares its flow roles.
     _EXTRA_SV: {
         "label": "test index-only sibling",
         "type": "StatisticalVariable",
@@ -109,9 +105,7 @@ _DETECT = {
     }
 }
 
-# The role-bearing elected member's own observations. Only _EXTRA_SV
-# survives the crsPurpose bind, the same as test_measure_election_
-# inapplicable_slots.py's own fixture.
+# Only `_EXTRA_SV` survives the crsPurpose bind.
 _SDMX_OBS = {
     _EXTRA_SV: {
         ((_ROLE_RECIPIENT, _KEN_DCID),): [
@@ -159,7 +153,6 @@ class _ElectGrantEquivalentAlsoPlausibleAmountLLM:
 
 
 _ROLE_NAMES = RoleNames(donor=_ROLES[0], recipient=_ROLES[1])
-# Both shapes are role-bearing. Kenya binds the destination, and no assertion uses the donor dcid.
 _COVERAGE_ROWS = [
     (_EXTRA_SV, "f1", "country/USA", _KEN_DCID, [2018, 2019, 2020]),
     (_ALT_SV, "f2", "country/USA", _KEN_DCID, [2020, 2021]),
@@ -207,16 +200,13 @@ def test_a_measure_only_pair_collapses_to_one_definite_answer(monkeypatch):
 
     survivor = result.specs[0]
     assert any(sv.ref.ref == _EXTRA_SV for sv in survivor.resolved.members)
-    # The region carries the measure facts its Spec was built from, which a same-shape merge
-    # re-mints the label from.
+    # A same-shape merge re-mints the label from these measure facts.
     assert result.measure_partition is not None
     assert dict(result.measure_partition.values)["measuredProperty"] == _MEAS_PROP
     assert {fact.property for fact in result.open_axis_facts} >= {"crsCooperationModality"}
 
 
 def _bound_ref(identity, property_dcid: str) -> str | None:
-    """The single bound dcid `identity` carries on the named `IdentitySlot`
-    (a `state="value"` binding), or None when the slot is absent/unbound."""
     for slot in identity.slots:
         if slot.property == property_dcid and slot.binding.state == "value":
             return slot.binding.ref
@@ -236,7 +226,6 @@ def test_the_folded_basis_sibling_rides_no_alternative_and_no_second_menu_entry(
 
 def test_no_stale_candidates_warning_survives_the_fold(monkeypatch):
     result = _run(monkeypatch)
-    # A measure fold returns one survivor without a candidates warning.
     assert not any(
         "candidate" in w.message.lower() and "surfac" in w.message.lower() for w in result.warnings
     )
@@ -248,17 +237,13 @@ def _spec_for(specs: list[Spec], sv_dcid: str) -> Spec:
     )
 
 
-# The elected member has no rows. Only its amount sibling has data.
+# The elected member has no rows; only its amount sibling has data.
 _SDMX_OBS_ELECTED_HAS_NO_DATA = {
     _ALT_SV: _SDMX_OBS[_ALT_SV],
 }
 
 
 def test_s8_a_measure_sibling_with_data_rides_on_the_refusal(monkeypatch):
-    """Status rule 1: when the elected measure has no data, only an equivalent reading or a
-    sibling differing on the price basis answers in its place. A sibling of another
-    measured property is neither, so the part refuses, and the nominated sibling with data
-    rides on the refusal as its alternate match."""
     result = _run(
         monkeypatch,
         obs=_SDMX_OBS_ELECTED_HAS_NO_DATA,

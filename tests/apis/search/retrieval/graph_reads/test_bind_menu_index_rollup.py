@@ -1,10 +1,6 @@
-"""Index-carried shapes use covering roots from the fixture code index in the bind prompt.
-Other shapes keep recall-sourced values unchanged.
-
-The FinancialFlow/amount covering roots are 10 for crsPurpose, 6 for crsTypeOfFinance, 8 for
-crsCooperationModality, and 4 for crsTypeOfFlow. They sit below the 20-value cap. Raw counts in this
-five-tuple are 286, 42, 24, and 4, respectively. Across all amount rows, finance and modality have
-44 and 25 values. The prompt menu uses the five-tuple counts.
+"""Index-carried shapes put covering roots in the bind prompt. The FinancialFlow/amount roots are 10
+for crsPurpose, 6 for crsTypeOfFinance, 8 for crsCooperationModality and 4 for crsTypeOfFlow,
+against 286, 42, 24 and 4 raw values, all below the 20-value cap.
 """
 
 from __future__ import annotations
@@ -60,7 +56,6 @@ _PROP_FLOW = "crsTypeOfFlow"
 
 
 def _sv_arcs_from_real_row(dcid: str, *, meas_prop: str) -> dict:
-    """Build graph arcs from the StatVar's fixture-index row."""
     index = get_index()
     row = next(r for r in index.statvars if r.dcid == dcid)
     constraint_props = list(row.constraint_properties)
@@ -77,7 +72,6 @@ def _sv_arcs_from_real_row(dcid: str, *, meas_prop: str) -> dict:
 
 
 def _derive_single_shape(recalled_dcid: str, *, meas_prop: str):
-    """Derive a shape from one confirmed CRS member without place scoping."""
     arcs = _sv_arcs_from_real_row(recalled_dcid, meas_prop=meas_prop)
     graph = FakeGraph(
         nodes={
@@ -93,7 +87,6 @@ def _derive_single_shape(recalled_dcid: str, *, meas_prop: str):
 
 
 def test_fixture_matches_the_real_index():
-    """Confirm the fixture StatVars and their amount-only flow value exist in the fixture index."""
     index = get_index()
     amount_row = next(r for r in index.statvars if r.dcid == _AMOUNT_SV)
     grant_row = next(r for r in index.statvars if r.dcid == _GRANT_EQ_SV)
@@ -123,13 +116,7 @@ def test_fixture_matches_the_real_index():
     assert "CRSTypeOfFlow30" not in grant_flow_values
 
 
-# ---------------------------------------------------------------------------
-# Compare recall-sourced and index-sourced prompt menus.
-# ---------------------------------------------------------------------------
-
-
 def test_a_non_index_carried_shape_renders_its_raw_recall_values_unchanged():
-    """A shape absent from the index keeps its insertion-ordered recall values."""
     sv_a = "CrsShapedFixture/A"
     sv_b = "CrsShapedFixture/B"
     graph = fake_graph_with_svs(
@@ -152,12 +139,10 @@ def test_a_non_index_carried_shape_renders_its_raw_recall_values_unchanged():
 
 
 def test_an_index_carried_shapes_menu_carries_the_covering_roots():
-    """An indexed CRS shape renders 10/6/8/4 covering roots, below the 20-value cap."""
     shape = _derive_single_shape(_AMOUNT_SV, meas_prop=_AMOUNT_MEAS_PROP)
     assert shape.slot_taxonomy_index_sourced is True
     assert shape.slot_taxonomy is not None
 
-    # Keep full taxonomy values for grounding. Roll up only the prompt display.
     assert len(shape.slot_taxonomy[f"how:{_PROP_PURPOSE}"]) > 100
 
     prompt = _build_universal_bind_prompt("test variable", [shape])
@@ -174,7 +159,6 @@ def test_an_index_carried_shapes_menu_carries_the_covering_roots():
             continue
         line_prefix = f"axis={slot.axis}, property_dcid={prop}"
         assert line_prefix in prompt, f"expected a prompt line for {prop}"
-        # The line immediately after the "axis=..." header is "taxonomy: [...]".
         lines = prompt.splitlines()
         header_idx = next(i for i, ln in enumerate(lines) if line_prefix in ln)
         taxonomy_line = lines[header_idx + 1]
@@ -188,7 +172,6 @@ def test_an_index_carried_shapes_menu_carries_the_covering_roots():
             f"{taxonomy_line!r}"
         )
 
-    # This flat code system has four values and needs no rollup.
     flow_key = f"how:{_PROP_FLOW}"
     assert set(shape.slot_taxonomy[flow_key]) == {
         "CRSTypeOfFlow10",
@@ -199,9 +182,7 @@ def test_an_index_carried_shapes_menu_carries_the_covering_roots():
 
 
 def test_an_index_carried_shapes_menu_renders_bare_dcids_plus_a_labels_line():
-    """Taxonomy values stay bare dcids so verbatim bindings match graph arcs. Labels use a separate
-    prompt line to help the binder match terms such as "aid" to a code.
-    """
+    """Taxonomy values stay bare dcids so verbatim bindings match graph arcs."""
     shape = _derive_single_shape(_AMOUNT_SV, meas_prop=_AMOUNT_MEAS_PROP)
     assert shape.slot_taxonomy_index_sourced is True
 
@@ -214,13 +195,10 @@ def test_an_index_carried_shapes_menu_renders_bare_dcids_plus_a_labels_line():
     taxonomy_line = lines[header_idx + 1]
     labels_line = lines[header_idx + 2]
 
-    # The taxonomy line itself is bare dcids, byte-identical in shape to a
-    # recall-sourced shape's own taxonomy line.
     for dcid in shape.slot_taxonomy[flow_key]:
         assert f"'{dcid}'" in taxonomy_line
     assert "(" not in taxonomy_line
 
-    # The labels line decodes the same dcids, one line below.
     assert labels_line.strip().startswith("labels: ")
     assert "CRSTypeOfFlow10 = official development assistance" in labels_line
     assert "CRSTypeOfFlow21 = non-export credit official flow" in labels_line
@@ -229,7 +207,6 @@ def test_an_index_carried_shapes_menu_renders_bare_dcids_plus_a_labels_line():
 
 
 def test_a_tied_slots_labels_line_is_omitted_in_favor_of_its_named_alternatives():
-    """A tied purpose slot omits labels so the named alternatives outrank the covering root."""
     shape = _derive_single_shape(_AMOUNT_SV, meas_prop=_AMOUNT_MEAS_PROP)
     assert shape.slot_taxonomy_index_sourced is True
     assert "CRSPurposeCode100" in shape.slot_taxonomy[f"how:{_PROP_PURPOSE}"]
@@ -267,13 +244,11 @@ def test_a_tied_slots_labels_line_is_omitted_in_favor_of_its_named_alternatives(
         in prompt
     )
 
-    # The tied slot (crsPurpose) keeps its taxonomy line and has no labels line.
     purpose_prefix = f"axis=how, property_dcid={_PROP_PURPOSE}"
     purpose_idx = next(i for i, ln in enumerate(lines) if purpose_prefix in ln)
     assert lines[purpose_idx + 1].strip().startswith("taxonomy: [")
     assert not lines[purpose_idx + 2].strip().startswith("labels:")
 
-    # Without a tie, crsTypeOfFlow keeps its labels line.
     flow_prefix = f"axis=how, property_dcid={_PROP_FLOW}"
     flow_idx = next(i for i, ln in enumerate(lines) if flow_prefix in ln)
     assert lines[flow_idx + 2].strip().startswith("labels: ")
@@ -281,17 +256,12 @@ def test_a_tied_slots_labels_line_is_omitted_in_favor_of_its_named_alternatives(
 
 
 def test_a_grant_equivalent_shapes_menu_never_carries_an_amount_only_flow_type():
-    """The grantEquivalent menu excludes CRSTypeOfFlow30, which only the amount family realizes."""
     shape = _derive_single_shape(_GRANT_EQ_SV, meas_prop=_GRANT_EQ_MEAS_PROP)
     assert shape.slot_taxonomy_index_sourced is True
     flow_key = f"how:{_PROP_FLOW}"
     assert "CRSTypeOfFlow30" not in shape.slot_taxonomy[flow_key]
     assert shape.slot_taxonomy[flow_key]  # sanity: the axis is not simply empty
 
-
-# ---------------------------------------------------------------------------
-# A synthetic flat index checks the unrolled menu branch.
-# ---------------------------------------------------------------------------
 
 _STAMP = IndexStamp(
     graph_endpoint="test",
@@ -347,10 +317,6 @@ def test_a_flat_index_sourced_systems_menu_is_its_values_unrolled(monkeypatch):
     assert "labels: FlatA = A; FlatB = B" in prompt
 
 
-# ---------------------------------------------------------------------------
-# End-to-end test for repair and `SlotOptions.truncated` on an index-sourced slot.
-# ---------------------------------------------------------------------------
-
 _QUERY = "grant equivalent disbursements to Kenya"
 _KEN_DCID = "country/KEN"
 
@@ -361,11 +327,8 @@ _NODES = {
         "type": "StatisticalVariable",
         "arcs": _sv_arcs_from_real_row(_GRANT_EQ_SV, meas_prop=_GRANT_EQ_MEAS_PROP),
     },
-    # SlotOptions only surfaces an entry for a slot whose option dcids
-    # resolve at least one ->name label (region.refs._refs_present) --
-    # labelling the flat crsTypeOfFlow axis's two real, index-carried values
-    # is enough to observe truncated on that entry, without labelling
-    # crsPurpose's own 200+ covering-root dcids.
+    # SlotOptions lists a slot only when an option dcid has a ->name label, so labelling the two
+    # crsTypeOfFlow values is enough to observe `truncated`.
     "CRSTypeOfFlow10": {"label": "Disbursement flow"},
     "CRSTypeOfFlow60": {"label": "Guarantee flow"},
 }
@@ -376,8 +339,6 @@ _OBS = {
 
 
 class _BindPurposeMentionedFlowSoleOption:
-    """Bind `crsPurpose` as mentioned and model `crsTypeOfFlow` as a sole option."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(
@@ -424,9 +385,6 @@ def _run():
 
 
 def test_slot_options_truncated_is_false_for_the_index_sourced_axis():
-    """Index-sourced taxonomy covers the full known set, so `truncated` is False.
-    Recall-sourced values come from a capped sample.
-    """
     result = _run()
     spec = result.specs[0]
     flow_options = next(

@@ -1,5 +1,3 @@
-"""The local v2 smoke uses the native public and first-party request contracts."""
-
 from __future__ import annotations
 
 import importlib.util

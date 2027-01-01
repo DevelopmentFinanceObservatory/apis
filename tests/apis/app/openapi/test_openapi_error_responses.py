@@ -1,5 +1,3 @@
-"""Checks non-2xx OpenAPI responses for Search-only and Search-plus-Datasets app compositions."""
-
 from __future__ import annotations
 
 import json
@@ -21,10 +19,7 @@ _HTTP_METHODS = frozenset({"get", "put", "post", "delete", "options", "head", "p
 
 
 def _fake_search_surface(**kwargs: object):
-    # Same stub test_datasets_surface_gate.py uses: no live LLM/graph/SDMX
-    # client, so building the app needs no GEMINI_API_KEY or network. Accepts
-    # and drops whatever deployed_surfaces()/all_surfaces() pass through
-    # (e.g. rate_cache) -- this stub only cares about the three it injects.
+    # Stub Search clients, so building the app needs no key or network.
     return search_surface(
         graph=FakeGraph(),
         llm=FakeLLM(),
@@ -119,8 +114,7 @@ def test_problem_details_component_schema_exists(app: FastAPI):
     assert "ProblemDetails" in schemas
     assert "Alternative" in schemas
     assert "ProblemIssue" in schemas
-    # Pydantic's own $defs indirection must be fully rewritten onto
-    # components.schemas -- no leftover $defs pointer anywhere in the tree.
+    # No `$defs` pointer may be left anywhere.
     assert "$defs" not in json.dumps(schemas["ProblemDetails"])
 
 

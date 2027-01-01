@@ -1,10 +1,5 @@
-"""Golden replay of the Jev binder: stored Jev answers give each item's expected output.
-
-Each item (`_jev_golden`) holds the answers Jev gave on one dev item and the bind output
-and election rules the assembler builds from them under the house policies in
-`binders/house_policy.py`. Each expected output is the assembler's own, judged against the
-item's agreed label of the evaluation set, so a change to an expectation is a judged change
-of behaviour. The requests ask exactly the questions those answers answer.
+"""Golden replay of the Jev binder. Each expected output is judged against the item's agreed label
+of the evaluation set, so a change to an expectation is a judged change of behaviour.
 """
 
 from __future__ import annotations
@@ -56,8 +51,6 @@ def test_stored_answers_give_the_stored_output(path: Path):
 
 @pytest.mark.parametrize("path", _PATHS, ids=lambda p: p.stem)
 def test_the_requests_ask_the_stored_questions(path: Path):
-    """The bind request and the span round its answers call for together ask every stored
-    question except ``topic`` and ``within|i``."""
     item = load_item(path)
 
     bind, spans = asked_ids(item)
@@ -76,9 +69,6 @@ def test_the_house_policies_run_once_on_an_election_and_never_on_an_ask(path: Pa
 
 @pytest.mark.parametrize("path", _PATHS, ids=lambda p: p.stem)
 def test_a_redraft_of_the_elected_shape_gives_the_election_s_drafts(path: Path):
-    """The step after the election drafts the house rule's dataset's shape the menu holds
-    from the bind's own answers (`BindResult.redraft`), so drafting the elected shape so
-    gives the drafts the election gave it."""
     item = load_item(path)
     result, _conf = bind_result(
         jev_menu(item.request), item.answers, stated_form=frame_stated_form(item.request.frame)
@@ -92,14 +82,9 @@ def test_a_redraft_of_the_elected_shape_gives_the_election_s_drafts(path: Path):
 
 
 def test_the_loan_stands_beside_the_pick_on_the_taxonomy_that_states_it():
-    """ "World Bank loans" to Tanzania, with Jev's support for the CRS purpose "action
-    relating to debt" at 0.01 in place of the stored 0.67, and no ``none`` share in
-    ``electq`` in place of the stored 0.95, under which the part asks (the golden item):
-    the loan is then the one constraint Jev recognised on its CRS pick, and DAC2a, the
-    recipient default, states it as non-grant finance in its own taxonomy. The bind's own
-    step chooses no dataset, so the CRS pick stands with DAC2a left standing beside it,
-    and Jev's own answers draft the loan onto DAC2a (`BindResult.redraft`), as the step
-    after the election drafts the shape it moves to (`phase_rank_bind._take_seat`)."""
+    """The stored Jev answers are altered so the loan is the one constraint recognised on the CRS
+    pick, and DAC2a states it as non-grant finance in its taxonomy.
+    """
     item = load_item(GOLDEN / "synthetic-74b382efc5_p0.json")
     stored = item.answers
     electq = {k: p for k, p in stored.choices["electq"].items() if k != "none"}

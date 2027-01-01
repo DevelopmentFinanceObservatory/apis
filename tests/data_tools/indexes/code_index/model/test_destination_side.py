@@ -1,7 +1,3 @@
-"""`destination_side` places a DAC2a destination on the bilateral or multilateral side of a
-donor's aid from its graph types, with the classifier Search uses for donors
-(`dfo_data_tools.indexes.code_index.model.multilaterals`)."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -36,9 +32,8 @@ def _row(
     )
 
 
-# The totals that list residuals: Asia counts the Mekong Delta Project, which the graph types
-# as an unspecified party, beside its unallocated line; a new region counts a new project the
-# graph types alike; an agency family typed as an organisation counts its own project.
+# Asia counts the Mekong Delta Project, typed as an unspecified party; a new region and an agency
+# family do the like.
 _TOTALS = (
     _row(
         "DACAsia",
@@ -151,22 +146,19 @@ def test_a_dac2a_destination_is_placed_on_its_side(
 
 
 def test_an_organisation_under_a_country_is_bilateral():
-    """A country's agency (`PartyRow.parent` reaching a country) receives bilateral aid, as
-    its donor-side reading says (`multilaterals.party_facts`)."""
+    """As its donor-side reading says (`multilaterals.party_facts`)."""
     row = _row("SwedishInternationalDevelopmentCooperationAgency", "party", ("Organization",))
 
     assert _side(dataclasses.replace(row, parent="country/SWE")) == "bilateral"
 
 
 def test_an_unknown_party_that_is_no_country_is_unclassified():
-    """A party the graph types neither a country nor an organisation is a drift the mint
-    refuses."""
+    """The mint refuses such drift."""
     assert _side(_row("SomeNewAgency", "party")) is None
 
 
 def test_a_residual_of_no_known_type_is_unclassified():
-    """A residual no bilateral total lists and whose graph type names no side could count
-    multilateral agencies, so the classifier leaves it unplaced and the mint refuses it."""
+    """It could count multilateral agencies."""
     assert _side(_row("DACSomeNewUnallocated", "residual")) is None
 
 
@@ -177,9 +169,9 @@ def test_a_party_no_dataset_publishes_as_a_recipient_is_unclassified():
 
 
 def test_every_dac2a_destination_of_the_recorded_index_is_classified():
-    """The recorded residuals keep their sides: the five unspecified parties that stand for the
-    multilaterals read multilateral, and the Mekong Delta Project, an unspecified party Asia
-    counts, reads bilateral through the totals that list it."""
+    """The Mekong Delta Project reads bilateral through the totals that list it; the other five
+    unspecified parties read multilateral.
+    """
     index = load_index(INDEX_FIXTURE)
     destinations = [
         row for row in index.parties.values() if row.publishes("destination", _DATASETS)
@@ -228,20 +220,15 @@ _BTR = "provenance/UNFCCCBiennialTransparencyReports"
 def test_a_dataset_reads_and_lists_the_dac_recipient_list_where_declared(
     datasets: tuple[str, ...], reads: bool, lists: bool
 ):
-    """The CRS and the imputed table hold the DAC's recipient list; DAC2a lists the agencies
-    too, so it reads the developing countries only through its bilateral composite. DAC1
-    names the one recipient it publishes, the World Bank's debt statistics its debtors and
-    the UNFCCC reports the Convention's developing country Parties, so none reads or lists
-    the DAC's developing countries, though every recipient each holds is a country."""
+    """DAC2a lists agencies too, so it reads developing countries only through its bilateral
+    composite. DAC1, debt statistics and UNFCCC recipients are countries but not the DAC list.
+    """
     assert reads_dac_recipient_list(datasets) is reads
     assert lists_bilateral_destinations(datasets, total_kept=False) is lists
-    # Total ODA kept on DAC2a lists the agencies; the recipient list holds either way.
     assert lists_bilateral_destinations(datasets, total_kept=True) is (lists and reads)
 
 
 def test_every_dataset_declared_to_hold_the_dac_recipient_list_holds_bilateral_recipients():
-    """A dataset `DAC_RECIPIENT_LIST_DATASETS` names lists no recipient off the bilateral
-    side in the recorded index."""
     index = load_index(INDEX_FIXTURE)
     off_side = {
         (dataset, row.dcid)
@@ -262,8 +249,6 @@ def test_every_dataset_declared_to_hold_the_dac_recipient_list_holds_bilateral_r
 
 
 def test_the_developing_countries_total_is_the_one_bilateral_side_total():
-    """`DACDevelopingCountries` totals the bilateral destinations; the total of both sides
-    and a region's total do not."""
     index = load_index(INDEX_FIXTURE)
 
     assert [dcid for dcid in index.parties if bilateral_side_total(dcid)] == [

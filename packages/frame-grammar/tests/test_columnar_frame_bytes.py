@@ -1,13 +1,6 @@
-"""Compare column-wise `stream_canonical_frame_bytes` with the row-by-row
-reference in `tests.per_row_reference`, which calls `rfc8785.dumps` once
-per row.
-
-Each differential case compares the bytes both streams yield, then the
-error each raises, so a refused input must also yield the same rows before
-its refusal. The `value` rules have absolute expectations from RFC 8785
-Appendix B and a seeded corpus of float64 bit patterns compared with
-`rfc8785.dumps` value by value. `DFO_FRAME_FLOAT_SAMPLE` sets the corpus's
-random bit patterns (100,000 by default, about 0.3 s).
+"""Compares the column-wise `stream_canonical_frame_bytes` with the row-by-row reference, including
+the rows yielded before a refusal. `DFO_FRAME_FLOAT_SAMPLE` sets the count of random bit
+patterns.
 """
 
 from __future__ import annotations
@@ -52,8 +45,6 @@ def _outcome(
 
 
 def _assert_matches_reference(chunks: list[Frame]) -> Exception | None:
-    """Check that the streams emit identical bytes and errors. Return the
-    reference's error."""
     expected, expected_error = _outcome(reference_stream_bytes, chunks)
     actual, actual_error = _outcome(stream_canonical_frame_bytes, chunks)
     assert actual == expected
@@ -83,8 +74,7 @@ def _frame(rows: list[dict[str, object]]) -> Frame:
 
 
 def _replace(frame: Frame, column: str, cells: pa.Array) -> Frame:
-    """`frame` with `column`'s cells replaced, wrapped by `Frame.from_table`,
-    which trusts cells `Frame.build` would normalise or refuse."""
+    """`Frame.from_table` trusts cells that `Frame.build` would normalise or refuse."""
     position = frame.columns.index(column)
     table = frame.table.set_column(position, frame.table.schema.field(position), cells)
     return Frame.from_table(columns=frame.columns, table=table)
@@ -96,8 +86,6 @@ def _with_values(values: list[float | None]) -> Frame:
 
 
 def _chunks(frame: Frame, sizes: list[int], *, recipe_every: int = 0) -> list[Frame]:
-    """`frame` cut into chunks of `sizes` rows; with `recipe_every`, every
-    such chunk takes the recipe unit layout."""
     chunks, start = [], 0
     for index, size in enumerate(sizes):
         recipe = bool(recipe_every) and index % recipe_every == recipe_every - 1
@@ -108,7 +96,7 @@ def _chunks(frame: Frame, sizes: list[int], *, recipe_every: int = 0) -> list[Fr
     return chunks
 
 
-# RFC 8785 Appendix B: IEEE 754 bit pattern and the JCS text.
+# RFC 8785 Appendix B: IEEE 754 bit pattern and JCS text.
 _APPENDIX_B = [
     ("0000000000000000", "0"),
     ("8000000000000000", "0"),
@@ -195,8 +183,6 @@ class TestValueCells:
 
 
 def _threshold_values() -> list[float]:
-    """One ulp either side of each layout threshold, the thresholds
-    themselves, signed zeros, the extremes, and doubles near 2**53."""
     values = [
         0.0,
         -0.0,
@@ -219,10 +205,9 @@ def _threshold_values() -> list[float]:
 
 
 def _seeded_values(count: int) -> list[float]:
-    """`count` random 64-bit patterns, finite ones only, then a quarter as
-    many log-uniform magnitudes from 1e-8 to 1e23 and as many integral
-    values, both of either sign, so the repr range contains a share of the
-    corpus that random bit patterns alone give it rarely."""
+    """Random bit patterns rarely land in the range `repr` writes without an exponent, so magnitudes
+    are added there.
+    """
     rng = random.Random(20261129)
     bits = array.array("d", rng.randbytes(8 * count))
     values = [value for value in bits if math.isfinite(value)]
@@ -257,8 +242,7 @@ class TestStringCells:
         assert _assert_matches_reference([_frame(rows)]) is None
 
     def test_a_decomposed_cell_keeps_its_bytes(self) -> None:
-        # `Frame.build` composes NFC; `Frame.from_table` trusts the cell, so
-        # the decomposed spelling reaches the bytes as stored.
+        # `Frame.from_table` trusts the cell, so the decomposed spelling stays.
         frame = _frame([_row(0, reporting_organisation="org/\u00e9")])
         decomposed = _replace(
             frame,
@@ -271,8 +255,7 @@ class TestStringCells:
         )
 
     def test_invalid_utf8_refuses_alike(self) -> None:
-        # An encoded lone surrogate: Arrow stores the bytes, Python refuses
-        # to decode them.
+        # An encoded lone surrogate, which Arrow stores and Python refuses to decode.
         cell = pa.Array.from_buffers(
             pa.string(),
             1,
@@ -319,9 +302,8 @@ class TestStringCells:
                 frame, None, slice_rows=frame_module.CANONICAL_SLICE_ROWS
             )
         )
-        # stat_var 2, provider 1, recipient 1,000, time_period 1, unit 1,
-        # and one null each for measurementMethod and provenance. Values
-        # take `repr`, and `status` is the constant `null`.
+        # Per distinct value: stat_var 2, provider 1, recipient 1,000, time_period 1, unit 1, and a
+        # null each for measurementMethod and provenance.
         assert calls == 2 + 1 + 1_000 + 1 + 1 + 1 + 1
 
 
@@ -384,7 +366,7 @@ class TestShapes:
     def test_row_counts_around_the_slice_size(
         self, monkeypatch: pytest.MonkeyPatch, count: int
     ) -> None:
-        # 50 rows contain more distinct recipients than a 7-row slice.
+        # 50 rows have more distinct recipients than a 7-row slice.
         monkeypatch.setattr(frame_module, "CANONICAL_SLICE_ROWS", 7)
         frame = _mixed_frame(count)
         assert _assert_matches_reference([frame]) is None
@@ -401,8 +383,7 @@ class TestShapes:
         assert _assert_matches_reference([frame]) is None
 
     def test_a_slice_of_a_larger_table(self) -> None:
-        # Chunks whose arrays start at a non-zero offset, the `unit` struct's
-        # children included.
+        # Arrays that start at a non-zero offset, the `unit` struct's children included.
         frame = _mixed_frame(40)
         inner = Frame(columns=frame.columns, table=frame.table.slice(5, 30))
         assert inner.table.column("unit").chunks[0].offset == 5
@@ -488,8 +469,7 @@ class TestRefusals:
         assert error.category == "schema_violation"
 
     def test_a_non_canonical_column_type_refuses_alike(self) -> None:
-        # The `Frame` constructor checks no schema. The stream refuses one
-        # outside `canonical_frame_schema` before it reads a cell.
+        # The `Frame` constructor checks no schema.
         frame = _frame([_row(index) for index in range(3)])
         position = frame.columns.index(grammar.VALUE_COLUMN)
         table = frame.table.set_column(

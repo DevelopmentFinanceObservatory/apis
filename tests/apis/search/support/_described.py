@@ -1,5 +1,3 @@
-"""Describe requests over a fixture graph: a stored dataset's definition, read with no words."""
-
 from __future__ import annotations
 
 from collections.abc import Collection, Iterator, Mapping, Sequence
@@ -33,7 +31,6 @@ from tests.apis.search.support._harness import offline_resolve
 def describe_request(
     identity: BaseIdentity, options: ResolveOptions | None = None
 ) -> DescribeRequest:
-    """The request to describe the dataset stored under `identity`, under `options`."""
     entry = DescribeEntry(dataset_id=identity_spec_id(identity), identity=identity)
     return DescribeRequest(input=DescribeInput(entry=entry), response_options=options)
 
@@ -41,8 +38,6 @@ def describe_request(
 def described(
     identity: BaseIdentity, options: ResolveOptions | None = None, **offline: Any
 ) -> Part:
-    """The part a describe of `identity` answers, under the `offline_resolve` arguments
-    `offline`."""
     (part,) = offline_resolve(describe_request(identity, options), **offline).parts
     return part
 
@@ -55,8 +50,6 @@ def scope_facts(
     identity_version: IdentityVersion = "spec1",
     coverage: CoverageSnapshot | None = None,
 ) -> ScopeFacts:
-    """The facts a scope of a fresh part answering `identity` is built over, with the part's
-    `groups` and `excluded` sources. `coverage` defaults to the process's snapshot."""
     dataset = identity_dataset(identity)
     return ScopeFacts(
         identity_version=identity_version,
@@ -80,9 +73,6 @@ def edited_scope(
     identity_version: IdentityVersion = "spec1",
     coverage: CoverageSnapshot | None = None,
 ) -> PartScope | Refusal | WholeRefusal:
-    """The scope `entries` compile to over `base` as the scope of a fresh part does, or its
-    whole on the axis `whole` names, or the refusal of either. `coverage` defaults to the
-    process's snapshot."""
     basis = identity_basis_record(base, get_index(), entries)
     records: dict[ScopeAxis, AxisRecord] = {} if basis is None else {"measure_basis": basis}
     facts = scope_facts(
@@ -104,7 +94,6 @@ def described_edit(
     whole: WholeRequest | None = None,
     **offline: Any,
 ) -> Part:
-    """The part a describe answers for the dataset `edited_scope` compiles."""
     scope = edited_scope(
         base, entries, whole=whole, identity_version=offline.get("identity_version", "spec1")
     )
@@ -114,7 +103,5 @@ def described_edit(
 
 @contextmanager
 def roles_asked_as(groups: Mapping[str, EntityGroup]) -> Iterator[None]:
-    """Describes a dataset with its roles asked for as `groups`, in place of the regions the
-    code index names for them (`definition_request.definition_named_groups` reads either)."""
     with patch.object(described_dataset, "stored_groups", lambda *_, **__: dict(groups)):
         yield

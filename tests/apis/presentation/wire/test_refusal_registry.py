@@ -1,5 +1,3 @@
-"""The Presentation refusals that carry a log line."""
-
 from __future__ import annotations
 
 import pytest

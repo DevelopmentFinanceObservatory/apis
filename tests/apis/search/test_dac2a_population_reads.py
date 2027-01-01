@@ -1,12 +1,6 @@
-"""Search reads a role a DAC2a composite binds to its bilateral population as the open role
-the caller posted, within the population's members: at the resubmit door's role-scope
-discovery and whole totals, in each component's preview, and at the options door. A posted identity binding the composite to an agency or the total spanning
-both sides refuses, naming the dataset whose total ODA reads it. Search's SDMX reads key a
-population filter (`dfo_data_tools.datacommons.sdmx.query.Among`) by its members.
-
-The fixture is `test_dac2a_destination_populations`': France's 206 to Ethiopia, to the
-European Commission and to `DACAllRecipients`, and its imputed 106 to Ethiopia. The United
-States holds a 206 row to the European Commission alone.
+"""Search reads a role a DAC2a composite binds to its bilateral population as the posted open role,
+within the population's members. A posted identity binding an agency or the both-sides total
+refuses.
 """
 
 from __future__ import annotations
@@ -182,8 +176,7 @@ def test_each_component_preview_reads_its_destination_within_the_population(
 
 
 def _target(role: str, provenance: str | None, coverage: CoverageIndex):
-    """The options target of `role` for the fixture identity under `provenance`, or under
-    none, the table identity a DAC2a composite's option was set on."""
+    """Under no provenance it is the table identity a DAC2a composite's option was set on."""
     identity = base_identity(provenance or DAC2A)
     if provenance is None:
         identity = identity.model_copy(update={"facets": None})
@@ -260,7 +253,7 @@ def test_a_population_filter_keys_search_s_sdmx_reads_by_its_members() -> None:
 
 
 _UNPLACED = "DACRecipientOnNoSide"
-"""A DAC2a destination the code index holds no row for, so `destination_side` cannot place it."""
+"""A destination `destination_side` cannot place."""
 
 
 def _refused_as_unavailable(
@@ -276,10 +269,9 @@ def _refused_as_unavailable(
 def test_a_composite_whose_coverage_holds_a_destination_on_no_side_refuses_at_resubmit(
     provenance: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The coverage snapshot holds a DAC2a recipient `destination_side` cannot place, so the
-    population would leave it out without a word (`population_check`): a posted composite
-    refuses as its scope option reads, not offered, with the destination named and total
-    ODA as the alternative, where Search would otherwise answer a scope the mint refuses."""
+    """The population would silently leave out a recipient it cannot place, which the mint refuses
+    (`population_check`).
+    """
     _patch(monkeypatch, {**HELD, (DAC2A_MEMBER, "country/FRA", _UNPLACED): 5})
 
     with pytest.raises(EngineInputError) as refused:
@@ -294,8 +286,6 @@ def test_a_composite_whose_coverage_holds_a_destination_on_no_side_refuses_at_re
 
 
 def _unavailable(provenance: str):
-    """A `table_identity` whose code index publishes a destination no side places."""
-
     def read(_index, _identity):
         raise PopulationUnavailable(
             UnclassifiedDestinations(
@@ -311,9 +301,7 @@ def _unavailable(provenance: str):
 def test_a_composite_whose_code_index_places_no_side_refuses_at_resubmit(
     provenance: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A code index publishing a destination `destination_side` cannot place makes the
-    population unavailable where the composite derives (`PopulationUnavailable`): the
-    resubmit door refuses it as a scope it does not offer, not as a server fault."""
+    """`PopulationUnavailable` is refused as a scope not offered, not as a server fault."""
 
     monkeypatch.setattr(identity_edit, "table_identity", _unavailable(provenance))
 
@@ -336,7 +324,7 @@ def test_a_composite_whose_coverage_holds_a_destination_on_no_side_refuses_its_o
     with pytest.raises(EngineInputError) as refused:
         _target("destination", BILATERAL, coverage)
 
-    # The options door registers no scope refusal, so it refuses the facet it cannot serve.
+    # The options door registers no scope refusal.
     _refused_as_unavailable(
         refused.value, pointer="/identity/facets/provenance", code="facet_not_available"
     )
@@ -346,8 +334,6 @@ def test_a_composite_whose_coverage_holds_a_destination_on_no_side_refuses_its_o
 def test_a_reader_of_a_composite_s_table_refuses_an_unavailable_population(
     reader: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A reader of the table a composite reads, its pins or its family query, refuses an
-    unavailable population as Search's doors refuse it, not as a server fault."""
     monkeypatch.setattr(pins, "table_identity", _unavailable(BILATERAL))
     monkeypatch.setattr(measure_election, "table_identity", _unavailable(BILATERAL))
     read = identity_pinned_properties if reader == "pins" else identity_query

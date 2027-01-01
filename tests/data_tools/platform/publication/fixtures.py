@@ -1,5 +1,3 @@
-"""The `gs_bucket` fixture over the fake GCS client in `tests.data_tools.platform.publication.support`."""
-
 from __future__ import annotations
 
 from collections.abc import Iterator
@@ -12,13 +10,9 @@ from tests.data_tools.platform.publication.support import BUCKET, FakeStorageCli
 
 @pytest.fixture
 def gs_bucket(monkeypatch) -> Iterator[dict[str, StoredObject]]:
-    """Monkeypatches `google.cloud.storage.Client` so the client
-    `dfo_data_tools.platform.publication.uri` builds for its `gs://` helpers reads and
-    writes an in-memory bucket, real `NotFound`/`PreconditionFailed`
-    exceptions included. The module's cached client is dropped before and
-    after, so no test reads another's bucket. Yields `BUCKET`'s own object
-    store, keyed by object name, for a test that needs to inspect or mutate
-    it directly (simulating a concurrent write or delete).
+    """Replaces `google.cloud.storage.Client` with an in-memory bucket and drops the cached client
+    before and after. Yields the object store, for tests that simulate a concurrent write or
+    delete.
     """
     buckets: dict[str, dict[str, StoredObject]] = {}
     monkeypatch.setattr("google.cloud.storage.Client", lambda: FakeStorageClient(buckets))

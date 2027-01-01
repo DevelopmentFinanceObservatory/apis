@@ -1,5 +1,3 @@
-"""Tests recalled labels, representative scores, and confirmation of every candidate."""
-
 from __future__ import annotations
 
 import time
@@ -24,10 +22,6 @@ pytestmark = pytest.mark.usefixtures(
 
 
 class TestDeriveShapesLabelScoreSplit:
-    """A recalled member supplies the label.
-
-    Expansion members can share its group or form their own."""
-
     _TOPIC = "dc/topic/GDP"
 
     def _gdp_graph(self) -> FakeGraph:
@@ -99,7 +93,6 @@ class TestDeriveShapesLabelScoreSplit:
         return next(s for s in shapes if sv_dcid in (s.sv_arc_facts or {}))
 
     def test_mixed_group_takes_real_members_label(self):
-        """The recalled aggregate supplies the mixed group's label."""
         shapes = self._derive()
         aggregate_shape = self._shape_with(shapes, "Aggregate_SV")
         assert aggregate_shape.label == "Nominal gross domestic product"
@@ -111,7 +104,6 @@ class TestDeriveShapesLabelScoreSplit:
         assert aggregate_shape.representative_score == pytest.approx(0.7883)
 
     def test_pure_expansion_group_keeps_expanded_label_and_score(self):
-        """A pure-expansion group keeps its label and has no score."""
         shapes = self._derive()
         c_shape = self._shape_with(shapes, "Expand_C1")
         assert "Expand_C2" in (c_shape.sv_arc_facts or {})
@@ -121,7 +113,6 @@ class TestDeriveShapesLabelScoreSplit:
         assert c_shape.representative_score is None
 
     def test_name_arc_fallback_never_reaches_generic_placeholder(self):
-        """A recalled member without a name falls back to an expanded sibling's name."""
         nodes: dict = {
             self._TOPIC: {
                 "arcs": {
@@ -156,8 +147,6 @@ class TestDeriveShapesLabelScoreSplit:
 
 
 class TestDeriveShapesConfirmsEveryCandidate:
-    """Every recalled candidate is confirmed, however many there are."""
-
     @pytest.mark.parametrize(
         "rivals",
         [
@@ -166,12 +155,9 @@ class TestDeriveShapesConfirmsEveryCandidate:
         ],
     )
     def test_every_candidate_is_confirmed_and_probed_once_under_the_deadline(self, rivals: int):
-        """Recall's `detect_k` candidates, four of them Topics whose leaves fill the member
-        cap, and the rival rows past the cut all reach a shape, with the leaves of the
-        `topic_expand_max_roots` best Topics; a shape holding only rivals is marked as one.
-        The availability probe reads each confirmed candidate once, under the part's
-        deadline or the fail-open budget, so it reads at most `detect_k + topic_expand_max_roots *
-        topic_expand_max_members` dcids plus the rivals."""
+        """The probe reads at most `detect_k + topic_expand_max_roots * topic_expand_max_members`
+        dcids plus the rivals.
+        """
         config = settings()
         topics = [f"dc/topic/T{t}" for t in range(config.topic_expand_max_roots + 1)]
         leaves = {
@@ -235,14 +221,10 @@ class TestDeriveShapesConfirmsEveryCandidate:
             + config.topic_expand_max_roots * config.topic_expand_max_members
             + rivals
         )
-        # The probe fails open, so it reads under the fail-open budget or the part's deadline,
-        # whichever ends first.
         assert_fail_open_deadline(probe_deadline, requested=deadline, started=started)
 
 
 class TestDeriveShapesSdgLabelUnchanged:
-    """The topic-expanded SDG group has no recall score or recalled label."""
-
     def test_sdg_group_label_and_score_match_representative(self):
         from tests.apis.search.support._discover_fixtures import sdg_taxonomy_graph
 

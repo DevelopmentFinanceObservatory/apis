@@ -1,7 +1,6 @@
-"""What a v1 Search request costs and reports with every `DFO_V2_*` setting at its default:
-the bytes the response cache stores, the work a cache hit does, the wait its menu count leaves
-out, and the options door's timing. A process that mounts `/v2` shares one response cache between
-both versions, whose entries then hold what route 4 reads."""
+"""At default `DFO_V2_*` settings. A process mounting `/v2` shares one response cache between
+versions.
+"""
 
 from __future__ import annotations
 
@@ -45,7 +44,6 @@ def _row_identities(response: ResolveResponse) -> list[Any]:
 
 
 def _cache_shared_with_v2() -> ResponseCache:
-    """The response cache of a process that mounts `/v2`, whose cell holds it."""
     cache = _new_cache()
     deps: Any = SimpleNamespace(response_cache=cache)
     SearchDepsCell().set(deps, request_scope=nullcontext)
@@ -73,9 +71,6 @@ def test_a_cached_v1_answer_stores_the_bytes_of_its_wire_response():
 @pytest.mark.parametrize("first", ["v1", "v2"])
 @pytest.mark.usefixtures(*_ANSWER_FIXTURES)
 def test_v1_and_v2_share_an_entry_that_keeps_what_route_4_reads(first: str):
-    """Either version may store the entry the other is served. Route 4 gets every row's
-    identity and the source alternatives it projects from them.
-    The v1 wire is the same either way."""
     fresh = _oda_to_kenya()
     assert any(_row_identities(fresh))
     cache = _cache_shared_with_v2()
@@ -96,8 +91,7 @@ def test_v1_and_v2_share_an_entry_that_keeps_what_route_4_reads(first: str):
 @pytest.mark.parametrize("first", ["v1", "v2"])
 @pytest.mark.usefixtures(*_ANSWER_FIXTURES)
 def test_route_4_and_v1_read_the_row_identities_in_either_order(first: str):
-    """Route 4's answers leave party totals out, so it and v1 key apart in one process, and
-    whichever comes second still reads every row's identity."""
+    """Route 4 leaves party totals out, so it and v1 key apart."""
     cache = _cache_shared_with_v2()
 
     def route_4() -> ResolveResponse:
@@ -112,16 +106,16 @@ def test_route_4_and_v1_read_the_row_identities_in_either_order(first: str):
 
 
 def test_an_entry_stored_without_row_identities_never_serves_a_process_that_mounts_v2():
-    """The scope both layers key on names the stored identities, and only
-    where the entry keeps them, so a process without `/v2` keys as it would without the member."""
+    """The cache scope names stored identities only where kept, so a process without `/v2` keys as
+    before.
+    """
     alone, shared = make_scope(_new_cache()), make_scope(_cache_shared_with_v2())
     assert alone._scope is not None
     assert shared._scope == alone._scope | {"row_identities": True}
 
 
 def test_a_v1_menu_count_does_not_wait_for_the_scope_decision(monkeypatch: pytest.MonkeyPatch):
-    """Only a definition that leaves party totals out cuts the count by the identity its scope
-    is decided over."""
+    """Only a definition leaving party totals out waits for the scope decision."""
     monkeypatch.setattr(phase_answer, "counted_conversion", lambda *_a, **_k: None)
     monkeypatch.setattr(
         phase_answer, "counted_slot_options", lambda *_a, **kwargs: kwargs["served_filter"]

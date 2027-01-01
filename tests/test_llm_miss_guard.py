@@ -1,5 +1,3 @@
-"""Tests for `tests/llm_miss_guard.py`, which fails a passing test that missed a FakeLLM fixture."""
-
 from __future__ import annotations
 
 from tests.fixtures import HARVEST_MISS_PATH_ENV
@@ -41,7 +39,7 @@ def test_misses_nothing():
 
 
 def test_a_swallowed_miss_fails_the_test_unless_it_is_marked(pytester):
-    # The generated misses are deliberate; keep them out of a running harvest's miss file.
+    # The generated misses are deliberate and must stay out of a running harvest's file.
     pytester._monkeypatch.delenv(HARVEST_MISS_PATH_ENV, raising=False)
     pytester.makepyfile(test_generated=_GENERATED_TESTS)
     pytester.makeini(

@@ -1,5 +1,3 @@
-"""Exercise shared share operations with the real Presentation lifespan and local stores."""
-
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping

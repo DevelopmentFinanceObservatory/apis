@@ -1,6 +1,6 @@
-"""The dispatched rollback route: target resolution, the scripts' commit, the manifests git
-builds for the other image, and the compatibility check the newer image runs, with stand-ins for
-gh, gcloud and docker."""
+"""The dispatched rollback route and the compatibility check, with stand-ins for gh, gcloud and
+docker.
+"""
 
 from __future__ import annotations
 
@@ -83,8 +83,6 @@ def _resolve(
 
 @pytest.mark.parametrize("compare", ["ahead", "identical"])
 def test_a_rollback_dispatch_deploys_the_named_ancestor(tmp_path: Path, compare: str):
-    """A dry run of the target step with `target_sha` resolves that commit, after asking GitHub
-    that it is an ancestor of the dispatched tip."""
     target = _TIP if compare == "identical" else _OLDER
     ran, output, calls = _resolve(tmp_path, target=target, rollback="true", compare=compare)
 
@@ -101,8 +99,6 @@ def test_a_rollback_dispatch_deploys_the_named_ancestor(tmp_path: Path, compare:
 def test_a_dispatch_of_a_commit_off_the_environments_branch_deploys_nothing(
     tmp_path: Path, target: str, on_branch: str
 ):
-    """A rollback target or a dispatched commit must be reachable from the branch the
-    environment deploys from; an older commit on it passes, as the rollback test shows."""
     ran, output, calls = _resolve(
         tmp_path, target=target, rollback="true" if target else "false", on_branch=on_branch
     )
@@ -160,8 +156,6 @@ def _git(cwd: Path, *args: str) -> str:
 
 
 def test_every_script_comes_from_the_workflows_commit_when_the_target_is_older(tmp_path: Path):
-    """The checkout is the rollback target. The scripts step takes `.github/scripts` from
-    `GITHUB_SHA`, and every later step runs them from there."""
     repo = tmp_path / "repo"
     (repo / ".github" / "scripts").mkdir(parents=True)
     _git(repo, "init", "-q")
@@ -207,7 +201,6 @@ def test_every_script_comes_from_the_workflows_commit_when_the_target_is_older(t
 
 @pytest.mark.parametrize("ref", ["refs/heads/dev", "refs/heads/feat/x"])
 def test_a_v2_dispatch_from_another_ref_fails(tmp_path: Path, ref: str):
-    """A dispatch from another ref runs the gate, which fails, so it cannot end green."""
     ci = _workflow("deploy-v2.yml")["jobs"]["ci"]
     assert "github.event_name == 'workflow_dispatch'" in ci["if"]
     output = tmp_path / "output"
@@ -234,12 +227,9 @@ def test_a_v2_dispatch_from_another_ref_fails(tmp_path: Path, ref: str):
 
 
 def test_the_rollback_check_runs_three_times_around_the_stage_and_switch():
-    """The first check comes before the build and every catalogue step. The second reuses the
-    serving image the first read and runs right after the search catalogue build starts and
-    before the stage, whose revision writes to the store as it starts. The third runs after the
-    warm probe and the search catalogue verify, and before the worker, the maintenance job and
-    traffic move. No migration job runs on a rollback. The checkout keeps full history, which
-    the manifest builder reads."""
+    """The second check runs before the stage, whose revision writes to the store as it starts. The
+    manifest builder needs the checkout's full history.
+    """
     names = [step.get("name") for step in _steps()]
     first, again = _step("rollback_check"), _step("rollback_check_again")
     build = next(i for i, step in enumerate(_steps()) if step.get("id") == "build")
@@ -290,9 +280,6 @@ _STORES = {
 def _commit_with_migrations(
     tmp_path: Path, layout: dict[str, str], *, extra: int = 0
 ) -> tuple[Path, str]:
-    """A repository whose one commit holds a `migrate.py` per store at `layout`'s directory,
-    naming its bookkeeping table, beside a `migrations` directory of two files, `extra` more
-    in the datasets directory, and a nested file the manifest leaves out."""
     repo = tmp_path / "repo"
     for store, directory in layout.items():
         table = _STORES[store][0]._BOOKKEEPING_TABLE
@@ -326,8 +313,6 @@ def _expected_manifest(store: str) -> dict:
 
 
 def _later_commit(repo: Path) -> str:
-    """A commit on top of HEAD whose datasets store holds one more migration, so its manifest
-    differs from HEAD's."""
     (repo / "src/dataset_store/migrations/0003_later.sql").write_text("-- later\n")
     _git(repo, "add", ".")
     _git(repo, "commit", "-q", "-m", "later")
@@ -346,8 +331,6 @@ def _build(repo: Path, commit: str, out: Path) -> subprocess.CompletedProcess:
 
 
 def test_the_manifest_builder_finds_each_store_at_the_commits_own_layout(tmp_path: Path):
-    """An older commit keeps its migrate modules elsewhere; the builder finds each store by the
-    bookkeeping table its module names and hashes only the files directly in its directory."""
     repo, commit = _commit_with_migrations(tmp_path, _OLD_LAYOUT)
 
     ran = _build(repo, commit, tmp_path / "out")
@@ -364,8 +347,9 @@ def test_the_manifest_builder_finds_each_store_at_the_commits_own_layout(tmp_pat
 
 
 def test_the_manifest_builder_reads_the_protections_a_commit_states(tmp_path: Path):
-    """The builder reads the lines at the commit it is given, in `src` alone, so a commit from
-    before the statement, or after a revert of its module, states nothing."""
+    """The builder reads only `src` at the given commit, so a commit from before the statement, or
+    after its revert, states nothing.
+    """
     repo, before = _commit_with_migrations(tmp_path, _OLD_LAYOUT)
     for path in ("src/shares/door.py", "tests/test_door.py"):
         (repo / path).parent.mkdir()
@@ -386,8 +370,7 @@ def test_the_manifest_builder_reads_the_protections_a_commit_states(tmp_path: Pa
 
 
 def test_the_manifest_builder_matches_this_trees_own_manifest(tmp_path: Path):
-    """At this tree's commit the git manifest equals what each migrate module computes from
-    its files, so the bytes git hashes are the bytes in the image."""
+    """So the bytes git hashes are the bytes in the image."""
     root = _SCRIPTS.parents[1]
     head = _git(root, "rev-parse", "HEAD")
     ran = _build(root, head, tmp_path / "out")
@@ -404,8 +387,7 @@ _FIXTURES = _SCRIPTS.parents[1] / "tests" / "apis" / "stores" / "database" / "co
 
 
 def test_the_manifest_builder_reproduces_the_committed_pre_v2_manifests(tmp_path: Path):
-    """The pre-v2 commit's git manifests equal the fixtures the compatibility tests read. It
-    needs that commit in the clone, which a shallow checkout lacks."""
+    """Needs the pre-v2 commit in the clone, which a shallow checkout lacks."""
     root = _SCRIPTS.parents[1]
     known = subprocess.run(
         ["git", "cat-file", "-e", f"{_PRE_V2}^{{commit}}"], cwd=root, capture_output=True
@@ -454,9 +436,8 @@ _SERVING = "host/repo/dfo-apis@sha256:serving"
 _INCOMING = "host/repo/dfo-apis:incoming"
 _BEFORE = "host/repo/dfo-apis@sha256:before"
 
-# Stands in for `gcloud run`; any other command fails. State: the service's traffic, each
-# job's task exit status (None succeeds), the image every migration job ran before, and the
-# calls that fail, and the one during which the run is cancelled.
+# State: the service's traffic, each job's task exit status (None succeeds), the image every
+# migration job ran before, the calls that fail, and the one during which the run is cancelled.
 _GCLOUD = """#!/usr/bin/env python3
 import json, os, signal, sys
 from pathlib import Path
@@ -497,8 +478,8 @@ else:
     sys.exit(2)
 """
 
-# Stands in for the registry, which refuses every read when `SERVING_EXPECTED` names no image, and
-# the first read of `FAILS_ONCE`.
+# The registry refuses every read when `SERVING_EXPECTED` names no image, and the first read of
+# `FAILS_ONCE`.
 _DOCKER = """#!/bin/bash
 [ "$1 $2 $3" = "buildx imagetools inspect" ] || exit 9
 [ "$SERVING_EXPECTED" != nothing ] || exit 9
@@ -531,8 +512,7 @@ def _check(
     cancel: str = "",
     **env: str,
 ) -> tuple[subprocess.CompletedProcess, list[list[str]], str]:
-    """Run the script. Both migration jobs hold an image built from `newest`, which is the serving
-    commit unless a rollback left an older image serving."""
+    """Both migration jobs hold an image built from `newest`, by default the serving commit."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     state = tmp_path / "gcloud.json"
@@ -584,7 +564,6 @@ def _check(
 
 
 def _executions(calls: list[list[str]]) -> list[tuple[str, dict, list[str]]]:
-    """Each check execution: its job, the manifest in its environment, and its args."""
     found = []
     for call in calls:
         if call[:3] != ["run", "jobs", "execute"]:
@@ -598,7 +577,6 @@ def _executions(calls: list[list[str]]) -> list[tuple[str, dict, list[str]]]:
 
 
 def _outputs(output: str) -> dict[str, str]:
-    """The step outputs the script wrote, by name."""
     return dict(line.split("=", 1) for line in output.splitlines())
 
 
@@ -607,14 +585,11 @@ def _updates(calls: list[list[str]]) -> list[tuple[str, str]]:
 
 
 def _history(tmp_path: Path, **kwargs) -> tuple[Path, str, str]:
-    """An older commit and a newer one whose datasets store holds one more migration."""
     repo, older = _commit_with_migrations(tmp_path, _OLD_LAYOUT, **kwargs)
     return repo, older, _later_commit(repo)
 
 
 def _route(mode: str, older: str, newer: str) -> dict[str, str]:
-    """A rollback goes from the newer serving commit to the older target; a forward deploy goes
-    from the older serving commit to the newer target."""
     if mode == "rollback":
         return {"target": older, "serving_commit": newer}
     return {"target": newer, "serving_commit": older}
@@ -627,10 +602,6 @@ _CHECK_ARGS = ["verify-compatible", "--other-manifest-env", "DFO_OTHER_MANIFEST"
 def test_a_rollback_checks_both_stores_in_the_newest_deployed_image(
     tmp_path: Path, rolled_back_before: bool
 ):
-    """Each store's `verify-compatible` runs as an execution of its migration job, in the image the
-    job holds, over the manifest git built from the target commit and from nothing else: the
-    serving commit holds another migration. An image an earlier rollback left serving does not run
-    it, and no job moves."""
     repo, older, newer = _history(tmp_path)
     newest = newer
     if rolled_back_before:
@@ -682,9 +653,6 @@ def test_a_rollback_is_unchecked_when_the_migration_jobs_image_may_not_know_the_
 
 @pytest.mark.parametrize("states", ["serving", "newest"])
 def test_a_forward_deploy_that_drops_a_stated_protection_is_refused(tmp_path: Path, states: str):
-    """The incoming image no longer knows the protection, so its own check approves. `newest` is a
-    revert pushed after a rollback to an image from before the protection, and the one an override
-    passes. The other moves no job. A deploy that keeps the protection, or adds it, passes."""
     repo, first, _ = _history(tmp_path)
     module = repo / "src" / "guard.py"
 
@@ -743,8 +711,6 @@ _SPLIT = [{"revisionName": f"apis-{n}", "percent": 50} for n in (1, 2)]
 def test_a_protection_a_migration_jobs_image_states_is_kept_when_no_serving_commit_is_read(
     tmp_path: Path, serving: dict, kept: int
 ):
-    """No serving commit says that the data is shown already, so neither override passes the drop.
-    A target that keeps the protection needs the one its serving image asks for."""
     repo, _, _ = _history(tmp_path)
     module = repo / "src" / "guard.py"
     commits = []
@@ -783,7 +749,6 @@ def test_a_protection_a_migration_jobs_image_states_is_kept_when_no_serving_comm
 def test_a_rollback_over_a_placeholder_lets_the_stores_decide(
     tmp_path: Path, held: int | None, code: int
 ):
-    """The way out for a target that drops a protection the migration jobs' image states."""
     repo, older, newer = _history(tmp_path)
 
     ran, calls, _ = _check(
@@ -852,9 +817,9 @@ def test_a_rollback_asks_both_stores_whatever_else_is_unread(tmp_path: Path, unr
 def test_a_forward_deploy_checks_in_the_incoming_image_against_the_serving_commits_manifest(
     tmp_path: Path,
 ):
-    """The serving image's build commit names the manifest, not the target, which holds
-    another migration; the check runs in the incoming image, and the jobs stay on it for
-    `up`."""
+    """The serving image's build commit names the manifest, and the check runs in the incoming
+    image.
+    """
     repo, older, newer = _history(tmp_path)
 
     ran, calls, _ = _check(tmp_path, repo, mode="forward", **_route("forward", older, newer))
@@ -869,7 +834,7 @@ def test_a_forward_deploy_checks_in_the_incoming_image_against_the_serving_commi
         for store, (_, module) in _STORES.items()
     ]
     assert f"against the migrations of {older}." in ran.stdout
-    # Its warning lines live in the execution's log alone, so each approval names the query.
+    # The warning lines are in the execution's log alone, so each approval names the query.
     for store in _STORES:
         execution = f"migrate-{store}-x"
         assert (
@@ -890,7 +855,6 @@ def test_a_forward_deploy_checks_in_the_incoming_image_against_the_serving_commi
 def test_a_run_whose_rollback_input_disagrees_with_the_commits_is_refused(
     tmp_path: Path, mode: str, serving: str, direction: str
 ):
-    """The direction comes from ancestry; the override does not change it."""
     repo, older, newer = _history(tmp_path)
     commits = {"older": older, "newer": newer}
     target = commits["older" if serving == "newer" else "newer"]
@@ -938,9 +902,7 @@ def test_diverged_commits_need_the_override_that_accepts_unread_state(tmp_path: 
 
 
 def test_a_rerun_of_a_rollback_whose_target_already_serves_carries_on(tmp_path: Path):
-    """The serving image was built from the target, so an earlier run moved traffic: the
-    store already runs beside the target, and the rerun goes on to the steps after the
-    switch without a check."""
+    """An earlier run moved traffic, so the store already runs beside the target."""
     repo, older, _ = _history(tmp_path)
 
     for extra in ({}, {"SERVING_IMAGE": _SERVING, "SERVING_COMMIT": older}):
@@ -958,9 +920,7 @@ def test_a_rerun_of_a_rollback_whose_target_already_serves_carries_on(tmp_path: 
 
 
 def test_the_later_rollback_checks_read_the_service_again_and_not_the_registry(tmp_path: Path):
-    """They take the serving commit the first check read, and stop when the service no longer serves
-    the image it read. The registry here refuses every read, which the
-    first check reports as an unchecked store with the registry's error."""
+    """The registry here refuses every read, which the first check reports as an unchecked store."""
     repo, older, newer = _history(tmp_path)
     route = _route("rollback", older, newer)
     first = {"SERVING_IMAGE": _SERVING, "SERVING_COMMIT": newer, "SERVING_EXPECTED": "nothing"}
@@ -1010,10 +970,7 @@ def test_the_later_rollback_checks_read_the_service_again_and_not_the_registry(t
 def test_a_refusal_or_an_unchecked_store_stops_the_run(
     tmp_path: Path, exits: dict, code: int, failures: list, mode: str
 ):
-    """The task's exit status decides: 11 refuses and 4 or 1 is unchecked. Both stop
-    the step after both stores ran, each naming its class, its execution and a log query an
-    operator can paste, and both migration jobs are left on the image they ran. The script
-    reads no logs itself."""
+    """The task's exit status decides: 11 refuses, and 4 or 1 is unchecked."""
     repo, older, newer = _history(tmp_path)
 
     ran, calls, _ = _check(tmp_path, repo, mode=mode, exits=exits, **_route(mode, older, newer))
@@ -1065,7 +1022,6 @@ def test_a_manifest_over_the_variable_limit_is_unchecked_before_its_execution(tm
 
 @pytest.mark.parametrize("mode", ["rollback", "forward"])
 def test_the_typed_override_turns_each_failure_into_a_warning_it_names(tmp_path: Path, mode: str):
-    """A forward deploy then proceeds on the incoming image; a rollback moves no job."""
     repo, older, newer = _history(tmp_path)
     route = _route(mode, older, newer)
 
@@ -1112,7 +1068,6 @@ def test_the_typed_override_turns_each_failure_into_a_warning_it_names(tmp_path:
 def test_no_override_passes_a_code_that_must_never_be_overridden(
     tmp_path: Path, exits: dict, stopped: list, mode: str, override: str
 ):
-    """The step names the code, and a forward deploy's jobs go back to the image they ran."""
     repo, older, newer = _history(tmp_path)
     route = _route(mode, older, newer)
 
@@ -1147,7 +1102,6 @@ def test_no_override_passes_a_code_that_must_never_be_overridden(
 def test_only_the_override_that_accepts_unread_state_passes_it(
     tmp_path: Path, unread: dict, mode: str
 ):
-    """The commit alone does not, and the run says what may stand there."""
     repo, older, newer = _history(tmp_path)
     route = _route(mode, older, newer)
 
@@ -1226,7 +1180,6 @@ def test_the_commit_alone_passes_a_fresh_projects_placeholder_image(
 
 
 def test_the_slot_code_is_overridden_only_for_a_target_that_hides_cards_unstated(tmp_path: Path):
-    """The script tests the target itself: it holds the protection and predates its line."""
     repo, before = _commit_with_migrations(tmp_path, _OLD_LAYOUT)
     commits = []
     for name in ("protected", "stated", "serving"):
@@ -1299,8 +1252,6 @@ def test_a_state_the_check_cannot_read_is_unchecked(tmp_path: Path, fault: str):
 
 
 def test_the_first_deploy_over_a_pre_v2_serving_image_checks_both_stores(tmp_path: Path):
-    """A forward deploy of this tree over an image built from the pre-v2 commit runs both
-    checks in the incoming image over the pre-v2 manifests and proceeds with no override."""
     root = _SCRIPTS.parents[1]
     head = _git(root, "rev-parse", "HEAD")
     known = subprocess.run(
@@ -1327,7 +1278,6 @@ _MIGRATION_JOBS = {
 
 
 def _run_step(tmp_path: Path, step: dict) -> subprocess.CompletedProcess:
-    """Runs a deploy step's script against the gcloud stand-in `_check` installed."""
     run = step["run"].replace("${{ steps.image.outputs.image }}", _INCOMING)
     for store, (variable, _) in _MIGRATION_JOBS.items():
         run = run.replace(f"${{{{ vars.{variable} }}}}", f"migrate-{store}")
@@ -1347,9 +1297,9 @@ def _run_step(tmp_path: Path, step: dict) -> subprocess.CompletedProcess:
 def test_an_overridden_forward_check_that_stopped_early_still_moves_both_migration_jobs(
     tmp_path: Path, fault: str
 ):
-    """The override carries a forward deploy past a check that stopped before it pointed either
-    job anywhere. The step before each migration then points that job at the incoming image
-    with its module's `up` args, so `up` never runs the image that served."""
+    """The override can carry a forward deploy past a check that stopped before it pointed either
+    job anywhere, so the step before each migration must, or `up` runs the image that served.
+    """
     repo, older, newer = _history(tmp_path)
     route = _route("forward", older, newer)
     traffic = None
@@ -1400,7 +1350,6 @@ def test_an_overridden_forward_check_that_stopped_early_still_moves_both_migrati
 def test_a_forward_check_that_cannot_move_a_migration_job_fails_whatever_the_override(
     tmp_path: Path, fault: str
 ):
-    """A job it cannot read stops it before it moves one. A job it moved goes back."""
     repo, older, newer = _history(tmp_path)
     route = _route("forward", older, newer)
 
@@ -1418,8 +1367,6 @@ def test_a_forward_check_that_cannot_move_a_migration_job_fails_whatever_the_ove
 def test_a_rollback_to_a_target_without_the_dfo_data_tools_package_is_refused_first(
     tmp_path: Path,
 ):
-    """The target's tree decides. The refusal comes before the login, so the run changes
-    nothing, and names its code and the manual route."""
     step = _named("Refuse a rollback target without the dfo_data_tools package")
     names = [s.get("name") for s in _steps()]
     auth = next(i for i, s in enumerate(_steps()) if s.get("id") == "auth")

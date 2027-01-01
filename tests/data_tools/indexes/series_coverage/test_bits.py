@@ -1,10 +1,4 @@
-"""Cross-checks `dfo_data_tools.indexes.series_coverage.kernels.bits`'s vectorized popcount/bit-position
-functions against Python's own `int.bit_count()`/`int.bit_length()`, over
-values spanning the full uint64 range -- not just today's realistic
-year_mask values, since the whole point of these functions is to be exact
-at the top of the range where a float64 round trip (np.log2/np.frexp)
-would not be (see the module's own docstring).
-"""
+"""Values span the full uint64 range, where a float64 round trip would not be exact."""
 
 from __future__ import annotations
 

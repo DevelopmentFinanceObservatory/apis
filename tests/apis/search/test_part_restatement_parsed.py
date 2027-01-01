@@ -1,5 +1,3 @@
-"""Pins per-part parsed-input restatements, including whitespace-only rejection."""
-
 from __future__ import annotations
 
 import pytest
@@ -30,7 +28,6 @@ pytestmark = pytest.mark.usefixtures(
 
 
 def _a_parsed_part(**overrides) -> ParsedPart:
-    """A part with values in every field copied by `_part_restatement`."""
     fields = {
         "variable_text": "fertility rate",
         "entities": [ParsedEntity(text="Kenya", role_text="in")],
@@ -46,7 +43,6 @@ def _a_parsed_part(**overrides) -> ParsedPart:
 
 class TestTheOverrideEchoesTheLegsOwnInputs:
     def test_a_parsed_part_comes_back_equal_on_every_carried_field(self):
-        """A stripped variable text leaves all other posted fields unchanged."""
         posted = _a_parsed_part()
         restatement = _part_restatement(posted, variable_text="fertility rate")
 
@@ -61,7 +57,6 @@ class TestTheOverrideEchoesTheLegsOwnInputs:
         assert restatement.open_roles == ["donor"]
 
     def test_the_stripped_text_is_what_lands_in_the_echo(self):
-        """The restatement echoes the stripped text passed to `resolve_variable`."""
         posted = _a_parsed_part(variable_text="fertility rate\n")
         restatement = _part_restatement(posted, variable_text="fertility rate")
 
@@ -71,13 +66,11 @@ class TestTheOverrideEchoesTheLegsOwnInputs:
 
 class TestTheWhitespaceOnlyEdge:
     def test_an_all_whitespace_text_yields_no_restatement(self):
-        """Stripping whitespace-only text yields no restatement."""
         posted = ParsedPart(variable_text="   ")
 
         assert _part_restatement(posted, variable_text="") is None
 
     def test_the_same_part_still_echoes_when_its_text_is_real(self):
-        """A non-empty text yields a restatement."""
         restatement = _part_restatement(
             ParsedPart(variable_text="population"), variable_text="population"
         )
@@ -87,7 +80,6 @@ class TestTheWhitespaceOnlyEdge:
 
 class TestThroughTheRealParsedDoor:
     def test_two_parts_each_echo_with_no_reason(self):
-        """Each echoed part has its own restatement and no refusal reason."""
         parts = [
             ParsedPart(variable_text="population", entities=[ParsedEntity(text="Brazil")]),
             ParsedPart(variable_text="GDP", entities=[ParsedEntity(text="Brazil")]),
@@ -100,7 +92,6 @@ class TestThroughTheRealParsedDoor:
         assert [part.restatement.variable_text for part in result.parts] == ["population", "GDP"]
 
     def test_one_refused_echo_one_present_echo(self):
-        """Whitespace-only text refuses one part while its sibling is restated."""
         parts = [
             ParsedPart(variable_text="   "),
             ParsedPart(variable_text="population", entities=[ParsedEntity(text="Brazil")]),
@@ -114,8 +105,6 @@ class TestThroughTheRealParsedDoor:
 
 
 def _interpreted(part: ParsedPart, *, query: str | None = None):
-    """The one `InterpretedPart` `part` reads as: a reader's read from `query`, or a
-    client's post when `query` is None."""
     (read,) = interpret_parts(
         [part], pointer_prefixes=["/input/parts/0"], reader=reader_of(query)
     ).parts
@@ -123,9 +112,6 @@ def _interpreted(part: ParsedPart, *, query: str | None = None):
 
 
 class TestTheRestatementPostsBackTheSameReading:
-    """The restatement is the part as posted (`_part_restatement`), so a client posting it
-    back reads the window, sides and parties the original read."""
-
     @pytest.mark.parametrize(
         "time",
         [
@@ -152,8 +138,6 @@ class TestTheRestatementPostsBackTheSameReading:
         assert reposted.date_request == read.date_request
 
     def test_a_debt_party_is_restated_by_its_party_word(self):
-        """A creditor after "to" passes the parsed door's veto as its party, so its
-        restatement names the party, which passes too (`parsed_directions_contradicted`)."""
         posted = ParsedPart(
             variable_text="external debt owed to",
             entities=[
@@ -186,11 +170,6 @@ class TestTheRestatementPostsBackTheSameReading:
         ],
     )
     def test_a_placeholder_restates_its_part(self, entities):
-        """A leg the soft deadline cut short restates its part as an answered leg does:
-        the entities as read, each side by its role word and a set by its members flag,
-        none when the part names none. A reader's side its query does not word
-        (`role_text.states_direction`) is restated all the same, and a client posting it
-        back states it."""
         posted = ParsedPart(variable_text="aid", entities=entities)
         request = interpret_parts(
             [posted], pointer_prefixes=["/input/parts/0"], reader=reader_of("aid")

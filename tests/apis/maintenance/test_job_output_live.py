@@ -1,6 +1,3 @@
-"""A migration and a maintenance task that Postgres refuses print the error's names and none of
-the row's values. Skipped unless DFO_DATASET_STORE_LIVE_DSN is set."""
-
 import functools
 import json
 import logging
@@ -127,7 +124,6 @@ def test_a_refused_task_names_the_constraint_and_no_value(
     out, err = capfd.readouterr()
     assert status == 1
     assert _MARKER not in out + err
-    # The driver's own error holds no value, however it is printed.
     assert _MARKER not in printed[0]
     assert refusal.split("sqlstate=")[1][:5] in printed[0]
     (failed,) = [
@@ -140,7 +136,6 @@ def test_a_refused_task_names_the_constraint_and_no_value(
 
 
 def test_an_errors_text_copied_elsewhere_holds_no_value(store: LiveDatasetStore):
-    """The text of a refused row's error, in each place a caller can carry it to."""
     sql, refusal = _REFUSED["unique"]
     sqlstate = refusal.split("sqlstate=")[1][:5]
     with store.transaction() as tx:
@@ -197,7 +192,6 @@ app = create_app(
 def test_a_running_service_logs_a_refused_row_without_its_values(
     store: LiveDatasetStore, tmp_path: Path
 ):
-    """Uvicorn under the deployed log config, which prints an unhandled error's traceback."""
     with store.transaction() as tx:
         tx.execute(_TABLES)
     (tmp_path / "service.py").write_text(_SERVICE)

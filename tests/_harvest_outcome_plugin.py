@@ -1,27 +1,11 @@
-"""Write pytest outcome details for the LLM fixture harvest.
+"""Writes pytest outcome details for the LLM fixture harvest, which refuses an empty exception type
+(a collection failure or crashed worker) and a run that reported fewer tests than it collected.
 
-The summary counts passed calls, call failures, setup and collection errors, and teardown errors.
-Each failure records its phase, exception type, MissingFixtureError key when present, and the number
-of FakeLLM misses logged to the harvest file while its test ran. A module that fails to collect is
-recorded as a failure with phase `collect` and an empty exception type, which the harvest refuses;
-under xdist such a module does not stop the run, so the summary is the only place it shows. The
-summary also carries `collected`, the session's collected test count, and `reported`, the number of
-tests that produced a call report, a setup failure or skip, or a crash report. A run that ends with
-fewer reported than collected tests stopped early, as xdist does after `--max-worker-restart`
-crashes, and the harvest refuses it. A failure other than MissingFixtureError that
-follows a miss is collateral: an app test turns the miss into a 500, for example. An unset output
-path leaves ordinary pytest runs unchanged.
-
-Under pytest-xdist each worker classifies its own failures in `pytest_runtest_makereport`, where
-`call.excinfo` is present, and attaches the record to the report as `harvest_failure`. Pytest
-serialises extra report attributes, so the controller's `pytest_runtest_logreport` receives the
-record and the controller alone writes the summary. A failure report without the record, such as
-xdist's report for a crashed worker, counts with an empty exception type, which the harvest refuses.
-Each worker also logs FakeLLM calls to its own file, `worker_harvest_path`, so concurrent workers
-never append to one file and `misses_during` counts only the worker's own misses.
+Under xdist each worker attaches its failure record to the report and only the controller writes the
+summary. Each worker logs to a separate file, so appends never interleave.
 
 Pytest imports this `-p` plugin before `tests/conftest.py` sets the offline `SEARCH_GRAPH_BASE`, so
-the module sits outside the `tests.fixtures` package and imports no engine code.
+it sits outside `tests.fixtures` and imports no engine code.
 """
 
 from __future__ import annotations
@@ -36,21 +20,17 @@ import pytest
 from tests.llm_miss_guard import HARVEST_MISS_PATH_ENV
 
 OUTCOME_PATH_ENV = "SEARCH_LLM_HARVEST_OUTCOME_PATH"
-"""Output path for the summary; unset paths produce no file."""
-
 SCHEMA_VERSION = 4
-"""Summary layout version; change it when summary fields or phases change."""
+"""Change it when summary fields or phases change."""
 
 _COUNT_KEYS = ("passed", "failed", "errored", "teardown_errored")
 
 
 def worker_harvest_path(harvest_path: Path, worker: str) -> Path:
-    """Return the harvest file an xdist worker such as `gw0` logs to beside `harvest_path`."""
     return harvest_path.with_name(f"{harvest_path.name}.{worker}")
 
 
 def worker_harvest_paths(harvest_path: Path) -> list[Path]:
-    """Return every xdist worker's harvest file beside `harvest_path`, in name order."""
     pattern = re.compile(rf"{re.escape(harvest_path.name)}\.gw\d+")
     return sorted(
         path
@@ -60,7 +40,6 @@ def worker_harvest_paths(harvest_path: Path) -> list[Path]:
 
 
 def _harvest_file_size() -> int | None:
-    """Return the harvest file's size in bytes (0 before it exists), or None when logging is off."""
     path = os.environ.get(HARVEST_MISS_PATH_ENV)
     if not path:
         return None
@@ -71,7 +50,6 @@ def _harvest_file_size() -> int | None:
 
 
 def _misses_since(offset: int | None) -> int:
-    """Count miss lines appended to the harvest file after `offset` bytes."""
     path = os.environ.get(HARVEST_MISS_PATH_ENV)
     if offset is None or not path:
         return 0
@@ -86,7 +64,6 @@ def _misses_since(offset: int | None) -> int:
 
 
 def _unclassified_failure(nodeid: str, when: str) -> dict:
-    """Return a failure record with an empty exception type, which the harvest refuses."""
     return {
         "nodeid": nodeid,
         "when": when,
@@ -97,8 +74,6 @@ def _unclassified_failure(nodeid: str, when: str) -> dict:
 
 
 class _Summary:
-    """Count every report and keep its failure record, then write the summary at session end."""
-
     def __init__(self, outcome_path: str) -> None:
         self._outcome_path = outcome_path
         self._counts = dict.fromkeys(_COUNT_KEYS, 0)
@@ -144,7 +119,6 @@ class _Summary:
 
 def pytest_configure(config: pytest.Config) -> None:
     if hasattr(config, "workerinput"):
-        # An xdist worker logs to its own harvest file and leaves the summary to the controller.
         worker = os.environ.get("PYTEST_XDIST_WORKER")
         path = os.environ.get(HARVEST_MISS_PATH_ENV)
         if worker and path:
@@ -162,7 +136,6 @@ def pytest_runtest_setup(item: pytest.Item) -> None:
 
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]):
-    """Attach the failure's exception details to its report while `call.excinfo` is present."""
     report = yield
     if report.failed:
         excinfo = call.excinfo

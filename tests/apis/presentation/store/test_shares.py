@@ -1,6 +1,3 @@
-"""Checks `LiveShareStore`: slots by revision, id minting against stored ids, take-down, snapshot
-conversion, website imports, slot checks, served frames, and failure wrapping."""
-
 from __future__ import annotations
 
 import copy
@@ -52,7 +49,6 @@ def _create(
     mode="live",
     digest: bytes | Literal["fresh"] | None = "fresh",
 ):
-    """Create a card share, under a fresh token digest unless `digest` names one."""
     return store.create_share(
         kind="card",
         mode=mode,
@@ -116,7 +112,6 @@ def test_a_create_holding_another_shares_digest_is_refused_and_prior_create_find
     store.delete_share(share_id=first.id)
 
     assert list(fake.state.shares) == [first.id]
-    # A share taken down keeps its token, so a retry finds it.
     assert store.prior_create(write_token_sha256=digest) == PriorShareCreate(
         share_id=first.id, create_request_sha256=request
     )
@@ -244,7 +239,6 @@ def test_a_snapshot_conversion_of_a_share_replaced_meanwhile_is_an_edit_conflict
 def _timeline(
     store: LiveShareStore, share_id: str
 ) -> list[tuple[int, str | None, FrameRef | None]]:
-    """The share's entries, oldest first, as (slot, component id, frame)."""
     entries = store.served_frames(share_id=share_id, limit=100).entries
     return [(entry.slot, entry.component_id, entry.frame) for entry in reversed(entries)]
 
@@ -261,7 +255,6 @@ def test_a_create_and_a_snapshot_of_a_later_revision_each_record_what_their_slot
         cards=[a, _card("note", frame=None), b],
         renderings={("cmp_a", 1): rendering},
     )
-    # Slot 1's check moved to a newer frame, which no read has recorded yet.
     store.set_slot_check(
         share_id=created.id,
         slot=1,
@@ -340,13 +333,13 @@ def test_a_slot_read_records_what_it_shows_each_time_it_changes_read_newest_firs
 
 
 def test_a_read_of_a_revision_a_snapshot_conversion_has_moved_past_records_nothing():
-    """A snapshot conversion keeps the card in its slot, so the read is fenced on the revision
-    it served, not on the card."""
+    """A snapshot conversion keeps the card in its slot, so the read is fenced on the revision it
+    served, not on the card.
+    """
     store = LiveShareStore(store=FakePresentationStore())
     share = _create(store, _card("a"))
     store.snapshot_share(share_id=share.id, revision=1, frames={1: _NEWER}, renderings={})
 
-    # The read loaded revision 1 before the write committed, and records after it.
     store.record_served(
         share_id=share.id, revision=1, slot=1, card=_card("a"), frame=_FRAME, rendering=None
     )
@@ -395,7 +388,6 @@ def test_a_slot_read_locks_the_share_only_when_what_the_slot_shows_changes():
 
 
 def _counted(monkeypatch: pytest.MonkeyPatch, payload: object, *, size: int) -> bool:
-    """Whether `payload_refusal` counts `payload` as exactly `size` bytes."""
     monkeypatch.setattr(shares_module, "MAX_SHARE_PAYLOAD_BYTES", size)
     fits = payload_refusal(payload) is None
     monkeypatch.setattr(shares_module, "MAX_SHARE_PAYLOAD_BYTES", size - 1)

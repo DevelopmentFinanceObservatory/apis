@@ -1,12 +1,7 @@
-"""Search's membership resolution states how an answer's members were decided.
-
-For an identity the code index does not decide, the mint's walk, seeded on a first answer
-with the recalled members, settles the members (`MembershipAuthority.AUTHORITATIVE` or
-`PROVEN`), and its family replaces any members that differ from it, whatever their roles. On
-a first answer, a walk that does not run (`SAMPLED`) or settles nothing (`FAILED`) leaves the
-recalled members to answer, under a `membership_unverified` warning the response cache will
-not store. A resubmit has no recalled members: a walk past its bound or a failed read fails
-the request retryably, and a family past the ceiling answers `scope_too_broad`.
+"""How Search decides an answer's members. For an identity the index does not decide, the mint's
+walk settles them; a first answer whose walk does not run or settles nothing keeps the recalled
+members under an uncacheable `membership_unverified` warning, and a resubmit, with no recalled
+members, fails retryably.
 """
 
 from __future__ import annotations
@@ -128,8 +123,6 @@ _KENYA = {"Kenya": [DoorRole(axis="destination", span="Kenya")]}
 
 
 class _FailingWalkReader(FakeMintGraphReader):
-    """A walk reader over `nodes` whose reverse query raises `error`."""
-
     def __init__(self, error: Exception, nodes: dict = DEBT_NODES) -> None:
         super().__init__(arcs={dcid: walk_arcs(node) for dcid, node in nodes.items()})
         self._error = error
@@ -139,9 +132,6 @@ class _FailingWalkReader(FakeMintGraphReader):
 
 
 class _TruncatedWalkReader(FakeMintGraphReader):
-    """A walk reader whose reverse query reports more candidates past its window, which no
-    root among the debt members proves irrelevant."""
-
     def __init__(self) -> None:
         super().__init__(arcs={dcid: walk_arcs(node) for dcid, node in DEBT_NODES.items()})
 
@@ -160,8 +150,7 @@ UNSETTLED_WALKS = {
     "rereadable_undismissed": lambda: _VanishingWalkReader(TOTAL),
 }
 
-# A total population and its female part, which declare no flow role. `gender` reads
-# `aggregate`, so the total dominates the part.
+# A total population and its female part, with no flow role; the total dominates the part.
 _UNSETTLED_POPULATION_WALKS = {
     "no_member_graph": lambda: None,
     "timeout": lambda: _FailingWalkReader(
@@ -174,8 +163,6 @@ _UNSETTLED_POPULATION_WALKS = {
 
 
 def debt_coverage() -> CoverageSnapshot:
-    """The coverage index holding each recipient-only debt series at Kenya, where Search
-    reads a one-role series' facets."""
     return one_role_coverage(DEBT_NODES, {f"{dcid}|country/KEN": OBS for dcid in DEBT_NODES})
 
 
@@ -268,14 +255,7 @@ def _subject_only_shape(*members: str, posted: bool = False) -> ShapeDraft:
     return dataclasses.replace(shape, sv_arc_facts_complete=posted)
 
 
-# ---------------------------------------------------------------------------
-# A settled walk replaces recalled members that differ from its family
-# ---------------------------------------------------------------------------
-
-
 def test_a_walk_that_finds_more_of_the_samples_role_class_replaces_the_sample():
-    """The sample holds the guaranteed part alone. The walk elects the same recipient-only
-    class and finds the total beside it, so the shape takes the walked family."""
     shape = debt_shape(TOTAL_GUARANTEED)
 
     resolution = elected_role_class_shape(
@@ -291,8 +271,6 @@ def test_a_walk_that_finds_more_of_the_samples_role_class_replaces_the_sample():
 
 
 def test_the_answer_and_its_emitted_identity_mint_the_same_members():
-    """Recall holds only the guaranteed debt part and the guarantee slot stays unbound. The
-    mint resolves the emitted identity to the unrestricted total, so the answer lists it."""
     result = run([TOTAL_GUARANTEED], member_graph=walk_reader(DEBT_NODES))
 
     assert result.status == "definite"
@@ -309,11 +287,6 @@ def test_the_answer_and_its_emitted_identity_mint_the_same_members():
     assert MEMBERSHIP_UNVERIFIED not in _codes(result)
 
 
-# ---------------------------------------------------------------------------
-# A walk that does not run, or settles nothing, leaves the sample under a warning
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("walk", "reason"),
     [
@@ -325,10 +298,6 @@ def test_the_answer_and_its_emitted_identity_mint_the_same_members():
     ],
 )
 def test_an_unsettled_walk_leaves_the_sample_and_says_so(walk, reason, caplog):
-    """A walk that fails a read or runs past its bound settles nothing and marks the
-    request's walks degraded. One that truncates without proof or leaves a candidate
-    undismissed settles nothing, cleanly. Each logs one ``role_class_walk_failed`` WARNING
-    naming its reason."""
     caplog.set_level(logging.WARNING, logger="dfo_apis.search.families.values.measure_families")
     shape = debt_shape(BY_CREDITOR, BY_CREDITOR_GUARANTEED)
     reader = (
@@ -354,9 +323,6 @@ def test_an_unsettled_walk_leaves_the_sample_and_says_so(walk, reason, caplog):
 
 @pytest.mark.parametrize(("walk", "noted"), [("timeout", False), ("graph_failure", True)])
 def test_a_walk_cut_by_a_fail_open_budget_notes_nothing(walk: str, noted: bool) -> None:
-    """Inside a fail-open scope whose budget has run out, a walk past its deadline settles
-    nothing and notes no lost read, so the answer can be stored; a failed read still notes
-    one."""
     shape = debt_shape(BY_CREDITOR, BY_CREDITOR_GUARANTEED)
     walks = RoleClassWalks(UNSETTLED_WALKS[walk]())
 
@@ -402,8 +368,6 @@ def test_a_failed_read_of_the_walked_familys_arcs_leaves_the_sample():
 
 @pytest.mark.parametrize("walk", list(UNSETTLED_WALKS))
 def test_an_answer_whose_walk_settles_nothing_warns_and_is_not_cached(walk):
-    """The answer still comes from the recalled members with data, carries
-    `membership_unverified`, and the response cache refuses it."""
     result = run([TOTAL, TOTAL_GUARANTEED], member_graph=UNSETTLED_WALKS[walk]())
 
     assert result.status == "definite"
@@ -445,11 +409,6 @@ def test_an_answer_whose_walk_settles_its_members_does_not_warn():
     assert MEMBERSHIP_UNVERIFIED not in _codes(result)
 
 
-# ---------------------------------------------------------------------------
-# A resubmit
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("walk", "failure"),
     [
@@ -459,10 +418,6 @@ def test_an_answer_whose_walk_settles_its_members_does_not_warn():
     ],
 )
 def test_a_resubmit_whose_walk_fails_fails_retryably(walk, failure):
-    """A resubmit holds no recalled member to answer from, so a walk that runs past its
-    bound fails the request with a timeout (504) and one whose read fails, or leaves a
-    candidate a later read can settle, with an upstream error (503), never a silent no-data
-    part."""
     identity = run([TOTAL], member_graph=walk_reader(DEBT_NODES)).specs[0].definition.identity
 
     with pytest.raises(failure):
@@ -470,11 +425,9 @@ def test_a_resubmit_whose_walk_fails_fails_retryably(walk, failure):
 
 
 def test_a_resubmit_whose_family_is_past_the_ceiling_answers_scope_too_broad():
-    """A filtered set the full read cannot finish under the subject ceiling is a family the
-    mint refuses as too broad; the part says so, pointing at the identity. The first answer
-    binds the position type every debt member asserts, and the total, whose one constraint
-    is that slot, then proves a truncated page complete, so the resubmit leaves the slot
-    open."""
+    """The first answer binds the position type every debt member asserts, and the total, whose one
+    constraint it is, proves a truncated page complete, so the resubmit leaves the slot open.
+    """
     identity = run([TOTAL], member_graph=walk_reader(DEBT_NODES)).specs[0].definition.identity
     assert [slot.property for slot in identity.slots] == ["positionType"]
     identity = identity.model_copy(update={"slots": []})
@@ -493,9 +446,6 @@ def test_a_resubmit_whose_family_is_past_the_ceiling_answers_scope_too_broad():
 
 
 class _WithholdingWalkReader(FakeMintGraphReader):
-    """A walk reader over the debt members whose forward reads of `withheld` always drop its
-    `statType`, which the reverse query filtered on, so the walk cannot dismiss it."""
-
     def __init__(self, withheld: str) -> None:
         super().__init__(arcs={dcid: walk_arcs(node) for dcid, node in DEBT_NODES.items()})
         self._withheld = withheld
@@ -514,9 +464,6 @@ class _WithholdingWalkReader(FakeMintGraphReader):
 
 
 class _VanishingWalkReader(_WithholdingWalkReader):
-    """A walk reader whose batch reads of `withheld` drop its `statType` and whose read of it
-    alone finds no node, so the walk leaves it to a later read."""
-
     def node_arcs_many(self, dcids, *, properties, individual_probe_budget=None, deadline=None):
         if list(dcids) == [self._withheld]:
             return {self._withheld: None}
@@ -532,12 +479,9 @@ class _VanishingWalkReader(_WithholdingWalkReader):
 def test_a_resubmit_whose_walk_leaves_a_candidate_undismissed_refuses_as_the_mint_does(
     monkeypatch: pytest.MonkeyPatch, budget: int | None
 ):
-    """Every read of the candidate drops the `statType` the reverse query filtered on. Read
-    alone, it contradicts the reverse index, a settled read the mint refuses
-    `member_not_resolvable`, final, so the resubmit answers `variable_not_resolved`, not a
-    settled `no_matching_slice`. Past the probe budgets it rests on a batch read the mint
-    answers retryable, and the resubmit fails as on a failed read
-    (`test_a_resubmit_whose_walk_fails_fails_retryably`)."""
+    """Read alone, the candidate contradicts the reverse index, a settled read the mint refuses as
+    final. Past the probe budgets it rests on a batch read the mint answers as retryable.
+    """
     identity = run([TOTAL], member_graph=walk_reader(DEBT_NODES)).specs[0].definition.identity
     if budget is not None:
         monkeypatch.setattr(
@@ -567,8 +511,6 @@ def test_a_resubmit_whose_walk_settles_does_not_warn():
 
 
 class _FullReadEnumerator:
-    """Records each walk's arguments and answers with a family its full read settled."""
-
     member_cap = DEFAULT_MEMBER_CAP
 
     def __init__(self) -> None:
@@ -591,9 +533,6 @@ class _FullReadEnumerator:
 
 
 def test_a_resubmit_walk_reads_unseeded_under_the_ceiling_and_its_full_read_deadline():
-    """A resubmit's walk takes no seed, reads its first page under the request deadline and
-    its full read under the full-read deadline, and the family it settles carries that
-    later bound for every read after it."""
     enumerator = _FullReadEnumerator()
     walks = RoleClassWalks(
         walk_reader(DEBT_NODES),
@@ -613,8 +552,6 @@ def test_a_resubmit_walk_reads_unseeded_under_the_ceiling_and_its_full_read_dead
 
 
 class _FailingEnumerator:
-    """Counts each walk and fails its graph read."""
-
     member_cap = DEFAULT_MEMBER_CAP
 
     def __init__(self) -> None:
@@ -626,9 +563,6 @@ class _FailingEnumerator:
 
 
 def test_a_resubmit_walk_whose_read_failed_raises_again_without_walking():
-    """A request asks the same query more than once; the walk that failed its read raises
-    `GraphInfraError`, and a second ask in the same request raises a fresh copy of it from
-    the walks it kept, with no second walk."""
     enumerator = _FailingEnumerator()
     walks = RoleClassWalks(
         walk_reader(DEBT_NODES),
@@ -650,8 +584,6 @@ def test_a_resubmit_walk_whose_read_failed_raises_again_without_walking():
 
 
 def test_a_resubmit_whose_walk_ran_the_full_read_moves_its_deadline_to_the_full_read_bound():
-    """The phases after the election share the bound the full read ran to, so grounding and
-    observations are not cut off at the request deadline the full read passed."""
     identity = run([TOTAL], member_graph=walk_reader(DEBT_NODES)).specs[0].definition.identity
     walks = RoleClassWalks(
         walk_reader(DEBT_NODES),
@@ -675,8 +607,6 @@ def test_a_resubmit_whose_walk_ran_the_full_read_moves_its_deadline_to_the_full_
 def test_a_resubmits_region_reads_to_the_bound_its_walk_ran_to(
     monkeypatch: pytest.MonkeyPatch, full_read: bool
 ):
-    """The region states the bound its reads ran to, which the trailing stream takes: the
-    full-read bound after a full read, else the request deadline."""
     identity = run([TOTAL], member_graph=walk_reader(DEBT_NODES)).specs[0].definition.identity
     enumerator = _FullReadEnumerator() if full_read else MemberEnumerator()
     monkeypatch.setattr(
@@ -709,8 +639,6 @@ def test_a_resubmits_region_reads_to_the_bound_its_walk_ran_to(
 def test_a_resubmits_walk_is_named_by_the_posted_identitys_spec_id(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """The walk's log line names the spec id of the identity the resubmit posts, so a slow
-    walk ties to its request."""
     spec = run([TOTAL], member_graph=walk_reader(DEBT_NODES)).specs[0]
     enumerator = _FullReadEnumerator()
     monkeypatch.setattr(
@@ -723,9 +651,6 @@ def test_a_resubmits_walk_is_named_by_the_posted_identitys_spec_id(
 
 
 def test_a_resubmit_dropping_a_group_for_a_failed_read_is_degraded():
-    """A named group the membership policy does not hold, whose members read fails, drops,
-    and the answer says it stands on less than it read (`RegionResult.degraded`), so no cache
-    keeps it."""
     identity = run([TOTAL], member_graph=walk_reader(DEBT_NODES)).specs[0].definition.identity
     groups = {"destination": EntityGroup(ref="testonia", label="Testonia")}
 
@@ -756,8 +681,6 @@ def test_a_resubmit_dropping_a_group_for_a_failed_read_is_degraded():
 
 
 def test_a_resubmit_leaving_the_guarantee_open_answers_the_total_the_mint_serves():
-    """The identity leaves the guarantee open. The first answer recalled the guaranteed part
-    alone; the resubmit's walk, as the mint's, serves the total."""
     identity = (
         run([TOTAL_GUARANTEED], member_graph=walk_reader(DEBT_NODES)).specs[0].definition.identity
     )
@@ -773,15 +696,8 @@ def test_a_resubmit_leaving_the_guarantee_open_answers_the_total_the_mint_serves
     assert MEMBERSHIP_UNVERIFIED not in _codes(result)
 
 
-# ---------------------------------------------------------------------------
-# A shape that declares no flow role
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize("posted", [False, True])
 def test_a_walk_that_finds_the_total_of_a_subject_only_part_replaces_the_part(posted):
-    """The shape holds the female part alone, recalled or posted, and `gender` is open. The
-    walk finds the total beside it, so the shape holds both and the mint's total is served."""
     shape = _subject_only_shape(_POPULATION_FEMALE, posted=posted)
 
     resolution = elected_role_class_shape(
@@ -798,8 +714,7 @@ def test_a_walk_that_finds_the_total_of_a_subject_only_part_replaces_the_part(po
 
 
 def test_a_walked_family_keeps_the_order_of_the_members_the_shape_held():
-    """Later readers rank a shape's members by their order, so the recalled part stays first
-    and the total the walk adds follows it."""
+    """Later readers rank a shape's members by their order."""
     shape = _subject_only_shape(_POPULATION_FEMALE)
 
     resolution = elected_role_class_shape(
@@ -813,8 +728,6 @@ def test_a_walked_family_keeps_the_order_of_the_members_the_shape_held():
 
 
 def test_a_shape_with_an_unresolved_denominator_is_walked_under_its_identitys_five_tuple():
-    """An identity states an unresolved denominator with no ref, and the mint walks that
-    five-tuple, so the shape's query drops the ref the shape read from the graph."""
     shape = dataclasses.replace(
         _subject_only_shape(_POPULATION), meas_denom_dcid="PerCapita", meas_denom_unresolved=True
     )
@@ -852,10 +765,6 @@ def test_a_posted_set_that_is_the_walked_family_is_kept():
 )
 @pytest.mark.parametrize("walk", list(_UNSETTLED_POPULATION_WALKS))
 def test_a_subject_only_answer_whose_walk_settles_nothing_answers_its_recall_and_warns(walk, llm):
-    """Recall holds the female part alone. With no walk, or one that settles nothing, the part
-    answers, and the answer carries `membership_unverified`. A reply drafting `gender`
-    unbound has it claimed as `Female` from the sample, and with no family read the claim
-    stands on the sample."""
     graph = _population_graph(_POPULATION_FEMALE)
 
     result = _run_place_less(
@@ -871,10 +780,6 @@ def test_a_subject_only_answer_whose_walk_settles_nothing_answers_its_recall_and
 
 
 def test_a_sampled_claim_the_walked_family_confirms_states_the_members_the_mint_serves():
-    """The family holds the female part alone, and a reply drafting `gender` unbound has it
-    claimed as `Female` from the sample. The walk reads `gender` open and settles the part,
-    which asserts `Female`, so the claim stands and the walk is keyed to the identity that
-    binds it: the answer states the digest of the family the mint serves."""
     graph = _population_graph(_POPULATION_FEMALE)
     member_graph = member_walk_reader(graph, stat_vars=[_POPULATION_FEMALE])
 
@@ -904,11 +809,9 @@ def test_a_sampled_claim_the_walked_family_confirms_states_the_members_the_mint_
 def test_a_claim_every_held_member_asserts_binds_though_the_walk_reaches_further(
     bind_catalogue,
 ):
-    """ "fertility rate in Kenya": the catalogue holds the female part alone as the family of
-    base variables, and a reply drafting `gender` unbound has it claimed as `Female`. The
-    claim stands on the held family (`bind.claim_needs_walk`), so the answer binds `Female`
-    and the walk settles the female part under it, though a walk with `gender` open would
-    reach the total, which asserts no gender."""
+    """The claim stands on the held family, so the walk settles the female part under it, although a
+    walk with `gender` open would reach the total.
+    """
     graph = _population_graph(_POPULATION_FEMALE)
     arcs = {_POPULATION_FEMALE: TOTAL_AND_PART_NODES[_POPULATION_FEMALE]["arcs"]}
     bind_catalogue(
@@ -934,11 +837,6 @@ def test_a_claim_every_held_member_asserts_binds_though_the_walk_reaches_further
     assert [sv.ref.ref for sv in spec.resolved.members] == [_POPULATION_FEMALE]
 
 
-# ---------------------------------------------------------------------------
-# An alternate
-# ---------------------------------------------------------------------------
-
-
 def _role_keys(place: PlaceContext) -> RoleKeys:
     return entity_role_keys(place.roles.resolved_entities, open_axes=place.roles.open_axes)
 
@@ -949,8 +847,6 @@ def _alternates(
     *,
     nodes: dict = DEBT_NODES,
 ):
-    """Walk and materialise `shape` (the debt total and its guaranteed part by default) as an
-    alternate bound at Kenya, as candidate admission does."""
     roles = PlaceRoles(
         destination_dcids=["country/KEN"],
         origin_dcids=[],
@@ -994,18 +890,12 @@ def test_an_alternate_whose_walk_settles_nothing_carries_the_flag(walk):
 
 
 def test_an_alternate_whose_truncated_walk_a_root_proves_complete_is_settled():
-    """The alternate binds its representative's position type, and the plain total is the
-    root that proves no unread candidate changes the family, so the walk is `PROVEN`."""
     (proven,), _ = _alternates(_TruncatedWalkReader())
 
     assert proven.mat.membership_unverified is False
 
 
 def test_an_alternate_a_settled_walk_narrows_is_scoped_and_answered_over_the_walked_family():
-    """The alternate's representative, the guaranteed by-creditor series, binds the public
-    guarantee, so the mint's walk under the recipient alone elects the guaranteed total. The
-    recall also holds the plain total, which the walk does not confirm, so the alternate's
-    served members and its answer read the guaranteed total alone."""
     shape = debt_shape(BY_CREDITOR_GUARANTEED, BY_CREDITOR, TOTAL_GUARANTEED, TOTAL)
 
     (answered,), _ = _alternates(walk_reader(DEBT_NODES), shape)
@@ -1031,9 +921,6 @@ _PRIVATE_NODES = {
 
 @pytest.mark.parametrize("walk", ["timeout", "graph_failure"])
 def test_an_alternate_whose_walk_settles_nothing_is_scoped_over_the_members_it_answers(walk):
-    """The guaranteed total's public guarantee is bound, and no walk settles the members, so
-    the alternate answers from its recalled members that hold that guarantee, and its served
-    members are the same: the private-guarantee total is in neither."""
     (shape,) = derive_shapes(
         confirmed_svs=[TOTAL_GUARANTEED, _TOTAL_PRIVATE],
         graph=FakeGraph(nodes=_PRIVATE_NODES, obs={}, detect={}, resolve={}),
@@ -1048,14 +935,7 @@ def test_an_alternate_whose_walk_settles_nothing_is_scoped_over_the_members_it_a
     ]
 
 
-# ---------------------------------------------------------------------------
-# An alternate that declares no flow role
-# ---------------------------------------------------------------------------
-
-
 def _population_alternate(reader: FakeMintGraphReader, *members: str):
-    """Walk and materialise a place-less alternate of `members`, the female part by
-    default, probed at A1."""
     graph = _population_graph()
     (candidate,), _ = materialise_alternates(
         [_subject_only_shape(*(members or (_POPULATION_FEMALE,)))],
@@ -1073,8 +953,6 @@ def _population_alternate(reader: FakeMintGraphReader, *members: str):
 
 
 def test_an_offered_alternate_that_declares_no_flow_role_is_walked_and_flagged_like_a_role_bearing_one():
-    """It is walked before it is offered, so it lists the members its own resubmit serves,
-    and a walk that settles nothing flags it."""
     settled = member_walk_reader(_population_graph())
 
     walked = _population_alternate(settled)
@@ -1086,8 +964,6 @@ def test_an_offered_alternate_that_declares_no_flow_role_is_walked_and_flagged_l
 
 
 def test_an_offered_alternate_listing_a_member_the_mint_does_not_serve_answers_the_walked_family():
-    """The alternate holds the total and the female part with `gender` open, and the mint
-    serves the total, so the alternate is offered over the walked family."""
     candidate = _population_alternate(
         member_walk_reader(_population_graph()), _POPULATION, _POPULATION_FEMALE
     )

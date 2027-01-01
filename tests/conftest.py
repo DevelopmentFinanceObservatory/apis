@@ -1,5 +1,4 @@
-"""Suite-wide fixtures: response contracts, offline clients, coverage, catalogue, graph
-release, resolvekit, and a memory limit no test reads from its machine."""
+"""Suite-wide fixtures."""
 
 import asyncio
 import contextlib
@@ -55,36 +54,26 @@ if TYPE_CHECKING:
     from dfo_apis.search.runtime.config import SearchSettings
     from dfo_data_tools.indexes.entity_resolution.shared import SharedResolver
 
-# Set defaults at import time because tests build surfaces during collection.
-# Every surface serves the release `pytest_configure` publishes here, through the process's
-# release service (`dfo_data_tools.release.serving.service.get_release_service`). Set unconditionally, so no
-# test opens a release a developer's environment names.
+# Set at import time because tests build surfaces during collection, and unconditionally, so no test
+# opens a release a developer's environment names.
 _SESSION_RELEASE_DIR = Path(tempfile.mkdtemp(prefix="session-graph-release-"))
 os.environ[URI_ENV_VAR] = (_SESSION_RELEASE_DIR / "releases").as_uri()
-# Every bundle render links to the public website origin, which the surfaces require.
 os.environ.setdefault("DFO_PUBLIC_SITE_URL", "https://site.example")
-# A test worker starts thousands of apps over one large heap, and the startup freeze's full
-# collection costs each of them 0.6 to 0.8 s there. The freeze tests turn it on.
+# The startup freeze's full collection is slow over a test worker's large heap. The freeze tests
+# turn it on.
 os.environ["DFO_FREEZE_HEAP"] = "false"
-# The recorded bind fixtures are Gemini's and no test holds a TypeSafe key, so every test
-# binds on Gemini unless it sets another binder; the code default is Jev
-# (`SearchSettings.binder`). Set unconditionally, so a developer's SEARCH_BINDER does not
-# reach the tests.
+# The recorded bind fixtures are Gemini's and no test has a TypeSafe key. Set unconditionally, so a
+# developer's SEARCH_BINDER does not reach the tests.
 os.environ["SEARCH_BINDER"] = "gemini"
 
-# Surfaces acquire the catalogue and release services at construction, some during collection,
-# so both are in place for the whole session. Tests of either service isolate its singleton.
-# Surfaces and test modules also read the code index during collection, and `get_index()` reads
-# the bound release's views, so the served release is bound for the whole session too.
+# Surfaces and test modules acquire these services and read the code index during collection, so
+# they are in place for the whole session.
 _session_services = ExitStack()
 _session_release: Release | None = None
 
 
 def _use_the_chosen_event_loop() -> None:
-    """Sets the event loop policy `DFO_TEST_LOOP` names: `uvloop`, the default and the
-    loop the server runs, or `asyncio`. `asyncio.run` and anyio, so `TestClient` too, take
-    their loop from the policy. A call with its own `loop_factory` keeps that loop, as the
-    loops the service opens beside the server's do."""
+    """`DFO_TEST_LOOP` is `uvloop` (default, as the server runs) or `asyncio`."""
     chosen = os.environ.get("DFO_TEST_LOOP", "uvloop")
     if chosen == "uvloop":
         asyncio.set_event_loop_policy(uvloop.EventLoopPolicy())
@@ -93,10 +82,6 @@ def _use_the_chosen_event_loop() -> None:
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    """Publishes the session release (`build_session_release`), opens it through
-    `get_release_service()` as a surface does, and binds the release that service serves: the
-    fixture code index, the recorded coverage slice and the recorded DFO variables. The session
-    admits version 1 wire identities, as `/api` does. A test of a surface can clear that policy."""
     _use_the_chosen_event_loop()
     config.addinivalue_line(
         "markers",
@@ -119,9 +104,8 @@ def pytest_unconfigure(config: pytest.Config) -> None:
 
 
 class OfflineContractViolation(RuntimeError):
-    """A test reached real network transport or a live client constructor.
-
-    Not an AssertionError, so a guard hit is not mistaken for a failed expectation.
+    """A test reached real network transport or a live client. Not an `AssertionError`, so it is not
+    taken for a failed expectation.
     """
 
 
@@ -146,17 +130,15 @@ async def _refuse_async_request(
 
 @pytest.fixture(autouse=True)
 def _guard_outbound_http(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch):
-    """Block real HTTP transport during each non-live test across the suite.
-
-    This catches unknown clients and bare HTTP calls. The construction guard catches un-injected
-    live clients. MockTransport and ASGITransport remain available. Tests marked `live` are exempt.
+    """Catches unknown clients and bare HTTP calls in every test not marked `live`. MockTransport
+    and ASGITransport stay usable.
     """
     if request.node.get_closest_marker("live"):
         yield
         return
     monkeypatch.setattr(httpx.HTTPTransport, "handle_request", _refuse_sync_request)
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", _refuse_async_request)
-    # The TypeSafe SDK sends over httpx2, a separate package, which the engine extra installs.
+    # The TypeSafe SDK sends over httpx2, a separate package.
     with contextlib.suppress(ImportError):
         import httpx2
 
@@ -171,7 +153,6 @@ def _guard_outbound_http(request: pytest.FixtureRequest, monkeypatch: pytest.Mon
 _GUARDED_MODULES: tuple[str, ...] = ("search.engine.core", "search.engine.app")
 
 
-# Patch targets and injection hints for clients that search builds by default.
 _LIVE_CLIENT_TARGETS: list[tuple[str, str]] = [
     (
         "search.engine.core.LiveSdmxClient",
@@ -190,10 +171,6 @@ _LIVE_CLIENT_TARGETS: list[tuple[str, str]] = [
 
 
 def _unimportable_guarded_modules() -> tuple[str, ...]:
-    """Return guarded modules unavailable in this install.
-
-    Missing modules have no constructors to patch. Stale attributes still fail during patching.
-    """
     absent = []
     for module in _GUARDED_MODULES:
         try:
@@ -203,10 +180,8 @@ def _unimportable_guarded_modules() -> tuple[str, ...]:
     return tuple(absent)
 
 
-# `dfo_apis.search.runtime.config` builds its settings at import and requires SEARCH_GRAPH_BASE, so the
-# guarded modules import against an unroutable placeholder when the caller sets none. The
-# placeholder is removed again so the live tests' SEARCH_GRAPH_BASE gate, read at their import,
-# sees only the caller's environment. `_offline_graph_base` sets it again for each offline test.
+# Settings are built at import and require SEARCH_GRAPH_BASE. The placeholder is removed again so
+# the live tests' gate, read at their import, sees only the caller's environment.
 _OFFLINE_GRAPH_BASE = "https://graph.offline.invalid"
 _placeholder_graph_base = "SEARCH_GRAPH_BASE" not in os.environ
 if _placeholder_graph_base:
@@ -220,10 +195,7 @@ _UNGUARDABLE_PREFIXES = tuple(f"{module}." for module in _UNIMPORTABLE_GUARDED_M
 
 
 def _refuse(target: str, fix: str):
-    """Return a callable that names `target` and its injection fix in the error.
-
-    Attach the same callable as `from_search_settings` for factory-based construction.
-    """
+    """Also attached as `from_search_settings`, for factory-based construction."""
 
     def _raise(*_args, **_kwargs):
         raise OfflineContractViolation(
@@ -236,26 +208,18 @@ def _refuse(target: str, fix: str):
 
 @pytest.fixture(autouse=True)
 def _offline_graph_base(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Give each offline test the placeholder SEARCH_GRAPH_BASE when the caller sets none.
-
-    A fresh `SearchSettings()` and a subprocess importing the engine both need the value.
-    """
+    """A fresh `SearchSettings()` and a subprocess importing the engine both need the value."""
     if request.node.get_closest_marker("live") or "SEARCH_GRAPH_BASE" in os.environ:
         return
     monkeypatch.setenv("SEARCH_GRAPH_BASE", _OFFLINE_GRAPH_BASE)
 
 
 _NO_MEMORY_LIMIT = Path("/nonexistent/dfo-apis-tests/memory-limit")
-"""A directory no machine holds, for the memory limit's sources."""
 
 
 @pytest.fixture(autouse=True)
 def _unknown_memory_limit(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Point the memory limit's sources (`dfo_apis.datasets.runtime.config.CGROUP_MEMORY_LIMITS` and
-    `MEMINFO`) at files no machine holds, so no test that starts the live worker or a
-    maintenance task reads the machine it runs on, and each reads the limit as unknown, as on
-    a host without `/proc`. A test that wants a limit patches its own. An install without
-    FastAPI, such as the SDMX live job's, has no `datasets_api` to patch."""
+    """No test reads the memory of the machine it runs on; one that wants a limit patches its own."""
     if importlib.util.find_spec("fastapi") is None:
         return
     monkeypatch.setattr(
@@ -266,10 +230,9 @@ def _unknown_memory_limit(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def _offline_decision_model(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch):
-    """Answer the house move's questions on the Gemini route (`phase_rank_bind.decide`) at
-    0.1 each in every offline test: no split and no narrowing, so the move to the house
-    rule's dataset stands (`phase_rank_bind._move_verdict`). A test reading the answers
-    patches `decide` itself; tests marked `live` ask the Decisions API."""
+    """Answers the house move's questions at 0.1 each, so the move stands. Tests marked `live` ask
+    the Decisions API.
+    """
     if request.node.get_closest_marker("live"):
         return
     try:
@@ -286,11 +249,8 @@ def _offline_decision_model(request: pytest.FixtureRequest, monkeypatch: pytest.
 
 @pytest.fixture(autouse=True)
 def _guard_live_client_construction():
-    """Make omitted live-client injections fail at construction in every test.
-
-    Missing modules in reduced installs are skipped.
-    Nested patches must use `new=` or `return_value=`, not `autospec=True`.
-    The patched attribute is this guard, not the original class.
+    """Make omitted live-client injections fail at construction. Nested patches must use `new=` or
+    `return_value=`, not `autospec=True`, since the patched attribute is this guard.
     """
     with ExitStack() as stack:
         for target, fix in _LIVE_CLIENT_TARGETS:
@@ -302,8 +262,6 @@ def _guard_live_client_construction():
 
 @pytest.fixture(autouse=True)
 def _close_datasets_clients() -> Iterator[None]:
-    """Exit the Datasets test clients `make_client` entered, which stops each surface's
-    lifespan. A run that never imported the factory module opened none."""
     yield
     factories = sys.modules.get("tests.apis.datasets._app_factories")
     if factories is not None:
@@ -312,11 +270,9 @@ def _close_datasets_clients() -> Iterator[None]:
 
 @pytest.fixture(autouse=True)
 def _pin_request_day(request: pytest.FixtureRequest) -> Iterator[None]:
-    """Pin the day each search request runs on (`core._resolve_pipeline_events`), which the
-    response cache keys hold, in every offline test. A test that sends one
-    request twice then keys both under one day when it runs across midnight UTC. A run that
-    never imported the engine reads no day, and installs without the engine extras cannot
-    import it."""
+    """The response cache keys hold the request day, so a run across midnight UTC would key one
+    request twice.
+    """
     if request.node.get_closest_marker("live") or "search.engine.core" not in sys.modules:
         yield
         return
@@ -328,9 +284,7 @@ def _pin_request_day(request: pytest.FixtureRequest) -> Iterator[None]:
 
 @pytest.fixture(autouse=True)
 def _fresh_family_memo() -> Iterator[None]:
-    """Start each test with no index family memoised (`measure_families.resolved_family`), so a
-    test that replaces `index_family` reads its own families. A run that never imported the
-    module holds no memo, and installs without the engine extras cannot import it."""
+    """Tests that replace `index_family` must read their own families."""
     measure_families = sys.modules.get("dfo_apis.search.families.values.measure_families")
     if measure_families is not None:
         measure_families.clear_family_memo()
@@ -339,9 +293,7 @@ def _fresh_family_memo() -> Iterator[None]:
 
 @pytest.fixture(autouse=True)
 def _fresh_parser_breaker() -> Iterator[None]:
-    """Give each test a closed parser circuit breaker (`parser_service.BREAKER`), so no test
-    finds it opened by another test's failed parser calls. A run that never imported the
-    client has none to replace."""
+    """No test may find the parser circuit breaker opened by another's failed calls."""
     parser_service = sys.modules.get("dfo_apis.search.runtime.clients.parser_service")
     if parser_service is None:
         yield
@@ -356,17 +308,16 @@ def _fresh_parser_breaker() -> Iterator[None]:
 
 @pytest.fixture(autouse=True)
 def _fresh_member_groups() -> Iterator[None]:
-    """Start each test with no member group cached in the process's shared enumerator
-    (`dfo_data_tools.indexes.statvar_members.cache.shared_enumerator`), so no test reads a group another test's graph
-    double resolved under the same stamp key."""
+    """No test may read a member group another test's graph double resolved under the same stamp
+    key.
+    """
     shared_enumerator().clear()
     yield
 
 
 @pytest.fixture(autouse=True)
 def _fresh_heap() -> Iterator[None]:
-    """Start and end each test with no heap freeze held and no refreeze due
-    (`dfo_data_tools.platform.runtime.heap`), so a freeze assertion does not depend on test order."""
+    """So a freeze assertion does not depend on test order."""
     _release_heap()
     yield
     _release_heap()
@@ -382,9 +333,9 @@ def _release_heap() -> None:
 
 @pytest.fixture(autouse=True)
 def _release_route_functions() -> Iterator[None]:
-    """End each test with FastAPI's classification caches empty. They key on the route function,
-    whose closure holds the app's dependencies, so each app a test starts would stay in memory
-    with its graph double, about 100 MB, until the worker ends."""
+    """FastAPI's classification caches key on the route function, whose closure holds the app's
+    dependencies, so each app would stay in memory until the worker ends.
+    """
     yield
     if importlib.util.find_spec("fastapi") is None:
         return
@@ -400,17 +351,16 @@ def _release_route_functions() -> Iterator[None]:
 
 @pytest.fixture(autouse=True)
 def _fresh_default_scope_memo() -> Iterator[None]:
-    """Start and end each test with no default place scope memoised and no availability read
-    in flight (`dfo_data_tools.materialise.reads.place_scope`), so no test reads a scope another test settled."""
+    """No test may read a default place scope another test settled."""
     _settle_default_scopes()
     yield
     _settle_default_scopes()
 
 
 def _settle_default_scopes() -> None:
-    """Wait up to 10 s for every availability read in flight, those a read queued included, then
-    clear the memo. A flight leaves `place_scope.flights` before it resolves, so a finished
-    flight still listed is a leak and fails the test."""
+    """A flight leaves `place_scope.flights` before it resolves, so a finished one still listed is a
+    leak.
+    """
     deadline = time.monotonic() + 10
     while flights := list(place_scope.flights.values()):
         pending = [flight for flight in flights if not flight.done()]
@@ -422,27 +372,20 @@ def _settle_default_scopes() -> None:
 
 @pytest.fixture(autouse=True)
 def _bound_fake_catalogue() -> Iterator[None]:
-    """Bind a `FakeCatalogue`, which admits everything, for every test.
-
-    Code that reads the request's origin catalogue then behaves as it did before admission.
-    """
+    """`FakeCatalogue` admits everything."""
     with bound_catalogue(FakeCatalogue()):
         yield
 
 
 @pytest.fixture(scope="session")
 def _fixture_index_release() -> Release:
-    """The session's served graph release (`pytest_configure`), whose code index is the
-    recorded index document (`tests.data_tools.indexes.code_index.support.INDEX_FIXTURE`)."""
     assert _session_release is not None
     return _session_release
 
 
 @pytest.fixture(autouse=True)
 def _bound_fixture_index_release(request: pytest.FixtureRequest) -> Iterator[None]:
-    """Bind `_fixture_index_release` for every test not marked `unbound_release`, as a
-    request binds its served release, and bind none for a test that is. A surface's own
-    request scope binds over it."""
+    """A surface's request scope binds over this one."""
     if request.node.get_closest_marker("unbound_release"):
         token = release_context_module.BOUND.set(None)
         try:
@@ -456,7 +399,6 @@ def _bound_fixture_index_release(request: pytest.FixtureRequest) -> Iterator[Non
 
 @pytest.fixture
 def bind_catalogue() -> Iterator[Callable[[Catalogue], None]]:
-    """Return a function that binds a catalogue for the rest of the test, over the fake one."""
     tokens = []
 
     def _install(catalogue: Catalogue) -> None:
@@ -469,8 +411,7 @@ def bind_catalogue() -> Iterator[Callable[[Catalogue], None]]:
 
 @pytest.fixture
 def serve_catalogue() -> Iterator[Callable[[Catalogue], None]]:
-    """Return a function that makes the process-wide catalogue service serve a catalogue, so a
-    surface built afterwards binds it on every request."""
+    """A surface built afterwards binds the catalogue on every request."""
     with ExitStack() as stack:
 
         def install(catalogue: Catalogue) -> None:
@@ -485,10 +426,7 @@ def serve_catalogue() -> Iterator[Callable[[Catalogue], None]]:
 
 @pytest.fixture
 def published_catalogue_uri(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
-    """Publish the sample origin catalogue and point `ORIGIN_CATALOGUE_URI` at it.
-
-    For code that builds its own catalogue service, such as a subprocess.
-    """
+    """For code that builds its own catalogue service, such as a subprocess."""
     from tests.data_tools.indexes.origin_catalogue.support import publish_sample
 
     uri = f"file://{tmp_path / 'origin-catalogue'}"
@@ -499,14 +437,9 @@ def published_catalogue_uri(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
 
 @pytest.fixture
 def search_settings(monkeypatch: pytest.MonkeyPatch) -> "Callable[..., SearchSettings]":
-    """Return a factory for installing validated settings with keyword overrides.
-
-    Each call layers onto current settings. `model_validate` recomputes derived fields.
-    Overrides of the observation preview caps (`ObservationSettings` fields) and the scope
-    window (`ScopeWindowSettings` fields) install a new `dfo_apis.search.render.observations` or
-    `dfo_apis.search.models.terms.scope_window` settings object, ahead of the search settings so the capability
-    version sees them. `monkeypatch` restores settings at teardown. Lazy import lets reduced
-    installs collect this fixture without the engine extra.
+    """Each call layers onto current settings. Observation and scope window overrides are installed
+    first, so the capability version sees them. The import is lazy for installs without the
+    engine.
     """
 
     def _install(**overrides: object) -> "SearchSettings":
@@ -542,10 +475,7 @@ def search_settings(monkeypatch: pytest.MonkeyPatch) -> "Callable[..., SearchSet
 def _shared_resolvekit_pack(
     tmp_path_factory: pytest.TempPathFactory,
 ) -> Iterator["SharedResolver | None"]:
-    """Build the shared resolver once per session with a temporary offline cache, then release it.
-
-    Yield None when resolvekit is absent in a reduced install. Other import errors propagate.
-    """
+    """Yields None when resolvekit is absent; other import errors propagate."""
     try:
         from dfo_data_tools.indexes.entity_resolution.shared import acquire_shared, release_shared
     except ModuleNotFoundError as exc:
@@ -565,11 +495,8 @@ def _shared_resolvekit_pack(
 
 @pytest.fixture(scope="session", autouse=True)
 def _loaded_identity_rules() -> None:
-    """Load the identity rules before any test, as the v2 surface does at startup.
-
-    The load takes over a second and runs once a process, so without this the first test to
-    need the rules spends it, inside whatever time bound that test sets. A reduced install
-    without the service has no rules to load.
+    """The load takes over a second, once a process, and would otherwise count inside the first
+    test's time bound.
     """
     try:
         from dfo_apis.stores.specs.runtime import runtime_rules
@@ -581,12 +508,10 @@ def _loaded_identity_rules() -> None:
 
 
 def minimal_spec(spec_id: str = "s1") -> dict:
-    """A contract-valid minimal Spec dict, shared across the test suite."""
     return {
         "spec_id": spec_id,
         "definition": {
             "schema_version": 1,
-            # The canonical definition carries the same spec ID as its enclosing row.
             "spec_id": spec_id,
             "identity": {
                 "identity_version": "spec1",
@@ -620,7 +545,6 @@ def minimal_spec(spec_id: str = "s1") -> dict:
 
 
 def base_response(**extra) -> dict:
-    """A minimal valid resolution envelope; pass status + body via kwargs."""
     return {
         "schema_version": 1,
         "kind": "resolution",
@@ -642,7 +566,6 @@ _DAC_HEALTH_REF = {"ref": "DAC/Health", "label": "health (total)"}
 
 
 def _minimal_resolution() -> dict:
-    """A contract-valid ResolutionTrace with all required fields populated."""
     return {
         "resolved_entities": [_ETH_REF],
         "resolved_sources": [],
@@ -677,7 +600,6 @@ def _minimal_resolution() -> dict:
 
 
 def _build_worked_example_response() -> dict:
-    """The contract's worked example as a valid, one-part resolution dict."""
     return {
         "schema_version": 1,
         "kind": "resolution",
@@ -827,16 +749,14 @@ def _build_worked_example_response() -> dict:
 
 @pytest.fixture
 def worked_example_response() -> dict:
-    """Return the v1 worked example as a valid resolution dict."""
     return _build_worked_example_response()
 
 
 @pytest.fixture
 def fresh_composite_reads() -> Iterator[None]:
-    """Clear the caches of `dfo_data_tools.indexes.code_index.model.types` that read the declared composites
-    (`declared_composite_reads` and the component tables built from it) around a test that
-    patches `DECLARED_COMPOSITES`, `COMPOSITES` or `BILATERAL_SOURCES`, so neither the test
-    nor a later one reads a cache built from other declarations."""
+    """Keeps caches built from patched `DECLARED_COMPOSITES`, `COMPOSITES` or `BILATERAL_SOURCES`
+    from reaching another test.
+    """
     from dfo_data_tools.indexes.code_index.model import types as code_index_types
 
     caches = (code_index_types.declared_composite_reads, code_index_types.component_tables)

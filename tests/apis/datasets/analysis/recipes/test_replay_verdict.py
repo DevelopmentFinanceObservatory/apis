@@ -1,6 +1,4 @@
-"""`replay_verdict.replay_verdict`: a stored recipe body's verdict, total over any JSON value,
-and the same verdict read through each surface that reads it, a computation of the recipe
-and the `normalise-recipes` sweep (`_verdict_cases.CASES`)."""
+"""`replay_verdict` is total over any JSON value and reads the same through each surface."""
 
 from __future__ import annotations
 
@@ -57,7 +55,7 @@ from tests.apis.datasets._verdict_cases import (
 )
 from tests.apis.presentation.store.conftest import FakePresentationStore
 
-# Before every row the doubles record, so no row reads as a data-mcp row from before the count.
+# Before every recorded row, so none reads as a data-mcp row from before the count.
 _RUNNER_SINCE = datetime(2026, 1, 1, tzinfo=UTC)
 
 _PAIR = {"spec_id": AID, "content_version": AID_V1}
@@ -76,7 +74,7 @@ def _with_root(**members: Any) -> dict[str, Any]:
     return {**_BODY, "roots": [{**_BODY["roots"][0], **members}]}
 
 
-# A growth from a fixed 2021 to the latest year, which only a `latest` run fills.
+# Only a `latest` run fills its end year.
 _GROWTH_TO_THE_LATEST_YEAR = {
     "op_spec": {
         "verb": "growth",
@@ -113,7 +111,6 @@ _GROWTH_TO_THE_LATEST_YEAR = {
             _with_root(options={**BASE_OPTIONS, "columns": "ab"}),
             Frozen(FrozenReason.ROOT_NOT_READ, root=0),
         ),
-        # The verdict names the first root it does not read.
         (
             {**_BODY, "roots": [_BODY["roots"][0], {**_BODY["roots"][0], "options": 5}]},
             Frozen(FrozenReason.ROOT_NOT_READ, root=1),
@@ -131,7 +128,7 @@ _GROWTH_TO_THE_LATEST_YEAR = {
             _with_root(dataset={**_PAIR, "spec_id": "ops_" + "a" * 32}),
             Frozen(FrozenReason.BODY_UNREADABLE),
         ),
-        # A root the runner does not read outranks a shared one, and a shared one the mark.
+        # An unread root outranks a shared one, and a shared one the mark.
         (
             {**_with_root(options=5, rendering_shared=True), "frozen": "unreproducible"},
             Frozen(FrozenReason.ROOT_NOT_READ, root=0),
@@ -140,7 +137,7 @@ _GROWTH_TO_THE_LATEST_YEAR = {
             {**_with_root(rendering_shared=True), "frozen": "unreproducible"},
             Frozen(FrozenReason.RENDERING_SHARED, root=0),
         ),
-        # A version 1 scope waits for the sweep to prove and clear it; the form holds none.
+        # A version 1 scope waits for the sweep to clear it.
         (
             {**_with_root(scope={"window": {"kind": "all"}}), "schema_version": 1},
             Settleable(scoped=0),
@@ -183,7 +180,6 @@ def test_a_body_takes_the_verdict_of_the_first_rule_it_matches(body: object, ver
         ({**BASE_OPTIONS, "groupby": {"axis": "x"}}, None),
         ({**BASE_OPTIONS, "format": "csv"}, None),
         ({"format": "csv"}, None),
-        # A frame-layout member left out reads as the bare frame-layout Parquet's.
         ({"columns": ["a"]}, RootRendering(columns=("a",))),
         ({"layout": "frame"}, RootRendering(columns=())),
         ({}, RootRendering(columns=())),
@@ -242,15 +238,11 @@ def test_a_root_record_with_no_options_reads_the_bare_frame_layout() -> None:
 def test_a_run_storing_nothing_reads_every_root_it_reads_and_none_scoped(
     body: object, roots: object
 ) -> None:
-    """`recorded_roots` reads the roots of any recipe whose roots rules 1 and 2 read, and
-    answers a body holding a scoped root with its verdict, so no run reads a scope the sweep
-    has not cleared."""
+    """A scoped root is answered with its verdict, so no run reads an uncleared scope."""
     assert recorded_roots(body) == roots
 
 
 def _json(rng: random.Random, depth: int) -> object:
-    """A JSON value of at most `depth` levels, its leaves and keys drawn from values a recipe
-    holds and values it never does."""
     leaves: list[object] = [None, True, False, 0, 1, -1, 2, 2.0, 5, "", "pivot", "root", "x"]
     keys = ["tree", "roots", "root", "op_spec", "inputs", "parameters", "verb", "dataset",
             "spec_id", "content_version", "options", "scope", "frozen", "rendering_shared",
@@ -264,7 +256,6 @@ def _json(rng: random.Random, depth: int) -> object:
 
 
 def _mutated(rng: random.Random, body: object) -> object:
-    """`body` with one value at a random place replaced by a random JSON value."""
     copied = copy.deepcopy(body)
     holder: Any = copied
     path: list[object] = []
@@ -284,9 +275,6 @@ def _mutated(rng: random.Random, body: object) -> object:
 
 
 def test_the_verdict_is_total_over_any_json_value() -> None:
-    """Random JSON values, and random one-place changes to a recipe body and to the bodies the
-    shared cases hold, each answer a verdict, and nothing raises. 4,000 bodies, from one seed,
-    so a failure reproduces."""
     rng = random.Random(20261129)
     bodies: list[object] = [_json(rng, 5) for _ in range(2000)]
     bodies += [_mutated(rng, _BODY) for _ in range(2000)]
@@ -322,9 +310,6 @@ _REFUSED_UNSTORED = {
 def test_a_computation_storing_nothing_reads_a_recipe_its_verdict_lets_it(
     case: VerdictCase,
 ) -> None:
-    """A computation that stores nothing, as `diff-recipes` and `verify` run, reads the roots of
-    any recipe whose roots the runner reads, and refuses one holding a scoped root by its
-    verdict."""
     stores = Stores()
     roots = source(stores)
     frame, body = routed(stores, roots, case.tree)
@@ -346,10 +331,9 @@ def test_a_computation_storing_nothing_reads_a_recipe_its_verdict_lets_it(
 def test_verify_answers_a_match_over_a_root_marked_rendering_shared_as_unproven(
     case: VerdictCase,
 ) -> None:
-    """`verify` answers a computation matching the stored frame `same`, unless a root is marked
-    `rendering_shared`: its recorded options may be another request's, so the match proves
-    nothing about the stored frame's rendering, and it answers `rendering_unproven`, naming
-    that root and keeping the comparison."""
+    """A `rendering_shared` root's recorded options may be another request's, so a match proves
+    nothing and answers `rendering_unproven`.
+    """
     stores = Stores()
     roots = source(stores)
     frame, body = routed(stores, roots, case.tree)
@@ -372,8 +356,7 @@ def test_verify_answers_a_match_over_a_root_marked_rendering_shared_as_unproven(
 def test_the_sweep_lists_a_row_it_leaves_with_its_verdict_and_exits_by_it(
     capsys: pytest.CaptureFixture[str], case: VerdictCase
 ) -> None:
-    """A row the sweep leaves at version 1 is listed with its verdict, and the run exits 1
-    only when it leaves a `Settleable` row, one an operator may still settle."""
+    """The run exits 1 only for a `Settleable` row left, one an operator may still settle."""
     stores = Stores()
     frame, body = routed(stores, source(stores), case.tree)
     hold(stores, frame, case.change(body))
@@ -405,8 +388,6 @@ def test_the_sweep_lists_a_row_it_leaves_with_its_verdict_and_exits_by_it(
 def test_the_maintenance_replays_list_a_recipe_its_verdict_refuses_and_carry_on(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], case: VerdictCase
 ) -> None:
-    """`diff-recipes` reports a recipe a computation storing nothing refuses by its verdict as
-    `roots_unreadable`, and `record-recipe-golden` skips it as `not_held`; neither stops."""
     stores = Stores()
     frame, body = routed(stores, source(stores), case.tree)
     hold(stores, frame, case.change(body))
@@ -442,9 +423,6 @@ def test_the_maintenance_replays_list_a_recipe_its_verdict_refuses_and_carry_on(
     "case", [case for case in CASES if case.swept == "written"], ids=lambda case: case.id
 )
 def test_a_row_the_sweep_writes_takes_the_routes_request_and_replay_key(case: VerdictCase) -> None:
-    """A row the sweep brings to version 2 holds the root options the v1 API wrote for
-    the same tree and the replay key a route run computes, so its answer and a route run's are
-    one stored answer."""
     stores = Stores()
     frame, body = routed(stores, source(stores), case.tree)
     hold(stores, frame, case.change(body))

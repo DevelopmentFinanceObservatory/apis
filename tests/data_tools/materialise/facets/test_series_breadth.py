@@ -1,7 +1,5 @@
-"""One facet group serves a member at every place or role tuple its request binds, so every
-election leads with the series each facet holds a point at in the window
-(`dfo_data_tools.materialise.facets.facets.rank_candidates`' `breadth`): a mint's probe counts them
-(`MemberProbe.breadth`), and member, unit-request and group selection rank by them.
+"""Every election leads with the series each facet has a point at in the window (`rank_candidates`'
+`breadth`).
 """
 
 from __future__ import annotations
@@ -41,8 +39,7 @@ from tests.data_tools.materialise.conftest import FakeGraphReader
 
 _SV = "TESTFIXTURE/SeriesBreadth/Amount"
 _PLACES = ["country/KEN", "country/GHA", "country/TGO"]
-# Each facet's source, unit and the years it holds wherever a place holds it. `fLong` holds
-# the most observations and `fWide` the fewest.
+# `fLong` has the most observations and `fWide` the fewest.
 _FACETS = {
     "fLong": ("dc/base/Long", "CurrencyUSD", range(1990, 2021)),
     "fMid": ("dc/base/Mid", "CurrencyUSD", range(2010, 2023)),
@@ -96,8 +93,6 @@ def _request(window: RequestedWindow, **facet_bindings: FacetBinding) -> Materia
 
 
 def _places_covered(held: tuple[tuple[str, ...], ...], window: RequestedWindow) -> dict[str, int]:
-    """Each facet's count of the places holding it with a point in `window`, stated from
-    the holdings alone."""
     return {
         facet_id: count
         for facet_id in _FACETS
@@ -110,9 +105,7 @@ def _places_covered(held: tuple[tuple[str, ...], ...], window: RequestedWindow) 
 def test_a_mint_serves_the_facet_covering_the_most_places_in_its_window(
     held: tuple[tuple[str, ...], ...], window: str
 ) -> None:
-    """Whatever three places hold, the probe counts each facet's places with a point in the
-    window, and the facet a member selects covers as many of them as any candidate does: a
-    longer series at fewer places never outranks it."""
+    """A longer series at fewer places never outranks one covering more."""
     requested = _WINDOWS[window]
     graph = FakeGraphReader(
         facets={
@@ -134,7 +127,6 @@ def test_a_mint_serves_the_facet_covering_the_most_places_in_its_window(
     ).selections
     elected = selections["provenance"].dispatch_facet_id
     assert covered.get(elected, 0) == max(covered.values(), default=0)
-    # Every axis is resolved from that one facet.
     assert {s.dispatch_facet_id for s in selections.values()} == {elected}
 
 
@@ -152,8 +144,6 @@ _DOLLAR_HOLDINGS = [
 def test_a_unit_request_ranks_its_currency_candidates_by_the_places_they_cover(
     held: tuple[tuple[str, ...], ...], window: str
 ) -> None:
-    """A US dollar request prefers the dollar facets, and among them the one covering the
-    most places in the window, as a member selection ranks them."""
     requested = _WINDOWS[window]
     graph = FakeGraphReader(
         facets={
@@ -188,8 +178,6 @@ def test_a_unit_request_ranks_its_currency_candidates_by_the_places_they_cover(
 
 
 def test_a_facet_covering_every_place_equally_ranks_as_it_does_at_one_place() -> None:
-    """Counts that tie leave the order to the years and the observations: with every facet
-    at one place the ranking equals the ranking with no count at all."""
     candidates = [_facet(facet_id) for facet_id in _FACETS]
     for window in _WINDOWS.values():
         one_place = series_breadth({"country/KEN": candidates}, window=window)
@@ -207,9 +195,6 @@ _ROLE_NAMES = {_SV: RoleNames(donor="creditor", recipient="debtor")}
 def test_a_role_bearing_mint_counts_and_elects_by_role_pairs(
     held: tuple[tuple[str, ...], ...], window: str
 ) -> None:
-    """A role-bearing member's probe comes from coverage: each facet counts the creditor and
-    debtor pairs holding it with a point in the window, the same probe a request binding the
-    debtor reads, and the facet selected covers as many pairs as any candidate."""
     requested = _WINDOWS[window]
     coverage = build_coverage_index(
         [
@@ -242,7 +227,7 @@ def test_a_role_bearing_mint_counts_and_elects_by_role_pairs(
     )
     covered = _places_covered(held, requested)
     if requested.kind == "range" and requested.start_year == 2030:
-        # Coverage holds no year from 2030, so no pair holds a point there.
+        # Coverage has no year from 2030.
         covered = {}
 
     assert probe.breadth_in(requested) == covered
@@ -259,8 +244,9 @@ def test_a_role_bearing_mint_counts_and_elects_by_role_pairs(
 
 
 def test_a_group_ranks_its_shared_facets_by_the_places_they_cover_across_its_members() -> None:
-    """Two members share `fLong` and `fMid`. `fLong` holds more observations, and `fMid`
-    covers three places across the members against two, so the group selects `fMid`."""
+    """`fMid` covers three places across the members against `fLong`'s two, despite fewer
+    observations.
+    """
     members = [f"{_SV}/A", f"{_SV}/B"]
     graph = FakeGraphReader(
         facets={
@@ -303,8 +289,8 @@ def test_a_group_ranks_its_shared_facets_by_the_places_they_cover_across_its_mem
     assert without["provenance"].dispatch_facet_id == "fLong"
 
 
-# A recorded series at two places and the `Estimated` series continuing it at two others,
-# under one provenance and unit, beside another source's series at three of the four places.
+# A recorded series at two places, its `Estimated` continuation at two others, and another source at
+# three of the four.
 _JOIN_PLACES = ["country/KEN", "country/GHA", "country/TGO", "country/NGA"]
 _JOIN_FACETS = {
     "fRec": ("dc/base/Rec", None, range(2010, 2021), _JOIN_PLACES[:2]),
@@ -374,9 +360,9 @@ def _join_probe(path: str) -> tuple[tuple[Facet, ...], Mapping[str, int] | None]
 
 @pytest.mark.parametrize("path", ["subject", "role", "group"])
 def test_a_joined_candidate_counts_the_places_any_of_its_facets_holds(path: str) -> None:
-    """Under a 2015 to 2028 window `fRec` and the estimates continuing it rank as one
-    candidate. Each holds two places and `fOther` three, but joined they serve all four, so
-    the joined candidate leads."""
+    """Each of `fRec` and its estimates has two places and `fOther` three, but joined they serve
+    four.
+    """
     candidates, breadth = _join_probe(path)
 
     assert breadth == {"fRec": 2, "fEst": 2, "fOther": 3}
@@ -394,8 +380,6 @@ def test_a_joined_candidate_counts_the_places_any_of_its_facets_holds(path: str)
 def test_a_role_bearing_union_is_read_only_for_a_join_and_once(
     monkeypatch: pytest.MonkeyPatch, window: RequestedWindow, reads: list[frozenset[str]]
 ) -> None:
-    """Coverage counts the pairs a joined candidate's facets hold together when the ranking
-    forms the join, once however often it ranks, and never for a ranking that forms none."""
     read: list[frozenset[str]] = []
     union_series_count = CoverageIndex.union_series_count
 
@@ -414,8 +398,7 @@ def test_a_role_bearing_union_is_read_only_for_a_join_and_once(
     assert read == reads
 
 
-# A profile holds each facet's own count and no union. A ranking that joins facets, at one
-# bound place or across a group's merged members, counts their union once per read.
+# A profile has each facet's count and no union.
 _JOIN_TO_2030 = RequestedWindow(kind="range", start_year=2020, end_year=2030)
 
 
@@ -432,8 +415,6 @@ def _dated(facet_id: str, method: str | None, first: int, last: int) -> Facet:
 
 
 class _CountingPlaces(dict[str, frozenset[str]]):
-    """A profile's `places_by_facet` counting the facets a union reads."""
-
     reads: int = 0
 
     def get(self, key, default=None):
@@ -442,8 +423,6 @@ class _CountingPlaces(dict[str, frozenset[str]]):
 
 
 class _Profiles:
-    """A `FacetProfileCache` stand-in serving fixed profiles."""
-
     def __init__(self, profiles: Mapping[str, Any]) -> None:
         self._profiles = profiles
 
@@ -467,9 +446,7 @@ def _variable_breadths(
 
 
 def test_a_group_join_counts_each_members_places_once() -> None:
-    """One member's estimates continue its reported series; the other's end before its
-    reported series does. Merged, the group's estimates continue its reported series, and
-    each member counts the places either facet holds, reading each facet's places once."""
+    """One member's estimates continue its reported series and the other's end before it."""
     first = [_dated("fRec", None, 2010, 2020), _dated("fEst", "Estimated", 2021, 2025)]
     second = [_dated("fRec", None, 2010, 2024), _dated("fEst", "Estimated", 2015, 2023)]
     profiles = {
@@ -493,9 +470,7 @@ def test_a_group_join_counts_each_members_places_once() -> None:
     ) == (2, 2)
 
 
-# At Kenya the reported series ends in 2024 and the estimates continue it to 2030. Ghana, or
-# France's pairs, hold only the reported series and Togo, or Germany's, only the estimates,
-# so each facet holds two places or pairs and the two together three.
+# Each facet has two places or pairs and the two together three.
 _KENYA = [_dated("fRec", None, 2010, 2024), _dated("fEst", "Estimated", 2025, 2030)]
 
 
@@ -544,9 +519,6 @@ def test_a_profile_reads_no_union_and_a_ranking_reads_one_per_join(
     window: RequestedWindow,
     reads: list[frozenset[str]],
 ) -> None:
-    """Building a profile counts no union. A ranking at Kenya that joins the reported series
-    and its estimates counts the places, or pairs, either holds once over two rankings, and a
-    ranking that forms no join counts none."""
     read: list[frozenset[str]] = []
     union = SeriesCounts.union
 

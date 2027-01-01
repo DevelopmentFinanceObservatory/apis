@@ -1,5 +1,3 @@
-"""Reposting a freshly resolved definite spec unchanged preserves its status and identity."""
-
 from __future__ import annotations
 
 import pytest
@@ -56,7 +54,6 @@ def test_fresh_definite_posted_back_unedited_stays_definite():
 
 
 def test_resubmitted_definite_keeps_the_fresh_ones_confidence():
-    """A posted identity keeps the fresh definite's high confidence."""
     result = offline_resolve(make_request("total population India"))
     inner = result.parts[0]
     assert inner.status == "definite"

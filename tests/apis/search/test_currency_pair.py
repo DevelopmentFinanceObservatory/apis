@@ -1,7 +1,6 @@
-"""A question about an exchange rate answers on the currencies it names, in either order, in the
-one direction the source publishes, offers one candidate per currency where it names several,
-and refuses on a currency the answer would lack. The reading leaves the members of a stored
-definition alone."""
+"""An exchange rate question answers on the currencies it names, in either order, in the one
+direction the source publishes, and refuses on a currency the answer would lack.
+"""
 
 from __future__ import annotations
 
@@ -53,7 +52,7 @@ pytestmark = pytest.mark.usefixtures(
     "_reset_trace_id",
 )
 
-# The names FAO's standardized family gives its members.
+# The names FAO's standardised family gives its members.
 _NAMES = {
     "USD": "US Dollar (USD)",
     "EUR": "Euro (EUR)",
@@ -177,8 +176,7 @@ def _resolve(
     door: str = "raw_text",
     alone: bool = True,
 ) -> tuple[ResolveState, RegionResult | None]:
-    """The state of a part once `model` reads its currencies: a raw-text request's one part
-    asking `query` when `alone`, and otherwise a part whose variable is `query`."""
+    """With `alone`, a raw-text request asks `query`; otherwise the part's variable is `query`."""
 
     async def families(_hits):
         return _FAMILIES
@@ -205,7 +203,6 @@ def _resolve(
 
 
 def _codes(state: ResolveState) -> list[str]:
-    """The currencies of the recalled members, in order, the family's total aside."""
     assert state.rcl is not None
     return [sv.dcid[-3:] for sv in state.rcl.candidates if sv.dcid.startswith("Standard")]
 
@@ -275,13 +272,12 @@ def test_the_named_currencies_decide_the_slots_whatever_the_reply_drafts(
     )
     assert refused is None
     bound = _bound(state, *drafts)
-    # An answer has one unit, so it binds one currency, and each other is a candidate.
+    # An answer has one unit, so it binds one currency.
     assert bound["toCurrency"] == codes[:1]
     _offer_currencies(state)
     rivals = [{d.property_dcid: d.value_dcids for d in b} for b in state.breakdown_rivals.values()]
     assert [rival["toCurrency"] for rival in rivals] == [[code] for code in codes[1:]]
-    # The member of each named currency clears the score floor the family's total misses, and
-    # the dollar's rate to itself is no evidence of what the question asks.
+    # The dollar's rate to itself is no evidence of what the question asks.
     assert _codes(state) == codes
     if to:
         assert bound["fromCurrency"] == ["USD"]
@@ -327,7 +323,7 @@ def test_an_open_rate_at_one_place_reads_the_places_own_series(monkeypatch, plac
     state.place_sets = {name: PlaceSet(name=name, kind="place", node=None) for name in places}
     assert _bound(state) == {"fromCurrency": source, "toCurrency": []}
     if source:
-        # Ecuador's one series converts the dollar to itself, and the open answer admits it.
+        # Ecuador's one series converts the dollar to itself.
         admitted = admit_standard_members(_SHAPE, state.bindings, ())
         assert isinstance(admitted, AdmittedStandardMembers)
         assert _dcid("USD") in admitted.member_facts
@@ -350,13 +346,12 @@ def test_a_word_several_currencies_share_offers_each_unless_the_question_settles
     model = _Model(named=set(named.split()), words=set(words.split()), yes=set(yes.split()))
     state, refused = _resolve(monkeypatch, query, model)
     assert refused is None
-    # The likeliest is the elected reading.
     assert _bound(state)["toCurrency"] == bound[:1]
     _offer_currencies(state)
     assert len(state.breakdown_rivals) == len(bound) - 1
     reading = state.currency_reading
     assert reading is not None
-    # The record of the word stays, and names every currency it can mean.
+    # The record of the word names every currency it can mean.
     (record,) = reading.records()
     assert [ref.ref for ref in record.named] == bound
     unsettled = [
@@ -431,7 +426,7 @@ def test_only_the_currencies_sharing_a_word_are_asked_about_first(monkeypatch) -
     held = _Model(named={"EUR"}, words={"euro"})
     _resolve(monkeypatch, "euro exchange rate", held)
     assert asked(held) == [{"EUR"}]
-    # "shekel" is a currency's word that no name holds, so the rest are asked about too.
+    # No name has "shekel", so the rest are asked about too.
     spelt = _Model(named={"USD", "ILS"}, words={"shekel", "dollar"})
     _resolve(monkeypatch, "shekel to dollar", spelt)
     dollars = {"USD", "TWD", "AUD"}
@@ -452,7 +447,7 @@ def test_only_the_currencies_sharing_a_word_are_asked_about_first(monkeypatch) -
             "KES UGX",
         ),
         ("Australian dollar to the euro", "AUD EUR", "Australian dollar euro", set(), 1, "EUR AUD"),
-        # Two currencies side by side are two names, so the word no name holds is asked about.
+        # Two currencies side by side are two names.
         ("shekel dollar rate", "USD ILS", "shekel dollar", set(), 2, "ILS"),
         (
             "Japanese yen to shekel",
@@ -561,8 +556,9 @@ def test_unread_currencies_keep_the_draft_and_say_so(monkeypatch) -> None:
 
 
 def test_a_stored_definition_with_an_open_target_keeps_every_member(tmp_path) -> None:
-    """The dev graph's family holds 151 rates from the dollar, its own among them, which is
-    the one rate Ecuador has. The mint, a refresh and a resubmit resolve all of them."""
+    """The dev graph's family has 151 rates from the dollar, the dollar's to itself included, which
+    is the one Ecuador has.
+    """
     root = Path(__file__).resolve().parents[2] / "fixtures" / "origin_catalogue_eval"
     tables = load_catalogue(stage_fixture(root, tmp_path / "eval"))
     catalogue = cast(Catalogue, JobTables(tables))

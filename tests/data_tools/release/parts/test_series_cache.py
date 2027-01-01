@@ -1,5 +1,3 @@
-"""`SeriesCache` returns exactly the table it stored, under its own key alone."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -32,7 +30,6 @@ def cache(tmp_path: Path) -> SeriesCache:
 
 @pytest.fixture
 def series() -> pa.Table:
-    """The recorded series in two batches, each with its own dictionaries."""
     recorded = raw_inputs().series_summary
     half = recorded.num_rows // 2
     batches = [
@@ -67,8 +64,7 @@ def test_a_stored_table_answers_its_own_key_alone(cache, series, changed, sql, s
 
 
 def _cut_after_the_first_batch(data: bytes) -> bytes:
-    """A stream that Arrow reads without an error, as a shorter table, and 32 bytes in the
-    digest's place."""
+    """Arrow reads this without error as a shorter table, with 32 bytes where the digest goes."""
     source = pa.BufferReader(data)
     reader = pa.ipc.open_stream(source)
     reader.read_next_batch()

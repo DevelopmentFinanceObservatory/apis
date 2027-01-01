@@ -1,5 +1,3 @@
-"""Round-trip and discrimination tests for the contract response and request models."""
-
 import pytest
 from pydantic import ValidationError
 
@@ -26,8 +24,6 @@ from tests.conftest import base_response, minimal_spec
 
 
 class TestSlotExpansionRoundtrip:
-    """`expansion` is an optional field that round-trips when present."""
-
     def test_slot_expansion_roundtrip(self):
         payload = minimal_spec()
         payload["resolved"]["slots"] = [
@@ -124,8 +120,6 @@ _CLOSEST_DEPARTURE = {"code": "closest_match", "text": "You asked for cost of li
 
 
 class TestDepartures:
-    """`departures` rides on every part in DepartureCode precedence order."""
-
     def test_ordered_departures_roundtrip(self):
         part = {
             **_definite_part(),
@@ -184,7 +178,6 @@ class TestPartVariants:
         assert isinstance(resp.parts[0], NoDataPart)
 
     def test_wrong_body_raises(self):
-        # status says candidates but the body has a definite shape
         payload = base_response(
             parts=[
                 {
@@ -247,8 +240,6 @@ class TestRequestInputDiscrimination:
 
 
 class TestIdentityBindingExactRoundtrip:
-    """Checks wire round trips for exact bindings, a distinct fourth `IdentityBinding` state."""
-
     def _identity_with_binding(self, binding: dict) -> dict:
         return {
             "shape": {"kind": "statvar_schema", "population_type": "df-flow"},
@@ -271,7 +262,6 @@ class TestIdentityBindingExactRoundtrip:
         }
 
     def test_exact_and_value_on_the_same_ref_are_distinct_binding_types(self):
-        """`exact` and `value` remain distinct states for the same ref."""
         exact = (
             BaseIdentity.model_validate(
                 self._identity_with_binding({"state": "exact", "ref": "CRSPurposeCode110"})
@@ -310,7 +300,6 @@ def _scoped_spec(scope: dict | None) -> dict:
 
 
 def _part_scope() -> dict:
-    """A scope over the synthetic tables of `tests.apis.search.scope._axes`, one axis asked for and a carried entry dropped."""
     compiled = compile(
         _axes.BASE,
         (_axes.explicit(_axes.GRANT_EQUIVALENT), _axes.carried(_axes.REGION_ALL)),
@@ -333,9 +322,6 @@ def _part_scope() -> dict:
 
 
 class TestScopeChoicesRoundtrip:
-    """`resolved.scope_choices` round-trips through the wire form and the response cache's
-    stored JSON, and is absent from the wire when the part settled no scope."""
-
     def test_a_spec_with_scope_choices_round_trips(self):
         scope = _part_scope()
         resp = Resolution.model_validate(

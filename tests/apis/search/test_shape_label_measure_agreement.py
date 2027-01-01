@@ -1,10 +1,3 @@
-"""Tests that a wire shape label describes the members a reading serves.
-
-Labels combine the partition phrase with bound or shared axes. An unlabelled partition falls back
-to shared values, then to a confirmed member's name. A reading with no partition takes the name
-of the one member it serves.
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -42,10 +35,8 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# Two real, fixture CRS StatVarRow dcids sharing every five-tuple/constraint
-# value except nettingBasis, the same group derive_shapes would fold into
-# one shape (grouping is by five-tuple alone; nettingBasis is a constraint
-# property, not part of it).
+# Two fixture CRS rows differing only in `nettingBasis`, so `derive_shapes` folds them into one
+# shape.
 _GROSS_DCID = (
     "Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_"
     "CRSCooperationModalityA01_CRSPurposeCode11330_Nominal"
@@ -54,10 +45,7 @@ _NET_DCID = (
     "Amount_FinancialFlow_Net_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_"
     "CRSCooperationModalityA01_CRSPurposeCode11330_Nominal"
 )
-# The kind of raw catalog text a real ->name arc carries for these two rows:
-# realistic in shape, not fetched live. What matters for these tests is that
-# the two differ only in the gross/net word, and that neither string is a
-# substring of the other.
+# Invented catalogue names that differ only in gross/net, neither a substring of the other.
 _GROSS_CATALOG_NAME = (
     "Amount of financial flow (nominal): CRS purpose code 11330, "
     "CRS type of finance 110, disbursement, gross"
@@ -79,9 +67,7 @@ def _real_partition(dcid: str) -> MeasurePartition:
 
 
 def _fixture_cross_check() -> None:
-    """Both dcids really are in the fixture index today, on opposite sides of
-    nettingBasis. If a corpus refresh ever drops or reshapes either, the
-    test below would otherwise pass or fail for the wrong reason."""
+    """Fails loudly if a corpus refresh drops or reshapes either row."""
     by_dcid = {r.dcid: r for r in get_index().statvars}
     assert by_dcid[_GROSS_DCID].constraint_properties["nettingBasis"] == "Gross"
     assert by_dcid[_NET_DCID].constraint_properties["nettingBasis"] == "Net"
@@ -95,10 +81,7 @@ def test_served_gross_rows_publish_a_composed_label_not_either_members_own_name(
     gross_partition = _real_partition(_GROSS_DCID)
     net_partition = _real_partition(_NET_DCID)
 
-    # The label a Net sibling's own ->name arc would stamp on this
-    # group, had it scored higher at recall: what shape.label carries
-    # before build_spec composes its own label, regardless of which
-    # partition the served rows occupy.
+    # A Net sibling's name, as if it had scored higher at recall.
     shape = Shape(
         shape_id="FinancialFlow/amount/Nominal/",
         label=_NET_CATALOG_NAME,
@@ -136,11 +119,7 @@ def test_served_gross_rows_publish_a_composed_label_not_either_members_own_name(
         measure_siblings=(net_partition,),
     )
 
-    # shape.label is composed here from measure_label, not from either
-    # member's own catalog name. nettingBasis is already folded into
-    # measure_label's own text (it is one of measure_label_axes for this
-    # partition, see the fixture check above), so the bound netting_slot
-    # is not re-appended as a qualifier and the two strings agree exactly.
+    # `nettingBasis` is a `measure_label_axes` entry here, so it is not re-appended as a qualifier.
     assert spec.resolved.shape.label == "gross disbursements"
     assert spec.resolved.shape.label != _GROSS_CATALOG_NAME
     assert spec.resolved.shape.label != _NET_CATALOG_NAME
@@ -153,7 +132,6 @@ def test_served_gross_rows_publish_a_composed_label_not_either_members_own_name(
 
 
 def test_a_shape_with_no_measure_family_keeps_its_own_label_object_unchanged():
-    """Without a measure partition, `build_spec` preserves the original `Shape` object."""
     shape = shape_five_tuple("Person", "count")
     spec = conjoin_spec(shape, "Val")
 
@@ -176,8 +154,6 @@ _SHORT_TERM = ("SV_short_term", "Outstanding short-term external debt")
 def test_a_reading_with_no_partition_is_labelled_by_the_one_series_it_serves(
     served: list[tuple[str, str | None]], expected: str
 ):
-    """A shape arrives named after a sibling recall ranked first. The wire label is the
-    served member's graph name when the reading serves one named member, else the shape's."""
     shape = Shape(
         shape_id="FinancialPosition/amount/Nominal/",
         label=_SHORT_TERM[1],
@@ -214,7 +190,6 @@ def test_a_reading_with_no_partition_is_labelled_by_the_one_series_it_serves(
 
 
 def test_an_unlabelled_partition_composes_a_label_from_what_the_group_shares():
-    """Without a measure label, the bound slot value supplies the wire label."""
     shape = shape_five_tuple("Widget", "grams")
     served_partition = MeasurePartition(
         values=(("measuredProperty", "grams"),), members=("SV_grams",)
@@ -227,7 +202,6 @@ def test_an_unlabelled_partition_composes_a_label_from_what_the_group_shares():
 
 
 def test_an_unlabelled_partition_with_nothing_to_compose_falls_back_to_a_served_member_name():
-    """When the served group shares no label values, use a confirmed member's name."""
     shape = Shape(
         shape_id="Widget/grams/",
         label="Test",
@@ -266,10 +240,7 @@ def test_an_unlabelled_partition_with_nothing_to_compose_falls_back_to_a_served_
 
 
 def test_a_group_agreeing_on_an_open_axis_names_it_but_never_a_varying_one():
-    """Labels include bound and constant open axes, but omit axes whose served members vary.
-
-    Synthetic axis names fall back to their dcids because the fixture index has no labels for them.
-    """
+    """Synthetic axes fall back to dcids: the fixture index has no labels for them."""
     gross_partition = _real_partition(_GROSS_DCID)
     net_partition = _real_partition(_NET_DCID)
     shape = Shape(
@@ -321,7 +292,6 @@ def test_a_group_agreeing_on_an_open_axis_names_it_but_never_a_varying_one():
     assert "syntheticConstantValue" in label
     assert "syntheticValueOne" not in label
     assert "syntheticValueTwo" not in label
-    # Each axis carries its value, the declared default netting basis included.
     assert [(v.axis, v.value.ref) for v in spec.resolved.measure_axis_values] == [
         (axis, value) for axis, value in gross_partition.values if value is not None
     ]
@@ -336,8 +306,6 @@ def test_a_group_agreeing_on_an_open_axis_names_it_but_never_a_varying_one():
 
 
 def test_a_unit_request_keeps_the_native_price_basis_in_the_axis_values():
-    """The axis values name the served partition, so a posted unit keeps Nominal, and the
-    label states no price basis either way."""
     shape = shape_five_tuple("FinancialFlow", "amount", "Nominal")
     unit = IdentityFacetValueRequest(
         request=IdentityUnitRequest(currency="EUR", prices="constant", base_year=2024)
@@ -371,7 +339,6 @@ def test_a_unit_request_keeps_the_native_price_basis_in_the_axis_values():
 
 
 def test_relabelling_never_moves_spec_id():
-    """Changing the display label leaves identity and `spec_id` unchanged."""
     shape = shape_five_tuple("FinancialFlow", "amount", "Nominal")
     gross_partition = _real_partition(_GROSS_DCID)
     net_partition = _real_partition(_NET_DCID)
@@ -391,7 +358,6 @@ def test_relabelling_never_moves_spec_id():
 
 
 def test_a_served_member_name_never_moves_spec_id():
-    """The served member's name on a reading with no partition is display text only."""
     shape = shape_five_tuple("FinancialPosition", "amount", "Nominal")
 
     def spec_serving(name: str | None):

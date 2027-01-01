@@ -1,5 +1,3 @@
-"""Test facet aggregation and its consistency checks."""
-
 from __future__ import annotations
 
 import pytest

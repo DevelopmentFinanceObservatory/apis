@@ -32,7 +32,6 @@ AID = TargetPart(measure="aid")
 
 
 def _models(model: type[BaseModel]) -> list[type[BaseModel]]:
-    """`model` and every model its fields nest, each once."""
     found = [model]
     for field in model.model_fields.values():
         for arg in [field.annotation, *getattr(field.annotation, "__args__", ())]:
@@ -43,8 +42,9 @@ def _models(model: type[BaseModel]) -> list[type[BaseModel]]:
 
 
 def test_models_match_the_exported_schema():
-    """search-ft's `python -m parser.contract export` wrote schema.json; a change to its
-    `Target` lands here only with the models copied again."""
+    """`schema.json` is written by search-ft's `python -m parser.contract export`; copy the models
+    again when its `Target` changes.
+    """
     assert Target.model_json_schema() == exported_schema()
 
 
@@ -74,7 +74,6 @@ def test_fallback_message_gives_the_year_and_the_query_as_json():
     )
 
 
-# Per-part places and dates: Germany in 2015 and Japan in 2020, both GDP.
 SPLIT = Target(
     kind="resolution",
     parts=[
@@ -158,9 +157,6 @@ def test_to_parsed_posts_roles_members_exclusions_sources_and_scale():
 
 
 def test_to_parsed_posts_each_side_as_the_role_word_the_door_reads_back():
-    """A side posts as the role lexicon's word for it, "from" for the origin and "to" for
-    the destination, so the part's restatement echoes a role word the query could write,
-    and a repost reads the same side."""
     query = "ODA commitments from the Asian Development Bank to Kenya"
     entities = [
         TargetEntity(text="Asian Development Bank", role="origin"),
@@ -198,8 +194,6 @@ def test_to_parsed_posts_each_side_as_the_role_word_the_door_reads_back():
     ids=["same-side-folds", "other-side-stays"],
 )
 def test_to_parsed_folds_a_place_mentioned_twice_on_one_side(entities, posted):
-    """A place mentioned twice on one side posts once, so the door never reads one end
-    that both asks and does not ask for its members."""
     part = TargetPart(measure="aid", members=["destination"])
     (posted_part,) = _parts(Target(kind="resolution", parts=[part], entities=entities))
     assert posted_part == ParsedPart.model_validate({"variable_text": "aid", "entities": posted})
@@ -271,12 +265,9 @@ _EXCEPT_KENYA = TargetEntity(text="Kenya", role="destination", excluded=True)
 def test_to_parsed_posts_a_parts_member_axes_on_its_entities_and_open_roles(
     members, entities, posted_entities, open_roles
 ):
-    """A part's member axes ask for the members of each entity on that axis (its role, or
-    place without one) that the query does not leave out, and a side no entity binds posts
-    as an open role. An excluded entity binds no side, so "aid to each recipient except
-    Kenya" keeps destination open. A part listing no axis, a total, asks for none, and the entity keeps
-    the member noun as its text. Every entity posts `members`, false where it is read whole,
-    so the door never reads a member noun's words as an ask the reading did not make."""
+    """An excluded entity binds no side. Every entity posts `members`, false where read whole, so
+    the door never reads a member noun as an ask the reading did not make.
+    """
     part = TargetPart(measure="aid", members=members)
     (posted,) = _parts(Target(kind="resolution", parts=[part], entities=entities))
     assert posted == ParsedPart.model_validate(
@@ -294,8 +285,6 @@ def test_to_parsed_posts_a_parts_member_axes_on_its_entities_and_open_roles(
     ids=["none", "one", "repeated"],
 )
 def test_to_parsed_posts_a_parts_purpose_codes(purpose, posted):
-    """A part's purpose codes post as its `purpose_codes`, once each, in the query's order;
-    the code names its purpose, so no name goes with it."""
     part = TargetPart(measure="aid", purpose=purpose)
     (parsed,) = _parts(Target(kind="resolution", parts=[part]))
     assert parsed.purpose_codes == (posted or [])
@@ -388,11 +377,9 @@ _Y2021 = {"kind": "point", "start": "2021", "end": "2021"}
     ids=["entity", "date", "entity-every-part-holds-it", "date-every-part-holds-it"],
 )
 def test_a_part_repeating_a_top_level_entry_reads_as_each_part_scoped(reading, canonical):
-    """A reading in which a part repeats a top-level entity or date reads as the same scopes
-    stated part by part: the top-level list moves to every part without its own, so each
-    part keeps the scope it had (`part_scopes`), and the door posts what the canonical form
-    posts. dq-ext-039's fallback reply has this shape, Kenya as the aid's destination in one
-    part and Kenya with no role at the top for the other."""
+    """dq-ext-039's fallback reply has this shape: a part repeats a top-level entity, which then
+    moves to every part without one.
+    """
     query = "education aid to Kenya and the primary completion rate"
     as_written = Target.model_construct(
         kind="resolution",
@@ -426,8 +413,7 @@ def test_a_part_repeating_a_top_level_entry_reads_as_each_part_scoped(reading, c
     ids=["entity", "date"],
 )
 def test_a_repeated_top_level_list_no_empty_part_can_take_is_refused(reading):
-    """With every part holding its own list, a top-level list one part repeats has nowhere
-    to move, and dropping it would lose Chad or 2021, so the reading is refused."""
+    """Dropping the repeated top-level list would lose Chad or 2021, so the reading is refused."""
     with pytest.raises(ValidationError):
         Target.model_validate(reading)
 
@@ -450,8 +436,6 @@ def test_a_repeated_top_level_list_no_empty_part_can_take_is_refused(reading):
     ],
 )
 def test_to_parsed_leaves_out_what_the_door_would_refuse(unit, dates, posted):
-    """An empty unit, a base year on current prices and a range with no year: the door
-    refuses each, so the request leaves it out."""
     part = TargetPart(measure="aid", unit=unit, dates=dates)
     assert _parts(Target(kind="resolution", parts=[part])) == [ParsedPart.model_validate(posted)]
 
@@ -481,7 +465,6 @@ def test_to_parsed_posts_breakdowns_and_catalogue_topics():
         query="q",
     )
     assert topic.target_kind == "catalogue"
-    # A catalogue's topics take its places too, as every part without its own does.
     assert topic.parts == [
         ParsedPart.model_validate(
             {"variable_text": "health", "entities": [{"text": "Kenya", "members": False}]}
@@ -507,9 +490,7 @@ def test_to_parsed_posts_breakdowns_and_catalogue_topics():
     ids=["eleven-points", "points-ranges-latest-recent", "past-and-future-points"],
 )
 def test_to_parsed_folds_dates_past_the_door_cap_into_the_window_they_read(dates):
-    """Past the door's cap the earliest points and ranges post as one range, so the request
-    is accepted, reads the same window, and asks for the same forecast with the same years
-    left to fetch."""
+    """Dates past the door's cap fold into one range that reads the same window."""
     (posted,) = _parts(Target(kind="resolution", parts=[TargetPart(measure="aid", dates=dates)]))
     assert posted.dates is not None and len(posted.dates) <= PARSED_MAX_PART_DATES
     unfolded = [entry for entry in map(door_date, dates) if entry]
@@ -527,7 +508,6 @@ def test_to_parsed_folds_dates_past_the_door_cap_into_the_window_they_read(dates
     [
         ({"purpose": ["tourism"]}, {"qualifiers": ["tourism"]}),
         ({"purpose": ["1511", "230"]}, {"purpose": ["230"], "qualifiers": ["1511"]}),
-        # The measure has the word, or another field the number.
         ({"measure": "energy aid", "purpose": ["energy"]}, {"measure": "energy aid"}),
         (
             {"purpose": ["120"], "dates": [{"kind": "point", "start": "120", "end": "120"}]},
@@ -542,7 +522,6 @@ def test_to_parsed_folds_dates_past_the_door_cap_into_the_window_they_read(dates
             {"unit": {"currency": "euros", "prices": "constant"}},
             {"unit": {"prices": "constant"}, "qualifiers": ["euros"]},
         ),
-        # A form keeps what it takes, and a share in per cent says nothing more.
         (
             {"measure": "health aid", "quantity": {"form": "share", "base": "aid", "scale": 100}},
             {"measure": "health aid", "quantity": {"form": "share", "base": "aid"}},
@@ -556,14 +535,12 @@ def test_to_parsed_folds_dates_past_the_door_cap_into_the_window_they_read(dates
             {"quantity": {"form": "per_person", "base": "population"}},
             {"quantity": {"form": "per_person"}, "qualifiers": ["population"]},
         ),
-        # A form that is none is said by its own name.
         (
             {"quantity": {"form": "percentage", "base": "aid"}},
             {"qualifiers": ["percentage of aid"]},
         ),
         ({"quantity": "per_person"}, {"qualifiers": ["per_person"]}),
         ({"quantity": {"base": "GNI"}}, {"qualifiers": ["relative to GNI"]}),
-        # Several malformed fields of one part, two of them no lists.
         (
             {"quantity": {"form": "per_person", "base": "x"}, "purpose": 120},
             {"quantity": {"form": "per_person"}, "qualifiers": ["x", "120"]},
@@ -620,12 +597,10 @@ def test_a_part_with_no_measure_is_none_and_its_words_are_unread() -> None:
         {"kind": "resolution", "parts": "aid"},
         {"kind": "figures", "parts": [{"measure": "aid"}]},
         {"kind": "resolution", "parts": [{"measure": "aid", "channel": "NGO"}]},
-        # A source that may be one to leave out.
         {
             "kind": "resolution",
             "parts": [{"measure": "aid", "sources": [{"name": "CRS", "exclude": "maybe"}]}],
         },
-        # The date of the others would replace the part's own.
         {
             "kind": "resolution",
             "parts": [

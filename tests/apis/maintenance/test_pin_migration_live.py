@@ -1,8 +1,6 @@
-"""`datasets-maintenance admin migrate-pins` (`dfo_apis.maintenance.pin_migration`): a v1 pin
-becomes a kept v2 version, staged in the working bucket, stored with its pinned map row and
-copied to the pinned bucket by a keep with a hold per holder, over a migrated
-Postgres clone. The v1 pin is made from a v2 build's rows, so the frame and the record are
-what a mint stores; buckets are directories."""
+"""`admin migrate-pins` over a migrated Postgres clone. The version 1 pin is made from a v2 build's
+rows, so its frame and record are what a mint stores.
+"""
 
 from __future__ import annotations
 
@@ -91,10 +89,6 @@ def _record_v1(
     pinned: bool = True,
     trace: Mapping[str, object] | None = None,
 ) -> str:
-    """Record, as v1 does, a version `subject_id@content_version` whose frame is the canonical
-    Parquet of the v2 `version`, located in the pinned tier, and return the frame's digest. The
-    object is written to the pinned bucket when `pinned`. The record states `trace` in place of
-    the build's when given."""
     assert version.manifest is not None
     data = (rig.files.objects.root / version.files["parquet"].object_name).read_bytes()
     digest = "sha256:" + hashlib.sha256(data).hexdigest()
@@ -135,8 +129,6 @@ def _record_v1(
 
 
 def _named_with_lineage(rows_sha256: str, trace: object) -> tuple[str, dict[str, object]]:
-    """The `cv_` rule `cv1` gives the rows with the hash `rows_sha256`, and `trace` with the
-    lineage it hashes."""
     assert isinstance(trace, dict) and "conversion" not in trace
     lineage = {
         "graph_revision": "graph-rev-2024-01",
@@ -167,9 +159,6 @@ def _pin(
     subject: str = _OLD,
     rule: str = "cv2",
 ) -> tuple[str, str]:
-    """Pin, as v1 does, a version of `subject` holding the rows of the rig's first build, with
-    `subject` mapped to `target`, named under `rule`. Return the old `cv_` and the `cv_` a v2 build of those rows
-    under `target` mints."""
     response = rig.post()
     assert response.status_code in (200, 201), response.text
     with store.transaction() as tx:
@@ -226,7 +215,6 @@ def _counts(migration: PinMigration) -> dict[str, int]:
 
 
 def _state() -> list[list[tuple]]:
-    """Every row the migration writes."""
     return [
         _sql("SELECT dataset_id, latest_version FROM datasets.v2_dataset ORDER BY 1"),
         _sql("SELECT id, kept_at, expires_at, files FROM datasets.v2_version ORDER BY 1"),
@@ -244,8 +232,7 @@ def _state() -> list[list[tuple]]:
 
 
 def staged_name(store: LiveDatasetStore, rig: _Rig, old: str, kept: str) -> str:
-    """The name a migration of the pinned `old` stages and keeps the CSV under as `kept`,
-    from the rows of the rig's first build. Call it while that build is unexpired."""
+    """Call it while that build is unexpired."""
     response = rig.post()
     assert response.status_code in (200, 201), response.text
     with store.transaction() as tx:
@@ -260,7 +247,6 @@ def staged_name(store: LiveDatasetStore, rig: _Rig, old: str, kept: str) -> str:
 
 
 def kept_name(store: LiveDatasetStore, kept: str) -> str:
-    """The object name of the CSV the row of `kept` records."""
     with store.transaction() as tx:
         version = v2.get_version(tx, kept)
     assert version is not None
@@ -331,10 +317,8 @@ def test_the_old_id_answers_308_on_route_10_to_the_kept_version(store, tmp_path:
     assert served.status_code == 200, served.text
     facts = served.json()
     assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
-    # The facts `pin_migration.pinned_facts` stores are in the stored form.
     [(stored,)] = _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", kept)
     assert not stored_facts_errors(stored), stored_facts_errors(stored)
-    # Its prices are worked out from the v1 record, and no reader works them out again.
     assert stored["build"]["amounts"] == {
         "prices": [None],
         "series": [{"name": "dcid:MalariaGrantDisbursements", "sources": ["OECD_DAC2A"]}],
@@ -344,7 +328,6 @@ def test_the_old_id_answers_308_on_route_10_to_the_kept_version(store, tmp_path:
         "places": [None],
     }
     assert "release" not in facts
-    # No codebook, so no bundle until `admin write-names` writes one.
     assert set(facts["files"]) == {"parquet", "frame", "csv", "xlsx"}
     assert facts["files"]["parquet"]["state"] == "pending"
     assert facts["series_total"] == len(facts["series"]) > 0
@@ -367,7 +350,6 @@ def test_a_pin_of_rows_a_build_published_keeps_the_built_version(store, tmp_path
     assert version.files == built.files
     assert (rig.files.pinned.root / built.files["csv"].object_name).is_file()
     assert mapping is not None and mapping.new_version == kept
-    # Every holder of the migrated pin holds the kept version.
     assert {(h.holder_kind, h.holder_id) for h in holds} == {
         ("component", _COMPONENT),
         ("pin", _PRINCIPAL),
@@ -419,7 +401,6 @@ def test_a_pin_it_cannot_keep_is_counted_and_skipped_with_nothing_written(
 
 
 def _with_copies(rig: _Rig) -> None:
-    """Give the rig's builds and file jobs the copies to the pinned bucket a worker has."""
     services = replace(
         rig.runtime.build_services, copies=DirectoryCopies(rig.files.objects, rig.files.pinned.root)
     )
@@ -435,12 +416,10 @@ def test_a_migrated_version_serves_its_frame_and_csv_and_no_named_file(store, tm
     path = f"/v2/datasets/{target}/versions/{kept}/data"
     for query in ("", "?format=csv", "?format=frame"):
         assert rig.client.get(path + query).status_code == 302
-    # The migration reads no graph, so no file with the names is written yet.
     for query in ("?format=parquet", "?format=json", "?format=xlsx"):
         waiting = rig.client.get(path + query)
         assert (waiting.status_code, waiting.json()["cause"]) == (503, "file_pending"), query
 
-    # The row records no codebook, so it makes no bundle.
     refused = rig.client.get(path + "?format=bundle")
     assert (refused.status_code, refused.json()["code"]) == (404, "not_found")
     with store.transaction() as tx:
@@ -452,8 +431,6 @@ def test_a_migrated_version_serves_its_frame_and_csv_and_no_named_file(store, tm
 
 
 def _migrated_before_any_build(store: LiveDatasetStore, rig: _Rig) -> v2.Version:
-    """Migrate a pin of the rows of the rig's dataset's first build, with that build's row
-    gone, so the migrated row stands alone in the dataset, as before any build of it."""
     _, kept = _pin(store, rig, target=rig.dataset)
     _sql("UPDATE datasets.operation SET result_version = NULL WHERE result_version = %s", kept)
     _sql("UPDATE datasets.v2_dataset SET latest_version = NULL WHERE dataset_id = %s", rig.dataset)
@@ -487,8 +464,6 @@ def test_a_build_of_the_same_rows_completes_the_migrated_version_and_leaves_its_
     assert version is not None
     assert version.release == built["release"]
     assert version.kept_at == migrated.kept_at and version.expires_at is None
-    # The row has the build's facts beside the files the migration wrote, which its facts still
-    # state, and no file job.
     assert version.files == migrated.files
     assert version.facts["files"] == migrated.facts["files"]
     assert version.facts["series"] != migrated.facts["series"]
@@ -513,7 +488,6 @@ def test_a_build_of_the_same_rows_completes_the_migrated_version_and_leaves_its_
 def test_a_build_replaces_the_files_of_a_migrated_version_that_lost_one(
     store, tmp_path: Path, latest, released
 ):
-    """A build of either kind replaces them, whether or not a build completed the row before."""
     rig = _rig(store, tmp_path)
     _with_copies(rig)
     migrated = _migrated_before_any_build(store, rig)
@@ -554,7 +528,6 @@ def test_the_expiry_passes_leave_a_migrated_version_while_v1_references_its_fram
     )
     assert expiry.mark_expired(store) == 1
 
-    # A v1 reference placed between the passes keeps the version too.
     _sql("UPDATE datasets.artifact_reference SET removed_at = NULL")
     _sql(
         "UPDATE datasets.v2_version SET delete_marked_at = now() - interval '2 days' WHERE id = %s",
@@ -568,8 +541,6 @@ def test_the_expiry_passes_leave_a_migrated_version_while_v1_references_its_fram
 
 
 class _Listing:
-    """An artefact store whose bucket listing holds `names`, for the reconciliation sweep."""
-
     def __init__(self, names: Collection[str]) -> None:
         self._names = frozenset(names)
 
@@ -596,7 +567,6 @@ def test_the_v1_pinned_object_is_unreferenced_once_its_v1_references_go(store, t
             now=datetime.now(UTC),
         ).unreferenced_pinned_digests
 
-    # The kept version names its own objects under `{cv}/`, so the v1 object is v1's alone.
     assert unreferenced() == {digest}
     with store.transaction() as tx:
         version = v2.get_version(tx, kept)
@@ -623,7 +593,6 @@ def test_a_takedown_of_a_migrated_version_revokes_its_old_pair(store, tmp_path: 
 
     assert outcome.withdrawn == [kept]
     assert outcome.revoked == [(_OLD, old)]
-    # The files were staged in the working bucket and copied to the pinned one.
     assert sorted(outcome.tombstoned) == sorted(
         f"{tier}:{r.object_name}" for r in version.files.values() for tier in ("pinned", "working")
     )
@@ -643,10 +612,9 @@ def test_a_takedown_of_a_migrated_version_revokes_its_old_pair(store, tmp_path: 
 def test_map_pair_over_a_withdrawn_version_revokes_a_pair_mapped_to_it(
     store, tmp_path: Path, existing: str
 ):
-    """A map row of the pair naming the withdrawn version, whatever its `support` (an `id_map`
-    row moved into the pinned map has `single`), is the pair's mapping: `map_pair` leaves it as
-    it is and revokes the pair. A row naming another version is a conflict, and nothing is
-    written."""
+    """A map row naming the withdrawn version, whatever its `support`, is the pair's mapping; one
+    naming another version is a conflict.
+    """
     rig = _rig(store, tmp_path)
     target = _other_dataset(rig)
     old, kept = _pin(store, rig, target=target)
@@ -690,10 +658,9 @@ def test_map_pair_over_a_withdrawn_version_revokes_a_pair_mapped_to_it(
 def test_a_takedown_after_the_keep_and_before_the_map_row_revokes_the_pair(
     store, tmp_path: Path, monkeypatch, withdrawn: str
 ):
-    """The keep of a built version finishes, and then a takedown of the version, or of a
-    version it is derived from, commits. The migration wrote the pinned map row before the
-    keep (`map_pair`), so the takedown finds it and revokes the pair, and the pin is counted
-    `withdrawn`."""
+    """The migration writes the map row before the keep, so a takedown after the keep finds it and
+    revokes the pair.
+    """
     rig = _rig(store, tmp_path)
     old, kept = _pin(store, rig, target=rig.dataset)
     buckets = {Tier.working: rig.files.objects, Tier.pinned: rig.files.pinned}
@@ -727,9 +694,6 @@ def test_a_takedown_after_the_keep_and_before_the_map_row_revokes_the_pair(
 
 @pytest.mark.parametrize("withdrawn", ["version", "lineage"])
 def test_a_pin_of_a_withdrawn_version_revokes_its_old_pair(store, tmp_path: Path, withdrawn: str):
-    """The version a pin maps to is withdrawn before the migration reads it, itself or as a
-    version derived from one a takedown named. No map row names the pair, so the takedown did not
-    revoke it. The migration writes the map row and the v1 revocation, and nothing is kept."""
     rig = _rig(store, tmp_path)
     old, kept = _pin(store, rig, target=rig.dataset)
     root = "cv_" + "3" * 32
@@ -759,9 +723,7 @@ def test_a_pin_of_a_withdrawn_version_revokes_its_old_pair(store, tmp_path: Path
 def test_a_pair_revoked_after_the_plan_is_left_unmapped(
     store, tmp_path: Path, monkeypatch, version: str
 ):
-    """A v1 takedown revokes the pair once the run has read it as standing. The write asks again
-    under the retention lock, so neither a version that a build made nor a new one takes the
-    pair."""
+    """The write reads the revocation again under the retention lock."""
     rig = _rig(store, tmp_path)
     old, _ = _pin(store, rig, target=rig.dataset if version == "built" else _other_dataset(rig))
     owner, name = (pin_migration, "map_pair") if version == "built" else (keeping, "store_in_place")
@@ -787,8 +749,6 @@ def test_a_pair_revoked_after_the_plan_is_left_unmapped(
 def _derived_from_withdrawn(
     store: LiveDatasetStore, buckets: dict, version_id: str, *, root: str
 ) -> None:
-    """Make `version_id` derived from `root`, a withdrawn version whose row is gone, and rerun
-    the takedown of `root`, which withdraws `version_id` with it."""
     _sql(
         "UPDATE datasets.v2_version SET inputs = %s::jsonb WHERE id = %s",
         f'{{"x": "{root}"}}',
@@ -806,9 +766,6 @@ def _derived_from_withdrawn(
 def test_a_takedown_between_registration_and_placement_answers_withdrawn(
     store, tmp_path: Path, monkeypatch
 ):
-    """A built version past its expiry is kept in place. The takedown lands after the kept
-    names are registered and before they are written: its tombstones take the names, the
-    create-only write meets one, and the pin is `withdrawn` with no hold written."""
     rig = _rig(store, tmp_path)
     _, kept = _pin(store, rig, target=rig.dataset)
     _sql(
@@ -854,7 +811,6 @@ def test_recover_names_a_revoked_pair_whose_kept_version_is_not_withdrawn(
             return DirectoryCopies(rig.files.objects, rig.files.pinned.root)
 
     monkeypatch.setattr(upkeep, "LiveArtifactStore", _Artifacts)
-    # The test holds only the Dataset store, whatever the caller's environment names.
     monkeypatch.delenv("PRESENTATION_STORE_RUNTIME_DB_USER", raising=False)
 
     def recover() -> tuple[int, list[dict[str, object]]]:
@@ -936,8 +892,6 @@ def test_a_pin_that_raises_is_counted_as_an_error_and_the_run_goes_on(
 def test_the_reference_gate_judges_a_pair_both_stores_record_by_its_v1_record(
     store, tmp_path: Path, monkeypatch
 ):
-    """A withdrawn v2 version is `artifact_missing` while `datasets.v2_version` alone records
-    it. Once v1 records the same pair, the gate judges the v1 record, as the card load does."""
     monkeypatch.setenv("DATASETS_ARTIFACT_BUCKET_WORKING", "working")
     monkeypatch.setenv("DATASETS_ARTIFACT_BUCKET_PINNED", "pinned")
     rig = _rig(store, tmp_path)
@@ -968,9 +922,6 @@ _OLD_B = "spec_" + "3" * 32
 
 
 def _two_subjects(store: LiveDatasetStore, rig: _Rig) -> tuple[str, str, str, str]:
-    """Pin the same rows under `_OLD`, mapped to a dataset of its own, and `_OLD_B`, mapped to
-    the rig's dataset, by the same holders. Return the shared old `cv_`, `_OLD`'s dataset and
-    the two kept `cv_`s."""
     target = _other_dataset(rig)
     old, kept_a = _pin(store, rig, target=target)
     old_b, kept_b = _pin(store, rig, target=rig.dataset, subject=_OLD_B)
@@ -1057,9 +1008,6 @@ def test_a_map_row_naming_another_version_is_a_failure(store, tmp_path: Path):
 def test_a_built_version_past_its_expiry_or_missing_its_objects_takes_the_proven_files(
     store, tmp_path: Path, lost
 ):
-    """The expired-row and lost-objects variants of
-    `test_a_pin_of_rows_a_build_published_keeps_the_built_version`: the pinned rows replace
-    the build, the holds and the map row follow, and the dry run judges it the same."""
     rig = _rig(store, tmp_path)
     old, kept = _pin(store, rig, target=rig.dataset)
     with store.transaction() as tx:
@@ -1125,10 +1073,8 @@ def test_an_expired_row_with_other_bytes_at_the_destination_is_a_failed_keep(sto
 
     assert _counts(migration) == {"keep_failed": 1}
     assert migration.failed == 1
-    # The staged build replaced the expired row with its map row, then the keep's copy met the
-    # other bytes and ended its `hold` rows. The row stays unkept and expires as an import
-    # does, and the other bytes stay until an operator deletes them; each rerun until then
-    # fails the same way.
+    # The row stays unkept and expires as an import does, and the other bytes stay until an operator
+    # deletes them, so each rerun fails the same way.
     after = _state()
     assert after[0] + after[3] == before[0] + before[3]
     assert [row[3] for row in after[4]] == [kept]
@@ -1142,7 +1088,6 @@ def test_an_expired_row_with_other_bytes_at_the_destination_is_a_failed_keep(sto
 
 
 def _gate_class(store: LiveDatasetStore, rig: _Rig, old: str) -> GateClass:
-    """The cited gate's class of the pin of (`_OLD`, `old`)."""
     gate = cited_frames_gate(
         store,
         snapshots=LiveSnapshotReader(store=store, facts_stamp=NO_FACTS),
@@ -1165,12 +1110,9 @@ def _gate_class(store: LiveDatasetStore, rig: _Rig, old: str) -> GateClass:
 def test_a_failed_staged_keep_leaves_no_map_row_to_a_missing_row_and_a_rerun_keeps_it(
     store, tmp_path: Path, monkeypatch, failure
 ):
-    """The map row is written with the version row (`keeping.store_in_place`), so a keep that
-    fails leaves no map row naming a `cv_` with no row, which the gate would class
-    `mapping_conflict` for good. A store refused for an unregistered dataset, and a staging
-    that failed, leave the pair as it was. A copy that met other bytes in the pinned bucket
-    ends the keep's `hold` rows and leaves the stored row unkept, which the gate classes
-    `imported`. Each rerun then keeps the pin."""
+    """The map row is written with the version row, so a failed keep leaves none naming a `cv_` with
+    no row, which the gate would class `mapping_conflict` for good.
+    """
     rig = _rig(store, tmp_path)
     old, kept = _pin(store, rig, target=_other_dataset(rig))
     before = _gate_class(store, rig, old)
@@ -1202,7 +1144,6 @@ def test_a_failed_staged_keep_leaves_no_map_row_to_a_missing_row_and_a_rerun_kee
 
     monkeypatch.undo()
     if failure == "other_bytes":
-        # The keep's `hold` rows ended. The stray object stays until an operator removes it.
         assert not _sql(
             "SELECT 1 FROM datasets.hold WHERE version_id = %s AND released_at IS NULL", kept
         )
@@ -1217,10 +1158,6 @@ def test_a_failed_staged_keep_leaves_no_map_row_to_a_missing_row_and_a_rerun_kee
 def test_a_rerun_over_a_kept_row_whose_holds_ended_keeps_it_with_no_byte_moved(
     store, tmp_path: Path, monkeypatch, failure
 ):
-    """A rerun over a kept, unexpired version whose `hold` rows ended keeps it again through
-    `keeping.keep`, which places the `hold` rows and clears its `expires_at`, with nothing
-    staged or copied. A map row that fails places no `hold`, and the row's expiry runs on, so
-    the row never stays kept with no `hold` and no `expires_at`."""
     rig = _rig(store, tmp_path)
     _, kept = _pin(store, rig, target=_other_dataset(rig))
     assert _counts(_migrate(store, rig)) == {"migrated": 1}
@@ -1258,10 +1195,9 @@ def test_a_rerun_over_a_kept_row_whose_holds_ended_keeps_it_with_no_byte_moved(
 def test_a_rerun_over_an_expired_kept_row_with_reencoded_bytes_keeps_it_under_new_names(
     store, tmp_path: Path, monkeypatch
 ):
-    """A kept version past its expiry, whose `hold` rows ended, is staged again by a rerun
-    whose encoder writes other bytes, as a writer upgrade does. The staged names carry the
-    content hash, so the new files go under new names beside the old pinned copies, and the
-    version is kept again with a new `build_token`."""
+    """A writer upgrade gives other bytes; the staged names carry the content hash, so the new files
+    do not collide with the old pinned copies.
+    """
     rig = _rig(store, tmp_path)
     _, kept = _pin(store, rig, target=_other_dataset(rig))
     assert _counts(_migrate(store, rig)) == {"migrated": 1}
@@ -1299,10 +1235,6 @@ def test_a_rerun_over_an_expired_kept_row_with_reencoded_bytes_keeps_it_under_ne
 def test_a_keep_left_unfinished_after_its_pin_went_is_finished_by_recover(
     store, tmp_path: Path, monkeypatch
 ):
-    """A copy that fails after the version is stored leaves the keep's `hold` row on an unkept
-    row whose files are staged working objects. When the pin's references go before any
-    rerun, the `recover` task still finishes the keep from those objects: no rerun of the
-    command owns it."""
     rig = _rig(store, tmp_path)
     _, kept = _pin(store, rig, target=_other_dataset(rig))
     copy = DirectoryCopies.copy
@@ -1332,11 +1264,6 @@ def test_a_keep_left_unfinished_after_its_pin_went_is_finished_by_recover(
 
 @pytest.mark.parametrize("case", ["kept_expired", "unkept_expired_held", "withdrawn"])
 def test_store_in_place_over_an_existing_row_of_the_cv(store, tmp_path: Path, case: str):
-    """`keeping.store_in_place` over each row it can meet under its locks. A kept row past its
-    expiry with no `hold` takes the staged build, unkept and marked, with a fresh `expires_at`
-    and its file jobs. An unkept row past its expiry with a live `hold` is a pending keep, so
-    the store is refused and writes nothing. A withdrawn `cv_` gets the map row and the v1
-    revocation of the pair before the store answers withdrawn."""
     rig = _rig(store, tmp_path)
     old, kept = _pin(store, rig, target=rig.dataset)
     holder = keeping.Holder(kind="component", id="cmp_earlier")
@@ -1395,10 +1322,9 @@ def test_store_in_place_over_an_existing_row_of_the_cv(store, tmp_path: Path, ca
 def test_a_pin_of_a_dataset_with_a_block_is_left_until_it_is_accepted_by_name(
     store, tmp_path: Path, monkeypatch, row, block
 ):
-    """A takedown of another version blocked the dataset the pin maps to. The migration would
-    write a version of it from the pinned frame, so it leaves the pin and names the dataset, a
-    dry run included, before it stages an object and again under the retention lock. A lift does
-    not admit the frame. The operator's acceptance of this pin does, and one of another does not."""
+    """A lift of the block does not admit the frame; only the operator's acceptance of this pin
+    does.
+    """
     rig = _rig(store, tmp_path)
     dataset = _other_dataset(rig) if row == "none" else rig.dataset
     old, kept = _pin(store, rig, target=dataset)
@@ -1484,8 +1410,6 @@ def test_a_pin_of_a_dataset_with_a_block_is_left_until_it_is_accepted_by_name(
 def test_an_accepted_pin_is_refused_by_a_takedown_the_run_did_not_list(
     store, tmp_path: Path, monkeypatch
 ):
-    """Another version is taken down after the run lists the blocks and before it stores the
-    frame. The operator did not compare the frame with that version, so nothing is stored."""
     rig = _rig(store, tmp_path)
     dataset = _other_dataset(rig)
     old, kept = _pin(store, rig, target=dataset)
@@ -1523,8 +1447,6 @@ def test_an_accepted_pin_is_refused_by_a_takedown_the_run_did_not_list(
 def test_a_dry_run_names_a_blocked_pin_whose_built_version_lost_only_its_codebook(
     store, tmp_path: Path
 ):
-    """The keep copies every file a read needs, the codebook included, so a built version without
-    it is stored again from the frame, and a dry run refuses it as the run does."""
     rig = _rig(store, tmp_path)
     _, kept = _pin(store, rig, target=rig.dataset)
     _sql(

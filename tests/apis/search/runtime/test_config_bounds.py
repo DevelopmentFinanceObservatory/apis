@@ -1,6 +1,4 @@
-"""Invalid environment values raise ValueError when SearchSettings is constructed.
-Tests patch the environment directly because reloading config creates a second module object.
-"""
+"""Environment is patched directly because reloading config creates a second module object."""
 
 from __future__ import annotations
 
@@ -87,21 +85,16 @@ class TestNumericBounds:
             config.SearchSettings()
 
     def test_memo_entry_ceiling_above_the_byte_budget(self, monkeypatch: pytest.MonkeyPatch):
-        # SEARCH_LLM_MEMO_MAX_ENTRY_BYTES must be <= SEARCH_LLM_MEMO_MAX_BYTES,
-        # so a memo cannot be built whose per-entry ceiling nothing can reach.
         monkeypatch.setenv("SEARCH_LLM_MEMO_MAX_BYTES", "1024")
         monkeypatch.setenv("SEARCH_LLM_MEMO_MAX_ENTRY_BYTES", "2048")
         with pytest.raises(ValueError, match="SEARCH_LLM_MEMO_MAX_ENTRY_BYTES"):
             config.SearchSettings()
 
     def test_memo_byte_budget_zero_is_valid(self, monkeypatch: pytest.MonkeyPatch):
-        """0 (the explicit opt-out) disables the memo and must not raise, the
-        same convention as SEARCH_SDMX_FACET_CACHE_SIZE."""
         monkeypatch.setenv("SEARCH_LLM_MEMO_MAX_BYTES", "0")
         assert config.SearchSettings().llm_memo_max_bytes == 0
 
     def test_variable_concurrency_below_max_variables(self, monkeypatch: pytest.MonkeyPatch):
-        # SEARCH_MAX_VARIABLE_CONCURRENCY must be >= SEARCH_MAX_VARIABLES.
         monkeypatch.setenv("SEARCH_MAX_VARIABLES", "6")
         monkeypatch.setenv("SEARCH_MAX_VARIABLE_CONCURRENCY", "3")
         with pytest.raises(ValueError, match="SEARCH_MAX_VARIABLE_CONCURRENCY"):
@@ -111,8 +104,6 @@ class TestNumericBounds:
     def test_sdmx_total_concurrency_not_above_chunk_concurrency(
         self, monkeypatch: pytest.MonkeyPatch, chunk: int, total: int
     ):
-        # SEARCH_SDMX_TOTAL_CONCURRENCY must exceed SEARCH_SDMX_CHUNK_CONCURRENCY, so the
-        # place scope's reserve is at least 1.
         monkeypatch.setenv("SEARCH_SDMX_CHUNK_CONCURRENCY", str(chunk))
         monkeypatch.setenv("SEARCH_SDMX_TOTAL_CONCURRENCY", str(total))
         with pytest.raises(
@@ -138,9 +129,7 @@ class TestNumericBounds:
     def test_resolve_target_rejects_short_spellings(
         self, monkeypatch: pytest.MonkeyPatch, value: str
     ) -> None:
-        # The mixer answers target="base" or "custom" with HTTP 400, which
-        # detect_svs raises as GraphInfraError on every query, so config
-        # refuses both at startup.
+        # The mixer answers target="base" or "custom" with HTTP 400, which would fail every query.
         monkeypatch.setenv("SEARCH_RESOLVE_TARGET", value)
         with pytest.raises(ValueError, match="SEARCH_RESOLVE_TARGET"):
             config.SearchSettings()
@@ -151,7 +140,6 @@ class TestNumericBounds:
             config.SearchSettings()  # must not raise
 
     def test_recall_score_floor_zero_is_valid(self, monkeypatch: pytest.MonkeyPatch):
-        """0.0 (the explicit opt-out) is the no-op floor and must not raise."""
         monkeypatch.setenv("SEARCH_RECALL_SCORE_FLOOR", "0.0")
         assert config.SearchSettings().recall_score_floor == 0.0
 
@@ -199,25 +187,21 @@ class TestGraphBaseScheme:
 
 
 class TestBroadReadCaps:
-    """Pins broad-read caps against measured data.
-    The single-pair preview cap is 20,000 rows (#704).
-    """
-
     def test_sdmx_max_rows_admits_the_broadest_measured_query(self):
-        # Broadest Health ODA returns 154,839 rows, so 200,000 admits it with margin.
+        # Broadest Health ODA returns 154,839 rows.
         assert config.settings().sdmx_max_rows == 200_000
 
     def test_sdmx_max_bytes_covers_the_largest_measured_response(self):
-        # The largest measured response was 58.29 MiB; the 64 MiB cap admits it.
+        # The largest measured response was 58.29 MiB.
         assert config.settings().sdmx_max_bytes == 64 * 1024 * 1024
 
     def test_region_max_members_defaults_to_700(self):
-        # 700 is the known-safe starting bound for candidate facet pre-warming.
-        # This coverage read has no SDMX row cap from which to derive a new bound.
+        # 700 is the known-safe bound for facet pre-warming; this read has no SDMX row cap to derive
+        # one from.
         assert config.settings().region_max_members == 700
 
     def test_obs_preview_max_rows_stays_at_the_old_single_pair_cap(self):
-        # The broad-read cap does not raise the separately measured preview cap (#704).
+        # The preview cap is measured separately (#704).
         assert config.settings().obs_preview_max_rows == 20_000
         assert config.settings().obs_preview_max_rows != config.settings().sdmx_max_rows
 

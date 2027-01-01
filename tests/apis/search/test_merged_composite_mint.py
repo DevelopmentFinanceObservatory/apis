@@ -1,10 +1,6 @@
-"""A same-shape merge of DAC2a parts that settle on the bilateral composite mints the
-composite over the merged identity (`spec_build.build_spec(composite=)`), so it reads no
-population a second time and answers as a resubmit of its merged definition does.
-
-The fixture is France's DAC2a 206 gross and net disbursements to Ethiopia, the European
-Commission and `DACAllRecipients`, and its imputed 106 to Ethiopia, every destination open:
-the bilateral composite reads the country alone."""
+"""A same-shape merge of DAC2a parts that settle on the bilateral composite mints it over the merged
+identity, reading no population twice, and answers as a resubmit would.
+"""
 
 from __future__ import annotations
 
@@ -75,7 +71,6 @@ _NET_HELD = {
 
 
 def _netting(identity: BaseIdentity, basis: str) -> BaseIdentity:
-    """`identity` with its netting basis bound to `basis`."""
     slots = [
         slot.model_dump(mode="json")
         if slot.property != "nettingBasis"
@@ -88,8 +83,6 @@ def _netting(identity: BaseIdentity, basis: str) -> BaseIdentity:
 
 
 def _graph_holding_net() -> FakeGraph:
-    """The whole-total fixture graph finding DAC2a's gross and net members and the imputed
-    one, holding the agency and the total spanning both sides, which a part's reads post."""
     graph = whole_total_graph(
         variable=VARIABLE, members=(DAC2A_MEMBER, DAC2A_ATTRIBUTED, _DAC2A_NET)
     )
@@ -110,10 +103,6 @@ def _merge(*identities: BaseIdentity) -> Any:
 def test_a_merged_bilateral_composite_answers_as_a_resubmit_of_its_definition(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A gross and a net part the merge folds answer the bilateral composite over both
-    bases, minted over the merged identity from its members' facets, with no read of the
-    population beyond each member's own: its scope, entities, headline, coverage and
-    warnings are a resubmit's of its merged definition."""
     patched_coverage(monkeypatch, _NET_HELD)
     bilateral = base_identity(BILATERAL)
     reads = table_reads(monkeypatch)
@@ -133,9 +122,6 @@ def test_a_merged_bilateral_composite_answers_as_a_resubmit_of_its_definition(
 def test_a_merged_composite_reads_a_preview_its_members_left_out_only_where_it_needs_one(
     monkeypatch: pytest.MonkeyPatch, net_unit: str
 ) -> None:
-    """A gross and a net part, each of two recipients in one unit, read no preview. Their merge
-    reads one, over both bases, only where their units differ: the `unit_per_series` warning
-    takes the variables from it, and names those an answer showing every preview names."""
     units = {DAC2A_MEMBER: "USD", _DAC2A_NET: net_unit}
     held = {(sv, FRA, recipient): 100 for sv in units for recipient in (ETH, KEN)}
     patch_coverage(
@@ -172,7 +158,6 @@ def test_a_merged_composite_reads_a_preview_its_members_left_out_only_where_it_n
     bilateral = base_identity(BILATERAL)
 
     def merged(profile: AnswerProfile) -> tuple[ResolvedSpec, list[dict[str, Any]]]:
-        """The merged part and its `unit_per_series` warnings, answered under `profile`."""
         previewed.clear()
         with answering(profile):
             part, _ = _parts(

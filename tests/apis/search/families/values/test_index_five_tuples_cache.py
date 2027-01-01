@@ -48,7 +48,6 @@ def _index(*dcids: str) -> CodeIndex:
 
 
 def test_collected_index_leaves_no_cache_entry_behind() -> None:
-    """After collection, the index's cache key is absent and safe for address reuse."""
     index = _index("sv_a")
     index_five_tuples(index)
     key = id(index)

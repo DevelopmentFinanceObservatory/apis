@@ -1,17 +1,9 @@
-"""The stepped store and buckets the retention harness runs each operation over.
+"""The stepped store and buckets of the retention harness. A step comes before and after each
+transaction and before each bucket write, copy, tombstone and delete; none inside a transaction
+is parkable, since another operation could wait on its locks.
 
-An operation is an `Actor`. Its store (`SteppedStore`) yields before each transaction opens
-and after it commits, and its buckets
-(`SteppedBucket`, `SteppedCopies`) yield before each write, copy, tombstone and delete: each
-yield is one step. An actor parks at one step, letting another operation run to completion
-before it resumes, or crashes there, raising `Crash`. A step taken while one of the actor's
-transactions is open is not parkable, since another operation could wait on its locks.
-
-`RecordedTransaction` records the row and advisory locks each transaction takes, by its SQL
-and the schema's foreign keys to `v2_version`, so a schedule can check the lock order
-(`_RANKS`): slot lock, retention lock, version write locks, version rows, then dataset and
-`hold` rows, each `hold` row under its version row. Locks a trigger or a cascade takes, and
-the row ids behind any lock, go unrecorded.
+`RecordedTransaction` records row and advisory locks to check the lock order (`_RANKS`). Locks taken
+by a trigger or a cascade, and the row ids behind any lock, go unrecorded.
 """
 
 from __future__ import annotations
@@ -26,8 +18,6 @@ from typing import Any, BinaryIO
 
 from tests.apis.datasets.serving.builds._support import DirectoryCopies, DirectoryObjects
 
-# How long a parked actor waits to be resumed, and how long a schedule waits for an operation,
-# before the harness reports it as blocked.
 PARK_TIMEOUT_SECONDS = 60.0
 
 
@@ -47,36 +37,23 @@ class Step:
     parkable: bool
 
 
-# Lock ranks in the order every transaction takes them. Dataset and `hold` rows share a rank,
-# so either may come first: a release ends its `hold` rows and then starts the expiry that
-# writes the dataset row (`keeping.release`, `share_holds.release_share_slots`), and takedown
-# and the definition delete lock the dataset row and then the `hold` rows. The two orders
-# cannot deadlock, because every transaction takes a version row before its dataset row and
-# locks a `hold` row only while it holds that row's version row, so two transactions after
-# the same `hold` row meet first on its version row. `TransactionRecord.out_of_order` checks
-# both rules.
+# Every transaction takes locks in rank order. Dataset and `hold` rows share a rank because both
+# orders occur; they cannot deadlock, since every transaction takes a version row before its dataset
+# row and locks a `hold` row only under its version row.
 _RANKS = {"slot": 0, "retention": 1, "write": 2, "version": 3, "dataset": 4, "hold": 4}
 _ADVISORY = re.compile(r"pg_advisory_xact_lock(_shared)?\s*\(", re.IGNORECASE)
 _ROW_LOCK = re.compile(r"FOR\s+(NO\s+KEY\s+UPDATE|UPDATE|SHARE|KEY\s+SHARE)", re.IGNORECASE)
 _TABLES = {"v2_version": "version", "v2_dataset": "dataset", "hold": "hold"}
-# An `UPDATE` or `DELETE` of one of the three tables locks each row it changes, and a select
-# with a `FOR` clause locks rows of the table its first `FROM` names. An `INSERT` of a `hold`
-# row waits for a concurrent insert of the same live key, so it counts as a `hold` lock, which
-# the rule requires under its version's lock. An `INSERT` of a version or dataset row counts as
-# no lock: its new row is unseen by other transactions until it commits, and `ON CONFLICT DO
-# NOTHING` locks no existing row.
+# An `INSERT` of a `hold` row counts, as it waits for a concurrent insert of the same key. One of a
+# version or dataset row locks nothing another transaction can see.
 _WRITTEN = re.compile(
     r"\b(?:UPDATE\s+datasets\.(v2_version|v2_dataset|hold)|DELETE\s+FROM\s+datasets\."
     r"(v2_version|v2_dataset|hold)|INSERT\s+INTO\s+datasets\.(hold))\b",
     re.IGNORECASE,
 )
 _SELECTED = re.compile(r"\bFROM\s+datasets\.(\w+)", re.IGNORECASE)
-# A write that sets a foreign key to `v2_version` locks the version row it names `FOR KEY
-# SHARE`, after the row it writes: an `UPDATE` that sets one of the key's columns, or an
-# `INSERT` that lists all of them (a key with a column left `NULL` checks nothing). The keys
-# come from the schema (`_version_keys_of`), and a statement's columns from its `SET` or
-# `INSERT` list. An update that sets a key to its own value counts too, though Postgres
-# checks no key then.
+# Setting a foreign key to `v2_version` locks the named version row `FOR KEY SHARE`, after the row
+# written. An update to the same value counts too, though Postgres then checks no key.
 _UPDATE_SET = re.compile(
     r"\bUPDATE\s+(datasets\.\w+)(?:\s+(?:AS\s+)?\w+)?\s+SET\s+(.*?)"
     r"(?:\bWHERE\b|\bFROM\b|\bRETURNING\b|$)",
@@ -97,13 +74,11 @@ WHERE c.contype = 'f' AND c.confrelid = 'datasets.v2_version'::regclass
 GROUP BY c.oid, n.nspname, r.relname
 """
 
-# Each table's foreign keys to `v2_version`, each as its columns.
 type VersionKeys = dict[str, tuple[frozenset[str], ...]]
 _version_keys: VersionKeys | None = None
 
 
 def _version_keys_of(tx: Any) -> VersionKeys:
-    """The foreign keys to `v2_version`, read from the schema once."""
     global _version_keys
     if _version_keys is None:
         found: dict[str, list[frozenset[str]]] = {}
@@ -114,7 +89,6 @@ def _version_keys_of(tx: Any) -> VersionKeys:
 
 
 def _sets_version_key(sql: str, keys: VersionKeys) -> bool:
-    """Whether the statement writes a foreign key to `v2_version`."""
     if (update := _UPDATE_SET.search(sql)) is not None:
         assigned = {name.lower() for name in _ASSIGNED.findall(update.group(2))}
         return any(key & assigned for key in keys.get(update.group(1).lower(), ()))
@@ -127,14 +101,10 @@ def _sets_version_key(sql: str, keys: VersionKeys) -> bool:
 @dataclass(frozen=True)
 class _Lock:
     rank: str
-    # Taken by a write with no `FOR` clause.
     written: bool = False
 
 
 def _lock_of(sql: str, params: Sequence[object]) -> _Lock | None:
-    """The lock a statement takes, or `None`. A statement with a `FOR` clause and a write
-    counts once, for the explicit lock. One that skips locked rows never waits, so it counts
-    as none."""
     if _ADVISORY.search(sql):
         if any(isinstance(p, str) and p.startswith("slot:") for p in params):
             return _Lock("slot")
@@ -153,15 +123,10 @@ def _lock_of(sql: str, params: Sequence[object]) -> _Lock | None:
 
 @dataclass
 class TransactionRecord:
-    """The locks one transaction took, in order, and whether an object call ran inside it."""
-
     locks: list[str] = field(default_factory=list)
     io: list[str] = field(default_factory=list)
 
     def out_of_order(self) -> str | None:
-        """The first lock taken against `_RANKS`, or a `hold` row locked with no version row
-        before it, or `None`. The record holds no row ids, so a version row of another version
-        counts."""
         ranks = [_RANKS[lock] for lock in self.locks]
         for before, after, name in zip(ranks, ranks[1:], self.locks[1:], strict=False):
             if after < before:
@@ -172,8 +137,6 @@ class TransactionRecord:
 
 
 class RecordedTransaction:
-    """A transaction that records the locks its statements take."""
-
     def __init__(
         self, inner: Any, record: TransactionRecord, *, version_keys: VersionKeys | None = None
     ) -> None:
@@ -195,10 +158,8 @@ class RecordedTransaction:
         # The retention lock is one key: taking it again in the same transaction never waits.
         if lock.rank == "retention" and lock.rank in self.record.locks:
             return
-        # A write to a table the transaction already locked is taken to write rows it locked,
-        # since each writer locks a row before it writes it, so it takes no new lock. The
-        # record holds no row ids, so a write to another row of that table goes unseen, and so
-        # does a foreign key's lock on a version row other than the ones the transaction holds.
+        # Each writer locks a row before it writes it, so a write to a table already locked takes no
+        # new lock. With no row ids recorded, a write to another row of that table goes unseen.
         if lock.written and lock.rank in self.record.locks:
             return
         self.record.locks.append(lock.rank)
@@ -220,11 +181,6 @@ class RecordedTransaction:
 
 
 class Actor:
-    """One operation's thread of control. Counts its steps in `log`, calls `on_step` before
-    each, and parks at step `park_at`, or at the first parkable step where `park_when` of its
-    steps so far is true, or raises `Crash` at step `crash_at` and at every later one, since a
-    process that died takes no more steps."""
-
     def __init__(
         self,
         name: str,
@@ -270,15 +226,11 @@ class Actor:
         self.step(kind, f"{tier}:{name}")
 
     def object_written(self, kind: str, tier: str, name: str) -> None:
-        """Tell `on_step` an object call succeeded, as `<kind>:done`; not a step."""
         if self.on_step is not None:
             self.on_step(self, f"{kind}:done", f"{tier}:{name}")
 
 
 class SteppedStore:
-    """A dataset store whose every transaction is two steps of `actor`: before it opens and
-    after it commits."""
-
     def __init__(self, inner: Any, actor: Actor) -> None:
         self._inner = inner
         self.actor = actor
@@ -305,9 +257,6 @@ class SteppedStore:
 
 
 class SteppedBucket:
-    """A directory bucket whose writes, tombstones and deletes are steps of `actor`, each
-    taken before the call. `on_mutation` sees each call first, for the claimed-write check."""
-
     def __init__(self, inner: DirectoryObjects, actor: Actor) -> None:
         self._inner = inner
         self.actor = actor
@@ -366,9 +315,9 @@ class SteppedBucket:
 
 
 class SteppedCopies:
-    """`DirectoryCopies` whose copies are steps of `actor`. A keep copies its files side by side;
-    these run one at a time, so a schedule's steps have one order and a parked copy holds back the
-    ones after it."""
+    """A keep copies its files side by side; these run one at a time, so a schedule's steps have one
+    order.
+    """
 
     def __init__(self, inner: DirectoryCopies, actor: Actor) -> None:
         self._inner = inner
@@ -388,8 +337,6 @@ class SteppedCopies:
 
 
 def run_on_thread(name: str, work: Callable[[], object]) -> tuple[threading.Thread, list]:
-    """Start `work` on a daemon thread in a copy of the caller's context, which binds the
-    graph release; the list gets its result or the exception it raised."""
     outcome: list = []
     context = contextvars.copy_context()
 

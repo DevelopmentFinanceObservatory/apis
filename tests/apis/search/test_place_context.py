@@ -1,9 +1,3 @@
-"""`place_context` derives one shape's probe places, default scope and place warnings.
-
-`DefaultPresence.scope` turns one presence read into the default scope of any StatVars it
-covered, and `read_default_presence` makes that read, adding only what a known read lacks.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -81,8 +75,6 @@ _AFRICA = "africa"
 _FEMALE = "Count_Death_Female"
 _MALE = "Count_Death_Male"
 
-# Earth's countries, and each StatVar's default scope: every place with data for
-# `_FEMALE`, the countries fallback for `_MALE`, Earth alone, and no place.
 _PRESENCE = DefaultPresence(
     countries=(_GHA, _KEN, _TZA),
     scopes={
@@ -96,7 +88,7 @@ _PRESENCE = DefaultPresence(
 
 @pytest.fixture
 def _fresh_scope_memo() -> Iterator[None]:
-    """Each test reads availability afresh: the settled-scope memo is process-wide."""
+    """The settled-scope memo is process-wide."""
     while flights := list(place_scope.flights.values()):
         wait(flights)
     place_scope.clear_memo()
@@ -107,7 +99,6 @@ def _fresh_scope_memo() -> Iterator[None]:
 
 
 def _served_context(shape, roles, *, presence):
-    """`place_context` over every StatVar `shape` holds, the members a mint serves for it."""
     return place_context(shape, roles, stat_vars=list(shape.sv_arc_facts or {}), presence=presence)
 
 
@@ -147,9 +138,7 @@ class TestDefaultPresenceScope:
 
 
 class _PresenceSdmx:
-    """Availability that lists `_FEMALE`'s places and `"Count_Death_None"`'s none, and holds
-    more places than the cap for `_MALE`, which so falls back to its countries. `reads`
-    records each read's StatVar."""
+    """`_MALE` has more places than the cap, so it falls back to countries."""
 
     def __init__(self) -> None:
         self.reads: list[str] = []
@@ -179,9 +168,6 @@ class _PresenceSdmx:
 
 
 class _PresenceGraph:
-    """Knows every place, lists Earth's `countries`, and finds `_MALE`'s admitted data in
-    Kenya. `calls` records each read's kind."""
-
     def __init__(self, countries: tuple[str, ...] = _PRESENCE.countries) -> None:
         self.calls: list[str] = []
         self._countries = countries
@@ -237,8 +223,7 @@ class TestReadDefaultPresence:
         assert raw_presence(presence).unsettled == frozenset()
 
     def test_an_earth_listing_naming_no_country_refuses_as_a_graph_failure(self) -> None:
-        """Search refuses an Earth listing that names no country as it refuses any failed
-        graph read, so Earth's total is never served in place of every country."""
+        """So that Earth's total is never served in place of every country."""
         graph = _PresenceGraph(countries=())
 
         with pytest.raises(GraphReadFailure, match="named no 'Country'"):
@@ -300,8 +285,6 @@ class TestPlaceContext:
     def test_a_presence_read_covering_other_shapes_leaves_the_scope_to_its_own_statvars(
         self,
     ) -> None:
-        """The presence read holds other shapes' StatVars with data at several places; a
-        shape with no data of its own still takes an empty scope."""
         context = _served_context(
             _shape("Count_Death_None"),
             subject_place_roles(),
@@ -373,7 +356,6 @@ class TestPlaceContext:
         assert context.where.kind == "set"
 
     def test_a_default_scope_is_outside_the_bound(self, search_settings) -> None:
-        """A default scope binds no dcid, so its places do not count against the bound."""
         search_settings(max_child_places=1)
         shape = _shape(_FEMALE)
         context = UnsettledPlace(
@@ -416,8 +398,6 @@ class TestPlaceContext:
         }
 
     def test_an_inferred_direction_keeps_its_warning_and_writes_no_departure(self) -> None:
-        """weo-037: the extractor read Ghana as a recipient the request never named, so
-        the dropped direction is disclosed by its warning alone."""
         roles = PlaceRoles(
             **{
                 **vars(subject_place_roles(_KEN, _GHA)),
@@ -439,7 +419,6 @@ class TestSettled:
             flow_place_roles(_FLOW, origin=[_GHA]),
             presence=None,
         )
-        # The plan serves a subset of the discovered members; the probes bind them all.
         mat = cast(
             Materialised,
             SimpleNamespace(
@@ -507,8 +486,6 @@ class TestSettled:
     def test_a_settled_default_scope_replaces_the_probe_places_and_the_warning(
         self, served: DefaultPlaceScope
     ) -> None:
-        """The shape's default scope spans both members' places; the answer serves one
-        member, and its scope and warning become that member's."""
         context = _served_context(
             _SUBJECT,
             subject_place_roles(),
@@ -576,8 +553,6 @@ class TestDefaultScopeStatVars:
         ) == [_FEMALE, _MALE, "Count_Death_World"]
 
     def test_an_index_sourced_subject_only_shape_refuses(self, monkeypatch) -> None:
-        """A subject-only shape whose population the code index sources is probed over
-        members the presence read never covers, so choosing the read's StatVars refuses."""
         monkeypatch.setattr(
             place_context_module,
             "shape_member_facts",
@@ -592,7 +567,6 @@ class TestDefaultScopeStatVars:
     def test_a_placeless_query_electing_an_index_sourced_subject_shape_refuses(
         self, monkeypatch
     ) -> None:
-        """The refusal reaches the caller of a first answer before any presence read."""
         monkeypatch.setattr(
             place_context_module, "shape_member_facts", lambda shape, bound_values: ({}, True)
         )
@@ -604,9 +578,9 @@ class TestDefaultScopeStatVars:
     def test_a_placeless_resubmit_posting_an_index_sourced_subject_shape_refuses(
         self, monkeypatch
     ) -> None:
-        """The refusal reaches the caller of a resubmit before any presence read. A resubmit
-        derives its shape from its elected members' arcs, so the shape is reported
-        index-sourced here by patching."""
+        """A resubmit derives its shape from its elected members' arcs, so index sourcing is patched
+        in.
+        """
         monkeypatch.setattr(
             place_context_module, "shape_member_facts", lambda shape, bound_values: ({}, True)
         )
@@ -632,9 +606,6 @@ class TestDefaultScopeStatVars:
 
 class TestStampOfferedPlaceWarnings:
     def test_an_offered_spec_carries_the_scope_warning_the_shape_in_play_lacks(self) -> None:
-        """The shape in play defaults to every place with data. A spec read worldwide carries
-        its own scope warning stamped with its id, and one read over the same kind of scope
-        adds nothing."""
         in_play = _served_context(
             _shape(_FEMALE),
             subject_place_roles(),
@@ -691,9 +662,9 @@ class TestBulkScopeFor:
 
 
 def test_the_alternates_presence_read_is_merged_into_the_requests_presence() -> None:
-    """The alternates' read was made over the presence known when it was submitted. A read
-    made since, a re-election's, added `_MALE`, and the alternates' read adds `_FEMALE`, so
-    the request's presence covers both and keeps the countries both name."""
+    """The alternates' read was made over the presence known when submitted; a later read added
+    `_MALE`.
+    """
     countries = _PRESENCE.countries
     alternates_read: Future[ConsultedPresence] = Future()
     alternates_read.set_result(

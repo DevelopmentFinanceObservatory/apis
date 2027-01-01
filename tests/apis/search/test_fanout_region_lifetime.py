@@ -1,5 +1,3 @@
-"""Checks that no fan-out leg outlives a cancelled request or a sibling's infra error."""
-
 from __future__ import annotations
 
 import asyncio
@@ -40,7 +38,6 @@ def _no_data_region(variable: str) -> RegionResult:
 
 
 def _two_legs() -> Coroutine[None, None, FanOutResult]:
-    """`run_parts` over "v0" and "v1" with an hour to run."""
     graph = FakeGraph()
     return run_parts(
         interpreted_request(
@@ -65,9 +62,6 @@ def _two_legs() -> Coroutine[None, None, FanOutResult]:
 
 
 def test_a_cancelled_fan_out_ends_its_running_leg_first():
-    """The caller is cancelled with leg 0 landed and leg 1 running. Leg 1 has ended by the time
-    the cancellation reaches the caller."""
-
     async def _scenario() -> None:
         running, ended = asyncio.Event(), asyncio.Event()
 
@@ -95,8 +89,6 @@ def test_a_cancelled_fan_out_ends_its_running_leg_first():
 
 
 def test_an_infra_error_leaves_no_leg_running():
-    """Leg 1's infra error surfaces once leg 0 has landed, and no leg's task is left."""
-
     async def _scenario() -> None:
         async def _stub_resolve_variable(variable: str, **kwargs: object) -> RegionResult:
             if kwargs["variable_index"] == 0:

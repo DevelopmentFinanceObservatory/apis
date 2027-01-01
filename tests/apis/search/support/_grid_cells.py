@@ -1,5 +1,5 @@
-"""The cells each grid test runs on a pull request: a covering array of its factors
-(`tests/_covering_array.py`). Generated; regenerate with
+"""The cells each grid test runs on a pull request, a covering array of its factors. Generated;
+regenerate with
 
     uv run python -m tests._covering_array
 """

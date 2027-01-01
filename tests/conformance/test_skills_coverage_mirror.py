@@ -1,5 +1,5 @@
-"""Check that the independently declared search and skills `SubjectsCoverage` enums match by name and value.
-Skills mirrors the enum because it cannot import `search.*`; coverage comparisons depend on value equality.
+"""Skills mirrors the search `SubjectsCoverage` enum because it cannot import `search.*`, and
+coverage comparisons depend on value equality.
 """
 
 from __future__ import annotations

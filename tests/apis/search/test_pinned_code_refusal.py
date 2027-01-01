@@ -1,11 +1,8 @@
-"""A code the question names is required of every shape whose slots hold its property.
+"""A code the question names is required of every shape whose slots have its property.
 
-Each code term the bind leaves unapplied on a property is recorded once as a code
-requirement (`region.state.Requirement`), and every final answer is judged against each
-requirement alone (`region.requirements.judge`). An answer that does not apply one refuses
-`qualifier_not_bound` with the answer as its flagged match, and the refused part names
-the code once, as a term, with no departure beside it. A price basis, a qualifier no one
-slot clears, and a code on a property the shape lacks depart.
+An answer that does not apply one refuses `qualifier_not_bound` with the answer as its flagged
+match. A price basis, a qualifier no one slot clears and a code on a property the shape lacks depart
+instead.
 """
 
 from __future__ import annotations
@@ -97,7 +94,6 @@ _CLOSEST_WARNING = Warning(
 
 
 def _education_share() -> ShapeDraft:
-    """The education share of GDP: its one constraint slot is `expenditureType`."""
     return ShapeDraft(
         shape_id="education_share_of_gdp",
         label="percent of nominal GDP spent on education",
@@ -113,10 +109,6 @@ def _education_share() -> ShapeDraft:
 def _state(
     *unapplied: tuple[str, str | None], departed: tuple[tuple[Warning, DepartureFact], ...] = ()
 ) -> ResolveState:
-    """The state the definite door reads after the Kenya ratio's election: the education
-    share holds data, the bind leaves each of `unapplied`, a phrase and the property that
-    clears it, unapplied (`ResolveState.require_unapplied`), and `departed` were raised on
-    it."""
     state = ResolveState(
         identity_version="spec1",
         variable="Current health expenditure as share of GDP",
@@ -165,7 +157,6 @@ def _materialised() -> Materialised:
 
 
 def _carve_out(state: ResolveState, spec: Spec) -> RegionResult | None:
-    """The definite door's carve-outs on `spec`, with the departures the part emits."""
     result = asyncio.run(_assemble_carve_outs(state, _materialised(), spec, decision=None))
     if result is None:
         return None
@@ -173,7 +164,6 @@ def _carve_out(state: ResolveState, spec: Spec) -> RegionResult | None:
 
 
 def _departed(state: ResolveState) -> list[DepartureFact]:
-    """The departure facts the judged part emits beside those raised on it."""
     assert state.judgement is not None
     return [
         *state.departure_facts.values(),
@@ -182,8 +172,6 @@ def _departed(state: ResolveState) -> list[DepartureFact]:
 
 
 def test_education_share_refuses_the_health_code_it_cannot_bind():
-    """The education share holds `expenditureType` and does not bind HealthcareExpenditure,
-    so the part refuses with the education share flagged, and its `closest_match` stays."""
     state = _state((_ASKED, "expenditureType"), departed=((_CLOSEST_WARNING, _CLOSEST),))
     spec = Spec.model_validate(minimal_spec())
 
@@ -200,7 +188,6 @@ def test_education_share_refuses_the_health_code_it_cannot_bind():
             disposition="unbound",
         ),
     )
-    # The refusal names the code; no departure repeats it.
     assert list(result.departure_facts.values()) == [_CLOSEST]
     assert [w.code for w in result.warnings] == ["elected_shape_no_data"]
 
@@ -208,13 +195,11 @@ def test_education_share_refuses_the_health_code_it_cannot_bind():
 @pytest.mark.parametrize(
     ("unapplied", "departed", "fact"),
     [
-        # A code on a property the shape lacks is the model's judgement of the measure.
         (
             ("bilateral", "crsChannel"),
             (),
             measure_not_applied(asked="bilateral", property_dcid="crsChannel"),
         ),
-        # A price basis is the unit token's to clear.
         (
             None,
             (
@@ -225,7 +210,6 @@ def test_education_share_refuses_the_health_code_it_cannot_bind():
             ),
             price_basis_not_applied(asked="constant prices", shown="current US dollars"),
         ),
-        # A qualifier no one slot clears.
         (
             ("fragile states", None),
             (),
@@ -249,9 +233,6 @@ _HEALTH_RECORD = ResolvedQualifier(
 
 
 def test_unrealisable_term_refuses_once_and_candidate_sets_depart_it_once():
-    """A term `unbind_unrealisable` dropped is a code requirement, and the re-read's unbound
-    record of it adds nothing: the refusal names it once, as the requirement, and a
-    candidate set that leaves it unmet departs it once."""
     state = _state()
     state.measure_query_matches = ()
     departure = (
@@ -281,7 +262,6 @@ def test_unrealisable_term_refuses_once_and_candidate_sets_depart_it_once():
 
 
 def _health_share(property_dcid: str) -> ShapeDraft:
-    """A health share of GDP whose one constraint slot is `property_dcid`."""
     return ShapeDraft(
         shape_id=f"health_share_{property_dcid}",
         label="health expenditure as a share of GDP",
@@ -304,15 +284,11 @@ def _health_share(property_dcid: str) -> ShapeDraft:
     ids=["binds-the-code", "binds-another-code", "lacks-the-property"],
 )
 def test_an_alternate_survivor_is_judged_on_its_own_shape_and_bindings(survivor, bound, refuses):
-    """The elected education share dropped "health expenditure". A single surviving
-    alternate binds its values from its own representative, so it refuses on the code only
-    when its own slots hold the property and its own bindings leave the code out."""
     state = _state((_ASKED, "expenditureType"))
     prop = survivor.slot_keys[0].property_dcid
     bindings = [SlotBindingDraft(axis="how", property_dcid=prop, kind="value", value_dcids=[bound])]
 
     assert bool(refusal_terms(state, survivor, bindings)) is refuses
-    # The elected shape itself still refuses on the code it dropped.
     assert refusal_terms(state, state.shape_draft, state.bindings)
 
 
@@ -335,21 +311,16 @@ def _binding(*codes: str) -> list[SlotBindingDraft]:
 
 
 def _dropped_state() -> ResolveState:
-    """The elected education share's bind leaves "health expenditure" unapplied."""
     return _state((_ASKED, "expenditureType"))
 
 
 def _tied_state() -> ResolveState:
-    """As `_dropped_state`, where "health expenditure" is a tie the elected bindings leave
-    unresolved, so the elected reading also records it as an unbound query term."""
     state = _dropped_state()
     record_reading(state, [_HEALTH_RECORD])
     return state
 
 
 def _named_terms_state() -> ResolveState:
-    """The question names health and education expenditure, and the elected shape's bind
-    leaves both unapplied."""
     state = _state()
     state.measure_query_matches = (_HEALTH, _EDUCATION)
     for asked in (_ASKED, _EDUCATION_ASKED):
@@ -358,9 +329,6 @@ def _named_terms_state() -> ResolveState:
 
 
 def _bound_without_terms_state() -> ResolveState:
-    """The elected shape binds health and education expenditure, which the words name by
-    their names and no recorded term names, and no member holds them, so unbinding drops
-    both, under one departure."""
     state = _state()
     state.variable = "Healthcare expenditure and Education expenditure as share of GDP"
     state.measure_query_matches = ()
@@ -397,11 +365,9 @@ _BOTH_ASKED = "Healthcare expenditure and Education expenditure"
     [
         (_dropped_state, "HealthcareExpenditure", []),
         (_dropped_state, "EducationExpenditure", [_ASKED]),
-        # The tie's unbound query record is the code requirement's phrase, so it departs
-        # only as the requirement does.
         (_tied_state, "HealthcareExpenditure", []),
-        # Healthcare is met by both answers and Education is not, so Education departs
-        # alone: their shared departure would disclose Healthcare too.
+        # Healthcare is met by both answers and Education is not: their shared departure would
+        # disclose Healthcare too.
         (_bound_without_terms_state, "HealthcareExpenditure", ["Education expenditure"]),
         (_bound_without_terms_state, "DefenceExpenditure", [_BOTH_ASKED]),
     ],
@@ -414,9 +380,6 @@ _BOTH_ASKED = "Healthcare expenditure and Education expenditure"
     ],
 )
 def test_a_candidate_set_keeps_a_code_departure_one_answer_leaves_unmet(requested, other, departed):
-    """A candidate set of two health shares, one binding health and education expenditure
-    and one binding `other`, departs each requirement one of them leaves unmet, once, and
-    nothing for a requirement both meet."""
     state = requested()
     survivor = _health_share("expenditureType")
 
@@ -444,9 +407,6 @@ def test_a_candidate_set_keeps_a_code_departure_one_answer_leaves_unmet(requeste
     ids=["binds-health-only", "binds-education-only", "binds-both", "unnamed-binds-health-only"],
 )
 def test_each_requested_code_is_judged_alone(requested, bound, unbound):
-    """The request asks for health and education expenditure on one property, by two terms
-    or by two bound values its words name and no recorded term names. Applying one code does not satisfy the other:
-    each requirement is met only by its own codes."""
     state = requested()
 
     terms = refusal_terms(state, _health_share("expenditureType"), _binding(*bound))
@@ -463,11 +423,9 @@ def test_each_requested_code_is_judged_alone(requested, bound, unbound):
     ids=["stand-in-binds-another-code", "stand-in-binds-the-code"],
 )
 def test_a_stand_in_is_judged_on_the_code_the_request_named(bound, unbound):
-    """The elected shape dropped "health expenditure" and one stand-in answers in its
-    place. Definite assembly judges the stand-in's own shape and bindings
-    (`candidate_collapse._assemble_definite`): one binding education on the same property
-    leaves the health requirement unmet and refuses on it, naming it once as a term; one
-    binding health meets it. In neither case does it depart."""
+    """Definite assembly judges the shape and bindings of the stand-in
+    (`candidate_collapse._assemble_definite`).
+    """
     state = _state((_ASKED, "expenditureType"))
     stand_in = _education_share()
 
@@ -476,9 +434,6 @@ def test_a_stand_in_is_judged_on_the_code_the_request_named(bound, unbound):
     assert [(t.slot, t.text) for t in refused] == unbound
     assert _departed(state) == []
 
-
-# A price basis is met by the unit request an answer is served under. A Nominal series
-# converted to constant prices reads as RealValue.
 
 _CONSTANT = "constant"
 
@@ -501,8 +456,6 @@ def _nominal_flow() -> ShapeDraft:
 
 
 def _measure_price_basis_requirement(code: str) -> Requirement:
-    """The phrase "constant" as `ResolveState.require_measure` records it: a `MeasureRule` whose
-    measure value the Nominal shape does not carry."""
     state = _state()
     match = QualifierMatch(
         code_system="measurementQualifier",
@@ -549,9 +502,6 @@ def _unit_spec(prices: str | None) -> Spec:
 
 @pytest.mark.parametrize(("prices", "departs"), [("constant", False), ("current", True)])
 def test_the_definite_answer_is_judged_under_its_spec_unit_request(prices, departs):
-    """Germany's bilateral ODA to Kenya in constant 2022 euros: the bind leaves "constant"
-    unapplied on the Nominal flow, and the definite Spec converts it to constant euros, which
-    meets the price basis. Served at current prices it departs."""
     state = _state()
     state.shape_draft = _nominal_flow()
     state.measure_query_matches = (
@@ -573,9 +523,6 @@ def test_the_definite_answer_is_judged_under_its_spec_unit_request(prices, depar
 
 @pytest.mark.parametrize(("prices", "unbound"), [("constant", []), ("current", [_CONSTANT])])
 def test_the_trace_judges_a_price_basis_slot_under_the_served_unit_request(prices, unbound):
-    """A shape holding `measurementQualifier` as a slot binds Nominal, so "constant" is
-    unmet on its bindings alone. Served in constant euros the trace and the carve-out both
-    count it met; served at current prices both name it."""
     state = _state()
     state.shape_draft = replace(
         _education_share(),

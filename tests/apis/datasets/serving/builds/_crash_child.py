@@ -1,16 +1,8 @@
-"""A process that runs a v2 build attempt and kills itself with SIGKILL at one point, for
-`test_build_crash_live`. A real crash runs no `finally` block, so neither does this one.
+"""A process that runs a v2 build attempt and kills itself with SIGKILL, so no `finally` block runs.
 
-Usage: `python -m tests.apis.datasets.serving.builds._crash_child <database> <bucket dir>
-<point> <dataset> [<job id> <submission>]`. `<point>` is one of:
-
-- `after_202`: create the inline job, as a version request does before it answers `202`, print
-  its id and die.
-- `after_upload`: claim the job, build, and die once the attempt's files are written.
-- `before_version_row`: claim the job, build, and die inside the publication transaction before
-  the version row is written.
-- `before_dispatch`: claim the job, build and publish, and die as the first file job the
-  publication left is dispatched.
+Usage: `python -m tests.apis.datasets.serving.builds._crash_child <database> <bucket dir> <point>
+<dataset> [<job id> <submission>]`, where `<point>` is `after_202`, `after_upload`,
+`before_version_row` or `before_dispatch`.
 """
 
 from __future__ import annotations

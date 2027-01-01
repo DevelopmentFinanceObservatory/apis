@@ -1,6 +1,3 @@
-"""The check of an answer against its question (`answer_check.unconfirmed_facts`), through the
-raw_text door."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -20,9 +17,6 @@ V2_CHECK = dataclasses.replace(API, checks_answer=True)
 
 
 class _Judge(JevBinder):
-    """Binds as the recorded Gemini replies do, and answers the check's questions with `yes`
-    at 0.9 and the others at 0.1, or fails."""
-
     def __init__(self, *yes: str, fails: Exception | None = None) -> None:
         super().__init__()
         self.yes, self.fails, self.tables = yes, fails, []

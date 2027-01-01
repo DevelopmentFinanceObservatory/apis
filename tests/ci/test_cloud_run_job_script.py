@@ -1,5 +1,3 @@
-"""Run cloud_run_job.sh against a gcloud whose execution is given by environment variables."""
-
 from __future__ import annotations
 
 import os
@@ -10,8 +8,7 @@ import pytest
 
 _SCRIPT = Path(__file__).resolve().parents[2] / ".github" / "scripts" / "cloud_run_job.sh"
 
-# `DESCRIBED` holds what each describe prints, one line a read, the last one repeating.
-# `fail` is a read that fails.
+# `DESCRIBED` has one line per describe, the last repeating; `fail` is a failed read.
 _GCLOUD = """#!/bin/bash
 echo "$*" >> "$GCLOUD_LOG"
 case "$*" in
@@ -66,7 +63,6 @@ def _run(tmp_path: Path, *args: str, **env: str) -> tuple[subprocess.CompletedPr
 def test_wait_prints_the_tasks_exit_code_or_fails(
     tmp_path: Path, described: str, code: str, printed: str | None
 ):
-    """A failed execution never prints 0, and one without a readable code prints nothing."""
     ran, _ = _run(tmp_path, "wait", "exec-1", DESCRIBED=described, CODE=code)
 
     assert (ran.returncode == 0) is (printed is not None), ran.stderr

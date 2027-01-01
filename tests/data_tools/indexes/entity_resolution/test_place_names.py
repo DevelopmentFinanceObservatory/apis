@@ -1,5 +1,3 @@
-"""One name for each place, whether the graph or the resolver labels it (`place_names`)."""
-
 from __future__ import annotations
 
 import asyncio
@@ -15,7 +13,6 @@ from dfo_data_tools.indexes.entity_resolution.types import Resolved
 from dfo_data_tools.platform.vocabulary.place_names import PLACE_NAMES
 from tests.data_tools.indexes.entity_resolution.test_resolver import FakeGraphLookup
 
-# The names of each country and region of the membership policy on the graph.
 _GRAPH_NAMES = json.loads(
     (Path(__file__).parent / "graph_place_names.json").read_text(encoding="utf-8")
 )

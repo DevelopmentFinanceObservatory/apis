@@ -1,8 +1,3 @@
-"""Each worker thread an answer's reads start outside the default executor goes to the answer's
-thread holder (`executor.holding_threads`), so route 4's permit stays taken until it ends: a
-place-check probe, an SDMX send on its own thread and a
-same-shape read on its private loop."""
-
 from __future__ import annotations
 
 import asyncio

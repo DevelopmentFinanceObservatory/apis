@@ -1,6 +1,3 @@
-"""Spend reservations, corrections and daily counts (`dfo_apis.v2.limits.ledger`) against a
-migrated Postgres clone."""
-
 from __future__ import annotations
 
 import asyncio
@@ -60,9 +57,8 @@ pytestmark = [
 _RUNTIME = os.environ.get("DATASET_STORE_RUNTIME_DB_USER")
 _ANONYMOUS = V2Caller(tier=Tier.ANONYMOUS, key="ip:" + "a" * 32)
 _SIGNED_IN = V2Caller(tier=Tier.SIGNED_IN, key="user:" + "b" * 32)
-# US$1 a day: 600,000 micro-USD for signed-in and first-party callers, 400,000 for anonymous
-# ones and 66,666 of that in one clock hour. A fraction of 1 sets no cap on one caller, so a
-# single caller can fill a share.
+# US$1 a day: 600,000 micro-USD for signed-in and first-party callers, 400,000 anonymous, 66,666 of
+# that per clock hour. A fraction of 1 sets no cap on one caller.
 _UNCAPPED = {"caller_fraction": Decimal(1), "caller_hourly_fraction": Decimal(1)}
 _SETTINGS = SpendSettings(ceiling_usd=Decimal(1), **_UNCAPPED)
 _NOON = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
@@ -83,7 +79,6 @@ def ledger(store):
 
 
 def _spend(store, share: str, day: str, hour: int | None = None) -> int | None:
-    """What the row has spent and reserved together."""
     with store.transaction() as tx:
         row = tx.fetch_one(
             "SELECT spend_micros + reserved_micros + prior_reserved_micros AS spend_micros"
@@ -115,8 +110,6 @@ def test_a_call_costing_more_than_an_average_answer_is_corrected_to_its_cost(led
 
 
 def test_a_split_changed_during_the_day_still_holds_the_day_to_the_ceiling(store):
-    """US$6 reserved under a 40/60 split fills the signed-in share of a US$10 day. US$5 for
-    anonymous callers under a 50/50 split fits that share, and the total row refuses it."""
     split = {
         "ceiling_usd": Decimal(10),
         "anonymous_hourly_fraction": Decimal(1),
@@ -163,8 +156,8 @@ def test_a_retry_reserves_again_and_an_unknown_outcome_keeps_its_reservation(led
     assert (
         _spend(store, "anonymous", "2026-12-14", 12) == 31_000 <= _SETTINGS.anonymous_hourly_micros
     )
-    # The hour holds 66,666: the kept reservation and the retry's cost leave no room for a
-    # third maximum of 40,000.
+    # The hour's limit is 66,666: the kept reservation and the retry leave no room for a third
+    # maximum of 40,000.
     with pytest.raises(SpendExhausted) as refused:
         ledger.reserve(_ANONYMOUS, 40_000, now=_NOON)
     assert refused.value.hourly
@@ -187,8 +180,7 @@ def test_a_call_spanning_midnight_is_corrected_in_the_day_it_reserved(ledger, st
 
 
 def test_concurrent_reservations_never_overrun_the_ceiling(ledger, store, monkeypatch):
-    # Every reservation of a tier writes one row, so they queue on its lock. The test is of
-    # the ceiling: a longer timeout keeps the queue from timing out on a loaded machine.
+    # Reservations queue on one row's lock; a longer timeout keeps a loaded machine from timing out.
     monkeypatch.setattr(ledger_module, "LOCK_TIMEOUT", "5s")
     monkeypatch.setattr(ledger_module, "STATEMENT_TIMEOUT", "5s")
 
@@ -201,7 +193,7 @@ def test_concurrent_reservations_never_overrun_the_ceiling(ledger, store, monkey
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         granted = sum(pool.map(reserve, range(24)))
-    # 600,000 holds eight reservations of 70,000, and a ninth would reach 630,000.
+    # 600,000 fits eight reservations of 70,000; a ninth would reach 630,000.
     assert granted == 8
     assert _spend(store, "other", "2026-12-14") == 560_000
     assert _count(store, _SIGNED_IN.key) == 8
@@ -253,8 +245,6 @@ def test_a_six_part_answer_counts_six_up_to_the_daily_limit(ledger, store):
 
 
 def test_parts_released_leave_the_count_of_the_day_that_counted_them(ledger, store):
-    """An answer's parts counted past those it delivered come back off the day that counted
-    them, never below zero; another day's count is untouched."""
     from datetime import date, timedelta
 
     ledger.reserve(_SIGNED_IN, 1_000, parts=2, now=_NOON)
@@ -268,8 +258,6 @@ def test_parts_released_leave_the_count_of_the_day_that_counted_them(ledger, sto
 
 
 def test_a_count_cut_by_its_deadline_writes_nothing(ledger, store):
-    """A count due after its deadline is skipped, and one waiting on a lock times out at the
-    deadline, so an answer that failed there is charged nothing after it."""
     import time
 
     ledger.take(_SIGNED_IN, 1, now=_NOON)
@@ -307,8 +295,6 @@ def test_a_read_heavy_read_counts_one_a_day_up_to_its_tier_limit(ledger, store):
 def test_a_store_fault_on_the_first_reservation_writes_neither_its_count_nor_its_spend(
     ledger, store
 ):
-    """The answer's count and its first reservation are one statement: a transient fault on
-    the count's row leaves both unwritten, and the retry writes both."""
     held = _hold(
         "INSERT INTO datasets.daily_count (caller_key, class, day, count) "
         "VALUES (%s, 'answer', %s::date, 0)",
@@ -329,7 +315,6 @@ def test_a_store_fault_on_the_first_reservation_writes_neither_its_count_nor_its
 
 
 def _hold(sql: str, params: tuple[object, ...]):
-    """A connection outside the ledger holding the rows `sql` locks until it rolls back."""
     conn = connect_live()
     cursor = conn.cursor()
     cursor.execute(sql, params)
@@ -375,7 +360,7 @@ def test_a_reservation_queued_behind_another_waits_for_its_lock(ledger, store, h
     held = _hold(
         "SELECT 1 FROM datasets.daily_count WHERE caller_key = 'tier:other' FOR UPDATE", ()
     )
-    # The other reservation holds the row past the statement's own 50 ms, or past one lock wait.
+    # The other reservation locks the row past the statement's 50 ms, or past one lock wait.
     release = threading.Timer(held_for, held.rollback)
     release.start()
     try:
@@ -390,8 +375,7 @@ def test_the_daily_sweep_deletes_rows_older_than_the_retention(ledger, store):
     for day in (10, 11, 14):
         ledger.reserve(_ANONYMOUS, 1_000, parts=1, now=_NOON.replace(day=day))
 
-    # Three days before the 14th is the 11th: the rows of the 10th go, those of the 11th stay.
-    # Each day has a count of the visitor and of its address, an anonymous day and hour, and a total.
+    # Three days before the 14th is the 11th: rows of the 10th go, those of the 11th stay.
     assert delete_aged_daily_counts(store=store, now=lambda: _NOON) == 5
     with store.transaction() as tx:
         days = {str(row["day"]) for row in tx.fetch_all("SELECT day FROM datasets.daily_count")}
@@ -446,11 +430,7 @@ def test_guest_reserves_counts_and_releases_both_subject_and_address_in_one_tran
         ledger.take(mcp, 1, now=_NOON)
 
 
-# ---------------------------------------------------------------- open reservations
-
-
-# The US$10 default: US$4 a day for anonymous callers and 666,666 micro-USD of it an hour. One
-# caller has no cap.
+# US$10 default: US$4 a day for anonymous callers, 666,666 micro-USD an hour, no cap on one caller.
 _DEFAULTS = SpendSettings(**_UNCAPPED)
 _CALL = 41_000
 
@@ -461,8 +441,7 @@ def test_sixteen_open_reservations_refuse_a_seventeenth_as_in_flight_until_they_
     """Sixteen calls in flight leave the anonymous hour no room for a seventeenth: it is
     refused for a few seconds, with what is spent far under the hour, and admitted once they
     settle."""
-    # The reservations queue on the hour row's lock; a longer timeout keeps a loaded machine
-    # from timing the queue out.
+    # A longer lock timeout keeps a loaded machine from timing the queue out.
     monkeypatch.setattr(ledger_module, "LOCK_TIMEOUT", "5s")
     monkeypatch.setattr(ledger_module, "STATEMENT_TIMEOUT", "5s")
     ledger = SpendLedger(store=store, settings=_DEFAULTS)
@@ -503,10 +482,10 @@ def test_a_spent_hour_refuses_with_the_window_end_as_before(store):
 
 
 def test_a_spent_hour_is_reported_over_a_day_held_by_open_reservations(ledger):
-    """At US$1, five earlier hours spend 330,000 of the anonymous day's 400,000 and this hour
-    spends 60,000 of its 66,666, and 5,000 more is reserved. A reservation of 8,000 fits the
-    day's spent total but not its open reservations, and the hour's spent total alone refuses
-    it, so the refusal is the hour's, with its window's end."""
+    """At US$1: 330,000 spent in earlier hours and 60,000 of this hour's 66,666, with 5,000
+    reserved. Another 8,000 fits the day's spent total but not its open reservations, and the
+    hour refuses it.
+    """
     for hour in range(7, 12):
         ledger.settle(ledger.reserve(_ANONYMOUS, 66_000, now=_NOON.replace(hour=hour)), 66_000)
     ledger.settle(ledger.reserve(_ANONYMOUS, 60_000, now=_NOON), 60_000)
@@ -548,7 +527,6 @@ def test_a_reservation_never_settled_is_counted_out_within_two_slots(store):
 
 
 def _hour_row(store) -> dict[str, int]:
-    """The anonymous hour row's spent total, both slots' reservations and its slot."""
     with store.transaction() as tx:
         row = tx.fetch_one(
             "SELECT spend_micros, reserved_micros, prior_reserved_micros, reserved_slot"
@@ -566,8 +544,6 @@ def _slot_start() -> datetime:
 
 
 def test_a_reservation_moved_to_the_prior_slot_settles_from_it(store):
-    """A reservation at slot S+1 moves S's amount to the prior column, and the S reservation's
-    settlement takes it from there."""
     ledger = SpendLedger(store=store, settings=_DEFAULTS)
     start = _slot_start()
     slot = int(start.timestamp()) // RESERVATION_SLOT_S
@@ -592,8 +568,6 @@ def test_a_reservation_moved_to_the_prior_slot_settles_from_it(store):
 
 
 def test_a_reservation_from_a_clock_behind_joins_the_rows_newer_slot(store):
-    """An instance whose clock is a slot behind adds to the row's current slot, and its
-    reservation settles from that slot."""
     ledger = SpendLedger(store=store, settings=_DEFAULTS)
     start = _slot_start()
     ahead = ledger.reserve(_ANONYMOUS, 10_000, now=start + timedelta(seconds=RESERVATION_SLOT_S))
@@ -613,8 +587,6 @@ def test_a_reservation_from_a_clock_behind_joins_the_rows_newer_slot(store):
 
 
 def test_an_unsettled_reservation_lapses_as_other_reservations_move_the_row(store):
-    """A reservation the row has moved two slots past no longer counts, and its late
-    settlement charges its cost and takes nothing from the reservations made since."""
     ledger = SpendLedger(store=store, settings=_DEFAULTS)
     start = _slot_start()
     lost = ledger.reserve(_ANONYMOUS, 10_000, now=start)
@@ -632,8 +604,6 @@ def test_an_unsettled_reservation_lapses_as_other_reservations_move_the_row(stor
 
 
 def test_a_spent_reservation_is_charged_at_once_and_gives_back_what_it_did_not_cost(store):
-    """A service call's reservation joins the spent total, so one never settled stays charged
-    past its slots, and a settlement takes back the unused part."""
     ledger = SpendLedger(store=store, settings=_DEFAULTS)
     start = _slot_start()
     kept = ledger.reserve(_ANONYMOUS, 30_000, spent=True, now=start)
@@ -679,9 +649,6 @@ def test_a_service_call_no_client_settles_stays_charged_its_full_reservation(
 
 
 class _CommitLostOnce:
-    """A ledger whose first settlement commits and then reports its commit as failed, as a
-    connection dropped while the commit was sent does."""
-
     def __init__(self, ledger: SpendLedger) -> None:
         self._ledger = ledger
         self.calls = 0
@@ -735,7 +702,6 @@ def test_a_key_stops_at_its_cap_while_the_accounts_other_keys_work(ledger):
     assert refused.value.params == {"allowance": "call"}
     ledger.count_call(other, now=_NOON)
 
-    # The refused call is in neither count, and a key without a cap has no count of its own.
     keys = ["account", key_count_key("k1"), key_count_key("k2")]
     assert ledger.calls_today(keys, now=_NOON) == {"account": 3, key_count_key("k1"): 2}
     assert ledger.calls_today(keys, now=_NOON + timedelta(days=1)) == {}
@@ -777,7 +743,6 @@ def test_a_raised_accounts_keys_use_nothing_of_what_its_website_token_may_do(led
     assert _count(store, "account") == 1
     assert _count(store, keyed_count_key("account")) == published + 1
 
-    # An account with the published limit has one count for its keys and its website token.
     ledger.take(_keyed(), 4, now=_NOON)
     assert _count(store, "account") == 5
 
@@ -808,11 +773,7 @@ def test_a_reset_clears_an_accounts_counts_of_every_class_and_keeps_spend(ledger
     assert _spend(store, "other", "2026-12-14") == 1_000
 
 
-# ---------------------------------------------------------------- the cap of one caller
-
-
-# The default day: 400,000 micro-USD for one anonymous caller, 600,000 for one account. The
-# hourly cap has its own tests.
+# The default day: 400,000 micro-USD for one anonymous caller, 600,000 for one account.
 _CAPPED = SpendSettings(caller_hourly_fraction=Decimal(1))
 _ADDRESS = "ip:" + "c" * 32
 
@@ -869,14 +830,11 @@ def test_a_caller_at_its_cap_is_refused_and_another_of_its_share_is_answered(
             ledger.reserve(refused_caller, 8_258, parts=1, now=_NOON)
         problem = refused.value
         assert (problem.code, problem.retry_after) == ("allowance_exhausted", 12 * 3600)
-    # The refused reservations wrote neither their spend nor their parts.
     assert _spend(store, "total", "2026-12-14") == cap
     assert _count(store, caller.key) is None
 
-    # The same clock hour has room for the other caller.
     ledger.reserve(other, 8_258, now=_NOON)
     assert _own_spend(store, other.key) == 8_258
-    # The next day starts again.
     ledger.reserve(caller, 8_258, now=_NOON + timedelta(days=1))
 
 
@@ -901,7 +859,7 @@ def test_our_own_services_spend_past_a_callers_cap(store, caller):
 def test_a_caller_below_its_cap_reserves_a_whole_answer_and_passes_the_cap_by_one(
     store, binder, parser_url
 ):
-    """Six parts reserve up to 441,450 of an anonymous caller's 400,000."""
+    """Six parts reserve up to 441,450 of the anonymous caller's 400,000."""
     settings = search_config.settings().model_copy(
         update={"binder": binder, "parser_service_url": parser_url}
     )
@@ -910,7 +868,7 @@ def test_a_caller_below_its_cap_reserves_a_whole_answer_and_passes_the_cap_by_on
     ledger.settle(ledger.reserve(_ANONYMOUS, 3_000, now=_NOON), 3_000)
     ledger.settle(ledger.reserve(_ANONYMOUS, whole, now=_NOON), 1_000)
 
-    # Answers left open count against the next, so the cap is passed once.
+    # Open answers count against the next, so the cap is passed once.
     admitted = 0
     with pytest.raises(CallerSpendExhausted) as refused:
         while admitted < 50:
@@ -925,8 +883,6 @@ def test_a_caller_below_its_cap_reserves_a_whole_answer_and_passes_the_cap_by_on
     [(330_000, None), (399_999, None), (400_000, "allowance_exhausted")],
 )
 def test_an_answers_own_reservation_is_not_another_in_progress(store, settled, cause):
-    """An answer that holds 50,000 tops up by 57,000 while the caller's other spend is below
-    400,000. At 400,000 it is refused for the day, not for the seconds its own is open."""
     ledger = SpendLedger(store=store, settings=_CAPPED)
     own = ledger.reserve(_ANONYMOUS, 50_000, now=_NOON)
     ledger.settle(ledger.reserve(_ANONYMOUS, settled, now=_NOON), settled)
@@ -958,8 +914,6 @@ def test_an_answer_that_crosses_an_hour_has_no_extra_room_in_the_next(store):
 
 
 def test_reservations_racing_at_the_cap_admit_one_past_it(store, monkeypatch):
-    """After 390,000 of 400,000, one reservation of 15,000 passes the cap. The rest are refused
-    for the seconds it is open."""
     monkeypatch.setattr(ledger_module, "LOCK_TIMEOUT", "5s")
     monkeypatch.setattr(ledger_module, "STATEMENT_TIMEOUT", "5s")
     ledger = SpendLedger(store=store, settings=_CAPPED)
@@ -1041,8 +995,6 @@ def test_a_callers_own_row_leaves_out_only_the_calls_the_provider_failed(
 
 
 def test_a_first_question_past_the_cap_is_answered_with_its_top_ups_and_the_next_is_not(store):
-    """At US$1 an account's cap is 60,000. Its first answer reserves its stages, then 313,000
-    for a prompt past them, and the second answer is refused."""
     ledger = SpendLedger(
         store=store, settings=SpendSettings(ceiling_usd=Decimal(1), caller_fraction=Decimal("0.1"))
     )
@@ -1091,7 +1043,6 @@ _MCP = V2Caller(Tier.ANONYMOUS, _ANONYMOUS.key, credential=Credential.MCP_ADDRES
 
 
 def test_no_address_takes_the_anonymous_hour_from_the_others(store):
-    """Of 666,666 an hour one address has 333,333, which new guest tokens there share."""
     ledger = SpendLedger(store=store, settings=SpendSettings())
     guests = [
         V2Caller(Tier.ANONYMOUS, f"guest_{i:026}", address_key=_ANONYMOUS.key, token=True)
@@ -1110,7 +1061,6 @@ def test_no_address_takes_the_anonymous_hour_from_the_others(store):
         True,
     )
     ledger.reserve(V2Caller(Tier.ANONYMOUS, _ADDRESS), 10_000, now=_NOON)
-    # The rest of the day's 400,000 is there in the next hour.
     ledger.settle(ledger.reserve(guests[0], 60_000, now=_NOON + timedelta(hours=1)), 60_000)
     with pytest.raises(CallerSpendExhausted) as day:
         ledger.reserve(guests[0], 10_000, now=_NOON + timedelta(hours=1))
@@ -1119,7 +1069,6 @@ def test_no_address_takes_the_anonymous_hour_from_the_others(store):
 
 @pytest.mark.parametrize("first", [_ANONYMOUS, _MCP], ids=["itself-first", "mcp-first"])
 def test_an_address_has_one_part_of_the_hour_by_both_ways_of_asking(store, first):
-    """Each way keeps a part of the day of its own."""
     ledger = SpendLedger(store=store, settings=SpendSettings())
     second = _MCP if first is _ANONYMOUS else _ANONYMOUS
     ledger.settle(ledger.reserve(first, 333_333, now=_NOON), 333_333)
@@ -1127,7 +1076,6 @@ def test_an_address_has_one_part_of_the_hour_by_both_ways_of_asking(store, first
         ledger.reserve(second, 1_000, now=_NOON)
     assert (refused.value.cause, refused.value.hourly) == ("spend_caller_spent", True)
 
-    # The address's own day of 400,000 is untouched by what the public MCP server asked there.
     later = _NOON + timedelta(hours=1)
     ledger.settle(ledger.reserve(_ANONYMOUS, 66_667, now=later), 66_667)
     if first is _ANONYMOUS:
@@ -1151,8 +1099,6 @@ def test_an_address_of_the_public_mcp_server_has_half_the_anonymous_day(store):
 
 
 def test_a_spent_share_is_reported_before_the_callers_own_part(store):
-    """Both refuse until the same midnight, and only the share's cause says that others are
-    refused too."""
     settings = SpendSettings(
         ceiling_usd=Decimal(1),
         anonymous_hourly_fraction=Decimal(1),
@@ -1168,7 +1114,6 @@ def test_a_spent_share_is_reported_before_the_callers_own_part(store):
 
 @pytest.mark.parametrize("spent", [False, True], ids=["answer", "service-call"])
 def test_a_shared_row_logs_once_that_four_fifths_of_it_is_spent(store, caplog, spent):
-    """A caller's own row logs nothing, and no line names a caller."""
     ledger = SpendLedger(store=store, settings=_SETTINGS)
     caller = SERVICE_CALLER if spent else _ANONYMOUS
     limit = 600_000 if spent else 66_666

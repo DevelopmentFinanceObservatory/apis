@@ -1,5 +1,3 @@
-"""The statements and bucket reads of `admin collect-identity-references`, with no store."""
-
 from __future__ import annotations
 
 import io
@@ -58,8 +56,6 @@ _SEARCHED = (
 
 
 class _EmptyStore:
-    """A store with every declared column and no rows, which records every statement."""
-
     bounds = TransactionBounds()
 
     def __init__(self, schema: str) -> None:
@@ -99,8 +95,6 @@ class _EmptyStore:
 
 
 class _Objects:
-    """Bucket objects by name. One with no bytes is listed and gone at its read."""
-
     def __init__(self, objects: Mapping[str, bytes | None]) -> None:
         self._objects = objects
 
@@ -138,11 +132,10 @@ def test_no_statement_names_a_personal_column_and_each_database_is_read_in_one_s
         assert "REPEATABLE READ, READ ONLY" in store.statements[0]
         assert "statement_timeout" in store.statements[1]
         for sql in store.statements[2:]:
-            # A selected column is a bare word: string literals hold JSON keys, and an alias
-            # follows AS. A search returns the ids it matches and no other text.
+            # A selected column is a bare word: string literals are JSON keys, and an alias follows
+            # AS. A search returns only the ids it matches.
             bare = re.sub(_SEARCHED, "", sql)
             if "FROM datasets.v2_version v" in sql:
-                # `id` is a share's address, and here a version's.
                 bare = bare.replace("v.id", "")
             words = set(re.findall(r"\w+", re.sub(r"'[^']*'|\bAS \w+", "", bare)))
             assert not words & _PERSONAL, sql
@@ -188,7 +181,6 @@ def test_bucket_records_of_every_layout_are_read_and_a_deleted_one_keeps_the_ids
     options = [line.options for line in part.references if line.source == "mint_records"]
     assert options == [None, None, *[{"groupby": {"by": ["time_period"]}}] * 2]
     assert part.trailer.text_ids["ai_bucket.mints/"].unextracted == (_OTHER, _NESTED, _GONE)
-    # No record names the pair of the frame object. A record also holds one version of the two.
     frames = part.trailer.unnamed_frames
     assert frames is not None
     assert (frames.ids, frames.versions) == ((_OTHER,), (f"{_OTHER}@{_CV}", f"{_OTHER}@{_HELD}"))
@@ -233,7 +225,6 @@ def test_an_object_that_is_no_record_fails_the_run(data: bytes):
 
 
 def test_a_failed_read_logs_no_stored_value(monkeypatch, capsys, tmp_path):
-    """A database error can quote the row it failed on."""
     stored = "Private words"
 
     def fail(*args: object, **kwargs: object) -> None:

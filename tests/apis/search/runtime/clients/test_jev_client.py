@@ -1,7 +1,3 @@
-"""`jev_client.ask` over an injected `httpx2.MockTransport`: the retry rule per status,
-`Retry-After` against the remaining budget, the ceiling, the circuit breaker, split
-requests under one deadline and the concurrency semaphore, and the recorded wire contract."""
-
 from __future__ import annotations
 
 import asyncio
@@ -65,12 +61,10 @@ class _Clock:
 
 
 class _FrozenLoop(asyncio.SelectorEventLoop):
-    """An event loop whose clock moves only through `advance`, so a timer fires when a test
-    says the loop stalled past it and never because the machine was slow. `advance` called
-    from a handler is a loop that stalled for that long: nothing runs until it returns, and
-    the next step finds every timer due by then. A test the clock never moves would wait
-    forever, so after `_FROZEN_LOOP_CAP_S` of real time the clock jumps far ahead, every
-    timer fires, and the test fails on its own assertion."""
+    """A clock that moves only through `advance`, so timers never fire because the machine was slow.
+    Calling `advance` in a handler is a stalled loop. A test that never advances jumps far ahead
+    after `_FROZEN_LOOP_CAP_S` and fails on its assertion.
+    """
 
     _FROZEN_LOOP_CAP_S = 5.0
 
@@ -89,8 +83,6 @@ class _FrozenLoop(asyncio.SelectorEventLoop):
 
 
 class _Jev:
-    """The module's client, breaker and semaphores, rebuilt over a scripted handler."""
-
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self._monkeypatch = monkeypatch
         self.clock = _Clock()
@@ -105,8 +97,6 @@ class _Jev:
         self.settings = self.settings.model_copy(update=settings)
 
         async def recording(request: httpx2.Request) -> httpx2.Response:
-            """Serve `request` and report its headers sent, as httpcore traces them, unless
-            the handler failed it while it connected."""
             self.requests.append(_body(request))
             connected = True
             try:
@@ -146,7 +136,6 @@ def _body(request: httpx2.Request) -> dict:
 
 
 def _answers(request: httpx2.Request) -> httpx2.Response:
-    """A 200 answering every noul in the request with 0.9."""
     questions = _body(request)["questions"]
     return httpx2.Response(
         200,
@@ -159,7 +148,6 @@ def _answers(request: httpx2.Request) -> httpx2.Response:
 
 
 def _script(*statuses: int, headers: dict[str, str] | None = None) -> Handler:
-    """Answer the n-th request with the n-th status, then 200s."""
     remaining = list(statuses)
 
     async def handler(request: httpx2.Request) -> httpx2.Response:
@@ -172,7 +160,7 @@ def _script(*statuses: int, headers: dict[str, str] | None = None) -> Handler:
     return handler
 
 
-# Retry-After-Ms 0 skips the backoff sleep so a retried status costs no wall time.
+# Retry-After-Ms 0 skips the backoff sleep.
 _NOW = {"retry-after-ms": "0"}
 
 
@@ -215,7 +203,7 @@ def test_a_second_server_error_fails_the_call(jev: _Jev) -> None:
     [httpx2.ReadError("connection reset by peer"), httpx2.ConnectError("connection refused")],
 )
 def test_a_failed_connection_retries_once(jev: _Jev, error: Exception) -> None:
-    # The retry waits the SDK's first backoff, about 0.4 s, since no Retry-After came back.
+    # No Retry-After came back, so the retry waits the SDK's first backoff, about 0.4 s.
     failures = [error]
 
     async def handler(request: httpx2.Request) -> httpx2.Response:
@@ -301,18 +289,14 @@ def test_an_unanswered_question_fails_the_call(jev: _Jev) -> None:
 
 
 def _unhealthy(calls: int) -> Handler:
-    """Fail `calls` calls with a 503 and its retry, then answer."""
     return _script(*[503] * (2 * calls), headers=_NOW)
 
 
 def _out_of_credit(calls: int) -> Handler:
-    """Fail `calls` calls with a 402, which is not retried, then answer."""
     return _script(*[402] * calls)
 
 
 def _timing_out(calls: int) -> Handler:
-    """Fail `calls` calls on the request's own read timeout, which is not retried, then
-    answer."""
     remaining = [calls]
 
     async def handler(request: httpx2.Request) -> httpx2.Response:
@@ -422,8 +406,6 @@ def test_a_missing_key_leaves_the_breaker_closed(
 def test_a_call_that_never_took_a_slot_fails_as_slot_wait_and_leaves_the_breaker_closed(
     jev: _Jev,
 ) -> None:
-    """Every slot is held past the ceiling, so each call times out before it sends: it fails
-    under its own kind and the breaker, which counts only Jev's own failures, stays shut."""
     jev.serve(_script(), jev_max_concurrency=1, jev_ceiling_s=0.05)
 
     async def run() -> list[BaseException | JevResponse]:
@@ -444,9 +426,9 @@ def test_a_call_that_never_took_a_slot_fails_as_slot_wait_and_leaves_the_breaker
 def test_a_call_admitted_late_and_cut_by_the_ceiling_leaves_the_breaker_closed(
     jev: _Jev,
 ) -> None:
-    """Each call queues for most of its ceiling, then sends a request that stalls: the
-    ceiling cuts a request sent after a wait for its slot, so the call fails as
-    ``queued_timeout``, the breaker stays shut and the next call answers."""
+    """The ceiling cuts a request sent after queueing for its slot, so the failure is
+    ``queued_timeout`` and the breaker stays shut.
+    """
     stalls = [BREAKER_FAILURES]
 
     async def stall_then_answer(request: httpx2.Request) -> httpx2.Response:
@@ -476,8 +458,7 @@ def test_a_call_admitted_late_and_cut_by_the_ceiling_leaves_the_breaker_closed(
 
 
 def test_an_answer_in_hand_when_the_ceiling_fires_is_returned(jev: _Jev) -> None:
-    """A loop stalled past the ceiling runs the response in the step before the ceiling's
-    timer, so the request has answered when the ceiling fires and nothing is left to cut."""
+    """A stalled loop runs the response before the ceiling's timer, so nothing is left to cut."""
 
     async def stalled(request: httpx2.Request) -> httpx2.Response:
         time.sleep(0.3)
@@ -546,8 +527,8 @@ def test_chunks_share_one_deadline_and_count_against_the_semaphore(jev: _Jev) ->
         peak = max(peak, in_flight)
         loop = cast(_FrozenLoop, asyncio.get_running_loop())
         if arrived in (2, 3):
-            # The first two chunks answer at 0.6 s. The ceiling cuts the third, which sent after
-            # waiting for its slot, so the call fails as a queued timeout.
+            # The first two chunks answer at 0.6 s; the ceiling cuts the third, which queued for its
+            # slot.
             loop.call_soon(loop.advance, 0.6 if arrived == 2 else 0.4)
         try:
             await asyncio.sleep(0.6)
@@ -559,7 +540,7 @@ def test_chunks_share_one_deadline_and_count_against_the_semaphore(jev: _Jev) ->
     with pytest.raises(JevError) as raised:
         jev.ask(_large_questions(), loop_factory=_FrozenLoop)
     assert raised.value.kind == "queued_timeout"
-    # A third chunk with a ceiling of its own would outlast the clock.
+    # A third chunk with a separate ceiling would outlast the clock.
     assert loop is not None and loop.time() == 1.0
     assert peak == 2
 
@@ -567,10 +548,6 @@ def test_chunks_share_one_deadline_and_count_against_the_semaphore(jev: _Jev) ->
 def test_split_answers_in_hand_at_the_ceiling_are_returned_only_when_every_chunk_answered(
     jev: _Jev,
 ) -> None:
-    """After a stall every chunk has answered, so the call returns them all. With one chunk
-    still outstanding, the answered chunks complete nothing and the call fails. The loop's
-    clock is frozen, and the handler that sees every chunk arrive moves it past the ceiling
-    while the others are runnable, which is a loop stalled past the ceiling."""
     questions = _large_questions()
     chunks = len(split_questions(_STATE, questions))
     assert chunks > 2
@@ -629,7 +606,6 @@ def test_recorded_response_parses(jev: _Jev) -> None:
     jev.serve(recorded, jev_model=_FIXTURE["model"])
     response = jev.ask(_FIXTURE["questions"], state=_FIXTURE["state"])
 
-    # The control asks whether "life expectancy at birth in Kenya" names a country.
     assert response.nouls["control"] > 0.9
     assert response.nouls["m|3"] < 0.1
     form = response.choices["form"]
@@ -648,10 +624,9 @@ def test_recorded_response_parses(jev: _Jev) -> None:
 
 
 def test_a_call_cut_by_a_caller_s_shorter_ceiling_leaves_the_breaker_closed(jev: _Jev) -> None:
-    """A caller with less time left passes a ceiling shorter than `jev_ceiling_s`
-    (`JevBinder.judge`). A call that ceiling cuts fails as ``deadline_cut``, since the
-    caller's deadline spent Jev's time, so the breaker stays shut and the next call
-    answers."""
+    """A ceiling a caller shortened cuts as ``deadline_cut``: the caller's deadline spent Jev's
+    time.
+    """
     stalls = [BREAKER_FAILURES]
 
     async def stall_then_answer(request: httpx2.Request) -> httpx2.Response:
@@ -690,8 +665,6 @@ def _scope(events: list) -> RequestSpend:
 
 
 class _SpendLedger:
-    """A `SpendLedger` double: records reservations and settlements."""
-
     def __init__(self, events: list) -> None:
         self.events = events
 
@@ -717,7 +690,6 @@ _SIGNED_IN = V2Caller(tier=Tier.SIGNED_IN, key="user:" + "b" * 32)
 
 
 def _per_request() -> int:
-    """The reservation of one Jev request: its documented maximum input at Jev's price."""
     return max_cost_micros(PRICES[config.settings().jev_model], input_tokens=JEV_REQUEST_TOKENS)
 
 
@@ -725,9 +697,7 @@ def _per_request() -> int:
 def test_a_scoped_call_reserves_each_request_and_settles_every_one_sent(
     jev: _Jev, statuses: tuple[int, ...]
 ) -> None:
-    """The call reserves its one request at Jev's documented maximum input. A retry reserves
-    its own request as it is sent and settles to the reported usage, and the first request,
-    whose usage no response reports, keeps its share."""
+    """The first request reports no usage, so it keeps its reserved share."""
     events: list = []
     jev.serve(_script(*statuses, headers=_NOW))
     _ask_spending(jev, scope := _scope(events))
@@ -747,9 +717,6 @@ def test_a_scoped_call_reserves_each_request_and_settles_every_one_sent(
 
 
 def test_a_reply_at_the_documented_maximum_fits_its_reservation(jev: _Jev) -> None:
-    """Jev bills input only, and a request bills at most its documented context, so a reply
-    reporting that much input and any output settles within the reservation."""
-
     async def at_maximum(request: httpx2.Request) -> httpx2.Response:
         questions = _body(request)["questions"]
         return httpx2.Response(
@@ -771,8 +738,6 @@ def test_a_reply_at_the_documented_maximum_fits_its_reservation(jev: _Jev) -> No
 
 
 def test_a_retry_across_utc_midnight_reserves_in_the_day_it_is_sent(jev: _Jev) -> None:
-    """The first request reserves before midnight and fails; the retry reserves when it is
-    sent, after midnight, so its reservation and its settlement belong to the new day."""
     clock = [datetime(2026, 12, 14, 23, 59, 59, tzinfo=UTC)]
     events: list = []
 
@@ -851,9 +816,6 @@ def test_a_refused_retry_is_not_sent_and_raises_the_refusal(jev: _Jev) -> None:
 def test_a_request_that_never_connected_counts_as_unsent_and_settles_to_nothing(
     jev: _Jev, first: int | None
 ) -> None:
-    """A request refused while it connects sent no headers. A call whose every request was
-    refused there settles its reservation to nothing; a retry refused there settles its own
-    reservation to nothing, and the first request, which was sent, keeps its share."""
     sent: list[int] = []
 
     async def refuses(request: httpx2.Request) -> httpx2.Response:
@@ -886,7 +848,6 @@ def test_a_request_that_never_connected_counts_as_unsent_and_settles_to_nothing(
 def test_a_scoped_call_that_fails_once_sent_keeps_its_reservation(
     jev: _Jev, statuses: tuple[int, ...], provider_failed: bool
 ) -> None:
-    """The caller's cap leaves out every request Jev failed, a retry's included."""
     events: list = []
     if statuses:
         jev.serve(_script(*statuses, headers=_NOW))
@@ -916,9 +877,7 @@ def test_a_scoped_call_that_fails_once_sent_keeps_its_reservation(
 def test_a_request_jev_failed_stays_off_the_callers_cap_however_its_call_ends(
     jev: _Jev, retry: str | None, ending: str, excused: int
 ) -> None:
-    """With `retry`, a 503 comes first and the retry stalls or is refused. Without, the first
-    request stalls. A stalled request is the caller's where the time its answer had left or a
-    cancellation cut it."""
+    """A stalled request is the caller's only where the caller's deadline or a cancellation cut it."""
     failed: list[int] = []
 
     async def handler(request: httpx2.Request) -> httpx2.Response:
@@ -960,8 +919,6 @@ def test_a_request_jev_failed_stays_off_the_callers_cap_however_its_call_ends(
 
 
 class _BrokenBody(httpx2.AsyncByteStream):
-    """A body whose connection breaks after its first bytes."""
-
     async def __aiter__(self) -> AsyncIterator[bytes]:
         yield b'{"model":'
         raise httpx2.ReadError("connection reset")
@@ -979,8 +936,6 @@ class _BrokenBody(httpx2.AsyncByteStream):
 def test_a_request_whose_body_broke_stays_off_the_callers_cap(
     jev: _Jev, then: str, ending: str | None
 ) -> None:
-    """The first response's body breaks. A retry that breaks too is off the cap as well, and no
-    request is left out twice."""
     refusal = SpendExhausted(
         share=Share.OTHER, hourly=False, window=Window(limit=1, used=1, reset_seconds=60)
     )
@@ -1015,7 +970,6 @@ def test_a_request_whose_body_broke_stays_off_the_callers_cap(
 
 
 async def _stall(request: httpx2.Request) -> httpx2.Response:
-    """Report the request's headers sent, then never answer."""
     await request.extensions["trace"]("http11.send_request_headers.started", {})
     request.extensions.pop("trace")
     await asyncio.Event().wait()
@@ -1099,9 +1053,6 @@ async def _answers_async(request: httpx2.Request) -> httpx2.Response:
 
 
 def test_a_split_scoped_call_keeps_a_share_only_for_the_chunk_that_retried(jev: _Jev) -> None:
-    """Each chunk counts its own requests, so the one chunk whose first request failed keeps
-    one request's share, its retry settles to its own usage, and the others settle to their
-    usage alone."""
     failed: list[int] = []
 
     async def retry_first_chunk(request: httpx2.Request) -> httpx2.Response:

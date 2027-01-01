@@ -1,5 +1,3 @@
-"""Pins the two-hop currency-unit lookup, memo, pagination, and malformed responses offline."""
-
 from __future__ import annotations
 
 import json
@@ -35,7 +33,6 @@ def _typeof_body(member_dcids: list[str], currency_dcids: tuple[str, ...] = ()) 
 
 
 def _with_pinned(graph_codes: dict[str, str]) -> dict[str, str]:
-    """The `currency_units()` result for `graph_codes`: the pinned map merged under them."""
     return {**CURRENCY_UNIT_OF_MEASURE_ISO_CODES, **graph_codes}
 
 
@@ -90,9 +87,6 @@ def test_currency_units_second_call_makes_no_request(monkeypatch) -> None:
 
 
 def test_currency_units_cache_hit_returns_a_copy_not_the_memo(monkeypatch) -> None:
-    """Mutating a returned mapping must never corrupt the memo a later call
-    returns."""
-
     def fake_post(self, path, payload, *, deadline=None):
         if payload["property"] == "<-typeOf":
             return _typeof_body(["CurrencyUSD"])
@@ -138,8 +132,6 @@ def test_currency_units_drops_a_member_with_several_iso_codes(monkeypatch) -> No
 
 
 def test_currency_units_a_member_absent_from_the_iso_response_is_dropped(monkeypatch) -> None:
-    """A member omitted by the ISO-code hop is dropped."""
-
     def fake_post(self, path, payload, *, deadline=None):
         if payload["property"] == "<-typeOf":
             return _typeof_body(["CurrencyUSD", "CurrencyXYZ"])
@@ -172,7 +164,7 @@ def test_currency_units_failed_read_raises_and_is_not_cached(monkeypatch) -> Non
 def test_currency_units_page_budget_exhausted_raises_from_a_not_advancing_cause(
     monkeypatch,
 ) -> None:
-    # Each page carries a fresh token, so only the page budget stops the walk.
+    # Each page has a fresh token, so only the page budget stops the walk.
     monkeypatch.setattr(arc_walks, "ARC_SPEC_MAX_PAGES", 2)
     calls: list[dict] = []
 
@@ -190,8 +182,6 @@ def test_currency_units_page_budget_exhausted_raises_from_a_not_advancing_cause(
 
 
 def test_currency_units_empty_roster_raises_without_second_post_and_retries(monkeypatch) -> None:
-    """An empty member response is a fault and raises GraphReadError. The
-    failure is not cached, enabling retries on the next call."""
     calls: list[dict] = []
 
     def fake_post(self, path, payload, *, deadline=None):
@@ -211,7 +201,6 @@ def test_currency_units_empty_roster_raises_without_second_post_and_retries(monk
 
 
 def test_currency_units_paginates_both_hops_via_next_token(monkeypatch) -> None:
-    """Both paged hops merge results by `(dcid, property)`."""
     calls: list[dict] = []
 
     def fake_post(self, path, payload, *, deadline=None):
@@ -244,8 +233,7 @@ def test_currency_units_paginates_both_hops_via_next_token(monkeypatch) -> None:
 
 
 def test_currency_units_pins_the_four_currency_unit_of_measure_currencies() -> None:
-    """Base Data Commons types these four `CurrencyUnitOfMeasure` with no ISO code, so the map
-    is the only source of their codes. Widening it is a deliberate, reviewed change."""
+    """Base Data Commons gives these four no ISO code, so the pinned map is their only source."""
     assert dict(CURRENCY_UNIT_OF_MEASURE_ISO_CODES) == {
         "USDollar": "USD",
         "Euro": "EUR",
@@ -255,8 +243,7 @@ def test_currency_units_pins_the_four_currency_unit_of_measure_currencies() -> N
 
 
 def test_currency_units_merges_the_pinned_map_under_the_graph_codes(monkeypatch) -> None:
-    """The graph's own `iso4217AlphaCode` wins where both name a dcid, so an ontology overlay
-    that codes `USDollar` replaces the pinned entry."""
+    """So an ontology overlay that codes `USDollar` replaces the pinned entry."""
 
     def fake_post(self, path, payload, *, deadline=None):
         if payload["property"] == "<-typeOf":
@@ -274,9 +261,9 @@ def test_currency_units_merges_the_pinned_map_under_the_graph_codes(monkeypatch)
 
 
 def test_currency_units_maps_each_currency_member_to_its_own_code(monkeypatch) -> None:
-    """Base Data Commons names its `Currency` members by their ISO 4217 code and gives them
-    no `iso4217AlphaCode`, so `INR` maps to itself. A four-letter legacy member is no code,
-    and a `CurrencyUnit` member's own code wins over the pinned map."""
+    """Base Data Commons names `Currency` members by ISO code with no `iso4217AlphaCode`. A
+    four-letter legacy member is no code.
+    """
 
     def fake_post(self, path, payload, *, deadline=None):
         if payload["property"] == "<-typeOf":
@@ -300,9 +287,6 @@ def test_currency_units_maps_each_currency_member_to_its_own_code(monkeypatch) -
     ],
 )
 def test_currency_units_stops_paging_at_the_deadline(monkeypatch, expires_after, requested) -> None:
-    """Once the absolute deadline passes, no further page is requested, the deadline error
-    raises, and the partial roster is not cached. The fake clock replaces the `time` module
-    the client reads its deadline from."""
     clock = SimpleNamespace(now=0.0)
     monkeypatch.setattr(client_module, "time", SimpleNamespace(monotonic=lambda: clock.now))
     monkeypatch.setattr(node_arcs, "time", SimpleNamespace(monotonic=lambda: clock.now))

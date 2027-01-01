@@ -1,5 +1,3 @@
-"""Pins `ResponseCache` storage, expiry, single-flight, and thread-safe clearing."""
-
 from __future__ import annotations
 
 import asyncio
@@ -35,7 +33,6 @@ async def _test_entry_past_ttl_is_a_miss():
     _, lease = await cache.acquire("k1")
     await cache.publish(lease, b"answer-1", 10)
 
-    # A zero TTL expires the entry immediately.
     assert await cache.get("k1") is None
     value, lease = await cache.acquire("k1")
     assert value is None
@@ -43,7 +40,6 @@ async def _test_entry_past_ttl_is_a_miss():
 
 
 async def _test_eviction_drops_lru_and_keeps_mru():
-    # Each entry costs 10 bytes; a 25-byte budget holds two but not three.
     cache = ResponseCache(max_bytes=25, max_entry_bytes=1_000_000, ttl_s=60)
 
     _, lease_a = await cache.acquire("a")
@@ -85,7 +81,6 @@ async def _test_oversized_publish_counts_but_does_not_store_and_still_wakes_a_wa
 
     await cache.publish(lease_a, b"too big", 101)
 
-    # Oversize affects storage, not the response's storable verdict.
     assert await waiter_task == (b"too big", False, False, True)
     assert await cache.get("big") is None
     stats = cache.stats()
@@ -94,7 +89,6 @@ async def _test_oversized_publish_counts_but_does_not_store_and_still_wakes_a_wa
 
 
 async def _test_unstorable_publish_wakes_a_waiter_with_timed_out_but_stores_nothing():
-    """An unstorable timed-out result wakes waiters without incrementing the oversize counter."""
     cache = ResponseCache(max_bytes=1_000_000, max_entry_bytes=1_000_000, ttl_s=60)
 
     _, lease_a = await cache.acquire("k1")
@@ -114,7 +108,6 @@ async def _test_unstorable_publish_wakes_a_waiter_with_timed_out_but_stores_noth
 
 
 async def _test_stored_size_equals_the_actual_retained_byte_length():
-    """The stored size equals the retained payload length."""
     cache = ResponseCache(max_bytes=1_000_000, max_entry_bytes=1_000_000, ttl_s=60)
     payload = b'{"parts": [1, 2, 3], "note": "a real encoded response payload"}'
 
@@ -127,10 +120,6 @@ async def _test_stored_size_equals_the_actual_retained_byte_length():
 
 
 async def _test_one_bytes_object_under_two_keys_is_charged_once():
-    """Two keys holding one bytes object charge its size once, and the last key to go frees it.
-
-    The 15-byte budget fits one 10-byte value but not two.
-    """
     cache = ResponseCache(max_bytes=15, max_entry_bytes=1_000_000, ttl_s=60)
     shared = bytes(10)
     for key in ("layer1", "layer2"):
@@ -139,8 +128,8 @@ async def _test_one_bytes_object_under_two_keys_is_charged_once():
     stats = cache.stats()
     assert (stats.entries, stats.total_bytes, stats.evictions) == (2, 10, 0)
 
-    # An equal value in another object is charged again. Evicting "layer1" frees nothing
-    # while "layer2" holds the shared value, so both go.
+    # An equal value in another object is charged again, and both keys on the shared value must go
+    # to free anything.
     _, lease = await cache.acquire("other")
     await cache.publish(lease, bytes(bytearray(10)), 10)
     stats = cache.stats()
@@ -186,13 +175,11 @@ async def _test_abandon_wakes_waiter_with_none():
 
 
 def test_bare_constructor_defaults_ttl_s_to_the_unknown_generation_lifetime():
-    """A bare cache uses the unknown-generation lifetime until a write sets `max_age_s`."""
     cache = ResponseCache()
     assert cache._ttl_s == generation_config.GRAPH_CACHE_UNKNOWN_GENERATION_MAX_AGE_SECONDS
 
 
 async def _test_publish_max_age_s_overrides_the_constructor_ttl_per_entry():
-    """A per-entry `max_age_s` overrides the constructor TTL for that entry only."""
     cache = ResponseCache(max_bytes=1_000_000, max_entry_bytes=1_000_000, ttl_s=3600)
     before = time.monotonic()
 
@@ -202,15 +189,12 @@ async def _test_publish_max_age_s_overrides_the_constructor_ttl_per_entry():
     _, lease_default = await cache.acquire("default")
     await cache.publish(lease_default, b"default-lived", 13)
 
-    # The short-lived entry is already expired; the default one, written
-    # with no max_age_s, still lives under the constructor's own ttl_s.
     assert await cache.get("short") is None
     assert await cache.get("default") == b"default-lived"
     assert abs(cache._store["default"].expires_at - (before + 3600)) < 5.0
 
 
 async def _test_clear_sync_from_a_foreign_thread_drops_the_store():
-    """A real background thread can schedule `clear_sync` on the event loop."""
     cache = ResponseCache(max_bytes=1_000_000, max_entry_bytes=1_000_000, ttl_s=60)
     _, lease = await cache.acquire("k1")
     await cache.publish(lease, b"answer-1", 10)
@@ -228,7 +212,6 @@ async def _test_clear_sync_from_a_foreign_thread_drops_the_store():
     thread.join(timeout=5.0)
     assert scheduled.is_set()
 
-    # Poll until the scheduled callback runs.
     for _ in range(100):
         if await cache.get("k1") is None:
             break
@@ -240,7 +223,6 @@ async def _test_clear_sync_from_a_foreign_thread_drops_the_store():
 
 
 async def _test_clear_sync_does_not_disturb_an_in_flight_lease():
-    """Clearing published entries leaves an active leader and waiter intact."""
     cache = ResponseCache(max_bytes=1_000_000, max_entry_bytes=1_000_000, ttl_s=60)
 
     _, lease_a = await cache.acquire("k1")
@@ -259,7 +241,6 @@ async def _test_clear_sync_does_not_disturb_an_in_flight_lease():
 
 
 async def _test_acquire_on_a_different_key_does_not_block_on_an_in_flight_leader():
-    """A leader waiting on one key does not block acquisition of another."""
     cache = ResponseCache(max_bytes=1_000_000, max_entry_bytes=1_000_000, ttl_s=60)
     leader_may_finish = asyncio.Event()
 
@@ -272,8 +253,6 @@ async def _test_acquire_on_a_different_key_does_not_block_on_an_in_flight_leader
     leader_task = asyncio.ensure_future(leader_work())
     await asyncio.sleep(0)  # let the leader claim "x" and start waiting
 
-    # "y" is a fully independent key. Its acquire() must complete promptly
-    # rather than waiting on "x"'s in-flight leader.
     value_y, lease_y = await asyncio.wait_for(cache.acquire("y"), timeout=1.0)
     assert value_y is None
     assert lease_y is not None and lease_y.is_leader

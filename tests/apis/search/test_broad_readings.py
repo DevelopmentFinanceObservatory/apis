@@ -1,10 +1,6 @@
-"""The code index's broad readings (`bind_repair.apply_broad_readings`) and the debt stock's
-slot default, through a resolve over the fixture index's World Bank IDS debt stocks.
-
-"Publicly guaranteed" debt names `PubliclyGuaranteedClaim`, private-sector debt under a public
-guarantee, and the words alone read as public and publicly guaranteed debt. A question naming
-the private-sector debtor keeps the narrow reading. Debt named without a position type reads
-the amount outstanding (`SHAPE_SLOT_DEFAULTS`), on the by-creditor shape too."""
+""" "Publicly guaranteed" debt alone reads as public and publicly guaranteed debt, unless the
+question names the private-sector debtor.
+"""
 
 from __future__ import annotations
 
@@ -59,9 +55,6 @@ _NOTE = (
 )
 _RECIPIENT = ["financingRecipient"]
 _PROVIDER_RECIPIENT = ["financingProvider", "financingRecipient"]
-# The fixture index's IDS debt positions on the guarantee status, each with its by-creditor
-# twin and the World Bank's name: PPG stock and undisbursed, the private sector's guaranteed
-# and nonguaranteed stocks, and the general government's stock.
 _STOCKS: dict[str, tuple[str, dict[str, str]]] = {
     "Amount_FinancialPosition_AmountOutstanding_PublicOrPubliclyGuaranteed": (
         "Outstanding public or publicly guaranteed external debt",
@@ -125,9 +118,7 @@ def _arcs(name: str, roles: list[str], constraints: dict[str, str]) -> dict:
 
 
 def _graph(recalled_as: str, *, named: bool) -> FakeGraph:
-    """A graph whose embedding resolve recalls every debt position for `recalled_as`. Each
-    series carries its World Bank name, or a placeholder holding no value's words where
-    `named` is false."""
+    """`named` false gives each series a placeholder name holding no value's words."""
     facet = {"earliestDate": "2020", "latestDate": "2022", "obsCount": 3}
     return FakeGraph(
         nodes={
@@ -162,8 +153,6 @@ _ROLE_NAMES = {
 
 
 class _BindLLM:
-    """Elects shape 0 with `bindings`, standing in for the bind model."""
-
     def __init__(self, bindings: Sequence[SlotBindingDraft]) -> None:
         self.bindings = list(bindings)
 
@@ -179,8 +168,6 @@ class _BindLLM:
 
 
 def _mentioned(values: dict[str, str | list[str] | None]) -> list[SlotBindingDraft]:
-    """The bind model's drafts naming `values`: a value for a string, a set for a list, and
-    an open slot for `None`."""
     return [
         SlotBindingDraft(
             axis="how",
@@ -202,8 +189,6 @@ def _answer(
     recalled_as: str | None = None,
     named: bool = True,
 ):
-    """The answer to `variable` at `entities` when the bind model drafts `bound`, recall
-    reading `recalled_as` (the variable itself where it is `None`)."""
     metadata = {
         facet_id: FacetMetadata(provenance_id=_IDS, observation_period="P1Y")
         for _, facet_id, *_ in _COVERAGE_ROWS
@@ -228,7 +213,6 @@ def _answer(
 
 
 def _bound(answer) -> dict[str, list[str]]:
-    """Each bound slot of `answer`'s identity, by property, its values sorted."""
     identity = answer.spec.definition.identity.model_dump(mode="json", exclude_none=True)
     bound: dict[str, list[str]] = {}
     for slot in identity["slots"]:
@@ -248,7 +232,7 @@ def _notes(answer) -> list[str]:
     ("variable", "bound", "guarantee", "notes", "departed", "named"),
     [
         ("publicly guaranteed debt", {"guaranteeStatus": _CLAIM}, [_PPG], [_NOTE], [], True),
-        # No series name holds the words, so only the fired reading meets the phrase.
+        # No series name has the words, so only the fired reading meets the phrase.
         ("publicly guaranteed debt", {"guaranteeStatus": _CLAIM}, [_PPG], [_NOTE], [], False),
         (
             "publicly guaranteed private-sector debt",
@@ -263,8 +247,8 @@ def _notes(answer) -> list[str]:
             {"guaranteeStatus": _CLAIM, "idsDebtorType": _GOVERNMENT},
             [_PPG],
             [_NOTE],
-            # "government debt" is a declared measure noun (WEO's), which the external
-            # debt stock shown is not, so the closest match departs first.
+            # "government debt" is a declared measure noun (WEO's), which the debt stock shown is
+            # not.
             [None, "how:idsDebtorType"],
             True,
         ),
@@ -281,9 +265,7 @@ def _notes(answer) -> list[str]:
 def test_publicly_guaranteed_debt_reads_ppg_unless_the_private_sector_is_named(
     variable, bound, guarantee, notes, departed, named, monkeypatch
 ):
-    """Only the private-sector debtor names the narrow category. A government debtor names
-    no guaranteed claim, so the part reads PPG, and IDS publishes no PPG stock by debtor, so
-    the debtor departs."""
+    """IDS publishes no PPG stock by debtor, so a government debtor departs."""
     answer = _answer(variable, bound, monkeypatch, named=named)
 
     assert answer.status == "definite", answer
@@ -295,8 +277,7 @@ def test_publicly_guaranteed_debt_reads_ppg_unless_the_private_sector_is_named(
 def test_a_value_whose_words_lie_inside_another_values_on_its_slot_is_not_asked_for(
     monkeypatch,
 ):
-    """ "Publicly guaranteed" inside "public or publicly guaranteed" names no second value of
-    the guarantee status, so the PPG answer stands though no series name holds the words."""
+    """ "Publicly guaranteed" inside "public or publicly guaranteed" names no second value."""
     answer = _answer(
         "public or publicly guaranteed debt", {"guaranteeStatus": _PPG}, monkeypatch, named=False
     )
@@ -306,9 +287,9 @@ def test_a_value_whose_words_lie_inside_another_values_on_its_slot_is_not_asked_
 
 
 def test_ppg_debt_owed_to_china_reads_the_stock_on_the_by_creditor_shape(monkeypatch):
-    """The role-bearing shape's position type slot, which the bind model drafts open as it
-    drafts every slot of the shape it elects, takes the amount outstanding, so the undisbursed
-    PPG debt owed to China stays out of the answer."""
+    """The by-creditor shape's open position type takes the amount outstanding, so undisbursed debt
+    stays out.
+    """
     answer = _answer(
         "PPG debt",
         {"financialPositionType": None, "guaranteeStatus": _PPG},
@@ -328,7 +309,6 @@ def test_ppg_debt_owed_to_china_reads_the_stock_on_the_by_creditor_shape(monkeyp
 
 
 def _shape(guarantee_values: Sequence[str]) -> ShapeDraft:
-    """An IDS debt shape with guarantee status and debtor type slots."""
     return shape_draft_from(
         shape_id="ids_debt",
         label="Debt",

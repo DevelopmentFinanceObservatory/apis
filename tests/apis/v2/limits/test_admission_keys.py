@@ -1,5 +1,3 @@
-"""A request made with an API key is counted as a `call` beside its own class."""
-
 import asyncio
 
 import pytest

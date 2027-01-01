@@ -1,7 +1,3 @@
-"""Offline golden tests cover definite, candidates, and no_data responses.
-The no-place golden checks variable disambiguation without an entity probe.
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -30,8 +26,8 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# California resolves through State -> AdministrativeArea -> Place.
-# Its offline extraction fixture has a stale prompt hash; the test un-skips once re-recorded.
+# California resolves through State -> AdministrativeArea -> Place. Its offline extraction fixture
+# has a stale prompt hash; the test un-skips once re-recorded.
 _SUBNATIONAL_GEO_GAP = (
     "deferred: California resolves and is admitted (see test_admission.py), but the "
     "recorded LLM extraction fixture for 'income in California' is keyed under a stale "
@@ -48,17 +44,7 @@ def _candidates(query: str) -> CandidatesPart:
     return part
 
 
-# ---------------------------------------------------------------------------
-# Shared invariant helpers
-# ---------------------------------------------------------------------------
-
-
 def _check_invariants(response: CandidatesPart, *, query: str, max_count: int = 6) -> None:
-    """Assert the two candidates invariants: count and distinct spec_ids.
-
-    Ordering itself is not asserted here: it is bind's own preference order, which is
-    per-golden, not a shared invariant.
-    """
     specs = response.candidates.specs
     count = len(specs)
 
@@ -68,16 +54,10 @@ def _check_invariants(response: CandidatesPart, *, query: str, max_count: int = 
     assert len(spec_ids) == len(set(spec_ids)), f"{query!r}: duplicate spec_ids: {spec_ids}"
 
 
-# ---------------------------------------------------------------------------
-# std-02: GDP India
-# ---------------------------------------------------------------------------
-
-
 def _hold_nominal_activity_family(bind_catalogue) -> None:
-    """Bind a catalogue whose tables hold the nominal economic activity family as the offline
-    graph records it, as the deployed catalogue's tables hold it. Every member states an
-    `activitySource`, so the part binds that slot from recall (`bind_partition_values`), which
-    reads a held family only: the default fake catalogue holds none."""
+    """`bind_partition_values` reads a held family only, which the default fake catalogue lacks, so
+    this loads the nominal economic activity family.
+    """
     graph = FakeGraph()
     family = {
         dcid: graph.node_arcs(dcid)
@@ -92,8 +72,6 @@ def _hold_nominal_activity_family(bind_catalogue) -> None:
 
 
 class TestStd02GDPIndia:
-    """std-02: 'GDP India' -> definite, answered by nominal GDP over the held family."""
-
     _QUERY = "GDP India"
 
     def test_status_is_definite(self, bind_catalogue):
@@ -106,15 +84,10 @@ class TestStd02GDPIndia:
         assert "Amount_EconomicActivity_GrossDomesticProduction_Nominal" in sv_dcids
 
 
-# ---------------------------------------------------------------------------
-# std-03: birth rate Ethiopia
-# ---------------------------------------------------------------------------
-
-
 class TestStd03BirthRateEthiopia:
-    """The bare query answers the crude birth rate for Ethiopia. The recorded reply rates the
-    fertility rate it nominates at 0.8 of its pick, below the nomination bar, so the
-    nomination is no rival."""
+    """The recorded reply rates the nominated fertility rate at 0.8 of its pick, below the
+    nomination bar, so it is no rival.
+    """
 
     _QUERY = "birth rate Ethiopia"
 
@@ -127,18 +100,7 @@ class TestStd03BirthRateEthiopia:
         assert [e.ref for e in inner.spec.resolved.entities] == ["country/ETH"]
 
 
-# ---------------------------------------------------------------------------
-# std-04b: number of births in Ethiopia
-# ---------------------------------------------------------------------------
-
-
 class TestStd04bBirthsEthiopia:
-    """No birth-count variable has data at Ethiopia. Bind elects the live-birth count,
-    `Count_BirthEvent_LiveBirth`, binds `medicalStatus` to live births and nominates the
-    birth count and the per-capita birth shape, which holds data there. The question names
-    no form, so the per-capita shape is admissible, and status rule 1 lets a nominated
-    reading with data ride on the refusal as its alternate match."""
-
     _QUERY = "number of births in Ethiopia"
 
     def test_status_is_no_data(self):
@@ -146,9 +108,9 @@ class TestStd04bBirthsEthiopia:
         assert result.status == "no_data"
 
     def test_the_live_birth_count_is_elected_with_the_per_capita_shape_as_alternate(self):
-        """The gate leaves `flagged_match` empty, so only the message names the elected
-        variable. The bind reply electing the live-birth count and nominating the birth
-        count and the per-capita shape is held fixed."""
+        """The gate leaves `flagged_match` empty, so only the message names the elected variable.
+        The bind reply is held fixed.
+        """
         llm = FixedBindReplyLLM(
             _UniversalBindOutput(
                 chosen_shape_index=2,
@@ -187,16 +149,8 @@ class TestStd04bBirthsEthiopia:
         )
 
 
-# ---------------------------------------------------------------------------
-# std-05: under-5 child mortality rate — no entity, variable disambiguation
-# ---------------------------------------------------------------------------
-
-
 class TestStd05Under5ChildMortality:
-    """std-05: 'under-5 child mortality rate', no place. Bind elects the under-five mortality
-    rate and nominates the under-five death count at 0.8 of its pick, below the nomination
-    bar, so the rate answers alone. No reader reads "child" on the rate, which the binder
-    rates stating it, as a rate on Age=Under 5 does."""
+    """The nominated death count is at 0.8 of the pick, below the nomination bar."""
 
     _QUERY = "under-5 child mortality rate"
 
@@ -209,14 +163,7 @@ class TestStd05Under5ChildMortality:
         assert [request.words for request in binder.requests] == [("child",)]
 
 
-# ---------------------------------------------------------------------------
-# std-06b: fertility rate in Kenya
-# ---------------------------------------------------------------------------
-
-
 class TestStd06bFertilityRateKenya:
-    """std-06b: 'fertility rate in Kenya' -> definite."""
-
     _QUERY = "fertility rate in Kenya"
 
     def test_status_is_definite(self):
@@ -228,14 +175,7 @@ class TestStd06bFertilityRateKenya:
         assert "FertilityRate_Person_Female" in sv_dcids
 
 
-# ---------------------------------------------------------------------------
-# std-07: infant mortality rate Ethiopia
-# ---------------------------------------------------------------------------
-
-
 class TestStd07InfantMortalityEthiopia:
-    """std-07: 'infant mortality rate Ethiopia' -> definite."""
-
     _QUERY = "infant mortality rate Ethiopia"
 
     def test_status_is_definite(self):
@@ -247,14 +187,7 @@ class TestStd07InfantMortalityEthiopia:
         assert "Count_Death_0Years_AsFractionOf_Count_BirthEvent_LiveBirth" in sv_dcids
 
 
-# ---------------------------------------------------------------------------
-# sdg-06: government education spending Kenya
-# ---------------------------------------------------------------------------
-
-
 class TestSdg06EducationSpendingKenya:
-    """sdg-06: 'government education spending Kenya' -> definite."""
-
     _QUERY = "government education spending Kenya"
 
     @pytest.mark.xfail(
@@ -279,14 +212,8 @@ class TestSdg06EducationSpendingKenya:
         ) in sv_dcids
 
 
-# ---------------------------------------------------------------------------
-# cand-r1: GDP of Brazil
-# ---------------------------------------------------------------------------
-
-
 class TestCandR1GDPBrazil:
-    """A bare "GDP" names a level, so the Brazil query answers nominal GDP alone. The
-    per-capita alternate adds a normalisation the query did not name and is refused."""
+    """The per-capita alternate adds a normalisation the query did not name and is refused."""
 
     _QUERY = "GDP of Brazil"
 
@@ -307,11 +234,6 @@ class TestCandR1GDPBrazil:
     def test_entity_is_brazil(self):
         entities = [e.ref for e in self._definite().spec.resolved.entities]
         assert entities == ["country/BRA"]
-
-
-# ---------------------------------------------------------------------------
-# cand-r2: income in California -> exactly 2 candidates
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.skip(reason=_SUBNATIONAL_GEO_GAP)

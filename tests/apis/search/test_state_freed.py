@@ -1,5 +1,3 @@
-"""Whether what a search or a resubmit built is freed as soon as it has answered."""
-
 from __future__ import annotations
 
 import gc
@@ -41,8 +39,7 @@ type _States = list[weakref.ref[ResolveState | _DefinitionState]]
 
 @pytest.fixture
 def states(monkeypatch: pytest.MonkeyPatch) -> Iterator[_States]:
-    """A weak reference to each state the test's requests build, their copies included,
-    with the garbage collector off."""
+    """Weak references, taken with the garbage collector off."""
     built: _States = []
 
     class WatchedResolveState(ResolveState):
@@ -73,13 +70,11 @@ def states(monkeypatch: pytest.MonkeyPatch) -> Iterator[_States]:
 
 
 def _left(states: _States) -> list[str]:
-    """The class of each state still alive."""
     return [type(state()).__name__ for state in states if state() is not None]
 
 
 class _FailingAsk(FakeAsk):
-    """A `FakeAsk` raising a new error on each call. One it kept would hold, by its
-    traceback, the frames of the search."""
+    """A kept error would keep the search's frames alive through its traceback."""
 
     def __init__(self, error: Callable[[], Exception]) -> None:
         super().__init__()
@@ -94,8 +89,6 @@ def _jev(ask: FakeAsk) -> Binder:
 
 
 class _RefusedBinder(GeminiBinder):
-    """A binder whose every reply the bind schema refuses."""
-
     async def bind(self, request: BindRequest, *, llm: SupportsLLM) -> NoReturn:
         raise LLMOutputRefused("a binding names no value", usage=None)
 
@@ -114,7 +107,7 @@ class _RefusedBinder(GeminiBinder):
 def test_a_search_frees_its_states(
     states: _States, caplog: pytest.LogCaptureFixture, binder: Binder, statuses: list[str]
 ) -> None:
-    # The log capture would keep the logged defect, whose traceback holds the bind's frames.
+    # The log capture would keep the logged defect, whose traceback has the bind's frames.
     caplog.set_level(logging.CRITICAL, logger="dfo_apis.search.binding.binders.fallback")
     response = offline_resolve(make_request("population and birth rate in Ethiopia"), binder=binder)
     assert [part.status for part in response.parts] == statuses
@@ -130,9 +123,9 @@ def test_a_resubmit_frees_its_state(states: _States) -> None:
 
 
 async def _error_text(*args: Any, **kwargs: Any) -> str | None:
-    """The code of the refusal `resolve_async` raises, or the text of its error. Caught inside
-    the event loop, as the route catches it: the frame of `asyncio.run` keeps the task it ran,
-    and a task that ended in an error keeps the error's frames."""
+    """Caught inside the event loop, as the route does: `asyncio.run` keeps a failed task and its
+    frames.
+    """
     try:
         await resolve_async(*args, **kwargs)
     except EngineInputError as exc:
@@ -169,8 +162,6 @@ def test_a_refused_resubmit_frees_its_state(
 
 
 async def _served_refusal(*args: Any, **kwargs: Any) -> ProblemSpec | None:
-    """The problem served for the refusal `resolve_async` raises, caught inside the event loop as
-    `_error_text` catches it."""
     try:
         await resolve_async(*args, **kwargs)
     except EngineInputError as exc:
@@ -182,7 +173,6 @@ async def _served_refusal(*args: Any, **kwargs: Any) -> ProblemSpec | None:
 def test_a_refusal_keeps_its_fields_and_frees_its_state(
     states: _States, monkeypatch: pytest.MonkeyPatch, pointer: str | None
 ) -> None:
-    """Everything it states is served as raised."""
     stated = {
         "code": "request_invalid",
         "status": 422,

@@ -1,5 +1,3 @@
-"""Shared registry, package, and frame rules of the client contract."""
-
 import tomllib
 from pathlib import Path
 
@@ -46,6 +44,4 @@ def test_spec_kit_dependencies_are_workspace_members():
 
 
 def test_the_role_keys_columns_are_the_role_axes():
-    """The client contract's frame party columns of each role key are the columns `ROLE_AXES`
-    maps to a caller key: the same columns, each under the same key."""
     assert rule("role-keys")["columns"] == ROLE_AXES

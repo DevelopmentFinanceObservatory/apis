@@ -1,10 +1,5 @@
-"""A describe of a composite, and a fresh part whose read elected one, mint the Spec
-as the composite (`spec_build.build_spec` with a `scope.composite.CompositeMint`), so each
-states the composite's spec_id, warnings and counts with no restatement of the table answer
-it read.
-
-Each resubmit case answers a composite under the spec_id of its identity. A fresh answer
-equals a resubmit of its definition.
+"""A describe of a composite and a fresh part whose read elected one mint the Spec as the composite,
+so each states its spec_id, warnings and counts, and they agree.
 """
 
 from __future__ import annotations
@@ -83,7 +78,6 @@ def _part(response: object) -> DefinitePart:
 
 
 def _stated(part: DefinitePart) -> dict[str, Any]:
-    """The part's Spec, what its resolved part states beyond its dump, and its warnings."""
     return {
         "spec": part.spec.model_dump(mode="json"),
         "private": part.spec.resolved.__pydantic_private__,
@@ -97,8 +91,7 @@ def dac2a(
     *,
     held: dict[tuple[str, str, str], int] = HELD,
 ) -> Callable[[], DefinitePart]:
-    """Resubmits of `identity` over the DAC2a fixture's series `held`
-    (`test_dac2a_destination_populations`)."""
+    """Resubmits of `identity` over the DAC2a fixture's series `held`."""
     patched_coverage(monkeypatch, held)
 
     def resubmitted() -> DefinitePart:
@@ -115,7 +108,6 @@ def dac2a(
 
 
 def _fresh_definition(monkeypatch: pytest.MonkeyPatch, scenario: str) -> BaseIdentity:
-    """The definition a fresh answer to `scenario` states over the DAC2a fixture."""
     patched_coverage(monkeypatch, HELD)
     return _part(
         offline_resolve(
@@ -134,8 +126,7 @@ def _headline(
     label: str = "United States",
     years: tuple[int, int] = (2015, 2020),
 ) -> Callable[[], DefinitePart]:
-    """The OECD headline from `origin` over `years`, net flows to 2017 and grant equivalents
-    from 2018."""
+    """Net flows to 2017 and grant equivalents from 2018."""
     window = {"kind": "range", "start_year": years[0], "end_year": years[1]}
     document = {
         **composites()[HEADLINE],
@@ -172,8 +163,7 @@ def _headline(
         pytest.param(
             lambda mp: dac2a(mp, base_identity(DAC2A_INCLUSIVE)), id="inclusive-open-destination"
         ),
-        # The imputed line holds a recipient the bilateral table lacks, so the composite
-        # counts two recipients where its table answer counts one.
+        # The imputed line has a recipient the bilateral table lacks.
         pytest.param(
             lambda mp: dac2a(mp, base_identity(DAC2A_INCLUSIVE), held=IMPUTED_ONLY),
             id="inclusive-imputed-only-recipient",
@@ -225,9 +215,6 @@ def test_a_composite_resubmit_previews_its_components_under_its_own_id(
 def test_a_fresh_answer_equals_a_resubmit_of_its_definition(
     scenario: str, held: dict[tuple[str, str, str], int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A fresh part reads its composite within its population and mints its Spec as the
-    composite, so it states the scope, headline, coverage, entities and warnings a resubmit
-    of its definition states."""
     patched_coverage(monkeypatch, held)
     fresh = resolve_fresh(scenario, held=held)
 
@@ -241,7 +228,6 @@ def test_a_fresh_answer_equals_a_resubmit_of_its_definition(
 def test_a_composite_states_the_years_its_components_have_outside_its_window(
     door: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The snapshot has 2019 to 2021, also where the dataset posted back asks for 2020 alone."""
     patched_coverage(monkeypatch, HELD)
     answered = resolve_fresh("H2", held=HELD)
     if door == "dataset":
@@ -259,8 +245,6 @@ def test_a_composite_states_the_years_its_components_have_outside_its_window(
 def test_a_fresh_composite_previews_its_components_under_its_own_id(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A fresh part whose read elected the bilateral composite states the preview of its
-    components."""
     patched_coverage(monkeypatch, HELD)
     materialise_graph, materialise_sdmx = materialise()
     request = SCENARIOS["H1"]().model_copy(
@@ -289,10 +273,6 @@ def test_a_fresh_composite_previews_its_components_under_its_own_id(
 def test_the_oecd_headline_resubmitted_serves_net_flows_then_grant_equivalents(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The OECD headline over France from 2015 to 2020, posted at the resubmit door, is
-    minted as the composite. Its net flows component serves 2015 to 2017 and its grant
-    equivalent component 2018 to 2020, both from DAC1, and the Spec states both tables'
-    series in the years each serves."""
     minted = recorded_builds(monkeypatch)
 
     part = _headline(monkeypatch, origin=FRA, label="France")()
@@ -332,9 +312,7 @@ def test_the_oecd_headline_resubmitted_serves_net_flows_then_grant_equivalents(
 def test_the_oecd_headline_of_years_on_one_side_of_2018_is_resubmitted(
     monkeypatch: pytest.MonkeyPatch, years: tuple[int, int], active: str, component: tuple
 ) -> None:
-    """The headline of years on one side of 2018 answers as the composite, served by the one
-    component that covers them, and its choice holds that component's basis. Its years with data are
-    those of both components, and so are the variables it serves."""
+    """One component covers these years, but the years with data and variables are those of both."""
     whole = _headline(monkeypatch)().spec.resolved.served_variables
     part = _headline(monkeypatch, years=years)()
     assert whole is not None

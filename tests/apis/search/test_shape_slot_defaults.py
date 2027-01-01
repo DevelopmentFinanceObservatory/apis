@@ -1,6 +1,3 @@
-"""`bind_repair.apply_shape_slot_defaults`: an open `medicalStatus` slot on a births shape
-binds `LiveBirth`, so "birth rate" reads the crude birth rate."""
-
 from __future__ import annotations
 
 import asyncio
@@ -85,10 +82,9 @@ def _leg(*scored: tuple[str, float]) -> dict:
 
 
 def _birth_rate_graph(*, un_score: float) -> FakeGraph:
-    """The reads behind "birth rate Ethiopia" on the dev graph. The births-per-capita
-    family's total has no data at Ethiopia and dominates the crude birth rate, which has;
-    the fertility rate the model nominates as an alternate has data, and so does the UN's
-    total fertility rate, recalled at `un_score`."""
+    """As read on the dev graph: the births total has no data at Ethiopia and dominates the crude
+    birth rate, which has.
+    """
     births = {"population_type": "BirthEvent", "meas_prop": "count", "denominator": "Count_Person"}
     return FakeGraph(
         nodes={
@@ -125,9 +121,7 @@ def _birth_rate_graph(*, un_score: float) -> FakeGraph:
 
 
 class _RecordedBirthRateLLM:
-    """Answers the bind as the live model did for "birth rate Ethiopia": the births shape,
-    medicalStatus unbound, and the fertility rate as a plausible alternate. Records each
-    menu it saw."""
+    """Answers as the live model did for "birth rate Ethiopia"."""
 
     def __init__(self) -> None:
         self.prompts: list[str] = []
@@ -177,7 +171,6 @@ def _resolve(
 def _shape(
     *, population_type: str = "BirthEvent", taxonomy: tuple[str, ...] = ("LiveBirth",)
 ) -> ShapeDraft:
-    """A shape with one `medicalStatus` slot whose taxonomy holds `taxonomy`."""
     return shape_draft_from(
         shape_id="births_per_capita",
         label="Count Of Birth Event (Per Capita)",
@@ -277,9 +270,7 @@ def test_another_population_type_keeps_its_open_status() -> None:
 def test_birth_rate_ethiopia_answers_the_crude_birth_rate_beside_the_fertility_rate(
     caplog,
 ) -> None:
-    """The reads and the bind recorded for "birth rate Ethiopia": the model elects births per
-    capita with medicalStatus unbound and nominates the fertility rate. Our pass answers, so
-    the UN's total fertility rate never reaches a menu."""
+    """Our pass answers, so the UN's total fertility rate never reaches a menu."""
     llm = _RecordedBirthRateLLM()
     with caplog.at_level(logging.INFO, logger="search.engine.region.pipeline"):
         result = _resolve(
@@ -305,8 +296,7 @@ def test_birth_rate_ethiopia_answers_the_crude_birth_rate_beside_the_fertility_r
 
 
 class _ProbeFailsGraph(FakeGraph):
-    """A graph whose place-availability probe, the first batch read, raises, so the shape's
-    taxonomy lists every member and `place_available` is unknown. Later reads succeed."""
+    """Only the first batch read, the availability probe, raises."""
 
     _probed = False
 
@@ -318,8 +308,7 @@ class _ProbeFailsGraph(FakeGraph):
 
 
 def test_a_failed_availability_probe_leaves_the_status_open_and_the_total_answers() -> None:
-    """Only the births total has data at Ethiopia. With the probe down the taxonomy still
-    lists `LiveBirth`, and a default bound from it would read the crude birth rate: no data."""
+    """A default bound from the unprobed taxonomy would read the crude birth rate: no data."""
     births = {"population_type": "BirthEvent", "meas_prop": "count", "denominator": "Count_Person"}
     graph = _ProbeFailsGraph(
         nodes={
@@ -348,8 +337,6 @@ def test_a_failed_availability_probe_leaves_the_status_open_and_the_total_answer
 
 
 def _births_total_only_graph(graph_class: type[FakeGraph] = FakeGraph) -> FakeGraph:
-    """The births-per-capita family at Ethiopia where only its total has data: the crude
-    birth rate, the one member reading `LiveBirth`, holds none there."""
     births = {"population_type": "BirthEvent", "meas_prop": "count", "denominator": "Count_Person"}
     return graph_class(
         nodes={
@@ -369,9 +356,6 @@ def _births_total_only_graph(graph_class: type[FakeGraph] = FakeGraph) -> FakeGr
 
 
 def test_a_default_no_member_with_data_holds_is_not_applied_and_the_total_answers() -> None:
-    """Derive probes both members at Ethiopia and finds data on the total alone. The live-birth
-    default would read the crude birth rate, which has none there, so the slot stays open,
-    the total answers definite, and a warning says the default was not applied."""
     result = _resolve(
         _births_total_only_graph(),
         query=_BIRTH_RATE_QUERY,
@@ -394,9 +378,6 @@ def test_a_default_no_member_with_data_holds_is_not_applied_and_the_total_answer
 
 
 class _OpenStatusBindLLM:
-    """Elects the one births shape and drafts `medicalStatus` unbound, as a reply naming no
-    status does."""
-
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
             return NO_RATING
@@ -405,11 +386,9 @@ class _OpenStatusBindLLM:
 
 
 def test_a_status_a_live_birth_sample_claims_yields_to_the_live_birth_default() -> None:
-    """Recall holds the crude birth rate alone, so settle claims `LiveBirth` as the status's
-    sole option on that sample, and the walk finds the births total beside it. The slot
-    default binds `LiveBirth` over the claim, so the walk reads the status bound and the
-    crude birth rate answers. Read as bound, the claim kept the default off the slot, the
-    walk refuted it on the total, and total births answered with the status unbound."""
+    """Settle claims `LiveBirth` as a sole option on a one-member sample. The slot default must bind
+    over the claim, or the walk refutes it on the births total.
+    """
     births = {"population_type": "BirthEvent", "meas_prop": "count", "denominator": "Count_Person"}
     graph = FakeGraph(
         nodes={

@@ -1,5 +1,4 @@
-"""Stores a later revision of a live share, as the shares the first build stored have, for tests
-that read or convert one."""
+"""Stores a later revision of a live share, as the first build's shares have."""
 
 from __future__ import annotations
 
@@ -25,8 +24,9 @@ def store_next_revision(
     cards: Sequence[ShareCard],
     renderings: Renderings | None = None,
 ) -> ShareRecord:
-    """Store the share's next revision with `cards` in slots 1 to `len(cards)`, every further
-    slot of the latest one empty, and what each slot shows in the share's timeline."""
+    """`cards` fill slots 1 to `len(cards)` and every further slot of the latest revision is
+    emptied.
+    """
 
     def write(tx: Transaction) -> ShareRecord:
         current = _read(tx, share_id=share_id, for_update=True)

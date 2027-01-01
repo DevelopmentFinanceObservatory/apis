@@ -1,5 +1,3 @@
-"""Pins resubmit identity refusals, unit-request hoisting, and method narrowing."""
-
 from __future__ import annotations
 
 import pytest
@@ -69,7 +67,6 @@ MEASUREMENT_METHOD_B = "dc/measurementMethod/MethodB"
 
 
 def method_facet(provenance_dcid: str, measurement_method: str, *, dates: list[str]) -> dict:
-    """Build a facet with measurement method, provenance, and date metadata."""
     return {
         "earliestDate": dates[0],
         "latestDate": dates[-1],
@@ -82,10 +79,7 @@ def method_facet(provenance_dcid: str, measurement_method: str, *, dates: list[s
 
 
 class TestMeasurementMethodNarrowsResponseMetadata:
-    """A measurement-method binding narrows coverage, sources, and date range to matching facets."""
-
     def test_standard_promote_branch_narrows_the_same_way(self):
-        """Standard promotion applies the same metadata narrowing."""
         entities = [subject_entity(GDP_ENTITY_DCID)]
         pair_key = f"{GDP_SV_DCID}|{GDP_ENTITY_DCID}"
         graph = FakeGraph(
@@ -130,8 +124,6 @@ class TestMeasurementMethodNarrowsResponseMetadata:
 
 
 class _CountingObsGraph(FakeGraph):
-    """Count facet-batch reads used by bound-facet availability checks."""
-
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.obs_batch_calls = 0
@@ -149,8 +141,6 @@ _INEXPRESSIBLE_UNIT_FACETS = {
 
 
 class TestInexpressibleUnitHoistedBeforeGraphAccess:
-    """A currency outside ISO 4217 raises `facet_binding_unsupported` (501) before graph reads."""
-
     def test_standard_promote_branch_refuses_before_any_graph_read(self):
         entities = [subject_entity(GDP_ENTITY_DCID)]
         inp = DefinitionPayload(
@@ -178,7 +168,6 @@ class TestInexpressibleUnitHoistedBeforeGraphAccess:
         assert exc_info.value.pointer == "/input/identity/facets/unit"
 
     def test_hoisted_check_preserves_facet_refusal_semantics_and_public_pointer(self):
-        """The early check preserves refusal details and returns the nested request pointer."""
         from search.engine.facet_refusals import facet_refusal
 
         late = facet_refusal(
@@ -222,8 +211,6 @@ class TestInexpressibleUnitHoistedBeforeGraphAccess:
 
 class TestRefusals:
     def test_duplicate_edited_slot_property_refuses_before_any_graph_read(self):
-        """The request model permits duplicate slot properties; the identity
-        core rejects them before resolution can silently widen the ask."""
         entities = [subject_entity(GDP_ENTITY_DCID)]
         base_identity = make_identity(
             GDP_SHAPE,
@@ -286,13 +273,11 @@ class TestExactBindingRefusal:
 
 class TestBaseIdentityCaps:
     def test_slots_over_max_length_raises(self):
-        """`BaseIdentity` accepts at most 64 slots."""
         oversized = [_value_slot("what", f"prop{i}", f"prop{i}", "v", "v") for i in range(65)]
         with pytest.raises(ValidationError):
             BaseIdentity(shape=shape_for("s"), slots=oversized)
 
     def test_entities_over_max_length_raises(self):
-        """`BaseIdentity` accepts at most 16 entity roles."""
         oversized = [subject_entity(f"country/{i:03d}") for i in range(17)]
         with pytest.raises(ValidationError):
             BaseIdentity(shape=shape_for("s"), slots=[], entities=oversized)
@@ -305,7 +290,6 @@ _WEO = "dc/base/IMF_WorldEconomicOutlook"
 
 
 def _weo_facet(unit: str, *, facet_id: str) -> dict:
-    """One WEO GDP facet in `unit`, holding 2020 to 2022."""
     return {
         "earliestDate": "2020",
         "latestDate": "2022",
@@ -318,8 +302,8 @@ def _weo_facet(unit: str, *, facet_id: str) -> dict:
     }
 
 
-# WEO publishes GDP in US dollars everywhere and in national currency where it has one; the
-# graph names each country's currency through nationalCurrencyOf, and no currency names World.
+# WEO publishes GDP in US dollars everywhere and in national currency where it has one; no currency
+# names World.
 _WEO_GDP_OBS = {
     f"{GDP_SV_DCID}|country/KEN": [
         _weo_facet("CurrencyUSD", facet_id="weo-usd"),
@@ -371,7 +355,6 @@ def _resubmit_national_currency(places: list[str]):
 
 
 def _served_units(region) -> dict[str, set[str | None]]:
-    """The units the answer's read plan serves at each place."""
     (plan,) = region.served_plans
     served: dict[str, set[str | None]] = {}
     for series in plan.served:
@@ -381,10 +364,6 @@ def _served_units(region) -> dict[str, set[str | None]]:
 
 
 class TestNationalCurrencyServedByPlace:
-    """A unit bound to each place's national currency serves, at each place, only its facets
-    in the currency the graph names for it, never converted, and leaves out a place with
-    none."""
-
     @pytest.mark.parametrize(
         ("places", "served", "left_out"),
         [
@@ -408,7 +387,6 @@ class TestNationalCurrencyServedByPlace:
         region = _resubmit_national_currency(places)
         assert region.status == "definite"
         assert _served_units(region) == served
-        # The part departs `entity_unavailable` naming each of these (`departures`).
         assert set(region.specs[0].resolved.unserved_entities) == {
             ("observationAbout", place) for place in left_out
         }
@@ -424,10 +402,9 @@ class TestNationalCurrencyServedByPlace:
 
 @pytest.mark.parametrize("second_source", [False, True], ids=["imf-only", "second-source-in-euros"])
 def test_a_resubmitted_national_currency_serves_what_its_mint_serves(second_source):
-    """WEO GDP as the dev graph holds it, France, Kenya, Zimbabwe and Ecuador, served by a
-    resubmit and by a Datasets mint of the same binding: each place in its own currency from
-    one provenance. A second source holding France's euro series alone outranks any one IMF
-    facet, and the IMF still leads, since its facets together serve every place."""
+    """A second source holding France's euro series alone outranks any one IMF facet, and the IMF
+    still leads, since its facets together serve every place.
+    """
     from types import MappingProxyType
 
     from dfo_apis.search.retrieval.units.conversion_catalogue import (
@@ -525,7 +502,6 @@ def test_a_resubmitted_national_currency_serves_what_its_mint_serves(second_sour
 
 
 def _resubmit_unit(binding, places: list[str], *, obs: dict | None = None, graph=None):
-    """A resubmit of WEO GDP at `places` binding `binding` as its unit."""
     entities = [subject_entity(place) for place in places]
     inp = DefinitionPayload(
         identity=edited_identity(
@@ -558,10 +534,6 @@ def _resubmit_unit(binding, places: list[str], *, obs: dict | None = None, graph
     ids=["unit", "set-of-units"],
 )
 def test_a_literal_unit_resubmit_reads_its_members_held_to_the_bound_units(monkeypatch, binding):
-    """A resubmit binding a unit ref, or a set of them, reads its elected members held to
-    those units (`definition_request.identity_unit_held_reads`), as a Datasets mint serves
-    them: Ghana holds GDP in cedis alone, so the hold empties it and the answer serves Kenya
-    alone, in a bound unit, departing Ghana."""
     from contextlib import contextmanager
 
     from search.engine.region import definition_phases
@@ -596,10 +568,6 @@ def test_a_literal_unit_resubmit_reads_its_members_held_to_the_bound_units(monke
     "places", [["country/KEN"], ["country/KEN", "country/FRA"]], ids=["held", "beside-no-data"]
 )
 def test_a_literal_unit_no_place_holds_refuses_naming_the_units_held(places):
-    """A resubmit binding euros for WEO GDP at Kenya, which holds shillings and US dollars,
-    refuses `facet_not_available` naming those units as alternatives, judged before place
-    availability with the hold lifted (`definition_ground._raise_facet_refusal`), as a first
-    answer reads them. France holds no GDP at all, which leaves the refusal standing."""
     with pytest.raises(EngineInputError) as exc_info:
         _resubmit_unit(IdentityBindingValue(ref="CurrencyEUR"), places)
 
@@ -616,9 +584,6 @@ def test_a_literal_unit_no_place_holds_refuses_naming_the_units_held(places):
 
 
 def test_a_national_currency_on_another_role_refuses_before_any_read():
-    """A national-currency unit bound to a role other than the subject's refuses
-    `facet_binding_unsupported` before any graph read, as a Datasets mint refuses it, with no
-    conversion catalogue loaded (`facets.unit_binding_unheld`)."""
     other_role = IdentityFacetValueNationalCurrency(
         national_currency=IdentityCurrencyRole(role="destination")
     )
@@ -646,9 +611,6 @@ def test_a_national_currency_on_another_role_refuses_before_any_read():
 def test_an_emptied_unit_refuses_only_when_it_emptied_every_place_read_for_a_member(
     pairs, places, refused
 ):
-    """`definition_request.emptied_unit_refusal` refuses when the hold emptied every place the
-    read resolved for the elected members (here `GDP`), and never for a pair of another
-    StatVar."""
     from dfo_data_tools.indexes.binding.catalogue import UnitEmptied
     from search.engine.region.definition_request import emptied_unit_refusal
 

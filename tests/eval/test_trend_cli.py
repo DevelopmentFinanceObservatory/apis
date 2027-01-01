@@ -1,5 +1,3 @@
-"""The reporting step has no service configuration or credentials."""
-
 import subprocess
 import sys
 

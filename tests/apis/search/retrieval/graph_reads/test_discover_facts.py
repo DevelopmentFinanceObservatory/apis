@@ -1,5 +1,3 @@
-"""Tests graph-fact readers for schema, constraints, roles, taxonomy, and identity."""
-
 from __future__ import annotations
 
 import pytest
@@ -66,11 +64,6 @@ class TestReadFiveTuple:
 
 
 class TestMeasDenomTriState:
-    """Denominators distinguish absent, unresolved without a dcid,
-    unresolved with a dcid, and resolved.
-
-    A ``ProvisionalNode`` qualifier reads as absent, even when it carries a dcid."""
-
     def _base_arcs(self, **extra: dict) -> dict:
         return {
             "populationType": {"nodes": [{"dcid": "EconomicActivity"}]},
@@ -95,7 +88,6 @@ class TestMeasDenomTriState:
         assert ft.denominator_unresolved is True
 
     def test_dcid_bearing_provisional_node_denominator_is_unresolved(self):
-        """A dcid-bearing ``ProvisionalNode`` has unresolved status and retains its dcid."""
         arcs = self._base_arcs(
             measurementDenominator={
                 "nodes": [
@@ -118,7 +110,6 @@ class TestMeasDenomTriState:
         assert ft.denominator_unresolved is False
 
     def test_dcid_bearing_provisional_node_qualifier_reads_as_absent(self):
-        """A ``ProvisionalNode`` qualifier reads as absent even when it has a dcid."""
         arcs = self._base_arcs(
             measurementQualifier={
                 "nodes": [
@@ -140,10 +131,6 @@ class TestMeasDenomTriState:
 
 
 class TestDenominatorIdentityPrecedence:
-    """Display and identity shapes prioritise unresolved state.
-
-    This applies when the denominator also carries a dcid."""
-
     def _five_tuple(self, *, meas_denom_dcid: str | None, meas_denom_unresolved: bool) -> FiveTuple:
         return FiveTuple(
             population_type="EconomicActivity",
@@ -213,8 +200,6 @@ class TestReadConstraints:
 
 
 class TestReadUnresolvedConstraints:
-    """Separates absent constraints from present unresolved values."""
-
     def test_resolved_property_not_in_unresolved_set(self):
         arcs = three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
         assert read_unresolved_constraints(arcs) == frozenset()
@@ -233,7 +218,6 @@ class TestReadUnresolvedConstraints:
             },
         }
         assert read_unresolved_constraints(arcs) == frozenset({PROP_RECIPIENT})
-        # A present unresolved value belongs only to this set.
         assert PROP_RECIPIENT not in read_constraints(arcs)
 
 
@@ -251,7 +235,6 @@ class TestReadDeclaredRoles:
         assert read_declared_roles(arcs) == ("provider", "recipient")
 
     def test_lone_observation_about_raises_degenerate(self):
-        """A lone ``observationAbout`` role raises ``DegenerateObservationProperties``."""
         arcs = {"observationProperties": {"nodes": [{"dcid": "observationAbout"}]}}
         with pytest.raises(DegenerateObservationProperties):
             read_declared_roles(arcs)
@@ -265,10 +248,7 @@ class TestReadDeclaredRoles:
 
 
 class TestReadSlotTaxonomy:
-    """Builds taxonomy from the supplied member facts."""
-
     def test_three_constraint_group_gets_observed_union(self):
-        """The taxonomy contains the confirmed member's three constraint values."""
         sv_dcid = f"{TEST_SV_NAMESPACE}Health-ODAGrants-ETH"
         arcs = three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
         graph = fake_graph_with_svs({sv_dcid: arcs})
@@ -285,8 +265,6 @@ class TestReadSlotTaxonomy:
         assert taxonomy[f"where:{PROP_RECIPIENT}"] == ["country/ETH"]
 
     def test_standard_shape_observed_union_taxonomy(self):
-        """Matching members contribute both age values."""
-
         def _std_arcs(age_value: str) -> dict:
             return {
                 "populationType": {"nodes": [{"dcid": "Person"}]},
@@ -326,7 +304,6 @@ class TestReadSlotTaxonomy:
         assert "Upto14Years" in age_values_found
 
     def test_read_slot_taxonomy_direct_three_constraint_shape(self):
-        """The direct reader returns the three-constraint union."""
         sv_dcid = f"{TEST_SV_NAMESPACE}Health-ODAGrants-ETH"
         arcs = three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
         graph = fake_graph_with_svs({sv_dcid: arcs})

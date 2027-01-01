@@ -1,5 +1,3 @@
-"""Pins which years of a reader's the raw_text door leaves out or reads as a last year."""
-
 from __future__ import annotations
 
 import pytest
@@ -54,7 +52,7 @@ def _dates(query: str, parts: list[dict]) -> list[list[tuple]]:
                 _gdp(dates=_POINT_2026),
             ],
         ),
-        # A reader writes the currency as a code, so no field holds "euros".
+        # A reader writes the currency as a code, so no field contains "euros".
         (
             "Aid to Kenya for 120 in euros",
             [_aid(purpose=["120"], unit={"currency": "EUR"}, dates=_POINT_2026)],
@@ -86,10 +84,9 @@ def test_a_year_the_question_does_not_give_is_left_out(query, parts) -> None:
         ("Aid to Kenya now", {"kind": "point", "start": "2026"}),
         # "current" can mean the prices, and the year stays all the same.
         ("Aid to Kenya in current prices", {"kind": "point", "start": "2026"}),
-        # A word that no field holds may be what the year comes from.
+        # A word that no field contains may be what the year comes from.
         ("Aid to Kenya after the earthquake", {"kind": "point", "start": "2010"}),
         ("Aid to Kenya at independence", {"kind": "point", "start": "1963"}),
-        # A range, of which the question can write one end.
         ("Aid to Kenya since 2015", {"kind": "range", "start": "2015", "end": "2026"}),
         ("Aid to Kenya", {"kind": "range", "start": "2015"}),
         ("Aid to Kenya", {"kind": "latest"}),

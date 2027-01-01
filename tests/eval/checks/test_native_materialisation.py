@@ -1,5 +1,3 @@
-"""Check the coverage that native Search actually promises."""
-
 from dataclasses import replace
 
 import pytest
@@ -326,8 +324,8 @@ def test_composite_zero_fills_distinct_covered_cells_with_proved_templates(
     snapshot = replace(
         template, index=index, manifest=replace(template.manifest, horizon=index.horizon)
     )
-    # Every bilateral member has two cells. The imputed component's missing Kenya cells
-    # are filled once per member even though multiple bilateral members hold them.
+    # Two cells per bilateral member, and the imputed component's missing Kenya cells filled once
+    # per member.
     proved = 2 * len(members)
     result = _check(
         exact=False,
@@ -344,8 +342,9 @@ def test_composite_zero_fills_distinct_covered_cells_with_proved_templates(
 
 @pytest.mark.parametrize(("bound", "verdict"), [(66, Verdict.PASS), (65, Verdict.FAIL)])
 def test_spliced_composite_counts_component_periods_outside_the_stated_window(bound, verdict):
-    """The headline composite counts Japan's 58 net years to 2017 and the 8 grant-equivalent
-    years from 2018. The 8 net years from 2018 are no component's."""
+    """Japan's 8 net years from 2018 are no component's, since the composite takes grant equivalents
+    then.
+    """
     snapshot = _ids_coverage(
         stamp=current_release().release_id,
         rows=_HEADLINE_ROWS,

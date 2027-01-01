@@ -1,8 +1,3 @@
-"""Derive groups an index row under the family its provenances assign it, and another
-StatVar under the family its constraint properties select. The shape built from a group
-reads that group's family from its members, and a shape with no recalled member reads the
-family its slot properties select."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -72,12 +67,10 @@ def test_a_datasets_rows_share_its_family_when_another_family_holds_fewer_proper
 
 
 def _no_place() -> RoleKeys:
-    """The role keys of a part bound to no place."""
     return RoleKeys()
 
 
 def _use_index(monkeypatch: pytest.MonkeyPatch, index: CodeIndex) -> None:
-    """Serve `index` wherever a loaded module reads the fixture index."""
     packaged = shared_module.get_index
     for module in list(sys.modules.values()):
         if vars(module).get("get_index") is packaged:
@@ -85,10 +78,9 @@ def _use_index(monkeypatch: pytest.MonkeyPatch, index: CodeIndex) -> None:
 
 
 def _overlapping_index(*, tables_sector_only: bool = True) -> CodeIndex:
-    """`_PLAIN` publishes a `sector` row and one that also carries `channel`, and `_TABLES`
-    one that carries `sector` and `basis`: two families neither of whose properties hold
-    the other's. With `tables_sector_only`, `_TABLES` publishes a `sector` row too, so the
-    keys `{sector}` cover a row of each family and select neither."""
+    """Two families, neither of whose properties contain the other's. With `tables_sector_only`,
+    `_TABLES` has a `sector` row too, so `{sector}` selects neither.
+    """
     rows = [
         statvar_row("plain_health", {"sector": "Health"}, PLAIN),
         statvar_row("plain_health_ngo", {"sector": "Health", "channel": "NGO"}, PLAIN),
@@ -115,7 +107,6 @@ _OVERLAPPING_TABLES = ({"sector", "basis"}, {"tables_health", "tables_health_gro
 
 
 def _member(dcid: str, index: CodeIndex) -> dict:
-    """The graph node of index row `dcid`, a subject-only StatVar."""
     row = next(row for row in index.statvars if row.dcid == dcid)
     return {
         "label": dcid,
@@ -146,8 +137,6 @@ def _derive(recalled: tuple[str, ...], index: CodeIndex) -> list:
 @pytest.mark.parametrize(
     ("index_name", "recalled", "expected"),
     [
-        # `_PLAIN`'s members' keys alone select `_TABLES`' family, which holds fewer
-        # properties.
         (
             "nested",
             ("plain_health", "tables_health"),
@@ -156,7 +145,6 @@ def _derive(recalled: tuple[str, ...], index: CodeIndex) -> list:
                 TABLES: ({"tables_health"}, {"sector"}, {"tables_health"}),
             },
         ),
-        # The keys `{sector}` cover a row of each family and select neither.
         (
             "overlapping",
             ("plain_health",),
@@ -170,7 +158,6 @@ def _derive(recalled: tuple[str, ...], index: CodeIndex) -> list:
                 TABLES: ({"tables_health"}, *_OVERLAPPING_TABLES),
             },
         ),
-        # A row carrying its family's sparse property selects that family by its keys too.
         (
             "overlapping",
             ("plain_health_ngo", "tables_health_gross"),
@@ -179,7 +166,6 @@ def _derive(recalled: tuple[str, ...], index: CodeIndex) -> list:
                 TABLES: ({"tables_health_gross"}, *_OVERLAPPING_TABLES),
             },
         ),
-        # Only `_PLAIN` has a `sector`-only row, so the keys `{sector}` select its family.
         (
             "overlapping-one-sector-only",
             ("plain_health", "tables_health_gross"),
@@ -203,9 +189,6 @@ def test_a_derived_shape_reads_the_family_its_members_are_recorded_in(
     recalled: tuple[str, ...],
     expected: dict[str, tuple[set[str], set[str], set[str]]],
 ):
-    """Each recalled row confirms a shape of the family the index records it in, whatever
-    its keys select: the shape carries that family's sparse slot, and every reader of its
-    family reads that family's rows."""
     index = _INDEXES[index_name]()
     _use_index(monkeypatch, index)
 
@@ -233,9 +216,6 @@ def test_a_derived_shape_reads_the_family_its_members_are_recorded_in(
 def test_a_shape_with_no_recalled_member_reads_the_family_its_slot_properties_select(
     monkeypatch: pytest.MonkeyPatch, index_name: str, selected: str | None
 ):
-    """Slot keys `{sector}` with no member behind them select a family only where one
-    family alone has a `sector`-only row. Where both have one, the index decides nothing
-    and the graph walk resolves the members."""
     index = _INDEXES[index_name]()
     _use_index(monkeypatch, index)
     (derived,) = _derive(("plain_health",), index)
@@ -259,9 +239,7 @@ def test_a_shape_with_no_recalled_member_reads_the_family_its_slot_properties_se
 def test_a_shape_whose_members_belong_to_two_families_reads_neither(
     monkeypatch: pytest.MonkeyPatch, index_name: str
 ):
-    """Derive never builds such a shape. One built by hand is not carried by the index, so
-    it reads its own members and the rows of neither family, whichever family its slot
-    properties select."""
+    """A hand-built shape like this is not in the index, so it reads only the members it names."""
     index = _INDEXES[index_name]()
     _use_index(monkeypatch, index)
     plain, tables = _derive(("plain_health", "tables_health"), index)
@@ -279,10 +257,9 @@ def test_a_shape_whose_members_belong_to_two_families_reads_neither(
 def test_a_part_reads_its_shapes_own_tables_when_its_slot_keys_select_another_family(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """`_PLAIN`'s shape with the `channel` slot left out keeps `_PLAIN`'s family, the one
-    its member is recorded in, while its `sector` key alone selects `_TABLES`' family, which
-    is what its unnamed identity resolves to at the mint. The part answers from `_PLAIN`
-    and its identity names it. `_TABLES`' shape selects its own family and names none."""
+    """Leaving out `channel` keeps `_PLAIN`'s family, which its member is recorded in, although the
+    `sector` key alone selects `_TABLES`'.
+    """
     index = split_index(sparse=True)
     _use_index(monkeypatch, index)
     shapes = _derive(("plain_health", "tables_health"), index)

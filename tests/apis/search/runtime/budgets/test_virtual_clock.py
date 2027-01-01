@@ -1,5 +1,3 @@
-"""Pins `VirtualRequests`'s stand-in for `dfo_data_tools.platform.runtime.executor.map_in_threads`."""
-
 from __future__ import annotations
 
 from contextvars import ContextVar
@@ -22,8 +20,6 @@ _SEEN: ContextVar[str] = ContextVar("_SEEN", default="unset")
 
 
 class _Reads:
-    """One request per item; `fail` names the items whose read raises."""
-
     def __init__(self, fail: frozenset[int] = frozenset()) -> None:
         self.fail = fail
         self.contexts: list[str] = []
@@ -54,9 +50,7 @@ def test_map_in_threads_runs_max_workers_items_at_once(
     depth: int,
     read: int,
 ) -> None:
-    """Each worker slot takes the next item once its last ends, each item under a copy of
-    the caller's context. Once an item fails no later item starts, the started ones finish,
-    and the earliest failed item's error raises."""
+    """Once an item fails no later item starts, and the earliest failed item's error raises."""
     requests = VirtualRequests()
     requests.install(monkeypatch, doubles=(_Reads,), pools=())
     reads = _Reads(fail)

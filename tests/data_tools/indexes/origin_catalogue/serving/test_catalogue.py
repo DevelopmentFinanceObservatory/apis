@@ -1,5 +1,3 @@
-"""Tests admission over a snapshot: provenances, DFO precedence, candidates, origins, places."""
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -142,8 +140,6 @@ def test_admit_series_with_no_facets_admits_nothing() -> None:
 def test_an_excluded_series_is_withheld_under_its_provenance_alone(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`Doubled` is listed under WDI alone and `Shared` under WDI and Eurostat, which has data
-    in Kenya only. The registry excludes both under WDI, which keeps `GDP`."""
     excluded = dict.fromkeys(("Doubled", "Shared", "Unlisted"), frozenset({WDI}))
     monkeypatch.setattr(serving, "base_series_exclusions", lambda: excluded)
     listing = restrictive_catalogue(
@@ -178,7 +174,6 @@ def test_an_excluded_series_is_withheld_under_its_provenance_alone(
             {WDI, UN_WHO, _NOT_ADMITTED},
             SeriesAdmission(admitted=(WDI, UN_WHO), withheld=(_NOT_ADMITTED,)),
         ),
-        # Out-of-scope provenances are neither admitted nor withheld.
         ({CRS}, SeriesAdmission(admitted=(CRS,), withheld=())),
         # A scope does not lift a registry exclusion.
         ({_NOT_ADMITTED}, SeriesAdmission(admitted=(), withheld=(_NOT_ADMITTED,))),
@@ -188,7 +183,6 @@ def test_an_excluded_series_is_withheld_under_its_provenance_alone(
 def test_admit_series_filters_by_scope_before_admission(
     allowed: set[str], admission: SeriesAdmission
 ) -> None:
-    """A series admits exactly the provenances `admits_in_scope` admits, each judged alone."""
     scoped = _snapshot(un_system_enabled=True).scoped(frozenset(allowed))
     provenances = [WDI, CRS, UN_WHO, _NOT_ADMITTED]
     assert scoped.admit_series(provenances) == admission
@@ -216,18 +210,13 @@ def test_scoped_keeps_the_build_and_narrows_an_existing_scope() -> None:
         (POPULATION, DFO, DFO),
         (GDP, BASE, BASE),
         ("dc/topic/Demographics", BASE, BASE),
-        # Known to hold data only under provenances the catalogue does not admit.
         (CENSUS_POVERTY, None, None),
-        # Not listed anywhere: a base candidate, whose reads still admit facet by facet.
         ("Count_Person_Female", BASE, BASE),
         ("dc/topic/Unlisted", BASE, BASE),
-        # The UN tables hold the variable, its by-sex variant and a topic reaching both.
         (UN_VARIABLE, None, UN_SYSTEM),
         (UN_VARIABLE_FEMALE, None, UN_SYSTEM),
         (UN_TOPIC, None, UN_SYSTEM),
-        # A variable of a series the registry excludes.
         (UN_EXCLUDED_VARIABLE, None, None),
-        # A registered agency's variable, a topic and a series the UN tables do not hold.
         ("undata/who/NOT_IN_THE_BUILD", None, None),
         ("undata/topic/who/GHED_SH.003", None, None),
         (UN_SERIES, None, None),
@@ -242,8 +231,8 @@ def test_admit_candidate(dcid: str, off: object, on: object) -> None:
 def test_topic_admission_follows_its_leaves() -> None:
     tables = replace(
         sample_tables(),
-        # CRS_VARIABLE is also withheld, as a DFO variable is when a provenance the catalogue
-        # does not admit holds it at a scan place and no admitted base provenance does.
+        # CRS_VARIABLE is also withheld, as a DFO variable is when only a provenance the catalogue
+        # does not admit has it at a scan place.
         withheld_variables=frozenset({"sdg/withheld", CRS_VARIABLE}),
         topics={
             "dc/topic/DevelopmentFinance": ("sdg/withheld", CRS_VARIABLE),
@@ -254,8 +243,6 @@ def test_topic_admission_follows_its_leaves() -> None:
     )
     snapshot = replace(_snapshot(), tables=tables)
 
-    # A DFO leaf alone admits the topic as DFO's; any base leaf, listed or
-    # unlisted, makes it base; a topic whose leaves are all withheld is refused.
     assert snapshot.admit_candidate(CRS_VARIABLE) == DFO
     assert snapshot.admit_candidate("dc/topic/DevelopmentFinance") == DFO
     assert snapshot.admit_candidate("dc/topic/Economy") == BASE
@@ -279,8 +266,9 @@ _POTENTIAL_GDP = (
 
 
 def test_a_variable_the_build_recorded_absent_is_refused_until_a_release_holds_it() -> None:
-    """An empty row refuses an id no variable table lists. `_POTENTIAL_GDP` is in none and has
-    arcs, and `GDP` is a listed base variable our mixer has no node for."""
+    """`_POTENTIAL_GDP` is in no variable table and has arcs; `GDP` is a listed base variable our
+    mixer has no node for.
+    """
     held = _family_variable(None, name="Potential gross domestic product (GDP)")
     snapshot = replace(
         _snapshot(),
@@ -313,7 +301,6 @@ def test_a_variable_the_build_recorded_absent_is_refused_until_a_release_holds_i
         (POPULATION, (DFO, BASE)),
         (CRS_VARIABLE, (DFO,)),
         (GDP, (BASE,)),
-        # Not listed anywhere: admitted as base, so it reports base.
         ("Count_Person_Female", (BASE,)),
         (CENSUS_POVERTY, ()),
     ],
@@ -499,8 +486,6 @@ def test_variable_provenances_names_base_rows_and_the_un_agency() -> None:
 
 
 def test_provenance_variables_lists_each_variable_once_under_each_provenance() -> None:
-    """A base variable naming a provenance twice is listed under it once, and a DFO
-    provenance lists nothing."""
     tables = sample_tables()
     gdp = tables.base_variables[GDP]
     repeated = replace(
@@ -527,11 +512,8 @@ def test_topic_admission_caps_admitted_leaves_as_search_does() -> None:
         dfo_variables=frozenset({CRS_VARIABLE, *too_many_admitted}),
         withheld_variables=frozenset(unadmitted),
         topics={
-            # Over the cap in raw leaves, one admitted: admitted, as in search.
             "dc/topic/OneAmongMany": (*unadmitted, GDP),
-            # Admitted leaves exactly at the cap.
             "dc/topic/AtCap": too_many_admitted[:TOPIC_EXPAND_MAX_MEMBERS],
-            # One admitted leaf past the cap: search drops the root.
             "dc/topic/OverCap": too_many_admitted,
         },
     )
@@ -552,8 +534,6 @@ _WITHHELD_ELSEWHERE = "dc/topic/WithheldElsewhere"
 
 
 def _superseding(*, un_system_enabled: bool) -> CatalogueSnapshot:
-    """Two superseded variables with one successor, one with none, and a
-    variable withheld under a provenance no agency supersedes."""
     return restrictive_catalogue(
         withheld_variables=[_OLD_X, _OLD_Y, _OLD_Z, CENSUS_POVERTY],
         topics={
@@ -606,10 +586,9 @@ def test_each_leaf_with_a_successor_counts_toward_the_member_cap() -> None:
         successors=dict.fromkeys(old, _UN_X),
     )
 
-    # Every leaf shares one successor, and the bound still counts each leaf.
+    # The bound counts each leaf, though every leaf shares one successor.
     assert catalogue.admit_candidate("dc/topic/AtCap") == UN_SYSTEM
     assert catalogue.admit_candidate("dc/topic/OverCap") is None
-    # The bound refused OverCap before supersession too, so it holds no recall place.
     assert not catalogue.is_superseded("dc/topic/OverCap")
 
 
@@ -621,8 +600,8 @@ def test_the_bound_counts_superseded_leaves_as_the_base_leaves_they_were(
     catalogue = restrictive_catalogue(
         withheld_variables=[_OLD_Z],
         topics={
-            # 50 admitted leaves and one superseded leaf with no successor: over the bound,
-            # before supersession and since, so neither admitted nor superseded.
+            # 50 admitted leaves and one superseded leaf with no successor: over the bound, so
+            # neither.
             "dc/topic/Broad": [*admitted, _OLD_Z],
             "dc/topic/Narrow": [admitted[0], _OLD_Z],
         },
@@ -666,9 +645,6 @@ def test_a_cross_agency_un_topic_the_tables_hold_is_admitted_with_the_un_origin_
 def _family_variable(
     qualifier: dict | None, *, name: str | None = None, constraints: dict[str, str] | None = None
 ) -> dict:
-    """A `->*` answer of a variable of population `Debt`, measured property `amount`,
-    with `qualifier` as its `measurementQualifier` target, or none, `name` as its name and
-    `constraints` mapping each constraint property to its value."""
     arcs: dict = {
         "populationType": {"nodes": [{"dcid": "Debt", "types": ["Class"]}]},
         "measuredProperty": {"nodes": [{"dcid": "amount", "types": ["Property"]}]},
@@ -692,10 +668,9 @@ _UN_MORTALITY = FamilyKey(UN_SERIES, "value", "", None, None, False, False)
 
 
 def test_a_snapshot_joins_the_release_s_family_summaries_to_its_base_and_un_ones() -> None:
-    """A DFO variable the bound release holds and a base variable whose only difference is a
-    qualifier typed only ProvisionalNode, which search reads as none, share a family,
-    summarised once; a real qualifier makes another. A node held empty belongs to none. The
-    UN family reads from the UN tables, and with the UN origin off it is not held."""
+    """A qualifier typed only ProvisionalNode reads as none, as in search, so those two variables
+    share a family.
+    """
     dfo, base, qualified, empty = "Debt_Dfo", "Debt_Base", "Debt_Real", "Debt_Empty"
     released = {
         dfo: {

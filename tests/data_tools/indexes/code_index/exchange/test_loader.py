@@ -1,7 +1,3 @@
-"""`load_index` reads the committed fixture into a `CodeIndex` with the
-right shape and counts, and refuses a malformed document rather than
-constructing a partial index."""
-
 from __future__ import annotations
 
 import gzip
@@ -84,7 +80,7 @@ def test_the_fixture_index_defines_every_measure_label_and_noun_and_reads_code_d
 
 
 def test_the_fixture_index_loads_and_agrees_with_its_own_stamp():
-    # The stamped counts catch truncated exports that still parse as JSON.
+    # The stamped counts catch truncated exports that still parse.
     index = load_index(INDEX_FIXTURE)
 
     assert sum(index.stamp.code_counts.values()) == len(index.codes)
@@ -101,7 +97,6 @@ def test_the_fixture_index_loads_and_agrees_with_its_own_stamp():
 
 
 def test_reads_a_gzipped_export_identically_to_a_plain_one(tmp_path, code_index: CodeIndex):
-    # Compress the same fixture to isolate gzip detection and decompression from parsing.
     compressed = tmp_path / "index.json.gz"
     compressed.write_bytes(gzip.compress(FIXTURE_PATH.read_bytes()))
 
@@ -114,7 +109,7 @@ def test_reads_a_gzipped_export_identically_to_a_plain_one(tmp_path, code_index:
 
 
 def test_reads_a_gzipped_export_whose_name_does_not_say_so(tmp_path):
-    # Gzip detection uses content, so a `.json` filename still loads.
+    # Gzip detection uses content, not the filename.
     misnamed = tmp_path / "index.json"
     misnamed.write_bytes(gzip.compress(FIXTURE_PATH.read_bytes()))
 
@@ -140,7 +135,6 @@ _DAC2B = "provenance/OECDDAC2B"
 
 
 def _scoped_party(**fields: object) -> dict[str, object]:
-    """A `parties` row for a trust fund the CRS and DAC2A publish, with `fields` over it."""
     return {
         "dcid": "IMFConcessionalTrustFunds",
         "kind": "party",
@@ -379,9 +373,9 @@ def test_refuses_a_malformed_party_declaration(tmp_path, party_types, parties, e
 
 
 def test_a_party_on_both_axes_counts_on_each_only_where_a_dataset_publishes_it_there(tmp_path):
-    """A private provider published as a donor in the CRS and a recipient in DAC2A, as IDA is
-    an origin in one table and a destination in another: each `(dataset, axis)` pair reads as
-    published and the crossed pairs do not, and a side's classes follow the pairs."""
+    """As IDA is an origin in one table and a destination in another, the crossed pairs must not
+    read as published.
+    """
     payload = json.loads(FIXTURE_PATH.read_text())
     payload["party_types"] = []
     payload["parties"] = [
@@ -479,7 +473,7 @@ def test_refuses_a_duplicate_statvar_dcid(tmp_path):
 
 
 def test_refuses_a_code_that_is_its_own_parent(tmp_path):
-    # A self-parent would keep the breadth-first descendants walk alive indefinitely.
+    # A self-parent would keep the descendants walk alive for ever.
     payload = json.loads(FIXTURE_PATH.read_text())
     for row in payload["codes"]:
         if row["dcid"] == "CRSPurposeCode120":
@@ -491,7 +485,7 @@ def test_refuses_a_code_that_is_its_own_parent(tmp_path):
 
 
 def test_refuses_a_parent_cycle_between_two_codes(tmp_path):
-    # CRSPurposeCode121 is CRSPurposeCode120's child, so this link closes a two-code cycle.
+    # CRSPurposeCode121 is 120's child, so this closes a cycle.
     payload = json.loads(FIXTURE_PATH.read_text())
     for row in payload["codes"]:
         if row["dcid"] == "CRSPurposeCode120":
@@ -503,9 +497,7 @@ def test_refuses_a_parent_cycle_between_two_codes(tmp_path):
 
 
 def test_load_index_refuses_a_parent_from_a_different_code_system(tmp_path):
-    """#852: `parent` names a `specializationOf` row in the child's code system.
-
-    The cross-system target is otherwise valid, isolating the code-system check."""
+    """#852: `parent` names a row of the child's code system."""
     payload = json.loads(FIXTURE_PATH.read_text())
     for row in payload["codes"]:
         if row["dcid"] == "CRSPurposeCode11110":
@@ -516,9 +508,6 @@ def test_load_index_refuses_a_parent_from_a_different_code_system(tmp_path):
         load_index(broken)
     assert "CRSPurposeCode11110" in str(excinfo.value)
     assert "CRSTypeOfFinance110" in str(excinfo.value)
-
-
-# --- CodeSystemDeclaration.defaults ---
 
 
 def _payload_with_flow_default(*, code: str, when_bound_under: list[str]) -> dict:
@@ -547,13 +536,11 @@ def test_loads_a_well_formed_declared_default(tmp_path):
     (default,) = index.declarations["crsTypeOfFlow"].defaults
     assert default.code == "CRSTypeOfFlow10"
     assert default.when_bound_under == ("CRSTypeOfFinance100",)
-    # An empty list parses as no default.
     assert index.declarations["crsPurpose"].defaults == ()
 
 
 def test_refuses_a_declared_default_whose_code_is_not_a_row_of_its_own_system(tmp_path):
-    # CRSTypeOfFinance100 is a real code, but it belongs to crsTypeOfFinance,
-    # not the crsTypeOfFlow system declaring the default.
+    # A real code, but of another system.
     payload = _payload_with_flow_default(
         code="CRSTypeOfFinance100", when_bound_under=["CRSTypeOfFinance100"]
     )
@@ -576,9 +563,7 @@ def test_refuses_a_declared_default_whose_when_bound_under_names_an_unknown_dcid
 
 
 def test_refuses_a_declared_default_scoped_under_its_own_code_system(tmp_path):
-    # CRSTypeOfFlow21 is a real crsTypeOfFlow code -- the same system the
-    # default itself declares -- so scoping under it would condition the
-    # default on a binding of the very slot it defaults.
+    # Scoping under the default's own system would condition it on the slot it defaults.
     payload = _payload_with_flow_default(
         code="CRSTypeOfFlow10", when_bound_under=["CRSTypeOfFlow21"]
     )
@@ -591,7 +576,7 @@ def test_refuses_a_declared_default_scoped_under_its_own_code_system(tmp_path):
 
 
 def test_the_fixture_index_declares_the_crs_type_of_flow_default():
-    # #968: An open flow slot selects CRSTypeOfFlow10 for aid under CRSTypeOfFinance100.
+    # #968.
     index = load_index(INDEX_FIXTURE)
     (default,) = index.declarations["crsTypeOfFlow"].defaults
     assert default.code == "CRSTypeOfFlow10"
@@ -621,8 +606,9 @@ def test_the_fixture_index_declares_the_words_no_crs_code_expresses():
 def test_the_fixture_index_declares_the_table_total_as_the_open_aid_type_default(
     code_system: str, code: str
 ):
-    """A DAC1 or DAC2a question that names no aid type reads total ODA, a DAC2b question net
-    official non-concessional flows, and the answer says so."""
+    """A DAC1 or DAC2a question naming no aid type reads total ODA, and DAC2b net official
+    non-concessional flows.
+    """
     (default,) = load_index(INDEX_FIXTURE).declarations[code_system].defaults
     assert default.code == code
     assert default.when_open is True
@@ -653,8 +639,6 @@ def test_refuses_a_malformed_open_slot_default(tmp_path, fields, message):
 
 
 def test_refuses_an_open_slot_default_listed_before_a_named_one(tmp_path):
-    """A default that fires on every open slot is tried last, since one listed before
-    another would leave the later one no slot to fire on."""
     payload = _payload_with_flow_default(code="CRSTypeOfFlow10", when_bound_under=[])
     for row in payload["declarations"]:
         if row["code_system"] == "crsTypeOfFlow":
@@ -702,8 +686,7 @@ def test_loads_a_well_formed_declared_default_with_when_named(tmp_path):
     [
         ("Aid", "when_named entry 'Aid' must be a non-empty"),
         ("", "when_named entry '' must be a non-empty"),
-        # Returning the invalid entry itself would confuse null with no error; the validator
-        # returns its index.
+        # The validator returns the index, since returning a null entry would read as no error.
         (None, "when_named entry None must be a non-empty"),
     ],
     ids=["uppercase", "empty", "null"],
@@ -818,13 +801,10 @@ _DAC2A_ODA = "Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
 
 
 def test_the_loader_leaves_private_donors_out_of_official_finance_donor_sides():
-    """The fixture export publishes Bloomberg Philanthropies, a private donor, on the donor
-    side of the CRS and DAC2a. The index records it as excluded from DAC2a's variables and
-    the CRS's ODA, and from no CRS variable of private development finance (type of flow 30),
-    and drops its DAC2a donor publication, since every DAC2a variable counts official
-    finance alone. The private donors' total keeps its DAC2a publication. The Postcode
-    Lottery Group, a total of five private lotteries, exported with no class, reads the
-    `private` class its kind override declares, so DAC2a leaves it out too."""
+    """Bloomberg Philanthropies is a private donor, so it is excluded from DAC2a and CRS ODA but not
+    from private development finance (type of flow 30). The Postcode Lottery Group reads
+    `private` from its kind override.
+    """
     index = load_index(INDEX_FIXTURE)
     bloomberg = index.parties["BloombergPhilanthropies"]
 

@@ -1,6 +1,3 @@
-"""The stages a route 4 answer reserves for (`dfo_apis.v2.limits.stages`): the reservation of
-each configuration, and the call sites that keep the stage table whole."""
-
 from __future__ import annotations
 
 import ast
@@ -48,8 +45,6 @@ _HOUR = SpendSettings().anonymous_hourly_micros
 def test_each_configuration_reserves_its_stages(
     parser_service_url, binder, one_part, six_parts, in_flight
 ):
-    """The reservations in micro-USD, and the anonymous answers of one and six parts that fit
-    in flight on the default anonymous hour of 666,666."""
     settings = SearchSettings(
         parser_service_url=parser_service_url, binder=binder, jev_traffic_pct=100
     )
@@ -89,8 +84,6 @@ _SERVED = [
 
 
 def test_every_gemini_stage_call_names_a_stage_the_answer_reserves_for():
-    """Each served `generate_structured_async` call wraps its client in `for_stage` with a
-    stage of `STAGE_OUTPUT_TOKENS`, and each such stage is one `answer_stages` prices."""
     stages: dict[str, str] = {}
     for path in _SERVED:
         for call in _calls(path):
@@ -112,8 +105,6 @@ def test_every_gemini_stage_call_names_a_stage_the_answer_reserves_for():
 
 
 def test_every_metered_call_site_is_a_stage_the_answer_reserves_for():
-    """The clients that reserve spend before a call are the Gemini stages' client, Jev's and
-    the decision model's. A new one fails here until `stages.answer_stages` prices it."""
     sites = {
         path.relative_to(_SRC).as_posix()
         for path in _SERVED
@@ -129,11 +120,6 @@ def test_every_metered_call_site_is_a_stage_the_answer_reserves_for():
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class AnswerPath:
-    """One way an answer reaches a model: the `sites` calls `origin` (`module:function`) makes
-    to `calls`, reserved at admission or topped up before they are sent, and what one
-    occurrence costs at most under the settings (`micros`). A path `parser_service_top_up`
-    is reserved at admission with no parser service configured and topped up under one."""
-
     name: str
     origin: str
     calls: str
@@ -143,7 +129,6 @@ class AnswerPath:
     parser_service_top_up: bool = False
 
     def micros(self, settings: SearchSettings) -> int:
-        """The most one occurrence of the path costs under `settings`, for one part."""
         return _micros(self.stages(settings))
 
 
@@ -243,32 +228,23 @@ ANSWER_PATHS: tuple[AnswerPath, ...] = (
         stages=lambda settings: _gemini_part(settings, parts=1)[2:],
     ),
 )
-"""Every way a route 4 answer reaches a model. The parts found past those
-asked are a top-up with no call site of their own (`sites` 0). A part whose Jev bind fell
-back asks the decision model its move (`phase_rank_bind._judge_move`), priced on the bind
-row's fallback."""
 
-
-# The calls that send an answer's model calls: the engine's run, a part's pass and its
-# readings, the query read and the Jev binder's Gemini fallback.
+# Calls that send an answer's model calls: the engine's run, a part's pass and readings, the query
+# read and the Jev binder's Gemini fallback.
 _PATH_CALLS = {"_run_phases", "attempt", "read_with_gemini", "resolve_async", "resolve_variable"}
 _ANSWER_TREES = ("search/", "dfo_apis/search/", "dfo_apis/v2/answer/")
-# Sites in those trees that send no model call of a route 4 answer, each with why. A new site
-# fails until it is an `ANSWER_PATHS` row or listed here.
+# Sites that send no model call of a route 4 answer, each with why.
 _OFF_THE_ANSWER = {
-    # Startup's own search, once per server start on Cloud Run. It answers no caller, so there
-    # is no one to reserve spend for, and it runs unmetered.
+    # Startup's search, once per server start: it answers no caller, so it runs unmetered.
     ("search.engine.app:_run_first_search", "resolve_async"): 1,
     # The catalogue build job, offline.
     ("search.catalogue.job:_live_engine.resolve", "resolve_async"): 1,
-    # On route 4, without a model call: a stored dataset's part (`describe` module docstring).
+    # On route 4 a stored dataset's part is described without a model call.
     ("dfo_apis.v2.answer.describe:describe_resolution", "resolve_async"): 1,
 }
 
 
 def _path_calls(path: Path) -> Counter[tuple[str, str]]:
-    """How many times each `module:function` in `path` calls a `_PATH_CALLS` function or a
-    method of `self.fallback`."""
     module = ".".join(path.relative_to(_SRC).with_suffix("").parts)
     found: Counter[tuple[str, str]] = Counter()
 
@@ -295,9 +271,6 @@ def _path_calls(path: Path) -> Counter[tuple[str, str]]:
 
 
 def test_every_way_an_answer_reaches_a_model_is_reserved_at_admission_or_topped_up():
-    """Each served call site that runs the engine, a part's pass or reading, the query read or
-    a Jev part's Gemini fallback is counted by an `ANSWER_PATHS` row or is off the answer, and
-    each row's sites are in the source. A new, moved or deleted site or row fails here."""
     sites: Counter[tuple[str, str]] = Counter()
     for path in _SERVED:
         if path.relative_to(_SRC).as_posix().startswith(_ANSWER_TREES):

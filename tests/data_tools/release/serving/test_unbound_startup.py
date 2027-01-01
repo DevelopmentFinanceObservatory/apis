@@ -1,13 +1,7 @@
-"""Pins that every surface starts, and answers, with no graph release bound when it starts.
+"""Every surface must start and answer with no release bound.
 
-A production process starts its lifespans with nothing bound: a request binds its release at
-entry, and startup is no request. A code index, measure index or coverage read with no release
-bound raises `ReleaseNotBound`, so a lifespan that warms one up must bind the served release
-around the read. These tests build the apis service's composed app,
-every surface it mounts, and the datasets worker app over a release with views, run their
-lifespans from an unbound context, and send one request through a route that reads the code
-index. Live clients are injected or replaced, and every startup step that reads an index runs
-as in production.
+A read with none raises `ReleaseNotBound`, so a lifespan warming an index must bind the served
+release around it.
 """
 
 from __future__ import annotations
@@ -63,8 +57,6 @@ _DATASETS_LIVE_DEPENDENCIES = (
 
 @pytest.fixture
 def service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[ReleaseService]:
-    """The process's release service, over a published release with views, configured as on the
-    apis service."""
     root = (tmp_path / "releases").as_uri()
     build_view_release(root)
     monkeypatch.setenv("GRAPH_RELEASE_URI", root)
@@ -118,10 +110,8 @@ def test_the_datasets_worker_starts_and_runs_on_the_served_code_index_with_no_re
     for name in ("shared_pool", "LiveDatasetStore", "LiveArtifactStore", "LiveArtifactInventory"):
         monkeypatch.setattr(worker_module, name, lambda **_: object())
     monkeypatch.setattr(worker_module, "close_shared_pool", lambda: None)
-    # The run reads neither client.
     for name in ("build_graph_client", "SdmxClient"):
         monkeypatch.setattr(worker_module, name, lambda **_: SimpleNamespace(close=lambda: None))
-    # A run's deps are the code index the route reads for it.
     monkeypatch.setattr(
         worker_module, "live_deps_factory", lambda **_: lambda *, code_index: code_index
     )

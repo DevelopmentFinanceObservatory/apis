@@ -1,8 +1,3 @@
-"""`run_aggregate` and `run_rank` compute on a frame's Arrow table: neither
-reads `Frame.rows`, a key column named twice groups as if named once, and a
-converted unit reaches the output unchanged.
-"""
-
 from __future__ import annotations
 
 import pytest

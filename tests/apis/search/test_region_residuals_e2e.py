@@ -1,15 +1,8 @@
-"""End-to-end tests for a recipient region read as one sum.
+"""A recipient region read as one sum, end to end.
 
-France's education aid to Africa goes through the parsed door. Bound to a sector, it is
-counted in gross CRS disbursements (`dfo_data_tools.indexes.code_index.model.scope_conventions`), elects the CRS's
-member, and finds no Africa total there (DAC2a publishes it), so Africa binds its members.
-Read as one sum it binds the seven residual buckets DAC's Africa total counts beside them,
-which the CRS publishes as recipients, and states the region choice. A ranking and a
-request for "African countries" bind the members alone. France's ODA to Africa with no
-sector is a recipient's total, counted on net DAC2a receipts, which publish Africa's
-total, so it reads that total and settles no region axis. The graph holds Africa, its
-members and its residuals, as the dev graph does; coverage holds France's CRS series to
-every member and its DAC2a net series to Africa's total.
+Bound to a sector, France's education aid to Africa elects the CRS member, which has no Africa
+total, so Africa binds its members, and as one sum also the seven residual buckets. With no sector
+it reads DAC2a's published total.
 """
 
 from __future__ import annotations
@@ -71,9 +64,7 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# The CRS member binds CRS 11330, under education (110), which "education" names.
 SECTOR_VARIABLE = "education aid"
-# DAC2a's net ODA receipts, the convention's basis for a recipient's total.
 _DAC2A_NET = next(
     row.dcid
     for row in get_index().statvars
@@ -155,7 +146,6 @@ def _destination(spec: Spec) -> list[str]:
 
 
 def _region(spec: Spec) -> tuple[str, str, str | None]:
-    """The region choice's active option, provenance and the residual option's code."""
     scope = spec.resolved.scope_choices
     assert scope is not None
     (choice,) = [c for c in scope.choices if c.axis == "region"]
@@ -176,7 +166,6 @@ def test_a_summed_region_binds_its_residuals_and_states_the_choice(operations):
     assert _region(spec) == (_ALL, "default", None)
     assert spec.resolved.entity_groups is not None
     assert spec.resolved.entity_groups["destination"].ref == "africa"
-    # The residuals hold no series and depart as no member; the group counts its members.
     codes = [d.code for d in part.departures]
     assert "group_read_as_members" in codes
     assert "entity_unavailable" not in codes
@@ -191,10 +180,6 @@ def test_a_summed_region_binds_its_residuals_and_states_the_choice(operations):
 def test_settling_the_elected_shape_leaves_the_region_record_to_the_install(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """The elected shape's settling assigns the query's places, which settle the part's
-    region record, and writes nothing (`phase_election.settle_shape`): with the record
-    cleared before it, every field of the state holds what it held, save the held codes
-    read once per shape, and the install writes the record the answer states."""
     changed: list[set[str]] = []
 
     async def settle(state: ResolveState) -> Any:
@@ -267,8 +252,6 @@ def test_a_ranking_or_a_members_ask_binds_the_members_alone(africa, operation, r
 
 
 def test_a_carried_members_only_entry_reaches_the_region_binder():
-    """A members-only choice the conversation settled earlier binds a summed region's
-    members alone on a new part, and the scope states it as carried."""
     carried = Entry(
         axis="region",
         option_id=_MEMBERS,
@@ -293,8 +276,6 @@ def test_a_carried_members_only_entry_reaches_the_region_binder():
 
 
 def test_a_switch_round_trips_through_a_describe():
-    """Switching the summed region to its members and back, each described, returns the
-    first answer's spec_id."""
     first = _ask({}).spec
     scope = first.resolved.scope_choices
     assert scope is not None
@@ -316,9 +297,6 @@ def test_a_switch_round_trips_through_a_describe():
 
 
 def test_oda_to_africa_with_no_sector_reads_the_dac2a_total_on_net():
-    """A recipient's total over every sector is counted on net DAC2a receipts, which
-    publish Africa's total, so the part reads the total itself and settles no region
-    axis."""
     part = _run(
         parsed(
             {
@@ -353,8 +331,6 @@ _GRAPH_SSA_MEMBERS = shared_membership_policy().places(_SSA)
 def _ssa_world(
     monkeypatch: pytest.MonkeyPatch, text: str
 ) -> Callable[[ResolveRequest], DefinitePart]:
-    """The one definite part a request over France's CRS aid to Sub-Saharan Africa answers,
-    where `text` names the graph region and each member of either reading holds data."""
     members = sorted({*_OECD_SSA_MEMBERS, *_GRAPH_SSA_MEMBERS})
     patch_coverage(
         monkeypatch,
@@ -399,7 +375,6 @@ def _to_ssa(text: str) -> ResolveRequest:
 
 
 def _region_scope(spec: Spec, option: str) -> PartScope:
-    """`spec`'s scope with its region choice switched to `option`."""
     scope = spec.resolved.scope_choices
     assert scope is not None
     switch = Entry(
@@ -418,16 +393,13 @@ def _region_scope(spec: Spec, option: str) -> PartScope:
 
 
 def _region_switch(part: DefinitePart, option: str) -> DescribeRequest:
-    """The request to describe `part` with its region choice switched to `option`."""
     return describe_request(_region_scope(part.spec, option).compiled.identity)
 
 
 def test_a_switch_between_a_regions_two_readings_names_the_group_each_reads(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Sub-Saharan Africa summed on the CRS reads as the OECD counts it, named by the
-    registry group's label, and its departure quotes the request's words. A switch to the graph region's members
-    names the graph region, and a switch back returns the first answer's spec_id."""
+    """A switch back returns the first answer's spec_id."""
     run = _ssa_world(monkeypatch, "Sub-Saharan Africa")
     asked = run(_to_ssa("Sub-Saharan Africa"))
     first = asked.spec
@@ -437,7 +409,6 @@ def test_a_switch_between_a_regions_two_readings_names_the_group_each_reads(
         _DAC_SSA.totals,
         shared_membership_policy().get(_DAC_SSA.totals).label,
     )
-    # The group is the registry's, and the departure asks for it in the request's words.
     assert [(d.code, d.asked) for d in asked.departures] == [
         ("group_read_as_members", "Sub-Saharan Africa")
     ]
@@ -457,9 +428,6 @@ def test_a_switch_between_a_regions_two_readings_names_the_group_each_reads(
 def test_a_switch_to_the_graph_regions_members_takes_the_graphs_label(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """ "sub-saharan africa", words that are neither reading's label, read as the OECD's
-    region, then switched to the graph region's members: the group's label moves from the
-    registry's to the graph's."""
     words = "sub-saharan africa"
     run = _ssa_world(monkeypatch, words)
     asked = run(_to_ssa(words))
@@ -475,9 +443,6 @@ def test_a_switch_to_the_graph_regions_members_takes_the_graphs_label(
 def test_a_pinned_region_beside_its_words_quotes_the_words(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The region pinned by dcid under the key "region-1", then named in words, is one set
-    read as the OECD counts it. Its departure asks for it in the words, as its set is
-    named, whichever text gave the set its OECD reading."""
     words = "sub-saharan africa"
     run = _ssa_world(monkeypatch, words)
     request = _to_ssa(words)
@@ -496,8 +461,7 @@ def test_a_pinned_region_beside_its_words_quotes_the_words(
 
 
 def test_the_scope_builds_off_the_event_loop(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A search and a describe build their scope in a worker thread, so a scope build's
-    coverage reads never block the event loop."""
+    """A scope build's coverage reads must never block the event loop."""
     on_loop: list[bool] = []
 
     def recording(build):

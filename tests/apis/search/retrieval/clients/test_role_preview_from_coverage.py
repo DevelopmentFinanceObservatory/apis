@@ -1,6 +1,3 @@
-"""Role-bearing observation previews use coverage-built role indexes and minimal family members.
-Tests pin antichain reduction and avoid member enumeration."""
-
 from __future__ import annotations
 
 import pytest
@@ -36,11 +33,7 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# _minimal_constraint_svs reduction tests use fixed, empty absent-reading facts.
-
-
 def test_minimal_constraint_svs_uses_the_shared_package_reduction():
-    # Both modules must expose the same reduction function.
     assert read_plan.antichain_minimal_ids is role_elections.antichain_minimal_ids
 
 
@@ -55,7 +48,6 @@ def test_minimal_constraint_svs_drops_the_dominated_part(monkeypatch):
 
 def test_minimal_constraint_svs_keeps_disjoint_members(monkeypatch):
     monkeypatch.setattr(read_plan, "absent_readings", lambda _index: {})
-    # Disjoint constraints remain incomparable.
     result = minimal_constraint_svs(
         ["Male", "Female"], {"Male": {"gender": "Male"}, "Female": {"gender": "Female"}}
     )
@@ -75,13 +67,10 @@ def test_minimal_constraint_svs_respects_not_declared_reading(monkeypatch):
 
 
 def test_minimal_constraint_svs_never_judges_an_sv_with_no_known_constraints(monkeypatch):
-    """Unknown constraints must not make an SV dominate a known sibling."""
     monkeypatch.setattr(read_plan, "absent_readings", lambda _index: {})
     result = minimal_constraint_svs(["Total", "Unknown"], {"Total": {}})
     assert result == ["Total", "Unknown"]
 
-
-# Role-bearing _build_observations tests.
 
 _DONOR = "country/RPDonor"
 _RECIPIENTS = [f"country/RP{i}" for i in range(1, observation_settings().obs_preview_max_pairs + 2)]
@@ -127,9 +116,7 @@ _NODES = {
 }
 _GRAPH = FakeGraph(nodes=_NODES, obs={})
 
-# The reverse-arc family enumerate_members would read if it were ever
-# called -- populated and answerable, so a test proving it is NOT called
-# proves an actual skip, not an incidental failure of a broken double.
+# Answerable, so a test proving it is not called proves a real skip and not a broken double.
 _MEMBER_ARC_FAMILY = {
     _TOTAL_SV: {
         "typeOf": ("StatisticalVariable",),
@@ -168,12 +155,10 @@ def _obs_entities(recipients: list[str]) -> dict[str, list[str]]:
 
 
 def _unreachable_enumerate_members(*args: object, **kwargs: object) -> None:
-    """Fail if the role-bearing preview enumerates members."""
     raise AssertionError("enumerate_members must not be called on the role-bearing preview path")
 
 
 def test_broad_role_bearing_answer_ships_bulk_series_with_warning_and_counts(monkeypatch):
-    """Bulk preview caps series and warns when recipients exceed the cap."""
     monkeypatch.setattr(
         enumerate,
         "enumerate_members",
@@ -207,7 +192,6 @@ def test_broad_role_bearing_answer_ships_bulk_series_with_warning_and_counts(mon
 
 
 def test_role_bearing_path_never_calls_enumerate_members_below_the_ceiling_too(monkeypatch):
-    """Small role-bearing previews also skip member enumeration."""
     monkeypatch.setattr(
         enumerate,
         "enumerate_members",
@@ -233,10 +217,8 @@ def test_role_bearing_path_never_calls_enumerate_members_below_the_ceiling_too(m
         },
         coverage=empty_coverage_snapshot(),
     )
-    # Below the ceiling, this is the per-pair path (dispatched through
-    # materialise_preview, not _bulk_role_series) -- with no
-    # materialise_graph/materialise_sdmx pair supplied to it, it is the
-    # honest "nothing to preview" omission.
+    # Below the ceiling this is the per-pair path, which has nothing to preview without a
+    # materialise graph and SDMX pair.
     assert observations.series == []
     assert observations.omitted is not None
     assert observations.omitted.reason == OBSERVATIONS_CLIENTS_UNAVAILABLE
@@ -244,7 +226,6 @@ def test_role_bearing_path_never_calls_enumerate_members_below_the_ceiling_too(m
 
 
 def test_dominated_candidate_never_appears_beside_its_dominating_sibling(monkeypatch):
-    """The total replaces its purpose=Health part before the role index is read."""
     monkeypatch.setattr(read_plan, "absent_readings", lambda _index: {})
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
@@ -276,22 +257,11 @@ def test_dominated_candidate_never_appears_beside_its_dominating_sibling(monkeyp
     )
     assert observations is not None
     assert {s.stat_var.ref for s in observations.series} == {_TOTAL_SV}
-    # The dominated sv never even reaches the bulk dispatch -- not just the
-    # shown series: the narrowed role_series read itself only ever names
-    # _TOTAL_SV.
     assert sdmx.series_calls[0]["variables"] == [_TOTAL_SV]
     assert warn is None or warn.code != OBSERVATIONS_PROBE_FAILED
 
 
-# The standard (observationAbout) branch's own equivalent regression guard --
-# proving it, too, never calls enumerate_members -- lives in
-# tests/apis/search/families/series/test_group_preview_membership.py, alongside its other tests.
-
-
 def test_a_bulk_role_preview_holds_back_its_source_partial_year(monkeypatch):
-    """A dateless bulk read of CRS flows to 2025, which the dev catalogue marks partial from
-    2025, previews 2023 and 2024 alone, as a mint of the same identity cuts its 2025 rows
-    (`dfo_data_tools.materialise.frames.columnar.selected_mask`)."""
     from dataclasses import replace
 
     from dfo_data_tools.indexes.binding.catalogue import bound_catalogue

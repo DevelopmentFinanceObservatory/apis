@@ -1,6 +1,3 @@
-"""The inputs a direct render call passes: a first-mint instant, a site, an enrichment lookup over
-an empty graph and the serving facts stamp."""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -18,5 +15,4 @@ ENRICHMENT = EnrichmentLookup(FakeMintGraphReader())
 
 
 def serving_facts_stamp(index: CodeIndex) -> str:
-    """The move facts stamp of a mint under `index` and the bound release."""
     return facts_stamp(index, coverage_key(current_release()))

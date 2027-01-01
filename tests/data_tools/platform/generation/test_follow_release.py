@@ -1,7 +1,3 @@
-"""With `DFO_GRAPH_GENERATION_FOLLOWS_RELEASE`, a release swap moves the stamp and clears
-registered caches, and no stamp or staleness check reads the Cloud Run Admin API. Without it, the
-60-second poll and the 300-second staleness rule run as before."""
-
 from __future__ import annotations
 
 import asyncio
@@ -33,8 +29,6 @@ class _Clock:
 
 
 class _Mixer:
-    """A Cloud Run Admin API serving `revision`, counting the reads it answers."""
-
     def __init__(self, revision: str) -> None:
         self.revision = revision
         self.reads = 0
@@ -59,7 +53,7 @@ class _Mixer:
 
 @pytest.fixture(autouse=True)
 def _views_stubbed(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The releases hold no view parts, and the provider reads only their manifests."""
+    """The releases have no view parts, so only their manifests are read."""
     monkeypatch.setattr(service_module, "build_release_views", lambda _loaded, **_: object())
     monkeypatch.setattr(
         service_module,
@@ -110,7 +104,6 @@ def test_a_release_swap_moves_the_stamp_and_clears_caches_without_an_admin_read(
     assert stamp.key == "rev-a@build-a"
     assert mixer.reads == 1
 
-    # The mixer redeploys and the release job publishes a release for its revision.
     mixer.revision = "rev-b"
     second = build_test_release(root, tables=sample_tables(), dc_serving_revision="rev-b")
     clock.now += 600.0
@@ -174,9 +167,7 @@ def test_the_setting_alone_decides_whether_the_token_follows_the_release(
 def test_a_reload_registered_after_release_serve_reads_the_new_release(
     tmp_path: Path, after_release_serve: bool
 ) -> None:
-    """A clear that starts a reload binding the served release, as the conversion catalogue's
-    does, runs once the new release serves, so it reads that release. A plain clear, such as
-    Graph's staged cache eviction, still runs before the flip."""
+    """A clear that starts a reload must run once the new release serves, or it reads the old one."""
     root = (tmp_path / "releases").as_uri()
     build_test_release(root, tables=sample_tables(), dc_serving_revision="rev-a")
     release_clock = _Clock()
@@ -204,8 +195,7 @@ def test_a_reload_registered_after_release_serve_reads_the_new_release(
 def test_without_a_release_the_polled_stamp_is_the_mixer_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """With `DFO_GRAPH_GENERATION_FOLLOWS_RELEASE` off, as by default, the stamp's token is the
-    revisions the live mixer serves, both of a split."""
+    """A split serving both revisions appears as both in the token."""
     monkeypatch.delenv("DFO_GRAPH_GENERATION_FOLLOWS_RELEASE", raising=False)
     assert config_module.GraphGenerationSettings().generation_follows_release is False
     generation = GraphGeneration(source=_Mixer("rev-a+rev-b").source(), clock=_Clock())

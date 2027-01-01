@@ -1,5 +1,3 @@
-"""Edge-case tests for the Search contract models."""
-
 import pytest
 from pydantic import ValidationError
 
@@ -46,8 +44,6 @@ def _definite_part(spec_id: str, **extra) -> dict:
 
 
 class TestResolveResponsePartsAndDerivedStatus:
-    """Parts preserve query order; response status is shared or `mixed` according to their values."""
-
     def test_single_part_status_matches_that_part(self):
         resp = Resolution.model_validate(base_response(parts=[_definite_part("s1")]))
         assert len(resp.parts) == 1
@@ -65,7 +61,6 @@ class TestResolveResponsePartsAndDerivedStatus:
             Resolution.model_validate(base_response(parts=[]))
 
     def test_status_is_mixed_when_parts_disagree(self):
-        """Different part statuses produce envelope status `mixed`."""
         resp = Resolution.model_validate(
             base_response(
                 parts=[
@@ -77,7 +72,6 @@ class TestResolveResponsePartsAndDerivedStatus:
         assert resp.status == "mixed"
 
     def test_status_field_on_the_wire_is_ignored_and_recomputed(self):
-        """The parts determine status when the posted status disagrees."""
         resp = Resolution.model_validate(
             base_response(status="candidates", parts=[_definite_part("s1")])
         )
@@ -146,7 +140,6 @@ class TestCoverageArms:
             CoverageExact.model_validate({"kind": "exact", "has_data": True})
 
     def test_breadth_requires_non_empty_dimensions(self):
-        # empty dimensions should raise (min_length=1)
         with pytest.raises(ValidationError):
             CoverageBreadth.model_validate({"kind": "breadth", "has_data": True, "dimensions": []})
 
@@ -217,7 +210,6 @@ class TestTimeWindow:
 class TestCandidateSetMinTwoSpecs:
     def test_one_spec_raises(self):
         with pytest.raises(ValidationError):
-            # minimal_spec returns a contract-valid Spec dict that Pydantic coerces.
             CandidateSet(
                 ordering="intent_rank",
                 max_candidates=5,
@@ -229,7 +221,6 @@ class TestCandidateSetMinTwoSpecs:
         cs = CandidateSet(
             ordering="intent_rank",
             max_candidates=5,
-            # minimal_spec returns a contract-valid Spec dict that Pydantic coerces.
             specs=[minimal_spec("s1"), minimal_spec("s2")],  # ty: ignore[invalid-argument-type]
             truncated=False,
         )
@@ -237,8 +228,6 @@ class TestCandidateSetMinTwoSpecs:
 
 
 class TestInapplicableSlotsIdentity:
-    """`inapplicable_slots` is resolved graph state and does not affect `spec_id`."""
-
     def test_not_a_member_of_identity_projection_or_base_identity(self):
         shape = {"kind": "statvar_schema", "population_type": "sh1"}
         projection = build_identity_projection(
@@ -297,8 +286,6 @@ class TestInapplicableSlotsIdentity:
 
 
 class TestResolvedObservationsRoundtrip:
-    """`observations` belongs to `Spec.resolved`; a top-level copy update would not serialize it."""
-
     def _spec(self) -> Spec:
         return Spec.model_validate(minimal_spec("s1"))
 
@@ -349,7 +336,6 @@ class TestResolvedEntityRoleKeys:
     ids=["note_kind", "note_key"],
 )
 def test_a_sentence_token_carries_no_note(token: dict[str, str], error_type: str) -> None:
-    """A sentence is heading, byline and departures; a departure states what a note did."""
     with pytest.raises(ValidationError) as caught:
         SentenceToken.model_validate(token)
     assert [error["type"] for error in caught.value.errors()] == [error_type]

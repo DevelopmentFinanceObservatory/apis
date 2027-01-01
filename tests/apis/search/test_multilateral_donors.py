@@ -1,17 +1,8 @@
-"""Search marks the donors that are multilateral organisations and states whether a donor
-population can hold one (`dfo_apis.search.families.places.multilaterals`), so a caller can tell a multilateral's
-own outflows, which spend its funders' core contributions, from a donor's total that counts
+"""Search marks multilateral donors and states whether a donor population can include one, so a
+caller can tell their outflows, which spend core contributions, from a donor's total that counts
 those contributions.
 
-Each bound party states its kind and class (`multilaterals.party_facts`) beside the marker.
-
-The parts resolve through the parsed door over the fixture graph of `tests.apis.search.scope.test_basis`
-with the International Development Association, Bloomberg Philanthropies, Africa's unallocated
-residual and DAC countries' total beside it, and coverage holding CRS health series from the
-United States, France and IDA to Kenya, from the United States to the residual, Bloomberg
-Philanthropies' private development finance for health to Kenya, and DAC1 series for the
-United States and DAC countries' total. Bloomberg Philanthropies, a private donor, reports no
-ODA, as in the CRS itself.
+Bloomberg Philanthropies, a private donor, reports no ODA, as in the CRS itself.
 """
 
 from __future__ import annotations
@@ -64,8 +55,8 @@ _BLOOMBERG = "BloombergPhilanthropies"
 _AFRICA_UNALLOCATED = "DACAfricaUnallocated"
 _DAC_COUNTRIES = "DACCountriesTotal"
 _YEARS = list(range(2005, 2025))
-# A CRS health member of private development finance (type of flow 30), whose donor side
-# keeps every donor: ODA's leaves the private ones out (`dfo_data_tools.indexes.code_index.views.donor_classes`).
+# Private development finance (type of flow 30) keeps every donor; ODA's donor side leaves private
+# ones out.
 _PRIVATE_FLOW_MEMBER = (
     "Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow30_CRSTypeOfFinance110_"
     "CRSCooperationModalityA02_CRSPurposeCode12110_Nominal"
@@ -203,16 +194,10 @@ _TO_AFRICA_UNALLOCATED = ParsedEntity(
 def test_each_bound_party_states_its_kind_class_and_whether_it_is_multilateral(
     donor: str, recipient: ParsedEntity | None, facts: list
 ):
-    """IDA's outflows spend its funders' contributions, so its origin entity is marked
-    multilateral; every other origin party is marked false, and a recipient carries no
-    marker. Each party states its kind and class."""
     assert _facts(_health_aid(donor, recipient)) == dict(facts)
 
 
 def test_a_private_donor_of_private_development_finance_states_its_kind_and_class():
-    """Bloomberg Philanthropies, a private donor, binds on the CRS's health flows of private
-    development finance (type of flow 30), whose donor side keeps every donor, and states its
-    kind and class, and that it is no multilateral."""
     variable = "health"
     part = _part(
         _health_request("Bloomberg Philanthropies", variable=variable),
@@ -227,9 +212,6 @@ def test_a_private_donor_of_private_development_finance_states_its_kind_and_clas
 
 
 def test_a_private_donor_has_no_oda():
-    """ODA counts official finance, so the CRS's health aid holds no ODA from Bloomberg
-    Philanthropies, a private donor: the part has no data and departs
-    `official_donors_read` naming it."""
     part = _part(_health_request("Bloomberg Philanthropies"), "health aid")
 
     assert isinstance(part, NoDataPart), part
@@ -239,9 +221,6 @@ def test_a_private_donor_has_no_oda():
 
 
 def test_a_private_donor_s_missing_oda_suggests_the_flows_it_reports():
-    """Where the CRS holds Bloomberg Philanthropies' private development finance for health,
-    the no-data part for its health aid suggests the same question with the type of flow
-    left open, from the same donor."""
     members = (*basis._DAC1_MEMBERS, *basis._CRS_MEMBERS, _PRIVATE_FLOW_MEMBER)
     part = _part(_health_request("Bloomberg Philanthropies"), "health aid", members=members)
 
@@ -254,8 +233,6 @@ def test_a_private_donor_s_missing_oda_suggests_the_flows_it_reports():
 
 
 def test_a_party_the_datasets_give_different_kinds_states_no_facts():
-    """A trust fund that is a party in one dataset and a total in another has no one kind
-    across both, so it states no kind, no class and no multilateral marker."""
     row = PartyRow(
         dcid="IMFConcessionalTrustFunds",
         kind="party",
@@ -271,8 +248,6 @@ def test_a_party_the_datasets_give_different_kinds_states_no_facts():
 
 
 def test_a_kind_on_the_other_axis_leaves_the_donor_s_facts_alone():
-    """A trust fund that is a total where B publishes it as a recipient and a party where A
-    publishes it as a donor is a party on the origin axis."""
     row = PartyRow(
         dcid="IMFConcessionalTrustFunds",
         kind="party",
@@ -286,8 +261,6 @@ def test_a_kind_on_the_other_axis_leaves_the_donor_s_facts_alone():
 
 
 def test_a_party_has_no_facts_where_no_read_dataset_publishes_it_on_the_axis():
-    """A trust fund that is a donor only in A and a total recipient only in B states no donor facts
-    for a read of B, which holds no donor row of it, and borrows none from A."""
     row = PartyRow(
         dcid="IMFConcessionalTrustFunds",
         kind="party",
@@ -326,9 +299,6 @@ def _organisation(dcid: str, *, parent: str | None = None) -> PartyRow:
 def test_an_organisation_under_a_country_is_a_bilateral_agency(
     chain: tuple[str, ...], multilateral: bool
 ):
-    """An official organisation whose `parentEntity` chain reaches a country is that country's
-    bilateral agency, however many organisations stand between; one whose chain reaches no
-    country stays a multilateral."""
     country = PartyRow(dcid="country/SWE", kind="party", party_class="official", types=("Country",))
     rows = [
         _organisation(dcid, parent=parent)
@@ -343,8 +313,6 @@ def test_an_organisation_under_a_country_is_a_bilateral_agency(
 
 
 def test_a_field_ignoring_consumer_reads_the_entities_as_before():
-    """Dropping the kind and class, and a false marker, leaves the shape the entities had
-    before they stated them."""
     spec = _health_aid("United States")
 
     entities = [
@@ -374,7 +342,6 @@ def test_a_field_ignoring_consumer_reads_the_entities_as_before():
 
 
 def test_dac_countries_total_holds_no_multilateral():
-    """A donor-less DAC1 question binds DAC countries' total, whose members are countries."""
     variable = "aid"
     spec = _spec(
         ResolveRequest(
@@ -385,14 +352,10 @@ def test_dac_countries_total_holds_no_multilateral():
 
     group = (spec.resolved.entity_groups or {})["origin"]
     assert (group.total, group.holds_multilaterals) == (_DAC_COUNTRIES, False)
-    # The total is marked false and states its kind; it holds no one class's whole population.
     assert _facts(spec) == {("origin", _DAC_COUNTRIES): (False, "total", None)}
 
 
 def test_an_open_crs_donor_role_may_hold_a_multilateral():
-    """A resubmit of a CRS part with its donor dropped reads every CRS donor, IDA among
-    them, so the donor axis states it holds a multilateral and the recipient axis states
-    nothing."""
     part = _health_aid("United States")
     identity = part.definition.identity
     entities = {role: refs for role, refs in identity.entities.items() if role != "origin"}

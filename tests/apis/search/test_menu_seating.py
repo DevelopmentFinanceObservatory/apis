@@ -1,6 +1,6 @@
-"""The bind menu never holds part of a topic root (`region.seating.seat_menu`): a root
-seats every leaf or none. Each row gives the admissible shapes in rank order, as
-`_rank_key` leaves them, and the seated menu of eight."""
+"""The bind menu seats every leaf of a topic root or none. Rows give the admissible shapes in rank
+order and the seated menu of eight.
+"""
 
 from __future__ import annotations
 
@@ -42,8 +42,6 @@ def _scored(shape_id: str, score: float, *, flow: bool = False) -> ShapeDraft:
 
 
 def _leaves(prefix: str, count: int, root: str, root_score: float | None, *, rank: float):
-    """`count` leaves of `root`. `rank` is the rank derive gave them, just under the best
-    scored StatVar of the pool."""
     return [
         ShapeDraft(
             shape_id=f"{prefix}{i}",
@@ -72,8 +70,6 @@ _NINE_SCORED = [_scored(f"scored{i}", 0.90 - i / 100) for i in range(9)]
     ("ranked", "menu"),
     [
         pytest.param(
-            # "under 5 mortality rate": the root's four leaves stay together behind the
-            # best scored shape, and three more scored shapes take the seats left.
             [
                 _NINE_SCORED[0],
                 *_leaves("leaf", 4, _HEALTH_ROOT, 0.9708, rank=0.8999),
@@ -83,8 +79,8 @@ _NINE_SCORED = [_scored(f"scored{i}", 0.90 - i / 100) for i in range(9)]
             id="a-four-leaf-root-above-eight-scored-shapes-seats-whole",
         ),
         pytest.param(
-            # "aid to Bangladesh": 26 leaves rank 0.6254, under a DAC1 family at 0.6255 the
-            # role rule refused, and ahead of every admissible flow.
+            # 26 leaves rank just under a DAC1 family that the role rule refused, and ahead of every
+            # admissible flow.
             [*_leaves("sdg", 26, _AID_ROOT, 0.6528, rank=0.6254), _DAC2A, _PER_GNI, _PER_CAPITA],
             ["dac2a", "dac2a_per_gni", "dac2a_per_capita"],
             id="a-root-larger-than-the-seats-left-seats-no-leaf-and-the-shapes-behind-it-sit",
@@ -124,8 +120,6 @@ _NINE_SCORED = [_scored(f"scored{i}", 0.90 - i / 100) for i in range(9)]
             id="a-root-tying-a-scored-shape-stands-behind-it",
         ),
         pytest.param(
-            # "refugees from Somalia": the root matched at 1.0 and the best scored shape at
-            # 0.6356, so the leaf takes the seat behind that shape and ahead of the rest.
             [
                 _scored("dac1", 0.6356, flow=True),
                 _scored("dac1_grant_equivalent", 0.6355, flow=True),
@@ -136,8 +130,8 @@ _NINE_SCORED = [_scored(f"scored{i}", 0.90 - i / 100) for i in range(9)]
             id="a-root-at-1.0-stands-behind-the-best-scored-shape-alone",
         ),
         pytest.param(
-            # A collapse stands a family's best score where its earliest member stood, so
-            # a weaker scored shape can come ahead of the leaves.
+            # A collapse stands a family's best score where its earliest member stood, so a weaker
+            # shape can come ahead of the leaves.
             [
                 _scored("collapsed", 0.59),
                 *_leaves("leaf", 2, _AID_ROOT, 0.65, rank=0.6223),
@@ -216,8 +210,7 @@ def test_a_root_seats_every_leaf_or_none(ranked, menu):
             id="a-shape-with-a-score-and-a-root-is-seated-as-a-scored-shape",
         ),
         pytest.param(
-            # The UN resolver scores on its own scale, so its shapes take the seats ours
-            # leave, and its scores cap no root of ours.
+            # The UN resolver scores on its own scale, so its scores cap none of our roots.
             [
                 dataclasses.replace(_scored("un_first", 0.95), pool="un_system"),
                 dataclasses.replace(_scored("un_second", 0.90), pool="un_system"),
@@ -235,7 +228,6 @@ def test_the_seat_count_bounds_the_menu(ranked, seats, menu):
 
 
 def test_scored_shapes_are_seated_in_the_order_they_come_in():
-    """Scored shapes are never reordered, so a collapse that reorders them is kept."""
     ranked = [_scored("a", 0.70), _scored("b", 0.80), _scored("c", 0.75)]
 
     assert seat_menu(ranked, _SEATS) == ranked

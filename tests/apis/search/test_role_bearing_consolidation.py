@@ -1,7 +1,4 @@
-"""Test how declared roles control availability, resolution, and graph access.
-
-Changing `declared_roles` flips every gate together, so all gates share one predicate.
-"""
+"""Changing `declared_roles` flips every role gate together, so all share one predicate."""
 
 from __future__ import annotations
 
@@ -25,12 +22,11 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# TESTFIXTURE/ is reserved for tests and absent from production StatVar ids.
+# `TESTFIXTURE/` is reserved for tests and absent from production ids.
 _SV_DCID = "TESTFIXTURE/RoleConsolidation/Flow"
 
 
 def _role_arcs(declared_roles: tuple[str, ...]) -> dict:
-    """Build member arcs for the shape's declared roles."""
     arcs: dict = {
         "populationType": {"nodes": [{"dcid": "EconomicActivity"}]},
         "measuredProperty": {"nodes": [{"dcid": "amount"}]},
@@ -43,7 +39,6 @@ def _role_arcs(declared_roles: tuple[str, ...]) -> dict:
 
 
 def _shape(*, declared_roles: tuple[str, ...]) -> ShapeDraft:
-    """Build a fixture shape whose role status comes from declared_roles."""
     return ShapeDraft(
         shape_id="test_role_consolidation_shape",
         label="test flow",
@@ -63,9 +58,6 @@ _KENYA_OBS = {f"{_SV_DCID}|country/KEN": [{"obsCount": 5}]}
 
 
 class TestMenuAvailabilityDeclarationPerturbation:
-    """The availability read over the menu reads a subject-only shape's StatVars and leaves
-    a role-bearing one as it is: its observations are not subject facets."""
-
     def test_declaring_shape_is_not_read(self):
         shape = _shape(declared_roles=("creditor", "debtor"))
         graph = FakeGraph(obs=_KENYA_OBS, nodes={})
@@ -91,9 +83,6 @@ class TestMenuAvailabilityDeclarationPerturbation:
 
 
 class TestGraphConfirmResolveDeclarationPerturbation:
-    """Declared roles select the role path. Clearing them selects the standard path's graph
-    facets (`retrieve.materialise`)."""
-
     def test_declaring_shape_uses_the_sdmx_branch_only(self):
         shape = _shape(declared_roles=("creditor", "debtor"))
         assert is_role_bearing(shape) is True
@@ -115,7 +104,6 @@ class TestGraphConfirmResolveDeclarationPerturbation:
                 }
             }
         )
-        # Role-bearing resolution uses the SDMX facet. This graph raises on access.
         result = graph_confirm_resolve(
             shape=shape,
             bindings=[],
@@ -138,7 +126,6 @@ class TestGraphConfirmResolveDeclarationPerturbation:
         graph = FakeGraph(
             nodes={}, obs={f"{_SV_DCID}|country/ETH": [{"obsCount": 5}]}, detect={}, resolve={}
         )
-        # The graph holds the matching facet. The SDMX client has no observations.
         result = materialise(
             shape,
             [],

@@ -1,6 +1,4 @@
-"""A request root of several StatVars read summed when no step over it names `stat_var`: the
-words its steps name, which the groupby the planner implies is read from, and how roots that
-read one record merge."""
+"""A request root of several `StatVars` is read summed when no step over it names `stat_var`."""
 
 from __future__ import annotations
 
@@ -78,9 +76,7 @@ def _aggregate(data: dict, *, group_by: list[str]) -> dict:
 def test_each_side_of_a_two_reading_step_gets_its_own_path_words(
     verb: str, arguments: dict, data: set[str], other: set[str]
 ) -> None:
-    """The data side of a two-reading step reads the words above it and its own, the other side
-    its own, and under `compare` and `sum_of` the words above it too. A join's `join_keys` key
-    both sides unless `right_keys` names the other side's columns."""
+    """A join's `join_keys` key both sides unless `right_keys` names the other side's columns."""
     root = DatasetRoot(spec_id="spec_" + "a" * 32, content_version="cv_" + "1" * 32)
     two_sided = {
         "verb": verb,
@@ -106,8 +102,6 @@ def test_each_side_of_a_two_reading_step_gets_its_own_path_words(
 
 
 def test_a_merged_root_keeps_the_refusal_of_its_sum() -> None:
-    """A root read unsummed and the same root read after the door refused its sum, merged into
-    one, keep the refusal."""
     root = DatasetRoot(spec_id=f"spec_{'a' * 32}", content_version=f"cv_{'b' * 32}")
     pair = EngineFrameRef(spec_id=root.spec_id, content_version=root.content_version)
     unsummed = ResolvedRoot(frame=pair, dataset=pair, record={}, rendering={})
@@ -131,7 +125,7 @@ def _one_record_twice() -> tuple[ResolvedRoot, dict[str, Any]]:
 
 @pytest.mark.parametrize("pinned_first", [True, False], ids=["pinned-first", "unpinned-first"])
 def test_a_pinned_and_an_unpinned_root_of_one_record_stay_two(pinned_first: bool) -> None:
-    """The pin refuses a replaced file, so a root pinning a file is never folded into one of the same record that pins none, whichever comes first."""
+    """The pin refuses a replaced file, so a pinned root is never folded into an unpinned one."""
     unpinned, working = _one_record_twice()
     pin = RootPin(
         spec_id=unpinned.dataset.spec_id,
@@ -149,8 +143,6 @@ def test_a_pinned_and_an_unpinned_root_of_one_record_stay_two(pinned_first: bool
 
 
 def test_two_request_roots_needing_one_rendering_are_bounded_and_made_once() -> None:
-    """Two spellings of one root whose rendering a verification makes in memory read one
-    frame once merged, so the row bound counts it once and the rendering is made once."""
     spec_id, content_version = f"spec_{'a' * 32}", f"cv_{'b' * 32}"
     pair = EngineFrameRef(spec_id=spec_id, content_version=content_version)
     made = ResolvedRoot(
@@ -216,9 +208,9 @@ def test_two_request_roots_needing_one_rendering_are_bounded_and_made_once() -> 
 def test_a_filter_on_an_observation_column_under_a_sum_reads_the_root_as_stated(
     predicate: dict, summed: bool
 ) -> None:
-    """A predicate on a column each observation holds apart, its value, status or facets,
-    keeps other rows before a sum than after it, so the root under it is read as stated. A
-    predicate on a role keeps the same rows either way, and the sum stays."""
+    """A predicate on a column each observation has separately keeps other rows before a sum than
+    after it. A predicate on a role keeps the same rows either way.
+    """
     root = SpecRoot(spec_id="spec_" + "a" * 32).model_dump()
     tree = _aggregate(
         {"verb": "filter", "arguments": {"predicates": [predicate]}, "inputs": {"data": root}},
@@ -235,9 +227,9 @@ def test_a_filter_on_an_observation_column_under_a_sum_reads_the_root_as_stated(
 
 
 def test_every_render_format_a_recipe_root_can_name_is_known() -> None:
-    """A stored recipe's root names the format of the file it read, from `axis_dcid` on, so
-    `KNOWN_RENDER_FORMATS` holds `RENDER_FORMAT` and every earlier format since then, newest
-    first: a format left out reports every recipe recorded under it unreadable."""
+    """A stored recipe's root names the format of the file it read, so a format left out of
+    `KNOWN_RENDER_FORMATS` reports every recipe recorded under it unreadable.
+    """
     assert (versions_module.RENDER_FORMAT, versions_module.KNOWN_RENDER_FORMATS) == (
         "axis_dcid_party_kind_series_filer",
         ("axis_dcid_party_kind_series_filer", "axis_dcid_party_kind", "axis_dcid"),

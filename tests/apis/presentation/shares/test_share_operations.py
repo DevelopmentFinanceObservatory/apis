@@ -1,5 +1,3 @@
-"""Share refusals and answer reads composed by both service surfaces."""
-
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
@@ -37,7 +35,6 @@ def test_a_pin_capacity_refusal_answers_the_pin_doors_detail(refusal: Refusal, d
 
 
 def test_a_version_without_a_csv_refuses_a_share_as_expired(monkeypatch: pytest.MonkeyPatch):
-    """The remedy is an expired version's, a new version, so the cause is the same."""
     monkeypatch.setattr(search_parts.v2_versions, "get_withdrawal", lambda *_: None)
     version = SimpleNamespace(
         version_id="cv_" + "a" * 32,
@@ -75,7 +72,6 @@ def test_only_a_derived_definition_has_no_legacy_query(monkeypatch: pytest.Monke
 
 
 def _live_share_checked_on_moved(shares: ShareOperations) -> dict:
-    """A live share of one card made on `STORED`, whose slot's last check found `MOVED`."""
     share = shares.share(shares.card(), latest=True)
     card = shares.deps.share_store.read_share(share_id=share["id"]).slots[0].card
     assert card is not None
@@ -122,7 +118,6 @@ def test_a_snapshot_waits_for_a_checked_frame_a_later_pin_may_keep(monkeypatch, 
 
 
 def _refuse_pins(monkeypatch, shares: ShareOperations, reason) -> None:
-    """Makes a pin of `MOVED` raise `reason`, when given."""
     pin = shares.frame_store.pin
 
     def refusing(*, frame_ref, component_id, caller=None):

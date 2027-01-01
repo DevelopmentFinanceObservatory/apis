@@ -1,5 +1,3 @@
-"""Series ids depend on coordinates; batch collision resolution is deterministic and order-independent."""
-
 from __future__ import annotations
 
 import hashlib
@@ -47,10 +45,7 @@ def test_mint_series_ids_is_order_independent_for_a_fixed_set():
 
 
 def test_mint_series_ids_resolves_collisions_deterministically(monkeypatch):
-    # A one-hex-char tail (16 possible values) makes a collision inside a
-    # 30-item batch a near-certainty by pigeonhole; the batch mint must
-    # still return 30 unique ids, and the same set of coordinate lists must
-    # resolve to the same ids regardless of the order they arrive in.
+    # A one-hex-char tail makes a collision in a 30-item batch certain by pigeonhole.
     monkeypatch.setattr(series_id_module, "BASE_TAIL_LENGTH", 1)
     coordinates_list = [
         (("recipient", f"country/{i:03d}"), ("stat_var", "dcid:X")) for i in range(30)
@@ -67,8 +62,7 @@ SERIES_ID_PATTERN = re.compile(r"^[a-z0-9_]{1,64}$")
 
 
 def test_long_coordinate_values_mint_an_opaque_id_within_the_schema_pattern():
-    # Three values of 20+ characters would overrun the 64-character pattern if
-    # the id spelled them out.
+    # Three values of 20+ characters would overrun the 64-character pattern if spelled out.
     coordinates = (
         ("observationAbout", "european_union_institutions_and_bodies"),
         ("provenance", "provenance_oecd_credit_reporting_system"),
@@ -85,8 +79,8 @@ def test_all_null_coordinates_mint_an_opaque_id():
 
 
 def test_extended_collision_ids_stay_within_the_schema_pattern(monkeypatch):
-    # Every digest shares its first 16 hex characters, so all 30 series collide
-    # and the extension for rank 24 and above would pass 64 characters uncapped.
+    # Every series collides, and the extension for rank 24 and above would pass 64 characters
+    # uncapped.
     def colliding_digest(coordinates):
         tail = hashlib.sha256(repr(coordinates).encode()).hexdigest()[:48]
         return "ab" * 8 + tail
@@ -100,9 +94,6 @@ def test_extended_collision_ids_stay_within_the_schema_pattern(monkeypatch):
 
 
 def test_all_pairs_of_small_coordinate_space_mint_distinct_ids():
-    # A denser property check than the two hand-picked variants above:
-    # every pair drawn from a small combinatorial space of coordinate sets
-    # mints a distinct id.
     recipients = ["country/A", "country/B", "country/C"]
     stat_vars = ["dcid:X", "dcid:Y"]
     coordinate_sets = [(("recipient", r), ("stat_var", s)) for r in recipients for s in stat_vars]

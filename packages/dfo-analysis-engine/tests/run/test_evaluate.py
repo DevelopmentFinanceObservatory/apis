@@ -1,5 +1,3 @@
-"""`evaluate` against the verbs called one at a time, and its rolling and refusal rules."""
-
 from __future__ import annotations
 
 import json
@@ -64,9 +62,9 @@ def _move_facts(evaluation: Evaluation) -> dict[str, Any]:
 
 
 def _node(verb: str, inputs: dict[str, Any], **parameters: Any) -> dict[str, Any]:
-    """A derived node of `verb` over `inputs`, its op-spec in canonical form. The
-    frame slots name placeholder pairs, which `evaluate` replaces. The op-spec parses as
-    a request states it (`OpSpecRequestAdapter`), so a node can contain a relative year."""
+    """The frame slots are placeholders that `evaluate` replaces. Parsing as a request allows a
+    relative year.
+    """
     slots = {slot: _pair(_ROOT) for slot in inputs}
     op_spec = OpSpecRequestAdapter.validate_python({"verb": verb, **parameters, **slots})
     return {"op_spec": json.loads(canonicalize_op_spec(op_spec)), "inputs": inputs}
@@ -77,7 +75,6 @@ def _root(index: int) -> dict[str, int]:
 
 
 def _expected_ref(arguments: dict[str, Any], input_content_versions: list[str]) -> FrameRef:
-    """The pair the verb called alone mints for `arguments`."""
     spec_id = op_spec_hash_for(OpSpecAdapter.validate_python(arguments))
     return FrameRef(
         spec_id=spec_id,
@@ -163,7 +160,6 @@ def test_a_shape_states_the_verbs_counts_as_json() -> None:
 
 
 def _reporter_years(cells: list[tuple[str, str, float]], *, stat_var: str = "dcid:Oda") -> Frame:
-    """A frame of `(reporter, year, value)` cells of one variable, ODA by default."""
     return Frame.build(
         role_keys=["reporter"],
         rows=[
@@ -180,9 +176,6 @@ def _reporter_years(cells: list[tuple[str, str, float]], *, stat_var: str = "dci
 
 
 def test_each_step_of_a_chain_names_the_series_it_dropped_for_a_data_gap() -> None:
-    """The `quotient_of` below drops FRA, which its denominator lacks, and GBR's 2021
-    denominator, which its numerator lacks; the top `growth` then drops GBR, which lacks its
-    end year. Each step names its drops by node."""
     aid = _reporter_years(
         [
             (reporter, year, 10.0)
@@ -237,7 +230,6 @@ _EAST = "provenance/LedgerEast"
 
 
 def _overlap_frame() -> Frame:
-    """USA's rows, reported by North, and GBR's, by South, in 2020 and 2021."""
     table = _reporter_years(
         [
             (reporter, year, value)
@@ -269,11 +261,9 @@ def _overlap_frame() -> Frame:
 def test_an_inner_sum_over_overlapping_members_keeps_its_count_on_its_step(
     overlapping: frozenset[str], summed: int
 ) -> None:
-    """The inner `aggregate` adds USA's rows, North's, to GBR's, South's, in each year; the
-    top `growth` adds nothing. Each step keeps its count. The count grows with the policy:
-    a policy naming one more reporter, whose rows the frame lacks, counts what the smaller
-    policy counts, which the Datasets read of a stored run warning relies on
-    (`dfo_apis.datasets.analysis.derived.frame_warnings`)."""
+    """A policy naming one more reporter, whose rows are absent, counts what the smaller one counts.
+    `dfo_apis.datasets.analysis.derived.frame_warnings` relies on this.
+    """
     frame = _overlap_frame()
     tree = _node(
         "growth",
@@ -301,7 +291,6 @@ def test_an_inner_sum_over_overlapping_members_keeps_its_count_on_its_step(
 
 
 def _three_reporter_frame() -> Frame:
-    """USA's 2020 row reported by North and its 2021 row by East, and GBR's rows by South."""
     cells = [
         ("dcid:USA", "2020", 100.0, _NORTH),
         ("dcid:USA", "2021", 50.0, _EAST),
@@ -348,9 +337,7 @@ _SUBTOTALS = _node(
 def test_a_total_counts_the_overlapping_reporters_its_subtotals_add(
     tree: dict[str, Any], policy: frozenset[str]
 ) -> None:
-    """USA's subtotal adds North to East and the total then adds GBR's, South's: the total
-    adds every reporter of the policy whether it sums the rows at once or the subtotals, and
-    names them as one set. The subtotal itself does not show any member, since it adds two."""
+    """The total adds every reporter of the policy whether it sums rows at once or subtotals."""
     evaluation = evaluate(
         tree,
         {0: RootFrame(ref=_ROOT, frame=_three_reporter_frame())},
@@ -363,7 +350,6 @@ def test_a_total_counts_the_overlapping_reporters_its_subtotals_add(
     assert (top.reporters_summed, reporter_sets(top.summed_reporters)) == (len(policy), {policy})
 
 
-# USA's rows over GBR's, year by year: 2020 reads North and South, 2021 East and South.
 _RATIO = _node(
     "share_of",
     {"frame_ref": _root(0)},
@@ -372,7 +358,6 @@ _RATIO = _node(
 )
 
 
-# USA's rows less GBR's, year by year, the compared value USA's.
 _DIFFERENCE = _node(
     "compare",
     {"frame_ref": _root(0)},
@@ -437,11 +422,9 @@ _DIFFERENCE = _node(
 def test_a_sum_counts_the_reporters_of_the_rows_it_adds_together(
     tree: dict[str, Any], policy: frozenset[str], summed: set[frozenset[str]]
 ) -> None:
-    """A sum adding one row to a group does not add any accounts, whatever the reporters that row read:
-    USA's mean reads North and East, and a 2020 ratio reads North and South. A ratio or a
-    difference includes the reporters of the figure it states, USA's, North's in 2020 and
-    East's in 2021, and GBR's South only divides or is subtracted: summing the two years adds
-    North to East."""
+    """A sum adding one row to a group adds no accounts. A divisor or subtrahend's reporters are not
+    included in the figure.
+    """
     evaluation = evaluate(
         tree,
         {0: RootFrame(ref=_ROOT, frame=_three_reporter_frame())},
@@ -480,8 +463,7 @@ _ALL_THREE = frozenset({_NORTH, _SOUTH, _EAST})
 def test_a_step_names_the_overlapping_reporters_its_rows_set_side_by_side(
     tree: dict[str, Any], policy: frozenset[str], framed: set[str]
 ) -> None:
-    """A step's rows name the reporters they show and read. A difference states USA's figure
-    against GBR's, so it reads South beside North and East though its rows name USA's."""
+    """A difference reads South beside North and East although its rows name USA's."""
     evaluation = evaluate(
         tree,
         {0: RootFrame(ref=_ROOT, frame=_three_reporter_frame())},
@@ -492,8 +474,6 @@ def test_a_step_names_the_overlapping_reporters_its_rows_set_side_by_side(
 
 
 def _unmatched_reporter_frame() -> Frame:
-    """USA's 2020 row reported by North and its 2021 row by East, and GBR's 2020 row by South
-    alone, so a verb matching USA's rows to GBR's year by year reads no East row."""
     cells = [
         ("dcid:USA", "2020", 100.0, _NORTH),
         ("dcid:USA", "2021", 50.0, _EAST),
@@ -543,8 +523,7 @@ _TWO_SIDED = [
 def test_a_two_sided_step_counts_only_the_reporters_of_the_rows_it_matches(
     tree: dict[str, Any],
 ) -> None:
-    """The verb matches USA's 2020 row to GBR's and returns that year alone. East's only row
-    is USA's 2021 one, which matches nothing, so the step counts North and South."""
+    """East's only row is USA's 2021 one, which matches nothing."""
     evaluation = evaluate(
         tree,
         {0: RootFrame(ref=_ROOT, frame=_unmatched_reporter_frame())},
@@ -559,8 +538,7 @@ def test_a_two_sided_step_counts_only_the_reporters_of_the_rows_it_matches(
 def test_a_filter_keeping_a_two_sided_row_counts_both_sides_behind_it(
     tree: dict[str, Any],
 ) -> None:
-    """A filter over the matched 2020 row keeps it, and the row still sets North's figure
-    beside South's, though the reporter column it shows names one of them or neither."""
+    """The matched row still sets North's figure beside South's, whatever its reporter column shows."""
     evaluation = evaluate(
         _node(
             "filter",
@@ -583,8 +561,7 @@ def test_a_filter_keeping_a_two_sided_row_counts_both_sides_behind_it(
 def test_a_filter_on_the_member_reads_a_subtotal_as_it_shows(
     member: str, kept: list[tuple[str, str]]
 ) -> None:
-    """USA's subtotal adds North to East and does not show any member, so no member names it; GBR's
-    adds South's rows alone and shows South."""
+    """A subtotal of two members shows no member, so none names it."""
     tree = _node(
         "filter",
         {"frame_ref": _SUBTOTALS["inputs"]["frame_ref"]},
@@ -613,7 +590,6 @@ def test_a_filter_on_the_member_reads_a_subtotal_as_it_shows(
 
 
 def test_a_top_sum_over_overlapping_members_states_its_count_on_its_step() -> None:
-    """The count reaches a reader through the step."""
     tree = _node("aggregate", {"frame_ref": _root(0)}, aggregation="sum", group_by=["time_period"])
 
     evaluation = evaluate(
@@ -626,7 +602,6 @@ def test_a_top_sum_over_overlapping_members_states_its_count_on_its_step() -> No
 
 
 def _flows(role: str, cells: list[tuple[str, str, str, float]]) -> Frame:
-    """A frame of `(member, origin, year, value)` cells, its members under `role`."""
     return Frame.build(
         role_keys=[role, "origin"],
         rows=[
@@ -644,8 +619,6 @@ def _flows(role: str, cells: list[tuple[str, str, str, float]]) -> Frame:
 
 
 def test_a_paired_compare_over_a_derived_side_gives_data_minus_other_per_member() -> None:
-    """compare's `data` (its right side) is an aggregate of CRS flows by
-    recipient, paired with net ODA by country through `on`."""
     crs = _flows(
         "destination",
         [
@@ -776,7 +749,6 @@ def test_a_rolling_tree_counts_from_the_latest_period_of_its_roots() -> None:
 
 
 def test_latest_period_of_is_the_period_evaluate_counts_from_without_a_tree_of_literals() -> None:
-    """The runner fills literals left `None` from it, so it reads populations alone."""
     tree = _rolling_growth(_ROOT.spec_id, window_start="2022", window_end="2024")
     unfilled = _rolling_growth(_ROOT.spec_id, window_start="2022", window_end="2024")
     unfilled["op_spec"]["parameters"].update(window_start=None, window_end=None)
@@ -811,8 +783,6 @@ def _naming_an_unstated_parameter() -> dict[str, Any]:
 
 
 def _naming(parameter: str) -> Callable[[], dict[str, Any]]:
-    """A rolling growth whose overlay also names `parameter`, which has no period."""
-
     def tree() -> dict[str, Any]:
         tree = _rolling_growth(_ROOT.spec_id, window_start="2022", window_end="2024")
         tree["op_spec"]["parameters"]["rolling"][parameter] = _LATEST
@@ -840,7 +810,6 @@ def _a_threshold_without_its_op() -> dict[str, Any]:
 def test_a_rolling_place_the_op_spec_does_not_hold_is_refused_there(
     tree: Callable[[], dict[str, Any]], at: str, latest: bool
 ) -> None:
-    """`latest` fills only a literal the verb's op-spec declares."""
     with pytest.raises(AnalysisRefused) as refused:
         evaluate(tree(), _SERIES, policy=Policy(latest=latest))
 
@@ -863,8 +832,7 @@ def test_a_rolling_node_naming_no_verb_the_engine_runs_is_refused_under_latest(
 
 
 def test_a_left_out_literal_whose_offset_cannot_shift_is_unshiftable_under_latest() -> None:
-    """Two years before a latest year of 0001 is off the calendar, so a bound there has no
-    literal to fill."""
+    """Two years before 0001 is off the calendar."""
     frame = _reporter_years([("dcid:USA", "0001", 1.0)])
     tree = _rolling_growth(_ROOT.spec_id, window_start="2022", window_end="2024")
     del tree["op_spec"]["parameters"]["window_start"]
@@ -908,8 +876,6 @@ def test_latest_fills_a_rolling_rank_window_the_op_spec_leaves_out() -> None:
 def _growth_leaving_out(
     *, fixed: dict[str, str], population: object = None, **rolling: dict[str, Any]
 ) -> dict[str, Any]:
-    """A growth whose `fixed` window bounds are literals and whose `rolling` bounds are left
-    out for a `latest` run to fill, its overlay over `population` or the root's."""
     tree = _rolling_growth(_ROOT.spec_id, window_start="2022", window_end="2024")
     parameters = tree["op_spec"]["parameters"]
     overlay = {"population": population or parameters["rolling"]["population"], **rolling}
@@ -923,7 +889,6 @@ def _growth_leaving_out(
 
 
 def _filter_leaving_out() -> dict[str, Any]:
-    """A filter whose rolling threshold leaves its `value` out for a `latest` run to fill."""
     tree = _rolling_filter()
     del tree["op_spec"]["parameters"]["predicates"][0]["value"]
     return tree
@@ -932,7 +897,7 @@ def _filter_leaving_out() -> dict[str, Any]:
 @pytest.mark.parametrize(
     ("tree", "parses", "runs"),
     [
-        # The latest period is 2024, after the fixed start, so the run computes 2022 to 2024.
+        # 2024 is after the fixed start, so the run computes 2022 to 2024.
         pytest.param(
             _growth_leaving_out(fixed={"window_start": "2022"}, window_end=_LATEST),
             True,
@@ -947,15 +912,14 @@ def _filter_leaving_out() -> dict[str, Any]:
             True,
             id="fixed-end-after-the-filled-start",
         ),
-        # The order of a fixed bound and a filled one depends on the latest period, which only
-        # the run knows, so the run refuses this one.
+        # The order of a fixed and a filled bound depends on the latest period, so the run refuses.
         pytest.param(
             _growth_leaving_out(fixed={"window_start": "2025"}, window_end=_LATEST),
             True,
             False,
             id="fixed-start-after-the-latest-period",
         ),
-        # Two filled bounds keep their order at every latest period, so no run reads these.
+        # Two filled bounds keep their order at every latest period.
         pytest.param(
             _growth_leaving_out(
                 fixed={}, window_start=_LATEST, window_end={**_LATEST, "offset": -2}
@@ -984,9 +948,9 @@ def _filter_leaving_out() -> dict[str, Any]:
 def test_a_left_out_literal_parses_whatever_the_period_a_run_fills_it_from(
     tree: dict[str, Any], parses: bool, runs: bool
 ) -> None:
-    """`op_specs_parse` reads a left-out literal as the relative year a `latest` run fills,
-    so a fixed bound beside it is ordered against it only by the run, which reads the
-    latest period."""
+    """`op_specs_parse` reads a left-out literal as a relative year, so only the run can order a
+    fixed bound against it.
+    """
     assert op_specs_parse(tree) is parses
     if runs:
         evaluate(tree, _SERIES, policy=Policy(latest=True))
@@ -1087,8 +1051,6 @@ def test_rolling_branches_over_different_populations_are_refused_in_the_same_yea
             id="quotient-over-a-share",
         ),
         pytest.param(
-            # The op-spec identifies a right side the node does not give any input for, so no
-            # frame stands in for it.
             _node(
                 "compare",
                 {"frame_ref": _root(0)},
@@ -1112,9 +1074,6 @@ def test_a_refused_node_refuses_the_tree(
 
 
 def _breakdown_frame() -> Frame:
-    """Two recipients over 2020 to 2023, each year one of four purposes.
-    Every (recipient, year) has a row, and a quarter of the (recipient, purpose,
-    year) cells do."""
     return Frame.build(
         role_keys=["recipient", "stat_var_crsPurpose"],
         rows=[
@@ -1171,7 +1130,7 @@ def test_allow_sparse_breakdowns_leaves_the_breakdown_out_of_the_coverage_grid(v
 
 @pytest.mark.parametrize("flag", [{}, {"allow_sparse_breakdowns": True}], ids=["unset", "set"])
 def test_a_short_grid_without_a_breakdown_names_no_flag(flag: dict[str, bool]) -> None:
-    """Without memberships the flag takes nothing but breakdown columns out of the grid."""
+    """Without memberships the flag drops only breakdown columns from the grid."""
     tree = _node(
         "aggregate",
         {"frame_ref": _root(0)},
@@ -1216,8 +1175,9 @@ def test_a_short_grid_without_a_breakdown_names_no_flag(flag: dict[str, bool]) -
 def test_a_filter_on_a_breakdown_column_matching_no_row_names_its_labels(
     values: list[str], rows: int, unmatched: list[dict[str, object]] | None
 ) -> None:
-    """A value no row has answers the empty result any filter gives, so the answer turns on
-    the data alone as the execution identity does, with the column's labels beside it."""
+    """The execution identity depends on the data alone, so an unmatched value gives the empty
+    result.
+    """
     predicate = {"kind": "category_match", "column": "stat_var_crsPurpose", "values": values}
     tree = _node("filter", {"frame_ref": _root(0)}, predicates=[predicate])
 
@@ -1235,8 +1195,6 @@ def test_a_filter_on_a_breakdown_column_matching_no_row_names_its_labels(
 
 
 def test_allow_sparse_breakdowns_publishes_the_groups_and_periods_the_data_holds() -> None:
-    """The relaxed grid decides the coverage floor alone: the aggregate's step counts the eight
-    (recipient, purpose) groups it wrote, and each ranked purpose has the one year it has."""
     frame = _breakdown_frame()
     aggregate = _node(
         "aggregate",
@@ -1262,7 +1220,6 @@ _REPORTERS = ("dcid:USA", "dcid:GBR", "dcid:FRA")
 
 
 def _facts_trees() -> dict[str, dict[str, Any]]:
-    """Trees whose verbs include their roots' facts each way a `calls.CarryRule` reads them."""
     keyed = {"numerator_by": ["reporter"], "denominator_by": {"reporter": "reporter"}}
     return {
         "aggregate": _node(
@@ -1335,8 +1292,7 @@ _ROOT_FACTS = {
 def test_new_root_facts_leave_a_results_frame_and_are_carried_into_its_facts(
     tree: str, computed_under: str, read_under: str
 ) -> None:
-    """A tree computed under one set of root facts gives the frame it gives under any other, and
-    its move facts state what `carried_through` carries from the roots of the set it ran under."""
+    """The frame is the same under any root facts; the move facts follow the roots it ran under."""
     aid = _reporter_years([(r, y, 10.0) for r in _REPORTERS for y in _YEARS])
     income = _reporter_years(
         [(r, y, 100.0) for r in _REPORTERS for y in _YEARS], stat_var="dcid:Gni"
@@ -1374,9 +1330,7 @@ _SHARE = _node("share_of", {"frame_ref": _root(0)}, numerator_by=["reporter"])
 
 
 def test_a_growth_rate_beside_a_share_refuses_a_compare_on_its_units() -> None:
-    """A relative growth is in `RelativeChange` and a share in `Percent`, so subtracting one
-    from the other refuses, through any verb that includes the rows' units, such as a join and
-    a filter. The share is over the growth's span, so the two sides share a period."""
+    """The share spans the growth's years so that the sides share a period."""
     oda = _reporter_years([("dcid:USA", "2020", 100.0), ("dcid:USA", "2021", 150.0)])
     gdp_growth = Frame.build(
         role_keys=["reporter"],
@@ -1422,9 +1376,9 @@ def test_a_growth_rate_beside_a_share_refuses_a_compare_on_its_units() -> None:
 def test_a_share_of_growth_rates_refuses_as_a_quotient_of_them_does(
     numerator: dict[str, Any], unit: str
 ) -> None:
-    """A growth rate is no amount to divide, so a share of it refuses
-    `quotient_of_side_unit_unsupported`, read from the step's marker or, for a stored root that
-    includes none, from its unit."""
+    """A growth rate is no amount to divide. A stored root with no step marker is judged by its
+    unit.
+    """
     oda = _reporter_years([("dcid:USA", "2020", 100.0), ("dcid:USA", "2021", 150.0)])
     stored = Frame.build(
         role_keys=["reporter"],
@@ -1451,8 +1405,7 @@ def test_a_share_of_growth_rates_refuses_as_a_quotient_of_them_does(
 
 @pytest.mark.parametrize("verb", ["share_of", "quotient_of"])
 def test_a_row_the_unit_pin_leaves_out_does_not_veto_a_share_or_a_quotient(verb: str) -> None:
-    """The guard reads the operands the step selects: a row in `RelativeChange` that the
-    `dcid:USDollar` pins leave out does not take any part, so the step computes."""
+    """The `dcid:USDollar` pins leave out the `RelativeChange` row, so the step computes."""
     frame = Frame.build(
         role_keys=["reporter"],
         rows=[
@@ -1488,7 +1441,6 @@ def test_a_row_the_unit_pin_leaves_out_does_not_veto_a_share_or_a_quotient(verb:
 
 @pytest.mark.parametrize("verb", ["share_of", "quotient_of"])
 def test_two_sums_over_years_divide_where_the_years_one_lacks_count_as_zero(verb: str) -> None:
-    """Without a rule for absent years, two sums whose rows end in different years share no period."""
     part = _reporter_years([("dcid:USA", "2020", 10.0), ("dcid:USA", "2021", 20.0)])
     whole = _reporter_years([("dcid:USA", str(year), 40.0) for year in range(2020, 2023)])
     added = {"group_by": ["reporter"], "aggregation": "sum"}
@@ -1611,7 +1563,7 @@ def test_a_step_asks_once_for_the_zero_years_it_counts(
 def test_a_year_whose_row_has_no_unit_is_no_year_of_zero(
     verb: str, parameters: dict[str, Any], expected: dict[str, tuple[str, float]]
 ) -> None:
-    """The USA has an amount in 2022 that nobody can read, and France has no row there."""
+    """The USA's 2022 amount is unreadable and France has no row there."""
     cells = [("USA", 2020, 10.0), ("USA", 2021, 20.0), ("USA", 2022, 5.0)]
     cells += [("FRA", 2020, 3.0), ("FRA", 2021, 6.0)]
     frame = Frame.build(
@@ -1641,8 +1593,6 @@ def test_a_year_whose_row_has_no_unit_is_no_year_of_zero(
 
 
 def test_two_relative_growths_compare_in_relative_change() -> None:
-    """A growth of a share is a relative growth, in `RelativeChange` as the growth it is
-    compared with, and their difference keeps the unit both share."""
     oda = _reporter_years([("dcid:USA", "2020", 100.0), ("dcid:USA", "2021", 150.0)])
     growth_of_share = _node(
         "growth",
@@ -1710,8 +1660,7 @@ def test_two_relative_growths_compare_in_relative_change() -> None:
 def test_an_op_spec_holding_a_relative_year_no_latest_period_filled_is_refused(
     node: Callable[[], dict[str, Any]],
 ) -> None:
-    """A relative year is the request's form, and the door fills it before an op-spec
-    computes. The engine computes on literal years alone."""
+    """A relative year is the request's form, filled before an op-spec computes."""
     frame = _reporter_years([("dcid:USA", year, 1.0) for year in ("2020", "2021")])
 
     with pytest.raises(AnalysisRefused) as raised:
@@ -1774,7 +1723,6 @@ def test_a_step_that_keeps_each_variable_apart_reads_what_the_policy_refuses() -
 @pytest.mark.parametrize(
     ("one_unit", "refused"),
     [
-        # Without the policy's reading the cells are compared as they are, and any pair divides.
         pytest.param(None, {"share_of", "compare", "sum_of"}, id="cells"),
         pytest.param(True, set(), id="read-as-one-unit"),
         pytest.param(
@@ -1813,7 +1761,6 @@ def test_the_policy_reads_the_units_a_two_sided_step_compares(
         assert caught.value.code is RefusalCode.CROSS_FRAME_UNIT_MISMATCH
     else:
         assert evaluate(tree, roots, policy=policy).frame.num_rows == 1
-    # Each side's unit is read with what is known of its own frame.
     by_side = {("CurrencyUSD", _ROOT.content_version), ("USDollar", _OTHER_ROOT.content_version)}
     assert set(read) == (set() if one_unit is None else by_side)
 
@@ -1822,7 +1769,6 @@ _KENYA, _GHANA = "country/KEN", "country/GHA"
 
 
 def _local(_unit: object, _known: object) -> ComparedUnit:
-    """An amount in the currency of its own place."""
     return ComparedUnit(key="local", money=True, by_place=True)
 
 
@@ -2002,8 +1948,6 @@ _EURO = {
 
 
 def _in_euros(tree: dict[str, Any], *, local: bool, reporters: int = 1) -> Any:
-    """`tree` over amounts of Germany and Croatia, in the euro or, where `local`, in the currency of
-    each place."""
     frame = Frame.build(
         role_keys=["observationAbout", "reporter"],
         rows=[

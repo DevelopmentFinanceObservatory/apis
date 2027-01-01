@@ -1,10 +1,4 @@
-"""Checks the composed OpenAPI document across all mounted surfaces: a non-empty 2xx schema on
-every JSON response, one declared tag and a `{surface}_{handler}` operation id per operation, and
-no field of a datasets body dumped with `exclude_none` that is required and admits None.
-
-Routes excluded from OpenAPI and handlers returning prebuilt `Response` objects require separate
-wire tests. This check validates the served schema only.
-"""
+"""Checks the served schema only: excluded routes and prebuilt `Response` handlers need wire tests."""
 
 from __future__ import annotations
 
@@ -33,7 +27,7 @@ _GRAPH_ENV_VARS = (
     "GRAPH_NODE_TIMEOUT_SECONDS",
 )
 
-# Starlette keeps converters on routes, while OpenAPI strips `{id:dfo_spec_id}` to `{id}`.
+# Starlette keeps converters on routes; OpenAPI strips them.
 _CONVERTER_SUFFIX_RE = re.compile(r"\{([^:}]+):[^}]+\}")
 
 
@@ -41,7 +35,6 @@ def _schema_path(path: str) -> str:
     return _CONVERTER_SUFFIX_RE.sub(r"{\1}", path)
 
 
-# Operations allowed to omit a 2xx response. The Datasets download and export links answer 302.
 _NO_2XX_EXEMPT: frozenset[tuple[str, str]] = frozenset(
     {
         ("/api/datasets/exports/{export_id}", "get"),
@@ -51,7 +44,6 @@ _NO_2XX_EXEMPT: frozenset[tuple[str, str]] = frozenset(
     }
 )
 
-# Operations allowed to return an empty schema.
 _EMPTY_SCHEMA_EXEMPT: frozenset[tuple[str, str, str]] = frozenset()
 
 
@@ -86,11 +78,6 @@ def _two_xx_responses(operation: dict[str, Any]):
 
 
 def _declares_properties(schema_node: dict[str, Any], *, components: dict[str, Any]) -> bool:
-    """Whether `schema_node` names at least one field: resolves a `$ref`
-    into `components["schemas"]` first, and recurses into every branch of
-    a `oneOf`/`anyOf` discriminated union, requiring all of them to declare
-    properties.
-    """
     ref = schema_node.get("$ref")
     if ref is not None:
         target_name = ref.rsplit("/", 1)[-1]
@@ -141,8 +128,9 @@ def test_no_two_schemas_share_a_title(schema: dict[str, Any]):
 
 
 def test_every_object_schema_names_its_properties(schema: dict[str, Any]):
-    """A model whose wrap serializer is annotated `dict[str, Any]` publishes an open object,
-    which generated clients type as a free map."""
+    """A wrap serializer annotated `dict[str, Any]` publishes an open object, typed by clients as a
+    map.
+    """
     untyped = [
         name
         for name, schema_node in schema["components"]["schemas"].items()
@@ -151,8 +139,7 @@ def test_every_object_schema_names_its_properties(schema: dict[str, Any]):
     assert untyped == []
 
 
-# The leading word of every handler name. A handler named for a noun or ending in
-# `_endpoint` gives its operation an id that names no action.
+# A handler named otherwise gives its operation an id that names no action.
 _HANDLER_VERBS = frozenset(
     {
         "create",
@@ -224,7 +211,6 @@ def _admits_none(annotation: object) -> bool:
     return annotation is None or annotation is type(None) or type(None) in get_args(annotation)
 
 
-# The datasets bodies the doors dump with `exclude_none`.
 _EXCLUDE_NONE_DATASETS_MODELS: tuple[type[BaseModel], ...] = (
     Manifest,
     SpecObservations,
@@ -232,10 +218,9 @@ _EXCLUDE_NONE_DATASETS_MODELS: tuple[type[BaseModel], ...] = (
 
 
 def test_no_datasets_response_field_is_required_and_admits_none():
-    """An `exclude_none` dump drops the key of a None field, so a required field that admits
-    None is a key the schema requires and the wire leaves out. Such a field defaults to None
-    and declares `exclude_if`, which keeps it optional in the schema. A field excluded from
-    every dump (`exclude=True`) never reaches the wire, so the walk does not enter it."""
+    """An `exclude_none` dump drops a None field, so a required field admitting None would be
+    missing from the wire. A field excluded from every dump never reaches it.
+    """
     pending = list(_EXCLUDE_NONE_DATASETS_MODELS)
     seen: set[type[BaseModel]] = set()
     offenders: list[str] = []

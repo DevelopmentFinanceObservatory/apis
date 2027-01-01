@@ -1,5 +1,6 @@
-"""One shared SDMX chunk for several group members: its survivor ceiling and a fetch the
-mixer rejects."""
+"""One shared SDMX chunk for several members: its survivor ceiling, masking and a fetch the mixer
+rejects.
+"""
 
 from __future__ import annotations
 
@@ -49,9 +50,6 @@ def _facet(facet_id: str) -> Facet:
 
 
 def _coverage_for(entries: list[tuple[str, str, str]]) -> CoverageIndex:
-    """Build coverage for each StatVar/recipient/facet triple with metadata
-    matching `_facet` and `_BOUND_FACETS`.
-    """
     bare_stat_vars = {bare for bare, _, _ in entries}
     role_names = {bare: RoleNames(donor="donor", recipient="recipient") for bare in bare_stat_vars}
     facet_ids = {facet_id for _, _, facet_id in entries}
@@ -69,8 +67,6 @@ def _coverage_for(entries: list[tuple[str, str, str]]) -> CoverageIndex:
 
 
 def _request_for(*, stat_var: str, recipient: str) -> MaterialisationRequest:
-    """One member bound to `recipient`. Two members with the same `recipient` share one chunk
-    (`_plan_collection_chunks`) and stay distinguishable by `stat_var`."""
     return MaterialisationRequest(
         stat_var=stat_var,
         role_bindings={"recipient": [recipient]},
@@ -99,10 +95,6 @@ def _sdmx_client_for(bodies_by_entity: dict[str, str]) -> tuple[SdmxClient, list
 
 @pytest.mark.parametrize("second_facet", ["facet1", "facet2"], ids=["alike", "own-facet"])
 def test_generate_chunk_survivor_ceiling_overshoot_bounded_to_one_batch(second_facet: str):
-    """With ceiling 30, the 500 surviving rows are checked in 20-row batches,
-    bounding overshoot at 20. Two members share the chunk, so the error
-    includes its multi-member clause, whether or not they dispatch the same facet.
-    """
     stat_var_0 = "dcid:ChunkOvershootBoundMemberA"
     stat_var_1 = "dcid:ChunkOvershootBoundMemberB"
     bare_0 = stat_var_0.removeprefix("dcid:")
@@ -217,7 +209,6 @@ _REJECTED_CHUNK_RECIPIENT = "country/KEN"
 
 
 def _rejected_chunk_graph(*, held: tuple[str, ...]) -> FakeGraphReader:
-    """Facets for both shared-chunk members; a graph node only for `held`."""
     return FakeGraphReader(
         facets={
             (bare, _REJECTED_CHUNK_RECIPIENT): [_facet("facet1")]
@@ -228,8 +219,6 @@ def _rejected_chunk_graph(*, held: tuple[str, ...]) -> FakeGraphReader:
 
 
 def _materialise_rejected_chunk(graph: FakeGraphReader) -> None:
-    """Materialises two members in one chunk (one lane) whose SDMX fetch the
-    mixer rejects for incompatible observation properties."""
     rejection = json.dumps(
         {
             "message": "resolveSdmxEntityShape: incompatible observationProperties for "
@@ -270,7 +259,6 @@ def test_rejected_chunk_names_the_stat_var_with_no_graph_node():
     assert excinfo.value.stat_vars == ("SharedChunkAbsentMember",)
     assert isinstance(excinfo.value.__cause__, SdmxIncompatibleVariablesError)
     assert graph.node_arcs_many_calls[-1] == (_REJECTED_CHUNK_STAT_VARS, ("typeOf",))
-    # A budgeted probe maps unprobed StatVars to `None`, the same as absent ones.
     assert graph.last_individual_probe_budget is None
 
 
@@ -282,8 +270,6 @@ def test_rejected_chunk_with_every_stat_var_held_keeps_the_sdmx_error():
 
 
 class _TypeOfProbeFailsGraphReader(FakeGraphReader):
-    """Fails the `typeOf` probe the way a graph outage would."""
-
     def node_arcs_many(
         self,
         dcids: Sequence[str],
@@ -341,7 +327,7 @@ def _routing_plan(
             dispatch_facet_id="f0",
         )
     }
-    # A group's members share its selections, and each holds its own dispatch and admission.
+    # A group's members share selections, and each has its dispatch and admission.
     return generation_module.MemberFetchPlan(
         selections=selections,
         dispatch_ids=dispatch_ids,
@@ -351,8 +337,6 @@ def _routing_plan(
 
 
 _ROUTING_BARE = ("RoutedA", "RoutedB", "RoutedC", "RoutedUnserved")
-# Each member's rows mix its own facet, another member's, none, an unparsed value, a year out
-# of the window and a method the selection does not serve.
 _ROUTING_CELLS = [
     _member_cells(bare, facet, year, value, method)
     for position, bare in enumerate(_ROUTING_BARE)
@@ -367,7 +351,6 @@ _ROUTING_CELLS = [
 
 
 def _outcome(rows_of, schema: pa.Schema):
-    """Each member's served and share rows, in the order the members come, or the refusal."""
     try:
         return [
             (
@@ -384,7 +367,6 @@ def _outcome(rows_of, schema: pa.Schema):
 
 
 def _one_at_a_time(batch: pa.RecordBatch, members, *, index_by, plans, requests, latest, schema):
-    """The `_outcome` of masking each of `members` alone."""
     routed = generation_module.columnar.split_by_variable(batch, index_by_bare_stat_var=index_by)
     return _outcome(
         lambda: [
@@ -405,7 +387,6 @@ def _one_at_a_time(batch: pa.RecordBatch, members, *, index_by, plans, requests,
 
 
 def _together(batch: pa.RecordBatch, *, index_by, plans, requests, latest, schema):
-    """The `_outcome` of `batch_survivors`, its members grouped as a chunk groups them."""
     alike = generation_module.members_alike(
         index_by.values(), plans=plans, requests=requests, latest=latest
     )
@@ -437,7 +418,6 @@ def _routing_request(bare: str, window: RequestedWindow) -> MaterialisationReque
     "third_admission",
     [
         pytest.param(CoverageAdmission(), id="masks-pass"),
-        # The member's rows naming no facet refuse its scoped admission.
         pytest.param(
             CoverageAdmission(
                 pairs_by_facet={"f2": frozenset()},
@@ -448,8 +428,6 @@ def _routing_request(bare: str, window: RequestedWindow) -> MaterialisationReque
     ],
 )
 def test_a_batch_is_masked_once_for_what_its_members_share(monkeypatch, third_admission):
-    """The observed, selection and window masks run once a batch, not once a member, and each
-    member keeps the rows, or meets the refusal, that masking it alone gives."""
     table = table_from_cells(_ROUTING_CELLS, roles=("recipient",))
     batch = table.combine_chunks().to_batches()[0]
     plans = [
@@ -491,7 +469,6 @@ _SCOPED = CoverageAdmission(
     pairs_by_facet={"f1": frozenset({("", "country/KEN")})},
     role_names=RoleNames(donor=None, recipient="recipient"),
 )
-# The members' rows interleaved, each with a value of its own.
 _INTERLEAVED = [
     _ROUTING_CELLS[offset + start] | {"OBS_VALUE": f"{repeat}{start}{offset}"}
     for repeat in range(1, 21)
@@ -517,17 +494,12 @@ _NAMED = [cell for cell in _INTERLEAVED if cell["facetId"] is not None]
         ),
         pytest.param(_INTERLEAVED, {"method": "Disbursement"}, False, 2, id="own-selections"),
         pytest.param(_NAMED, {"admission": _SCOPED}, False, 2, id="own-admission"),
-        # Rows naming no facet refuse the scoped admission, so each member is masked alone.
         pytest.param(_INTERLEAVED, {"admission": _SCOPED}, False, None, id="malformed"),
     ],
 )
 def test_members_alike_are_filtered_together_and_keep_their_own_rows(
     monkeypatch, cells, differs, latest, filters
 ):
-    """Members alike in dispatch ids, admission, selections and window filter the batch once
-    between them, and the second member, where it `differs`, filters it alone. Either way each
-    member has the served rows, and the rows of 2019 counted for a share, that masking it alone
-    gives, in the batch's order, members in order."""
     monkeypatch.setattr(
         served_rows,
         "_share_mask",
@@ -577,24 +549,22 @@ def test_members_alike_are_filtered_together_and_keep_their_own_rows(
         assert len(calls) == filters
         assert [index for index, _served, _share in batched] == [0, 1, 2, 3]
         assert all(served for _index, served, _share in batched) == bool(cells)
-        # A `latest` read counts no share, and a window or method of its own can leave none.
         assert any(share for _index, _served, share in batched) == (bool(cells) and not latest)
 
 
 @pytest.mark.parametrize("owners", [[0] * 900 + [1] * 100, [0, 1] * 500], ids=["sorted", "mixed"])
 def test_a_member_holds_the_memory_of_its_own_rows_alone(owners: list[int]):
-    """A member's rows outlive the batch, so they keep no other's."""
+    """A member's rows outlive the batch, so they must not pin others' memory."""
     rows = pa.record_batch({"value": pa.array(range(len(owners)), pa.float64())})
     split = generation_module._rows_by_member(rows, pa.array(owners, pa.int64()), members=[0, 1])
     for member, own in split.items():
         assert own.num_rows == owners.count(member)
-        # Arrow pads a buffer to 64 bytes and can add a bitmap of the nulls, a bit a row.
+        # Arrow pads a buffer to 64 bytes and can add a null bitmap of one bit a row.
         assert own.get_total_buffer_size() <= own.num_rows * 9 + 128
 
 
 def test_a_batch_error_that_is_no_refusal_is_raised_unmasked(monkeypatch):
-    """Only a refusal sends a batch to member-by-member masking. Any other error of the
-    batch-wide masks is raised as it is."""
+    """Only a refusal falls back to member-by-member masking."""
     table = table_from_cells(_ROUTING_CELLS, roles=("recipient",))
     batch = table.combine_chunks().to_batches()[0]
 

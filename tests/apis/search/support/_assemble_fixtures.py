@@ -1,7 +1,3 @@
-"""Build minimal engine specs and entities for offline assemble tests.
-`_make_promoting_spec` leaves `what` unbound to exercise the SV-name fallback.
-"""
-
 from __future__ import annotations
 
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
@@ -72,9 +68,6 @@ def _make_five_tuple_refs() -> dict[str, GraphRef]:
 
 
 def standard_shape_draft() -> ShapeDraft:
-    """A minimal three-slot (what/how/where) standard ShapeDraft, built
-    directly rather than through any resolver. The fixtures below only need
-    a shape shaped enough for build_shape_model/build_spec to ground."""
     return ShapeDraft(
         shape_id="test_shape",
         label="test shape",
@@ -100,15 +93,9 @@ def make_spec(
     entities: list[Entity] | None = None,
     identity_entities: list[Entity] | None = None,
 ):
-    """Build a standard three-slot Spec; default identity hashes one Ethiopia entity.
-
-    Pass `identity_entities` when its identity differs from `entities`.
-    """
     shape_draft = standard_shape_draft()
     five_tuple_refs = _make_five_tuple_refs()
 
-    # Build slots: scheme=ODAGrants (value), purpose=<purpose_dcid> (value),
-    # place=<place_dcid> (value)
     scheme_draft = SlotBindingDraft(
         axis="what",
         property_dcid="TestSchemeProp",
@@ -173,16 +160,12 @@ def make_spec(
     )
 
 
-# Its name extends "test measured property", triggering the SV-name fallback.
+# Its name extends "test measured property", which triggers the SV-name fallback.
 _PROMOTING_SV_DCID = "Test_Measured_Property_GDP"
 _PROMOTING_SV_NAME = "test measured property gdp"
 
 
 def make_promoting_spec(purpose_dcid: str | None, place_dcid: str):
-    """Leave `what` unbound so `_fallback_what` can promote to `_PROMOTING_SV_DCID`.
-
-    `purpose_dcid=None` also leaves `how` unbound for candidate-merge tests.
-    """
     shape_draft = standard_shape_draft()
     five_tuple_refs = _make_five_tuple_refs()
 

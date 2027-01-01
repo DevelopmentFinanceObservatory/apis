@@ -1,5 +1,3 @@
-"""The published version id vectors (`contract/vectors/version-id/`) against `version_id`."""
-
 import hashlib
 import json
 from pathlib import Path

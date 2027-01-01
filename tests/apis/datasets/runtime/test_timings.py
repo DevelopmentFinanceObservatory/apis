@@ -1,5 +1,3 @@
-"""Pins timing accumulation, collector cleanup, and `server_timing`/log rendering with a scripted clock."""
-
 from __future__ import annotations
 
 import logging
@@ -14,8 +12,6 @@ from dfo_data_tools.platform.telemetry.trace import reset_trace_id, set_trace_id
 
 
 class _FakeClock:
-    """Returns each tick in `ticks`, in order, one per call."""
-
     def __init__(self, ticks: list[float]) -> None:
         self._ticks = iter(ticks)
 
@@ -99,8 +95,6 @@ def test_record_elapsed_accumulates_across_repeated_calls():
 
 
 def test_record_elapsed_is_a_noop_when_no_collector_is_bound():
-    # No `collecting()` block is bound and no `PhaseTimings` is passed in.
-    # With no collector, `record_elapsed` is a no-op.
     record_elapsed("profile", 0.5)
 
 
@@ -175,7 +169,7 @@ def test_as_log_field_empty_when_nothing_recorded():
 
 
 def test_phase_inside_a_worker_thread_is_a_noop_even_while_the_caller_thread_is_collecting():
-    """A worker thread has its own context, so it cannot see the caller's bound collector."""
+    """A worker thread has a separate context, so it cannot see the caller's collector."""
     t = PhaseTimings()
 
     def _in_worker() -> None:
@@ -189,7 +183,6 @@ def test_phase_inside_a_worker_thread_is_a_noop_even_while_the_caller_thread_is_
 
 
 def test_nested_and_interleaved_phases_stay_distinct(monkeypatch: pytest.MonkeyPatch):
-    # The nested phases consume ticks on entry and exit. A second `resolve` follows the first.
     _install_clock(monkeypatch, [0.000, 0.001, 0.003, 0.006, 0.010, 0.015])
     t = PhaseTimings()
 

@@ -1,5 +1,3 @@
-"""Tests reshape classification, operations, execution order, and seeded value-preservation cases."""
-
 from __future__ import annotations
 
 import random
@@ -73,10 +71,8 @@ def _row(
 
 class TestClassifyColumns:
     def test_classifies_a_realistic_manifest_trace_shaped_input(self):
-        # A realistic ManifestTrace, built the way generation.py's own
-        # `_generate_member` would: `resolved_stat_vars[0]["roles"]` is
-        # exactly the role-key list `grammar.derive_columns` would place
-        # between `stat_var` and `time_period`.
+        # `resolved_stat_vars[0]["roles"]` is the role-key list `derive_columns` places between
+        # `stat_var` and `time_period`.
         trace = ManifestTrace(
             applied_window=None,
             graph_revision="rev-1",
@@ -125,8 +121,9 @@ class TestClassifyColumns:
 
 
 class TestContinuedSeries:
-    """A series continued past its reported end by the same source's estimates
-    (`facets.continuation`) mixes methods across its years. Each row keeps its own method."""
+    """A series continued by the same source's estimates mixes methods, and each row keeps its
+    method.
+    """
 
     _ROWS = (
         _row("country/FRA", "2024", 1.0, method=None),
@@ -171,8 +168,7 @@ class TestContinuedSeries:
         assert result.rows == expected
 
     def test_a_total_containing_an_estimate_is_an_estimate(self):
-        """2025 sums France's reported value with Kenya's estimate, so its total takes the
-        estimated method. Every other year keeps its one method."""
+        """2025 sums a reported value with an estimate, so its total takes the estimated method."""
         table = Table(columns=_BASE_COLUMNS, rows=self._ROWS)
 
         result = _groupby(table)
@@ -186,12 +182,9 @@ class TestContinuedSeries:
     @pytest.mark.parametrize(
         ("methods", "column"),
         [
-            # Two estimated methods: no one method states the total.
+            # No one method states the total of two estimated ones.
             pytest.param(("Estimated", "Modelled"), "measurementMethod", id="two-estimated"),
-            # No estimate in the mix.
             pytest.param((None, "Standard"), "measurementMethod", id="no-estimate"),
-            # Two reported methods beside the estimate: more than one series and its
-            # continuation.
             pytest.param(
                 (None, "Standard", "Estimated"),
                 "measurementMethod",
@@ -230,7 +223,6 @@ class TestContinuedSeries:
 
 
 def _groupby(table: Table) -> Table:
-    """`groupby_sum` over `entity`."""
     return groupby_sum(
         table,
         axis="entity",
@@ -422,7 +414,6 @@ class TestGroupbySum:
         assert excinfo.value.column == "bogus_value"
 
     def test_empty_hierarchy_does_not_walk_pairs_or_raise_on_unrelated_names(self):
-        # Without a hierarchy mapping, ancestor-shaped refs are summed normally.
         table = Table(
             columns=_BASE_COLUMNS,
             rows=(_row("region/parent", "2020", 100.0), _row("region/child", "2020", 10.0)),
@@ -465,7 +456,6 @@ class TestGroupbySum:
         assert "region/child" in str(excinfo.value)
 
     def test_a_non_empty_hierarchy_with_no_related_members_in_slice_passes(self):
-        # No slice member appears in the supplied hierarchy.
         table = Table(
             columns=_BASE_COLUMNS,
             rows=(
@@ -487,7 +477,6 @@ class TestGroupbySum:
         assert result.rows == ((_STAT_VAR, "2020", 6.0, "USD", "Standard", "OECD_DAC", None),)
 
     def test_expected_population_one_column_missing_one_refuses_naming_it(self):
-        # One-column populations apply the same expected set to every group.
         table = Table(columns=_BASE_COLUMNS, rows=(_row("country/KEN", "2020", 10.0),))
         classification = classify_columns(table.columns)
         population = ExpectedPopulation(
@@ -527,7 +516,6 @@ class TestGroupbySum:
         assert result.rows == ((_STAT_VAR, "2020", 30.0, "USD", "Standard", "OECD_DAC", None),)
 
     def test_expected_population_none_checks_missingness_only_at_cell_level(self):
-        # Population checks run only when `expected_population` is supplied.
         table = Table(columns=_BASE_COLUMNS, rows=(_row("country/KEN", "2020", 10.0),))
         classification = classify_columns(table.columns)
 
@@ -541,7 +529,6 @@ class TestGroupbySum:
         assert result.rows == ((_STAT_VAR, "2020", 10.0, "USD", "Standard", "OECD_DAC", None),)
 
     def test_expected_population_zero_row_member_refuses_then_sums_with_declaration(self):
-        # A zero-row population member refuses unless missing values count as zero.
         table = Table(columns=_BASE_COLUMNS, rows=(_row("country/KEN", "2020", 10.0),))
         classification = classify_columns(table.columns)
         population = ExpectedPopulation(
@@ -587,8 +574,7 @@ class TestGroupbySum:
         assert excinfo.value.precondition == "missing_members"
 
     def test_expected_population_heterogeneous_kept_groups_complete_frame_passes(self):
-        # Health expects purposes a and b. Education expects c. A flat set would falsely
-        # require c in the health group.
+        # A flat set would falsely require c in the health group.
         columns = (*_BASE_COLUMNS[:2], "sector", "purpose", *_BASE_COLUMNS[2:])
         rows = (
             (
@@ -853,7 +839,7 @@ class TestGroupbySum:
             )
 
     def test_expected_population_kept_column_that_is_a_facet_axis_raises_value_error(self):
-        # `unit` is a facet column. Kept population columns are grouping columns.
+        # `unit` is a facet column.
         table = Table(columns=_BASE_COLUMNS, rows=(_row("country/KEN", "2020", 10.0),))
         classification = classify_columns(table.columns)
         population = ExpectedPopulation(
@@ -873,8 +859,8 @@ class TestGroupbySum:
     def test_expected_population_unmatched_group_raises_value_error(
         self, missing_declared_as_zero: bool
     ):
-        # The population describes TGO, while the table contains KEN. This shape error raises
-        # regardless of `missing_declared_as_zero`.
+        # A population that does not match the table raises regardless of
+        # `missing_declared_as_zero`.
         columns = (*_BASE_COLUMNS[:2], "sector", *_BASE_COLUMNS[2:])
         table = Table(
             columns=columns,
@@ -908,8 +894,7 @@ class TestGroupbySum:
             )
 
     def test_expected_population_stat_var_rollup_collapses_collision_free(self):
-        # SV_A and SV_B share purpose 110 and merge; SV_C's purpose 120 stays separate.
-        # The expected population pairs each StatVar with its decoded purpose.
+        # SV_A and SV_B share purpose 110 and merge; SV_C's 120 stays separate.
         sv_a, sv_b, sv_c = "dcid:StatVarA", "dcid:StatVarB", "dcid:StatVarC"
         columns = (*_BASE_COLUMNS[:1], "stat_var_crsPurpose", *_BASE_COLUMNS[1:])
 
@@ -978,7 +963,6 @@ class TestGroupbySum:
         }
 
     def test_expected_population_stat_var_rollup_missing_member_refuses_naming_it(self):
-        # Removing SV_B leaves purpose 110 short of its declared population.
         sv_a, sv_b, sv_c = "dcid:StatVarA", "dcid:StatVarB", "dcid:StatVarC"
         columns = (*_BASE_COLUMNS[:1], "stat_var_crsPurpose", *_BASE_COLUMNS[1:])
 
@@ -1116,7 +1100,6 @@ class TestSelectColumns:
         assert excinfo.value.column == "bogus_column"
 
     def test_an_axis_a_prior_groupby_collapsed_is_unknown_not_not_droppable(self):
-        # The table lacks `entity`, so selection raises `ColumnUnknownError`.
         table = Table(
             columns=self._POST_GROUPBY_COLUMNS,
             rows=((_STAT_VAR, "2020", 30.0, "USD", "Standard", "OECD_DAC", None),),
@@ -1269,8 +1252,9 @@ class TestEnrichColumns:
         ],
     )
     def test_party_cells_follow_the_dataset_and_year_of_their_row(self, columns, rows, cells):
-        """An empty `party_class` of a listed total with no single covered class is its
-        value, so it counts no miss."""
+        """An empty `party_class` of a listed total with no single covered class is its value, so no
+        miss.
+        """
         table = Table(columns=columns, rows=rows)
 
         result, warnings = enrich_columns(
@@ -1321,9 +1305,6 @@ class TestEnrichColumns:
 
     @pytest.mark.parametrize("per_row", [True, False], ids=["frame", "pivot"])
     def test_a_party_s_kind_cell_reads_its_column_s_axis_as_the_long_layout_does(self, per_row):
-        """A party that is a total where B publishes it as a recipient and a party where A
-        publishes it as a donor reads `party` as a provider and `total` as a recipient, in a
-        frame or pivot cell and in the long layout's `<role>_kind` alike."""
         parties = {
             "MixedParty": PartyRow(
                 dcid="MixedParty",
@@ -1390,7 +1371,6 @@ class TestEnrichColumns:
         )
 
         assert result.rows[1] == (_STAT_VAR, "country/TGO", "donor/A", "2020", 2.0, "", "")
-        # Each missing field has its own warning and output column.
         assert len(warnings) == 2
         iso3_warning = cast(EnrichmentUnavailableWarning, warnings[0])
         label_warning = cast(EnrichmentUnavailableWarning, warnings[1])
@@ -1452,8 +1432,6 @@ class TestEnrichColumns:
 
 
 class TestDecodeColumns:
-    """Tests decoding with open field names and declared-absent values."""
-
     _COLUMNS = ("stat_var", "entity", "time_period", "value")
 
     def test_happy_path_appends_one_column_per_code_system(self):
@@ -1487,7 +1465,6 @@ class TestDecodeColumns:
         assert warnings == ()
 
     def test_a_declared_absent_reading_is_a_real_value_with_no_warning(self):
-        # The lookup contains `not_declared` as an explicit value.
         table = Table(columns=self._COLUMNS, rows=(("dcid:SV_A", "country/KEN", "2020", 1.0),))
         lookup = {"dcid:SV_A": {"crsCooperationModality": "not_declared"}}
 
@@ -1501,7 +1478,6 @@ class TestDecodeColumns:
     def test_a_genuine_index_miss_fills_empty_and_warns_distinguishably_from_declared_absent(
         self,
     ):
-        # SV_B is absent from the lookup; SV_A carries the explicit sentinel.
         table = Table(
             columns=self._COLUMNS,
             rows=(
@@ -1607,7 +1583,7 @@ class TestParseColumnTokens:
         "token",
         [
             pytest.param("bogus", id="unknown"),
-            # A subject role holds no party, so `party_kind` does not qualify it.
+            # A subject role has no party.
             pytest.param("observationAbout_party_kind", id="subject-party-kind"),
         ],
     )
@@ -1638,8 +1614,8 @@ class TestParseColumnTokens:
         ]
 
     def test_a_bare_field_requests_it_for_every_party_role_once(self):
-        # A caller asks for kinds without knowing the table's roles; a qualified token the
-        # bare one covers adds no second request, and a subject role gets none.
+        # A qualified token the bare one covers adds no second request, and a subject role gets
+        # none.
         result = parse_column_tokens(
             ("destination_party_kind", "party_kind", "value", "origin_party_kind"),
             table_columns=self._TABLE_COLUMNS,
@@ -1750,7 +1726,6 @@ class TestPivot:
         with pytest.raises(PivotNotUniqueError) as excinfo:
             self._pivot(table, index="entity", columns="time_period", column_cap=10)
 
-        # KEN/2020 is reported once despite four occurrences.
         assert excinfo.value.duplicate_keys == (
             ("country/KEN", "2020"),
             ("country/TGO", "2021"),
@@ -1758,7 +1733,6 @@ class TestPivot:
         assert excinfo.value.truncated is False
 
     def test_a_key_repeated_thousands_of_times_still_names_it_once(self):
-        # Five thousand repeats of one key produce one reported duplicate.
         rows = tuple(("country/KEN", "2020", float(i)) for i in range(5_000))
         table = Table(columns=self._COLUMNS, rows=rows)
 
@@ -1801,7 +1775,7 @@ class TestPivot:
         assert excinfo.value.cap == 2
 
     def test_refuses_over_the_injected_cell_cap_even_under_the_column_cap(self):
-        # The table has 4 columns and 8 cells; only the 5-cell cap is exceeded.
+        # 4 columns and 8 cells: only the 5-cell cap is exceeded.
         table = Table(
             columns=self._COLUMNS,
             rows=(
@@ -1820,7 +1794,7 @@ class TestPivot:
         assert excinfo.value.cap == 5
 
     def test_refuses_distinct_int_and_str_columns_values_that_stringify_alike(self):
-        # Integer 2020 and string "2020" become the same output column name.
+        # Integer 2020 and string "2020" give one column name.
         table = Table(
             columns=self._COLUMNS,
             rows=(("country/KEN", 2020, 1.0), ("country/KEN", "2020", 2.0)),
@@ -1865,7 +1839,6 @@ class TestPivot:
 
 
 class TestPivotHomogeneity:
-    # `unit` and `provenance` are non-droppable columns omitted by this pivot.
     _COLUMNS = ("entity", "time_period", "value", "unit", "provenance")
 
     def test_a_dropped_non_droppable_column_that_varies_within_an_index_group_refuses(self):
@@ -1915,7 +1888,7 @@ class TestPivotHomogeneity:
         assert result.columns == ("entity", "2020", "2021")
 
     def test_a_column_constant_within_each_index_group_never_trips_the_check(self):
-        # Unit varies across entities but stays constant within each entity.
+        # Unit varies across entities but not within one.
         table = Table(
             columns=self._COLUMNS,
             rows=(
@@ -1963,8 +1936,7 @@ class TestPivotHomogeneity:
         assert result.columns == ("entity", "2020", "2021")
 
     def test_a_group_with_far_more_distinct_values_than_the_cap_is_bounded_and_truncated(self):
-        # One entity has more unit values than the evidence cap; distinct periods keep pivot keys
-        # unique, isolating the homogeneity check.
+        # Distinct periods keep pivot keys unique, isolating the homogeneity check.
         distinct_value_count = MAX_HOMOGENEITY_VALUES_PER_GROUP + 50
         rows = tuple(
             ("country/KEN", f"period-{i}", float(i), f"UNIT{i}", "OECD_DAC")
@@ -2016,7 +1988,6 @@ class TestPivotHomogeneity:
 
 class TestAnalysePivot:
     _COLUMNS = ("entity", "time_period", "value")
-    # Two-role input shape.
     _ROLE_COLUMNS = ("stat_var", "provider", "recipient", "time_period", "value", "provenance")
 
     def test_a_unique_pair_reports_width_and_cells(self):
@@ -2060,7 +2031,6 @@ class TestAnalysePivot:
 
         assert analysis.unique is False
         assert analysis.duplicate_keys == (("providerA", "2020"),)
-        # The varying count covers all three recipients in the frame.
         assert analysis.varying == (("recipient", 3),)
         with pytest.raises(PivotNotUniqueError) as excinfo:
             pivot(
@@ -2089,7 +2059,6 @@ class TestAnalysePivot:
         )
 
         assert analysis.unique is False
-        # Only provenance varies within the duplicate group.
         assert analysis.varying == (("provenance", 2),)
 
     def test_a_stringification_collision_is_not_unique_with_no_varying_column(self):
@@ -2106,7 +2075,7 @@ class TestAnalysePivot:
         assert analysis.unique is False
         assert analysis.duplicate_keys == ()
         assert analysis.stringification_collisions == ((2020, "2020"),)
-        # Stringification makes the pivot non-unique; no duplicate group exists for `varying`.
+        # Stringification makes the pivot non-unique, with no duplicate group for `varying`.
         assert analysis.varying == ()
 
     def test_a_non_homogeneous_pair_reports_offenders_and_stays_unique(self):
@@ -2162,7 +2131,6 @@ class TestApplyReshapesOrder:
         assert excinfo.value.column == "2020"
 
     def test_the_full_chain_runs_groupby_then_select_then_enrich_then_pivot(self):
-        # KEN's two donor values sum to 10.0 before pivoting.
         columns = (
             "stat_var",
             "entity",
@@ -2246,7 +2214,6 @@ class TestApplyReshapesOrder:
 
         result, warnings = apply_reshapes(table, plan=plan)
 
-        # Pivot output keeps the index and period columns; enrichment columns are dropped.
         assert result.columns == ("entity", "2020", "2021")
         assert set(result.rows) == {
             ("country/KEN", 10.0, 5.0),
@@ -2255,7 +2222,6 @@ class TestApplyReshapesOrder:
         assert warnings == ()
 
     def test_decode_runs_before_groupby_so_the_decoded_column_is_already_present(self):
-        # Both decoded rows share a purpose, so the entity rollup sums 6.0 and 4.0.
         table = Table(
             columns=("stat_var", "entity", "time_period", "value"),
             rows=(
@@ -2315,7 +2281,6 @@ class TestApplyReshapesOrder:
 
 
 def _random_table(rng: random.Random) -> Table:
-    """Builds a unique-grain table with shared facets and distinct entities."""
     periods = ["2019", "2020", "2021"]
     entity_counter = 0
     rows = []
@@ -2330,7 +2295,6 @@ def _random_table(rng: random.Random) -> Table:
 
 
 def _random_pivot_table(rng: random.Random) -> Table:
-    """Builds a three-column table with unique entity-period keys."""
     entities = [f"country/E{i}" for i in range(4)]
     periods = ["2018", "2019", "2020"]
     pairs = [(entity, period) for entity in entities for period in periods]
@@ -2377,7 +2341,6 @@ class TestPropertyReshapesPreserveValues:
             assert sum(row[result_value_pos] for row in result.rows) == pytest.approx(
                 sum(row[value_pos] for row in table.rows)
             )
-            # Each period total matches the input rows for that period.
             period_pos = table.columns.index("time_period")
             result_period_pos = result.columns.index("time_period")
             for result_row in result.rows:

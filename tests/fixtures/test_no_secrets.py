@@ -1,4 +1,4 @@
-"""Scan JSON fixtures for Google, bearer, OpenAI-style, and OAuth secrets."""
+"""Scans JSON fixtures for Google, bearer, OpenAI-style and OAuth secrets."""
 
 import json
 import re
@@ -21,7 +21,6 @@ _SECRET_PATTERNS = [
 
 
 def _check_value(val, path: str, errors: list[str]) -> None:
-    """Recursively scan JSON string values for secret patterns."""
     if isinstance(val, str):
         errors.extend(
             f"{path}: matched pattern {pat.pattern!r} in {val[:80]!r}"

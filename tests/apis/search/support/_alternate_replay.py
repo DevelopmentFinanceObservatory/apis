@@ -1,21 +1,5 @@
-"""The replay with the election switched: an alternate's identity is the one a question
-electing it mints.
-
-`assert_alternates_replay` runs a question once and, for each alternate it offers that
-settles the reply on its own shape (`phase_place_materialise._walk_plan`: neither a
-registry twin, a breakdown of the elected shape nor a direction rival), runs it again with
-the same reply, its election switched to the alternate's capped-shape index
-(`bind.ground_bind_output`) and the part kept to the one shape it elects
-(`ResolveState.force_single_shape_path`). Each switched run's answer binds the codes the
-alternate's Spec binds on every slot, states each slot as coming from where the switched
-run's does (`stated_slots`), under the same `spec_id`. `assert_stand_in_replays`
-does the same for a stand-in that answers in place of an elected shape with no data, with
-the switched run offering what a question electing the stand-in offers, and asserts that
-both runs read the same members. Neither run drafts anything the other
-lacks: both read one reply. In both, no alternate the status plan names or the candidate
-budget admits has a plan that drops it (`phase_place_materialise.alternate_plan`). A stand-in's answer also states the whole part the switched
-run's states, save its timings and the warning that the elected shape had no data
-(`whole_part`).
+"""The replay with the election switched: an alternate's identity is the one a question electing it
+mints. Both runs read one reply, so neither drafts anything the other lacks.
 """
 
 from __future__ import annotations
@@ -41,11 +25,9 @@ from search.engine.region.result import RegionResult
 from search.engine.region.state import ResolveState
 
 type Answer = ResolveResponse | RegionResult
-"""What a question's run returns: a response of one part, or the part's region result."""
 
 
 def bound_slots(spec: Spec) -> dict[str | None, dict[str, Any]]:
-    """Each slot of `spec`'s identity, by its property, as its binding states it."""
     return {
         slot.property: slot.binding.model_dump(mode="json")
         for slot in spec.definition.identity.slots
@@ -53,9 +35,6 @@ def bound_slots(spec: Spec) -> dict[str | None, dict[str, Any]]:
 
 
 def stated_slots(spec: Spec) -> dict[str | None, str]:
-    """Where each slot of `spec` came from, by its property, as its trace states it
-    (`ResolvedFilter.provenance`): the binder, the query's text, a grouping, the measure
-    election or a declared default."""
     return {
         filt.key.property.ref if filt.key.property is not None else None: filt.provenance
         for filt in spec.resolved.trace.slot_filters
@@ -63,13 +42,11 @@ def stated_slots(spec: Spec) -> dict[str | None, str]:
 
 
 def read_members(state: ResolveState) -> list[str]:
-    """The StatVars the answering read of a run read (`Materialised.sv_dcids`), sorted."""
     assert isinstance(state.mat_result, Materialised), state.mat_result
     return sorted(state.mat_result.sv_dcids)
 
 
 def _answered(answer: Answer) -> Spec:
-    """The Spec a run answering with one shape states."""
     if isinstance(answer, RegionResult):
         assert answer.status == "definite", answer.status
         (spec,) = answer.specs
@@ -80,13 +57,6 @@ def _answered(answer: Answer) -> Spec:
 
 
 def whole_part(answer: Answer, state: ResolveState) -> dict[str, Any]:
-    """What a run answering with one shape states, save its timings and the warning a
-    stand-in adds for the elected shape's missing data: the part as the response serves it,
-    with its spec_ids, candidate set, warnings, departures and assumptions, and beside it
-    the part's scope selection records, requirements, inferred departures, breakdown and
-    the marks that say where each slot came from (`ResolveState.slot_defaults`,
-    `text_recognized_properties`, `grouped_properties`, `defaulted_properties`,
-    `measure_elected_properties` and the measure election's dropped axes and partition)."""
     if isinstance(answer, RegionResult):
         served: dict[str, Any] = {
             "status": answer.status,
@@ -124,23 +94,13 @@ def whole_part(answer: Answer, state: ResolveState) -> dict[str, Any]:
 
 @dataclass
 class _Run:
-    """What one run of the question shows: its state, the capped-shape index it elected
-    before any stand-in replaced the elected shape, and each alternate it materialised with
-    data by capped-shape index, with the Spec its candidate grounds to."""
-
     state: ResolveState | None = None
     elected: int | None = None
     specs: dict[int, Spec] = field(default_factory=dict)
-    # Each alternate the status plan names or the candidate budget admits that settles on
-    # its own reading and whose plan drops it (`phase_place_materialise.alternate_plan`),
-    # with the reason, over every admission plan the run made.
     dropped: dict[int, str] = field(default_factory=dict)
 
 
 def _planned_alternates(state: ResolveState, alt_indices: list[int]) -> set[int]:
-    """The indices the status plan names and the candidate budget admits that settle on
-    their own reading: no registry twin, breakdown of the elected shape or the elected
-    shape itself."""
     plan = state.status_plan
     named = {
         *(alternative.index for alternative in plan.rivals),
@@ -165,9 +125,6 @@ def observed(
     chosen: int | None = None,
     single_shape: bool = True,
 ) -> tuple[_Run, Answer]:
-    """Run `resolve` once, recording its state and each alternate's Spec; with `chosen`,
-    the reply elects the capped shape at that index, and with `single_shape` as well the
-    part offers no alternate (`ResolveState.force_single_shape_path`)."""
     run = _Run()
     materialised: dict[int, Any] = {}
     with monkeypatch.context() as patch:
@@ -175,9 +132,8 @@ def observed(
 
         def recording_elect(state: ResolveState) -> None:
             elect(state)
-            # A stand-in is elected afresh on a fork of the part, which elects again
-            # (`phase_place_materialise._replayed_election`), and adopted onto the part, so
-            # the part's own first election is the one recorded.
+            # A stand-in is elected on a fork of the part, so the part's first election is the one
+            # recorded.
             if run.state is not None:
                 return
             run.state = state
@@ -239,10 +195,6 @@ def observed(
 def assert_alternates_replay(
     monkeypatch: pytest.MonkeyPatch, resolve: Callable[[], Answer]
 ) -> dict[int, Spec]:
-    """Assert that each alternate `resolve` offers that settles the reply on its own shape
-    mints the identity the same question electing it mints, and return each such
-    alternate's Spec by capped-shape index. `resolve` runs the question with a fresh model
-    double each call. The question must offer at least one such alternate."""
     first, _response = observed(monkeypatch, resolve)
     state = first.state
     assert state is not None, "the question elects no shape"
@@ -268,12 +220,6 @@ def assert_alternates_replay(
 
 
 def assert_stand_in_replays(monkeypatch: pytest.MonkeyPatch, resolve: Callable[[], Answer]) -> Spec:
-    """Assert that the stand-in answering in place of the shape `resolve` elects (status
-    rule 1, `phase_place_materialise._reelect_zero_observation_sibling`) mints the identity
-    the same question electing the stand-in mints, reads the same members and states
-    the whole part its answer states (`whole_part`), and return its Spec. `resolve` runs
-    the question with a fresh model double each call. The question must answer through a
-    stand-in."""
     first, response = observed(monkeypatch, resolve)
     state = first.state
     assert state is not None, "the question elects no shape"
@@ -281,9 +227,8 @@ def assert_stand_in_replays(monkeypatch: pytest.MonkeyPatch, resolve: Callable[[
     assert state.elected_index != first.elected, "no stand-in answers the question"
     answered = _answered(response)
     states = whole_part(response, state)
-    # The switched run is the question electing the stand-in as it stands, alternates and
-    # breakdown candidates included, so a family with no total drops a breakdown without
-    # data and states `family_total_absent` as the stand-in's answer must.
+    # The switched run keeps alternates and breakdown candidates, so a family with no total drops a
+    # breakdown without data and states `family_total_absent`, as the stand-in's answer must.
     switched, response = observed(
         monkeypatch, resolve, chosen=state.elected_index, single_shape=False
     )

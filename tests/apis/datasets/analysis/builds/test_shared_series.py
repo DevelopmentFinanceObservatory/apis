@@ -1,6 +1,3 @@
-"""The refusal of a step that surely counts the same amounts twice and the caution of one that may, in
-the words of its inputs, and the graph read behind them."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -75,7 +72,6 @@ _NIGERIA = [("country/NGA", "2021", 5.0)]
 def _evaluated(
     steps: list[dict[str, Any]], held: dict[str, tuple[str, list]], *, series: bool = True
 ) -> tuple[Evaluation, dict[str, Any]]:
-    """What `steps` compute over the inputs `held`, each of one variable, and their definition."""
     versions = {
         name: InputVersion(dataset_id=_dataset(name), version_id="cv_" + name * 32) for name in held
     }
@@ -113,7 +109,6 @@ def _problem(
     names: dict[str, str] | None = None,
     node: bool = True,
 ) -> Any:
-    """The problem the build fails with, where `measures` gives what each input measures."""
     evaluation, definition = _evaluated(steps, held)
     faults = certain_faults(evaluation)
     assert named_refs(faults) >= {f"dcid:{variable}" for variable, _ in held.values()}
@@ -128,11 +123,10 @@ def _problem(
 
 
 _NAMED = re.compile(r'(?<!operation )"[^"]+"(?: (?:in|from|to) (?:Kenya|Nigeria))?')
-"""An amount as a sentence names it: a name in quotation marks, with its place or party."""
+"""An amount a sentence names: a quoted name, with its place or party."""
 
 
 def _names_its_amounts(stated: Any) -> None:
-    """Assert that `amounts` has every amount that the detail of `stated` names, and no other."""
     amounts = stated["params"].get("amounts", [])
     assert amounts or "amounts" not in stated["params"]
     assert set(_NAMED.findall(stated["detail"])) == {each for each in amounts if '"' in each}
@@ -159,7 +153,6 @@ def _words(
 def _found(
     evaluation: Evaluation, definition: dict[str, Any], held: dict[str, tuple[str, list]], *, asked
 ) -> list[Caution]:
-    """The cautions that a build of `evaluation` has of its series."""
     words = _words(definition, held)
     found = series_findings(
         evaluation, definition=definition, asked=asked, several=several_series(words.held)
@@ -170,7 +163,6 @@ def _found(
 def _stated(
     evaluation: Evaluation, definition: dict[str, Any], held: dict[str, tuple[str, list]], *, asked
 ) -> list[Any]:
-    """The warnings of those cautions."""
     return [each.warning for each in _found(evaluation, definition, held, asked=asked)]
 
 
@@ -215,7 +207,6 @@ def test_two_series_that_share_amounts_are_named_by_what_each_input_measures():
     )
 
     assert (problem["code"], problem["cause"]) == ("derive_step_invalid", "series_counted_twice")
-    # The step that adds the two, which another reads.
     assert problem["pointer"] == "/derive/steps/1"
     assert problem["params"] == {
         "step": "both",
@@ -227,7 +218,7 @@ def test_two_series_that_share_amounts_are_named_by_what_each_input_measures():
         "amounts": ['"Debt"', '"Long-term debt"'],
         "period": "2020",
     }
-    # A step that only filters an input gives no measure away, so its input is called by name.
+    # A step that only filters gives no measure away, so the input is called by name.
     assert '"Debt" includes "Long-term debt"' in problem["detail"]
 
 
@@ -280,7 +271,6 @@ def test_a_share_of_a_total_without_its_part_is_refused(held, said, nameless, am
 
     assert (problem["cause"], problem["pointer"]) == ("share_part_outside", "/derive/steps/0")
     assert said in problem["detail"]
-    # The part, then the total, also where both are of one series.
     assert [each["id"] for each in problem["params"]["members"]] == [
         each for each, _ in held.values()
     ]
@@ -417,11 +407,9 @@ def test_a_version_with_a_fault_says_so_in_the_names_of_its_series(steps, held, 
 
     assert (warning["code"], warning["severity"]) == ("amounts_overlap", "warn")
     assert said in warning["detail"]
-    # What to send instead is for the caller of a refused step.
     assert not any(each in warning["detail"] for each in ("send operation", "Leave it out"))
     assert [each["id"] for each in warning["params"]["members"]] == members
     assert warning["params"]["inputs"] == sorted(held)
-    # A new version is refused for a certain fault alone.
     faults = certain_faults(_evaluated(steps, held)[0])
     assert ("cause" in warning["params"]) == bool(faults)
     assert (finding.kind, finding.cause) == (
@@ -442,7 +430,6 @@ def test_the_cautions_of_one_version_put_the_certain_first_then_series_before_ye
 
 
 def _ended(**checks: Checked[Any]) -> Evaluation:
-    """An evaluation of `_TWO` whose checks found nothing, but for `checks`."""
     evaluation, _ = _evaluated([_pair("both", "a", "b")], _TWO)
     clean: dict[str, Checked[Any]] = {
         "counted_twice": Checked(),
@@ -504,7 +491,7 @@ def test_a_check_that_was_not_made_says_so_once_where_it_applies(cut, check, hel
 
     assert [each["detail"] for each in found] == ([] if said is None else [said()])
     assert not any("params" in each for each in found)
-    # A calculation that adds no years is not built again to settle the check of its years.
+    # A calculation adding no years is not rebuilt to settle its years check.
     again = cut is Cut.AGAIN and (check == "counted_twice" or asked != _NEITHER)
     assert open_again(ended, asked=asked, all_defined=True) is again
 
@@ -566,7 +553,7 @@ _PEOPLE = {
         "constraintProperties": ("placeOfResidenceClassification",),
         "placeOfResidenceClassification": ("Urban",),
     },
-    # The graph names a constraint of this one and no value for it.
+    # The graph names a constraint here with no value for it.
     "Count_Person_Odd": {**_ARCS, "constraintProperties": ("gender",)},
 }
 

@@ -1,5 +1,3 @@
-"""The registry's qualified names and a raw-text direction warning quoting the query's words."""
-
 from __future__ import annotations
 
 import asyncio
@@ -35,9 +33,6 @@ def test_real_registry_recognizes_a_qualified_registered_name(name: str) -> None
 
 
 class _MeasuresFromKenia:
-    """Reads every query as `variables` from Kenya, written "Kenia" in the query, and elects
-    shape 0 with no bindings."""
-
     def __init__(self, variables: list[str]) -> None:
         self.variables = variables
 

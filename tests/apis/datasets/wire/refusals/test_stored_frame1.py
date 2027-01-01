@@ -1,5 +1,3 @@
-"""Stored canonical and legacy frame formats use the same safe read refusals."""
-
 from __future__ import annotations
 
 import json
@@ -28,7 +26,6 @@ def read_stored_frame1(data: bytes, *, digest: str):
 
 
 def _malaria_document() -> tuple[dict[str, object], list[list[object]]]:
-    """The malaria frame1 document and its rows."""
     document = build_frame_doc(role_keys=("recipient",), rows=malaria_ethiopia_rows())
     return document, cast("list[list[object]]", document["rows"])
 
@@ -124,8 +121,6 @@ def _malaria_parquet() -> bytes:
 
 
 def _null_cell(column: str) -> Callable[[], bytes]:
-    """The malaria canonical frame with every `column` cell null."""
-
     def damaged() -> bytes:
         table = pq.read_table(pa.BufferReader(_malaria_parquet()))
         index = table.column_names.index(column)
@@ -140,8 +135,9 @@ def _null_cell(column: str) -> Callable[[], bytes]:
 
 
 def _flipped(offset: int) -> Callable[[], bytes]:
-    """The malaria canonical frame with the byte at `offset` inverted. On this frame offset 4
-    breaks a page header, 31 a page's compressed data and 1121 a dictionary's UTF-8."""
+    """On this frame offset 4 breaks a page header, 31 a page's compressed data and 1121 a
+    dictionary's UTF-8.
+    """
 
     def damaged() -> bytes:
         data = bytearray(_malaria_parquet())
@@ -180,8 +176,7 @@ def _flipped(offset: int) -> Callable[[], bytes]:
 def test_a_stored_canonical_frame_that_does_not_decode_refuses_unreadable(
     read: Callable[..., object], stored: Callable[[], bytes]
 ):
-    """Each reader of stored bytes refuses whatever stops the bytes decoding as a frame, the
-    grammar or the Parquet reader, naming only the digest, so no cell reaches a client."""
+    """The refusal names only the digest, so no cell reaches a client."""
     with pytest.raises(StoredFrameUnreadable) as excinfo:
         read(stored(), media_type=CANONICAL_FRAME_MEDIA_TYPE, digest="d")
 
@@ -207,7 +202,6 @@ def test_a_stored_frame_reads_as_a_table_without_its_status(media_type: str):
 def test_a_stored_frame_that_does_not_decode_refuses_unreadable_on_both_readers(
     monkeypatch: pytest.MonkeyPatch, raised: Exception
 ):
-    """Each failure Presentation refuses `missing_rendering` refuses unreadable here."""
     monkeypatch.setattr(formats, "read_canonical_frame", raises(raised))
     monkeypatch.setattr(formats, "read_canonical_frame_table", raises(raised))
 

@@ -1,5 +1,3 @@
-"""The stored description of a calculation (`builds.description`), over steps the engine ran."""
-
 from __future__ import annotations
 
 import datetime
@@ -55,7 +53,6 @@ from tests.apis.datasets.versions.manifests.test_description_record import _voca
 
 _DAY = datetime.date(2026, 12, 25)
 _ROLES = frozenset({"provider", "recipient"})
-# What the rows cite is a part of the source that the dataset's record describes.
 _SOURCE, _CREDITED = "provenance/ONEDAC2aBilateral", "provenance/OECDDAC2A"
 _KENYA, _UGANDA = "country/KEN", "country/UGA"
 _UK, _US = "country/GBR", "country/USA"
@@ -76,7 +73,7 @@ def _flows(variable: str, *rows: tuple[str, str, str, float]) -> Frame:
     )
 
 
-# The United States has no figure for 2021, and Uganda none from the United Kingdom.
+# The United States has no 2021 figure, and Uganda none from the United Kingdom.
 _FRAMES = {
     _AID.version_id: _flows(
         "Aid",
@@ -118,7 +115,6 @@ def _build(
     read: Mapping[str, StoredDescription] = _BASES,
     keys: Mapping[str, frozenset[str]] | None = None,
 ) -> tuple[StoredDescription, Frame, list[Step]]:
-    """The description stored for `steps` over `inputs`, the rows, and the steps of the run."""
     request = calculation_plan(
         canonical_definition(
             {
@@ -243,10 +239,8 @@ def test_a_calculation_over_a_calculation_states_the_steps_of_both():
     assert ranked.record.steps is not None and below.record.steps is not None
     assert _counts(ranked.record.steps) == [*_counts(below.record.steps), _counts(own)[-1]]
     assert [step.input for step in ranked.record.steps[1:]] == ["s1", "s2"]
-    # The base is named, and the calculation between them is not an input of its own.
     assert ranked.inputs == below.inputs
 
-    # The two read one dataset, which is retrieved once.
     mixed, _, _ = _build(
         _OVER, {"held": _SUMMED, "aid": _AID}, kept, both, frames=frames, read=read, keys=keys
     )
@@ -257,7 +251,7 @@ def test_a_calculation_over_a_calculation_states_the_steps_of_both():
 
 @pytest.mark.parametrize("op", get_args(OrderedThresholdPredicate.model_fields["op"].annotation))
 def test_a_comparison_of_a_filter_is_worded_whatever_the_engine_calls_it(op):
-    """The engine names its comparisons, and the words of a step and of a title have each one."""
+    """The engine names its comparisons, and each needs words."""
     shown = {"gt": ">", "gte": ">=", "lt": "<", "lte": "<=", "eq": "=", "ne": "!="}[op]
     since = {
         "as": "since",
@@ -305,7 +299,6 @@ def test_the_steps_name_the_datasets_and_their_sources():
     retrieved = stored.record.steps[0].input
     assert isinstance(retrieved, VersionRef) and retrieved.label == "Aid to Africa"
     assert "aid to Africa" in served["steps"][0]["text"]
-    # Its rows keep the source of the amounts it adds, so its record names that source.
     assert [source.name for source in stored.record.evidence.sources] == ["OECD DAC2A"]
     assert "OECD DAC2A" in served["cite"]["text"]
     assert {held.ref: held.label for held in stored.record.evidence.labels or ()} == {
@@ -315,7 +308,6 @@ def test_the_steps_name_the_datasets_and_their_sources():
 
 @pytest.mark.parametrize("known", [True, False], ids=["steps", "steps-unknown"])
 def test_a_card_calls_each_dataset_what_the_build_called_it(known):
-    """Its title in today's words can be another, whether or not the steps are known."""
     stored, _, own = _build(_SUMMED, {"aid": _AID}, _FROM_UK)
     made = calculation_description(
         dataset_id=_SUMMED.dataset_id,

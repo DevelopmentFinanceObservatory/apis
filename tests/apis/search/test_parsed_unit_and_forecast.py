@@ -1,6 +1,6 @@
-"""Pins what the parsed door hands the fan-out for a unit the grammar cannot state and for a
-future year, each as the raw-text door hands it for the same query. The bodies are the
-parser service's posts for corpus cases."""
+"""The parsed door hands the fan-out an inexpressible unit or a future year as the raw-text door
+does. The bodies are the parser service's posts for corpus cases.
+"""
 
 from __future__ import annotations
 
@@ -42,7 +42,6 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# The query a reader read the parts of `interpret_parts` from (`ReaderContext.query`).
 _READER_QUERY = "aid in the years posted"
 
 
@@ -151,7 +150,6 @@ _FORECASTS = {
 
 
 def _target_of(body: dict) -> dict:
-    """The parser contract's reading of `body`'s one part, which `to_parsed` maps back to it."""
     (part,) = body["parts"]
     read = {"measure": part["variable_text"]}
     read |= {key: part[key] for key in ("unit", "quantity", "qualifiers") if key in part}
@@ -164,7 +162,7 @@ def _target_of(body: dict) -> dict:
 
 
 class _Captured(Exception):
-    """Stops a request once the parsed door has handed the fan-out its inputs."""
+    """Stops the request once the fan-out has its inputs."""
 
 
 def _fan_out_inputs(
@@ -173,9 +171,6 @@ def _fan_out_inputs(
     *,
     reader: Literal["parser", "fallback"] | None = None,
 ) -> InterpretedRequest:
-    """The request the parsed door hands the fan-out for `body`: posted by a client, or
-    read from a raw_text query on the parser contract by `reader`, the parser service or
-    the Gemini fallback. The fan-out does not run."""
     seen: list[InterpretedRequest] = []
 
     def spy(request, **kwargs):
@@ -205,9 +200,6 @@ def _fan_out_inputs(
 
 @pytest.mark.parametrize("body", _PPP.values(), ids=_PPP.keys())
 def test_ppp_reaches_the_measure_words(monkeypatch, body) -> None:
-    """A PPP unit joins the measure, where the raw-text door's variable keeps it ("GDP per
-    capita PPP"), with no unit request and no dropped-qualifier warning; the restatement
-    keeps the posted measure and unit."""
     inputs = _fan_out_inputs(monkeypatch, body)
     assert [part.variable_text for part in inputs.parts] == ["GDP per capita PPP"]
     assert [part.unit_text for part in inputs.parts] == [None]
@@ -233,8 +225,6 @@ def test_ppp_reaches_the_measure_words(monkeypatch, body) -> None:
 def test_a_unit_member_the_grammar_cannot_state_joins_the_measure_or_warns(
     unit, read, measure, dropped
 ) -> None:
-    """PPP joins the measure's words; a currency the registry lacks is no measure word, so
-    the part drops it and warns that it was not applied."""
     assert unit_text(unit).text == read
     part = ParsedPart(variable_text="GDP", unit=unit)
     (reading,) = interpret_parts([part], pointer_prefixes=["/input/parts/0"]).parts
@@ -259,10 +249,6 @@ def test_a_unit_member_the_grammar_cannot_state_joins_the_measure_or_warns(
 def test_a_read_currency_the_query_writes_as_a_qualifier_reaches_the_bind(
     monkeypatch, query, unit_texts, dropped
 ) -> None:
-    """The parser posts "denominated in US dollars" as the unit currency USD. The query
-    writes it as a qualifier of the measure, which the raw-text door's bind reads as the
-    currency of denomination, so it reaches the bind among the dropped phrases with no
-    unit request. A currency the query writes as a unit phrase stays the unit."""
     body = _body(
         query,
         {
@@ -279,10 +265,6 @@ def test_a_read_currency_the_query_writes_as_a_qualifier_reaches_the_bind(
 @pytest.mark.parametrize("reader", ["parser", "fallback"])
 @pytest.mark.parametrize(("body", "target"), _FORECASTS.values(), ids=_FORECASTS.keys())
 def test_a_future_year_is_read_before_the_forecast_to_it(monkeypatch, body, target, reader) -> None:
-    """Read on the parser contract, by the parser service or its Gemini fallback, a future
-    year is the window the part fetches first, and the forecast to it is kept for where no
-    source projects it, over the years with data. Posted by a client, the year is the window
-    alone."""
     (read,) = _fan_out_inputs(monkeypatch, body, reader=reader).parts
     (posted,) = _fan_out_inputs(monkeypatch, body).parts
     for part in (read, posted):
@@ -302,9 +284,6 @@ def test_a_future_year_is_read_before_the_forecast_to_it(monkeypatch, body, targ
 def test_a_future_year_falls_back_to_the_years_with_data_where_none_projects_it(
     monkeypatch, refused
 ) -> None:
-    """ "gross capital formation Zambia in 2035": the answer from the first attempt stands where a
-    source projects 2035. Where none does, the part is read again over every year, and the answer
-    and its restatement state the forecast. A refusal that other years would not lift stands."""
     body, target = _FORECASTS["dq-weo-019"]
     windows: list[tuple[int | None, int | None] | None] = []
 
@@ -389,9 +368,6 @@ def test_a_future_year_falls_back_to_the_years_with_data_where_none_projects_it(
 def test_only_a_wholly_future_date_asks_for_a_forecast(
     part, window, operations, unprojected
 ) -> None:
-    """A date reaching back to the current year keeps the window, and a posted forecast is
-    taken as given with its dates, less a date naming its own target year, which the
-    forecast projects to (`InterpretedPart`'s dates invariant)."""
     posted = ParsedPart.model_validate({"variable_text": "aid", **part})
     (reading,) = interpret_parts(
         [posted], pointer_prefixes=["/input/parts/0"], reader=reader_of(_READER_QUERY)
@@ -408,8 +384,6 @@ def test_only_a_wholly_future_date_asks_for_a_forecast(
     ("parser_query", "warned"), [(None, True), (_READER_QUERY, False)], ids=["client", "reader"]
 )
 def test_only_a_clients_dateless_part_warns_its_window_defaulted(parser_query, warned) -> None:
-    """A client's part posting no time warns that its window defaulted. A part a reader
-    read from a query asking for no years does not, as the raw-text door does not."""
     (reading,) = interpret_parts(
         [ParsedPart(variable_text="aid")],
         pointer_prefixes=["/input/parts/0"],
@@ -430,8 +404,6 @@ def test_only_a_clients_dateless_part_warns_its_window_defaulted(parser_query, w
     ids=["client", "reader", "reader-real-in-measure", "reader-adjusted-in-measure"],
 )
 def test_constant_prices_alone_are_a_readers_price_basis(parser_query, measure, unit) -> None:
-    """Constant prices alone are a unit request, which completes to the tables' base year,
-    unless a reader's measure says so already ("real"): that names the published constant series."""
     posted = ParsedPart(
         variable_text=measure,
         unit=ParsedUnit(prices="constant"),
@@ -476,7 +448,6 @@ def test_constant_prices_alone_are_a_readers_price_basis(parser_query, measure, 
     ],
 )
 def test_a_readers_qualifier_that_states_the_unit_is_the_unit(phrase, posted, unit, kept) -> None:
-    """A phrase that says more than the unit and the part's own time stays a phrase."""
     part = ParsedPart(
         variable_text="ODA", time_text="latest", unit=posted, qualifiers=[phrase, "untied"]
     )

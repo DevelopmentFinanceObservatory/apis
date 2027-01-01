@@ -1,7 +1,3 @@
-"""What each caller of `staleness.judge` does with a stored version: route 8, a calculation that
-follows its dataset, and the daily refresh. One row per state of the version, one table per caller.
-"""
-
 import json
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -73,8 +69,7 @@ def _version(dataset_id: str, version_id: str, *, facts: dict[str, Any], **field
 
 
 def _stored(kind: str) -> tuple[Dataset, Version]:
-    """A dataset and its latest version, a calculation, that is stale as `kind` says. One that is
-    `short-of-places` is so by its input."""
+    """A version `short-of-places` is stale through its input."""
     dataset = _dataset(_DATASET, _LATEST)
     rules, checked = CALCULATION_RULES, SHARED_AMOUNTS_RULES
     read: dict[str, str] = {}
@@ -106,7 +101,6 @@ _KINDS = (
     "input-restated",
 )
 _STATES: dict[str, dict[str, tuple[str, ...]]] = {
-    # By the state of the version, what the caller does for each of `_KINDS`.
     "readable": {
         "route": (
             "serves",
@@ -160,9 +154,6 @@ _STATES: dict[str, dict[str, tuple[str, ...]]] = {
 
 
 class _Store:
-    """A store whose transactions read the rows that `monkeypatch` gives, and add how each ended to
-    `log`."""
-
     def __init__(self, log: list[str] | None = None) -> None:
         self.log = [] if log is None else log
 
@@ -235,7 +226,6 @@ def test_each_caller_acts_on_the_one_judgement_of_a_stored_version(monkeypatch, 
     route = answered() + "".join(f", queues {mode}" for mode in queued)
     # One transaction, whose record of the use commits also where the request is refused.
     assert log == ["used", "commit"]
-    # The dataset and the version it follows, their versions and the one definition.
     assert sorted(reads) == sorted({*reads})
     _, mode, failed = v2_jobs._latest_to_read(_DATASET, store=cast(Any, _Store()))
     due = upkeep.stale_live_datasets(cast(Any, _Store()), lambda _tx: [_DATASET], serving=None)
@@ -261,8 +251,9 @@ def test_each_caller_acts_on_the_one_judgement_of_a_stored_version(monkeypatch, 
     ],
 )
 def test_a_version_that_is_not_the_latest_is_stated_again_by_the_same_rule(monkeypatch, kind, due):
-    """As an input that a calculation is fixed to, and as one that a card, a share or a citation
-    keeps. The input of one `under-restated` is a calculation that is due itself."""
+    """A version is judged as an input that a calculation is fixed to, and as one a card, share or
+    citation keeps.
+    """
     dataset, version = _stored(kind)
     if kind.startswith("left-open"):
         at = _READ if kind == "left-open" else None
@@ -300,10 +291,8 @@ def test_a_version_that_is_not_the_latest_is_stated_again_by_the_same_rule(monke
     kept = upkeep.pinned_checks_due(cast(Any, _Store()))
 
     assert kept == ([(_DATASET, f"rebuild:{_LATEST}")] if due else [])
-    # The batch, each level of inputs and the datasets, each in one read.
     assert sorted(reads) == ["heads", *["versions"] * len(rows)]
     reads.clear()
-    # The light rows again, a level of inputs at a time.
     assert v2_jobs._check_due(_LATEST, store=cast(Any, _Store())) is due
     assert reads == ["versions"] * len(rows)
 

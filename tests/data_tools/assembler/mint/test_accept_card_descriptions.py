@@ -1,28 +1,8 @@
-"""Acceptance cases for a card's description, written and rendered by the assembler.
+"""Acceptance cases for a card's description, written and rendered by the assembler against the
+catalogue bundle in the workspace.
 
-A card's description is composed in `_finish_candidate` from the record of the version the
-card draws, which the frame store attaches as `ResolvedFrame.description_record`, the card's
-selection facts and today's vocabulary, which `write_revision` and `render_component` read
-from an injected `VocabularySource`. `stamp_envelope` places it in the envelope.
-
-- Create and revise store the description and its vocabulary revision in the card payload.
-  An issued revision keeps its payload byte for byte, whatever the vocabulary or the version's
-  record does later.
-- A revise is a no-op when its envelope equals the head's in everything a reader sees. One
-  that gains or rewords a description, or changes a source, citation or warning, writes a
-  revision.
-- A create over a version with no record issues the card as before descriptions, and the
-  card gains one at its next revision or refresh.
-- A live-share render composes per request, stores nothing, and marks its description
-  `rendering: "live"` with the frame it rendered on.
-- The envelope size bound counts `description`.
-- The description matches what the card draws. A stat card's change is a card step. A
-  source card takes its source's document. A note narration carries none.
-- Under lineage-only `provenance` (U2, P26) a new card's `provenance` holds no `sources`,
-  `freshness`, `warnings` or `citation`, and each `source_ref` names a
-  `description.sources[].ref`.
-
-These cases run against the catalogue bundle in the workspace.
+An issued revision keeps its payload byte for byte; a live-share render composes per request and
+stores nothing.
 """
 
 from __future__ import annotations
@@ -115,9 +95,6 @@ def _clock() -> datetime.datetime:
     return _CLOCK
 
 
-# -- inputs: a frame, its version's record, the vocabulary -----------------------------------
-
-
 def malaria_frame(
     *,
     frame_ref: FrameRef | None = None,
@@ -125,8 +102,6 @@ def malaria_frame(
     moved_by: float = 0.0,
     provenance: str | None = _CRS,
 ) -> ResolvedFrame:
-    """Malaria grant disbursements to three recipients from 2020 to 2022, from the CRS, or
-    from no source the rows name when `provenance` is `None`."""
     return build_resolved_frame(
         frame_ref=frame_ref or malaria_ethiopia_frame_ref(),
         role_keys=("recipient",),
@@ -150,8 +125,6 @@ def malaria_frame(
 def description_record(
     frame: ResolvedFrame, *, source: str = _CRS, series: int = len(_RECIPIENTS)
 ) -> DescriptionRecord:
-    """The record Datasets wrote for `frame`'s version: one variable, its series, one source.
-    An `ops_` version's record says it was computed from the malaria version."""
     computed = frame.frame_ref.spec_id.startswith("ops_")
     malaria = malaria_ethiopia_frame_ref()
     return DescriptionRecord(
@@ -217,8 +190,6 @@ def todays_vocabulary(
     ghana: str = "Ghana",
     measure: str | None = None,
 ) -> Vocabulary:
-    """Today's words, as the vocabulary source gives them. `measure` labels the malaria
-    variable the frame holds, which the measure is named by."""
     return build_vocabulary(
         index=get_index(),
         measure_index=get_measure_index(),
@@ -241,8 +212,9 @@ def todays_vocabulary(
 
 
 def _vocabulary_port() -> Any:
-    """The fake of the vocabulary port cards read their words through. Every test reaches it
-    before building a described frame, so a tree without the port fails on this import."""
+    """Every test reaches the fake vocabulary port before building a described frame, so a tree
+    without the port fails on this import.
+    """
     from dfo_data_tools.assembler.testing.fakes import FakeVocabularySource
 
     return FakeVocabularySource
@@ -259,8 +231,6 @@ def described_frame(
     graph_generation: str = "gen-1",
     catalogue_build: str = "build-1",
 ) -> ResolvedFrame:
-    """`frame` as the frame store loads it once its version's record exists, its labels read
-    at `dfo_data_tools.platform.generation` under catalogue build `catalogue_build`."""
     _vocabulary_port()
     return dataclasses.replace(
         frame,
@@ -271,7 +241,6 @@ def described_frame(
 
 
 def _revision(frame: ResolvedFrame) -> str:
-    """The vocabulary revision of a card drawn from `frame`."""
     return vocabulary_revision(
         index_stamp=get_index().stamp.content_hash,
         graph_generation=frame.graph_generation,
@@ -320,7 +289,6 @@ def _bytes(payload: Mapping[str, object]) -> bytes:
 
 
 def _stored(revision_store, component_id: str) -> list[bytes]:
-    """Every stored revision's payload, oldest first."""
     head = revision_store.read_current(component_id=component_id)
     return [
         _bytes(revision_store.read_revision(component_id=component_id, revision=n).resolved_payload)
@@ -333,7 +301,6 @@ def _description(payload: Mapping[str, object]) -> dict[str, Any]:
 
 
 def _source_refs(component: object) -> Iterator[str]:
-    """Every `source_ref` and `source_refs` member at any depth of a component."""
     if isinstance(component, Mapping):
         for key, value in component.items():
             if key == "source_ref":
@@ -345,9 +312,6 @@ def _source_refs(component: object) -> Iterator[str]:
     elif isinstance(component, list):
         for item in component:
             yield from _source_refs(item)
-
-
-# -- case 2: an issued revision keeps its payload ---------------------------------------------
 
 
 _ETHIOPIA_REWORDED = "Federal Democratic Republic of Ethiopia"
@@ -364,13 +328,6 @@ _ETHIOPIA_REWORDED = "Federal Democratic Republic of Ethiopia"
 def test_an_issued_revision_keeps_its_payload_through_a_vocabulary_change(
     frame_store, revision_store, release_registry, words, revision
 ):
-    """Today's words and the frame's read move after the card is issued. The stored revision
-    and a read of it keep the bytes it was issued with; a live render takes the new words.
-
-    A same-intent revise compares what a reader sees. Where no word the card serves moves, it
-    is a no-op, though the vocabulary revision moved with the graph generation. Where the
-    source the card names, or the place its lead names, is reworded, it writes a revision with
-    the new words."""
     measure = "Malaria grant disbursements"
     today, later = todays_vocabulary(measure=measure), todays_vocabulary(measure=measure, **words)
     frame = described_frame(malaria_frame())
@@ -429,10 +386,6 @@ def test_an_issued_revision_keeps_its_payload_through_a_vocabulary_change(
 def test_a_card_created_before_its_versions_record_gains_a_description_at_its_next_revision(
     frame_store, revision_store, release_registry
 ):
-    """A create over a version with no record issues the card as before descriptions: the
-    legacy provenance members and no `description`. Once the record exists, the next
-    content-changing revision carries a description and lineage-only provenance, and a
-    refresh renders one."""
     source = vocabulary_source(todays_vocabulary())
     bare = malaria_frame()
     frame_store.put(resolved_frame=bare)
@@ -478,10 +431,6 @@ def test_a_card_created_before_its_versions_record_gains_a_description_at_its_ne
 def test_an_issued_revision_keeps_its_payload_when_its_versions_record_arrives_later(
     frame_store, revision_store, release_registry
 ):
-    """The Datasets backfill writes a record for a version first read without one. A card
-    issued before it keeps its stored bytes and a read returns them. A revise with the intent
-    it was issued with writes a revision that carries the description, and a live render
-    describes the card from the record."""
     vocabulary = todays_vocabulary()
     source = vocabulary_source(vocabulary)
     bare = malaria_frame()
@@ -524,9 +473,6 @@ def test_an_issued_revision_keeps_its_payload_when_its_versions_record_arrives_l
     )
     assert _bytes(cast("Mapping[str, object]", read["resolved_payload"])) == issued
     assert _description(rendered.resolved_payload)["rendering"] == "live"
-
-
-# -- P11 and the size bound ---------------------------------------------------------------------
 
 
 _OPS_FRAME = FrameRef(spec_id="ops_" + "c" * 32, content_version="ocv_" + "d" * 32)
@@ -582,17 +528,6 @@ def test_a_revise_of_a_head_issued_before_descriptions(
     citation: str | None,
     revision: int,
 ):
-    """A line chart issued before descriptions, as the assembler stored it then, revised with
-    the same intent. On its frame, whose version has no record, the revise writes no revision
-    and keeps the head's bytes. Once the version has a record, the revise writes a revision
-    that carries the description.
-
-    Over an `ops_` frame the candidate names the frame's replay key as `execution_ref`. A head
-    that stores null there still equals it; a head that names another key does not.
-
-    The head's provenance citation is a line a reader sees, so the rows above store the line
-    the mint writes (`citation`), and a head keeping the line it was issued with
-    (`None`) gains a revision."""
     legacy_text = _LEGACY.read_text()
     frame, _ = malaria_intent()
     if ops_frame is not None:
@@ -602,7 +537,6 @@ def test_a_revise_of_a_head_issued_before_descriptions(
         frame = dataclasses.replace(frame, frame_ref=ops_frame, replay_key=replay_key)
     legacy = json.loads(legacy_text)
     legacy["resolved_payload"]["provenance"]["execution_ref"] = head_execution_ref
-    # The frame's manifest cites nothing, so the mint finds no name for its source.
     legacy["resolved_payload"]["provenance"]["sources"][0]["name"] = "Unnamed source"
     if citation is not None:
         legacy["resolved_payload"]["provenance"]["citation"] = citation
@@ -668,10 +602,6 @@ _COVERAGE_WARNING = {"code": "coverage_below_scope", "severity": "warn", "messag
 def test_a_revise_over_a_version_without_a_record_writes_a_changed_provenance(
     frame_store, revision_store, release_registry, manifest, revision
 ):
-    """A card issued over a version with no record, while its citation's documentation read
-    had failed, gives its source by dcid with no name, url or licence. A same-intent revise on the
-    frame read again writes a revision when the citation has healed or the manifest names a
-    warning, and is a no-op on the same manifest."""
     bare = malaria_frame()
     frame_store.put(resolved_frame=bare)
     created = write(
@@ -705,8 +635,7 @@ def test_a_revise_over_a_version_without_a_record_writes_a_changed_provenance(
 
 
 def _measured(payload: Mapping[str, object]) -> int:
-    """The bytes the size bound measures: the component, its provenance and its description,
-    in the encoding a response sends them in."""
+    """The bytes the size bound measures: component, provenance and description."""
     return len(
         json.dumps(
             {key: payload[key] for key in ("component", "provenance", "description")},
@@ -791,12 +720,9 @@ def _oversize_variable(series: int) -> str:
 def test_a_card_whose_drawn_definitions_overrun_the_envelope_degrades_and_mints(
     frame_store, revision_store, release_registry, label_length, defined, listed
 ):
-    """24 variables drawn across 32 dimensions, each value defined at the schema's 4,096
-    characters, would encode to about 3.2 MB, over the 2 MiB envelope bound. The card mints
-    under it. Its lists give up their definitions first, keeping their labels, one at a time
-    and the largest first, the earlier of equal ones first, so short labels leave the last
-    two lists defined. Long labels leave no definition and the lists then give up their
-    values in the same order, leaving counts and a gap naming each list given up."""
+    """About 3.2 MB of definitions overrun the 2 MiB envelope bound. Lists give up their definitions
+    first, largest first and the earlier of equal ones first, then their values.
+    """
     from dfo_data_tools.description.text.blocks import DRAWN_VALUES_BUDGET_BYTES
     from dfo_data_tools.indexes.code_index.model.query import CodeIndex
     from dfo_data_tools.indexes.code_index.model.types import StatVarRow
@@ -906,9 +832,6 @@ def test_a_card_whose_drawn_definitions_overrun_the_envelope_degrades_and_mints(
     ]
 
 
-# -- where a description is stored and where it is composed per request ------------------------
-
-
 def test_create_and_revise_store_a_description_with_its_vocabulary_revision(
     frame_store, revision_store, release_registry
 ):
@@ -948,10 +871,6 @@ def test_create_and_revise_store_a_description_with_its_vocabulary_revision(
 def test_a_live_render_composes_its_description_and_stores_nothing(
     frame_store, revision_store, release_registry
 ):
-    """A refresh renders revision 1 on a later frame of the same dataset. Its description
-    carries `rendering: "live"`, that frame, the vocabulary revision of that frame's read and
-    the lead of that frame's values, and the revision store holds exactly what it held
-    before."""
     issued_with = todays_vocabulary(measure="Malaria grant disbursements")
     frame = described_frame(malaria_frame())
     frame_store.put(resolved_frame=frame)
@@ -1007,7 +926,6 @@ def test_a_live_render_composes_its_description_and_stores_nothing(
 def test_a_cards_vocabulary_revision_moves_with_its_frames_graph_generation_and_catalogue_build(
     frame_store, revision_store, release_registry, graph_generation, catalogue_build, moves
 ):
-    """A render over the card's frame read again names that read's generation and build."""
     frame = described_frame(malaria_frame())
     frame_store.put(resolved_frame=frame)
     created = write(
@@ -1038,9 +956,6 @@ def test_a_cards_vocabulary_revision_moves_with_its_frames_graph_generation_and_
     live = _description(rendered.resolved_payload)["built_from"]["vocabulary"]
     assert live.startswith("voc_")
     assert (live != issued) is moves
-
-
-# -- journey 1: a card's description matches what it draws -------------------------------------
 
 
 def _create(member: str, frame_store, revision_store, release_registry, **fields: object):
@@ -1081,8 +996,6 @@ def _step(description: Mapping[str, Any], op: str) -> tuple[int, dict[str, Any]]
 def test_a_cards_description_counts_the_series_it_draws(
     frame_store, revision_store, release_registry, member, select, drawn
 ):
-    """The frame holds three recipients. The description's selection names the recipients
-    the card draws, its series count is theirs, and its sources count only them."""
     created = _create(
         member,
         frame_store,
@@ -1110,7 +1023,6 @@ _GBR = "country/GBR"
 _IDA_NAME = "International Development Association"
 _GBR_NAME = "United Kingdom"
 _USA_NAME = "United States of America"
-# Each year's top donor of net ODA to Kenya, as the deployed per-period rank kept it.
 _TOP_DONOR_BY_YEAR = (
     ("2018", _USA, 829_231_420.0),
     ("2019", _IDA, 1_357_452_310.0),
@@ -1131,13 +1043,11 @@ _TOP_ONE = {
         "rank_by": ["financingProvider"],
     },
 }
-# The table of the Kenya frame as a per-period top one: each year's top donor alone.
 _KEPT = [
     (year, _IDA_NAME if provider == _IDA else _USA_NAME, value)
     for year, provider, value in _TOP_DONOR_BY_YEAR
 ]
-# The table of a frame that selects nothing in each period: both donors in every year, a
-# year a donor holds no row in reading `missing`.
+# A frame that selects nothing in each period pads a year a donor lacks with `missing`.
 _PADDED = sorted(
     [(year, _IDA_NAME, "missing") for year, provider, _ in _TOP_DONOR_BY_YEAR if provider != _IDA]
     + [(year, _USA_NAME, "missing") for year, provider, _ in _TOP_DONOR_BY_YEAR if provider != _USA]
@@ -1150,7 +1060,7 @@ _ALL_YEARS = tuple(year for year, _, _ in _TOP_DONOR_BY_YEAR)
 
 
 def _two_sided(op: str, **inputs: str) -> dict[str, object]:
-    """The record of `op` reading the earlier steps `inputs` names by role."""
+    """The record of `op` over the earlier steps `inputs` names by role."""
     return {"id": "s3", "op": op, "inputs": inputs}
 
 
@@ -1176,11 +1086,7 @@ def _top_donor_card(
     vocabulary: Vocabulary | None = None,
     input_records: Sequence[DescriptionRecord] = (),
 ) -> WriteReply:
-    """A `member` card, by default a table, naming `donors`, one donor or a list, by default
-    every donor of `top_donors`, over `window`, from a frame holding each year's top donor to
-    Kenya in `years`, by default every year, computed by `steps` after its retrieve, or with
-    no description record when `steps` is `None`, in the words of `vocabulary`, by default
-    `_vocabulary()`, with the records of its inputs `input_records`."""
+    """`steps=None` gives a frame with no description record."""
     frame = described_frame(
         build_resolved_frame(
             frame_ref=_TOP_DONOR_FRAME,
@@ -1223,7 +1129,6 @@ def _top_donor_card(
 
 
 def _table_cells(payload: Mapping[str, object]) -> list[tuple[str, str, object]]:
-    """Each table row as `(period, donor, value or status)`, sorted."""
     rows = cast("list[dict[str, Any]]", cast("dict[str, Any]", payload["component"])["rows"])
     return sorted(
         (
@@ -1355,14 +1260,6 @@ def _table_cells(payload: Mapping[str, object]) -> list[tuple[str, str, object]]
 def test_a_table_over_a_per_period_top_one_lists_the_donors_each_year_kept(
     frame_store, revision_store, release_registry, steps, years, cells
 ):
-    """A per-period top one, or a step reading only its output, leaves a donor out of a year
-    another donor holds, so the table lists only the frame's rows there. A year no donor holds
-    is a gap in the data and keeps a missing row per donor. A share, quotient or join takes its
-    rows from a top one it reads as its numerator or either side, or as a denominator each
-    donor is paired with by `denominator_by`, and keeps its selection. A frame that selects
-    nothing in each period, whether a filter, a retrieve alone, a rank without a limit or over
-    the whole window, a share over a whole top one or a sum with one computed it, or whose
-    steps are unknown, pads every absent year."""
     created = _top_donor_card(
         frame_store,
         revision_store,
@@ -1375,7 +1272,6 @@ def test_a_table_over_a_per_period_top_one_lists_the_donors_each_year_kept(
 
 
 def _malaria_input() -> DescriptionRecord:
-    """The held record of the malaria version a top-donor frame was computed from."""
     return description_record(malaria_frame())
 
 
@@ -1409,10 +1305,6 @@ def _malaria_input() -> DescriptionRecord:
 def test_a_computed_card_leads_only_with_stored_values(
     frame_store, revision_store, release_registry, steps, lead
 ):
-    """A card drawn from a computed version that retrieves its one input as stored leads as
-    a dataset card does, naming the measure of the version it retrieves.
-    The lead follows filters and per-period ranks with a limit after the retrieve; steps that
-    sum, rank by position or join leave it a gap."""
     created = _top_donor_card(
         frame_store,
         revision_store,
@@ -1430,7 +1322,6 @@ def test_a_computed_card_leads_only_with_stored_values(
 
 
 def test_a_card_over_ranks_names_the_input_by_the_variables_own_name():
-    """The frame labels the variable of its rows as ranks by it."""
     variable = "MalariaGrantDisbursements"
     frame = build_resolved_frame(
         frame_ref=_TOP_DONOR_FRAME,
@@ -1447,9 +1338,7 @@ def test_a_card_over_ranks_names_the_input_by_the_variables_own_name():
 def test_a_table_over_a_per_period_top_one_describes_only_the_donors_it_lists(
     frame_store, revision_store, release_registry
 ):
-    """From 2019 to 2022 the top donor is the International Development Association each
-    year, so the table lists four of its rows, and its fact summary and description count
-    and name that one donor."""
+    """The International Development Association is the top donor every year from 2019 to 2022."""
     created = _top_donor_card(
         frame_store,
         revision_store,
@@ -1520,9 +1409,9 @@ _LAST_THREE_YEARS = {"start": {"anchor": "latest", "offset": -2}, "end": _LATEST
 def test_a_rolling_card_over_a_per_period_top_one_ends_at_the_newest_year_its_donors_lead(
     frame_store, revision_store, release_registry, member, donors, window, resolved, cells
 ):
-    """No year after 2018 has two of the three donors at the top, so "latest" is the newest
-    year any of the card's donors leads, and no donor is named as left out there. The United
-    Kingdom leads 2021, so a card without it ends at 2020, where the United States leads."""
+    """No year after 2018 has two of the three donors at the top, so "latest" is the newest year any
+    of them leads. The United Kingdom leads 2021 and the United States 2020.
+    """
     created = _top_donor_card(
         frame_store,
         revision_store,
@@ -1557,10 +1446,6 @@ _MALARIA_CONTROL = "CRSPurposeCode12262"
 def test_a_cards_description_names_its_versions_measure_and_fixed_values_and_what_it_draws(
     frame_store, revision_store, release_registry
 ):
-    """The card names its version's measure, here its one variable, and the version's fixed
-    values, each with the fixture code index's definition, and the recipients it draws in the
-    order it draws them. A variable's name need not state its flow type, so the flow type
-    stays among the fixed values."""
     frame = malaria_frame()
     record = description_record(frame)
     assert record.variables is not None
@@ -1659,9 +1544,6 @@ _GDP_DEFINITION = (
 def test_a_card_drawing_one_world_bank_variable_is_defined_by_the_frames_description_read(
     frame_store, revision_store, release_registry, descriptions, definition
 ):
-    """The frame store reads a World Development Indicators variable's description into
-    `ResolvedFrame.descriptions`, and a card that draws that variable alone takes it, without
-    its series code, as its measure's definition."""
     frame = build_resolved_frame(
         frame_ref=malaria_ethiopia_frame_ref(),
         role_keys=("recipient",),
@@ -1713,9 +1595,6 @@ def test_a_card_drawing_one_world_bank_variable_is_defined_by_the_frames_descrip
 def test_a_cards_words_from_its_frame_are_clipped_and_blank_ones_dropped(
     frame_store, revision_store, release_registry
 ):
-    """A source the vocabulary does not name takes the frame's label and document facts, as
-    the Datasets description door words them: a label past the served length is clipped, and
-    a blank publisher is a gap."""
     other = "provenance/Other"
     bare = malaria_frame(provenance=other)
     frame = dataclasses.replace(
@@ -1767,7 +1646,6 @@ _UNDEFINED_AT = FrameRef(
 
 
 def _without_ethiopia_2020(frame: ResolvedFrame) -> ResolvedFrame:
-    """`frame` with no row for Ethiopia in 2020."""
     columns = cast("list[str]", frame.frame["columns"])
     kept = [
         {column: cell for column, cell in zip(columns, row, strict=True) if column != "status"}
@@ -1781,13 +1659,11 @@ def _without_ethiopia_2020(frame: ResolvedFrame) -> ResolvedFrame:
 
 
 _CHANGE_LEFT_OUT = {
-    # Ethiopia holds no 2020 value.
     "basis_unobserved": (
         lambda: _without_ethiopia_2020(malaria_frame(frame_ref=_UNDEFINED_AT)),
         ["2020"],
         "The change is left out: 2020 has no value.",
     ),
-    # Ethiopia's 2020 value is 0, a percent change's base.
     "change_undefined": (
         lambda: malaria_frame(frame_ref=_UNDEFINED_AT, moved_by=-100.0),
         ["2020", "2022"],
@@ -1801,10 +1677,6 @@ _CHANGE_LEFT_OUT = {
 def test_a_stat_cards_left_out_change_is_a_caveat(
     frame_store, revision_store, release_registry, reason, path
 ):
-    """A described stat card whose percent change from 2020 to 2022 cannot be computed, as
-    written or as rendered on such data, draws its 2022 value with a `change_left_out` caveat
-    naming the basis periods it concerns, and no change step. Its provenance keeps lineage
-    alone, so the caveat is where a reader finds it."""
     build, periods, text = _CHANGE_LEFT_OUT[reason]
     defined = described_frame(malaria_frame())
     undefined = described_frame(build())
@@ -1850,8 +1722,6 @@ def test_a_stat_cards_left_out_change_is_a_caveat(
 def test_a_revise_removing_a_left_out_change_drops_its_caveat(
     frame_store, revision_store, release_registry
 ):
-    """The card draws its 2022 value either way, so the caveat is all the revise changes, and
-    it writes a revision."""
     frame = described_frame(_without_ethiopia_2020(malaria_frame()))
     frame_store.put(resolved_frame=frame)
     created = write(
@@ -1882,9 +1752,6 @@ def test_a_revise_removing_a_left_out_change_drops_its_caveat(
 def test_a_source_card_takes_its_sources_document_as_its_description(
     frame_store, revision_store, release_registry
 ):
-    """A card-revision description composed from the sources' documents: `sources` holds each
-    source's document fields, `about` names the sources, `freshness` gives each source's latest
-    download and next release, `steps` is empty and `cite` names the card and the sources."""
     created = _create("source_card", frame_store, revision_store, release_registry)
     description = _description(created.resolved_payload)
     component = cast("dict[str, Any]", created.resolved_payload["component"])
@@ -1923,10 +1790,9 @@ _SUMMED = "dcid:SummedAcrossComponents"
 
 
 def _composite_frame(composite: str) -> ResolvedFrame:
-    """A frame of `composite` as its version stores it: every row names the composite, each
-    component serves one variable, and one variable no component serves sums them. The trace
-    names each component's table and the citation lists the tables. The frame's labels give
-    the composite its declared label, as the frame store does."""
+    """Every row names the composite, each component serves one variable, and one variable no
+    component serves sums them.
+    """
     components = [
         {"role": one.role, "provenance": one.dataset, "stat_vars": [f"dcid:Served_{one.role}"]}
         for one in DECLARED_COMPOSITES[composite].components
@@ -2002,9 +1868,7 @@ def _composite_record(frame: ResolvedFrame, composite: str) -> DescriptionRecord
 def test_a_card_over_a_composite_cites_the_tables_its_version_cites(
     composite, stat_var, tables, described, frame_store, revision_store, release_registry
 ):
-    """A composite's rows name the composite, which no citation lists. The card names the
-    component table serving each variable it draws, every table for a variable no component
-    serves, with the name and licence its version cites it under."""
+    """A composite's rows name the composite, which no citation lists."""
     frame = _composite_frame(composite)
     if described:
         frame = described_frame(frame, _composite_record(frame, composite))
@@ -2027,8 +1891,8 @@ def test_a_card_over_a_composite_cites_the_tables_its_version_cites(
         sources = description["sources"]
         cite = description["cite"]["text"]
         assert [one["label"] for one in sources] == names
-        # The record counts a composite's series together, so a source card over one composed
-        # of several tables cannot say how many each serves.
+        # The record counts a composite's series together, so a source card over several tables
+        # cannot say how many each serves.
         drawn = 1 if stat_var is not None else 3 if len(tables) == 1 else None
         assert [one["series"] for one in sources] == [drawn] * len(tables)
         version_cites = cast("dict[str, Any]", frame.manifest["citation"])["sources"]
@@ -2048,8 +1912,6 @@ def test_a_card_over_a_composite_cites_the_tables_its_version_cites(
 def test_a_table_selecting_a_composite_shows_a_name_in_its_source_cells(
     labelled, frame_store, revision_store, release_registry
 ):
-    """A table's source cell takes the frame's label of the composite, else the names of the
-    tables its version cites the row by."""
     frame = _composite_frame(DAC2A_BILATERAL)
     if not labelled:
         frame = dataclasses.replace(frame, labels={"country/ETH": "Ethiopia"})
@@ -2076,9 +1938,6 @@ def test_a_table_selecting_a_composite_shows_a_name_in_its_source_cells(
 def test_a_source_nothing_names_is_unnamed_and_a_gap(
     member, frame_store, revision_store, release_registry
 ):
-    """A source neither the vocabulary nor the version names is worded as unnamed in the
-    label, the title and the citation line, with its dcid in `ref` alone and a gap at the
-    label."""
     unnamed = "provenance/NamedNowhere"
     frame = malaria_frame(provenance=unnamed)
     frame = described_frame(frame, description_record(frame, source=unnamed))
@@ -2103,10 +1962,6 @@ def test_a_source_nothing_names_is_unnamed_and_a_gap(
 def test_a_live_source_cards_freshness_comes_from_the_frame_stores_citation_read(
     revision_store, release_registry
 ):
-    """Production words: the process-wide `LiveVocabularySource`, which holds no source
-    documents, and a frame the `LiveFrameStore` loaded, whose citation read documents its
-    source. The source card's freshness gives that source's latest download and next
-    release."""
     from dfo_apis.presentation.reads.vocabulary import LiveVocabularySource
     from tests.apis.presentation.frames.test_frame_store import (
         build_store,
@@ -2171,9 +2026,6 @@ def test_a_note_narration_carries_no_description(frame_store, revision_store, re
 def test_a_new_cards_provenance_is_lineage_only_and_its_source_refs_name_description_sources(
     frame_store, revision_store, release_registry, member, fields, names_sources
 ):
-    """A described card holds lineage alone in `provenance`. A stat card's component names no
-    source, as its schema has no `source_ref`; every other card names each source by a
-    `description.sources[].ref`."""
     created = _create(member, frame_store, revision_store, release_registry, **fields)
     payload = created.resolved_payload
 
@@ -2187,10 +2039,6 @@ def test_a_new_cards_provenance_is_lineage_only_and_its_source_refs_name_descrip
 def test_a_rolling_cards_left_out_series_are_a_caveat_on_its_selection(
     frame_store, revision_store, release_registry
 ):
-    """A rolling line chart of Ethiopia and Kenya leaves Kenya out at 2022, its latest period.
-    The description words that as a `coverage_gap` caveat on the card's `select` step naming
-    Kenya. The frame's manifest warning is the version's, so the card does not copy it: the
-    version's caveats reach the card through its record, which holds none here."""
     frame = malaria_frame()
     columns = cast("list[str]", frame.frame["columns"])
     kept = [
@@ -2247,8 +2095,6 @@ def test_a_rolling_cards_left_out_series_are_a_caveat_on_its_selection(
 def test_a_described_card_states_the_version_warnings_its_record_does_not(
     frame_store, revision_store, release_registry
 ):
-    """A described card has no `provenance.warnings`. What the record states as a step or a
-    caveat stays there, and a warning about the version's coverage is the version's alone."""
     frame = malaria_frame()
     stated = {
         "places_or_donors_overlap": "A figure here adds up World and Kenya.",
@@ -2329,12 +2175,6 @@ _TB = "dcid:TuberculosisGrantDisbursements"
 def test_a_rolling_cards_left_out_caveat_names_the_variables_left_out(
     frame_store, revision_store, release_registry, unheld, stat_vars, units, caveats, texts
 ):
-    """A rolling line chart of variables at Kenya, over a frame that also holds Ethiopia,
-    with no 2022 row for each variable and place in `unheld`. The caveat names the variables
-    left out at Kenya. When every variable lacks 2022 the card's window ends at 2021, so it
-    leaves nothing out. A selected variable the frame holds no row for is left out everywhere,
-    so its caveat names no place, and a selected unit the frame holds no row in is named by
-    its value."""
     frame = build_resolved_frame(
         frame_ref=malaria_ethiopia_frame_ref(),
         role_keys=("recipient",),
@@ -2394,20 +2234,17 @@ def test_a_rolling_cards_left_out_caveat_names_the_variables_left_out(
     assert [caveat["text"] for caveat in served] == texts
 
 
-# -- a card over a computed version whose rows name no source --------------------------------
+# The rows of this computed version name no source.
 
 
 _GNI = FrameRef(spec_id="spec_" + "e" * 32, content_version="cv_" + "f" * 32)
 
 
 def computed_frame() -> ResolvedFrame:
-    """A quotient computed by an analysis: its rows name no source of their own."""
     return malaria_frame(frame_ref=_OPS_FRAME, provenance=None)
 
 
 def _computed_record(frame: ResolvedFrame) -> DescriptionRecord:
-    """The record Datasets writes when the `ops_` version is published with its steps: the two
-    versions its `retrieve` steps name, and no source evidence of its own."""
     malaria = malaria_ethiopia_frame_ref()
     record = description_record(frame)
     assert record.computed is not None
@@ -2440,9 +2277,6 @@ def _computed_record(frame: ResolvedFrame) -> DescriptionRecord:
 def test_a_card_over_a_computed_version_names_its_inputs_as_sources(
     frame_store, revision_store, release_registry, member
 ):
-    """A card drawn from an `ops_` version whose rows name no source lists the version's inputs
-    as its sources, each with its content version and the link to its description, and each
-    series names the first input. Its provenance holds lineage alone."""
     frame = computed_frame()
     frame_store.put(resolved_frame=described_frame(frame, _computed_record(frame)))
     created = write(
@@ -2469,8 +2303,6 @@ def test_a_card_over_a_computed_version_names_its_inputs_as_sources(
 
 
 def quotient_record(frame: ResolvedFrame) -> DescriptionRecord:
-    """`_computed_record` with the steps its publish stored: the malaria grants retrieved, GNI
-    retrieved, and the first divided by the second."""
     malaria = malaria_ethiopia_frame_ref()
     return _computed_record(frame).model_copy(
         update={
@@ -2497,10 +2329,6 @@ def quotient_record(frame: ResolvedFrame) -> DescriptionRecord:
 def test_a_card_over_a_computed_version_states_its_reporters_summed_caveat(
     frame_store, revision_store, release_registry, summed
 ):
-    """The quotient's division adds rows several reporting organisations filed, so its record
-    holds a `reporters_summed` caveat on that step. The card states it, worded, on the payload
-    the card read returns and on a live render, as a share draws it. A division adding one
-    organisation's rows states no caveat."""
     frame = computed_frame()
     record = quotient_record(frame)
     assert record.steps is not None
@@ -2554,7 +2382,6 @@ def test_a_card_over_a_computed_version_states_its_reporters_summed_caveat(
 
 
 def input_records() -> tuple[DescriptionRecord, DescriptionRecord]:
-    """The records of the malaria and GNI versions the quotient was computed from."""
     gni = description_record(malaria_frame(frame_ref=_GNI))
     assert gni.variables is not None
     return description_record(malaria_frame()), gni.model_copy(
@@ -2584,11 +2411,6 @@ def input_records() -> tuple[DescriptionRecord, DescriptionRecord]:
 def test_a_card_over_a_computed_version_names_its_inputs_by_their_titles(
     frame_store, revision_store, release_registry, inputs_read, title, labels, step_labels
 ):
-    """A card over an `ops_` version whose frame holds its inputs' records titles itself with
-    the name its steps derive and its window, and labels its sources and retrieve steps by the
-    inputs' titles, worded from the labels the frame store read for their title refs. Where
-    the input read failed, its sources keep the ids, its retrieve steps name no input, and its
-    title is the one composed at mint."""
     frame = computed_frame()
     frame_store.put(
         resolved_frame=dataclasses.replace(
@@ -2620,9 +2442,6 @@ def test_a_card_over_a_computed_version_names_its_inputs_by_their_titles(
 def test_a_card_names_and_lists_only_the_inputs_its_variable_was_computed_from(
     frame_store, revision_store, release_registry
 ):
-    """A card drawing a variable the version computed from its second input alone lists that
-    input as its source, and its series names it, so the minted card's source refs name a
-    listed source."""
     frame = computed_frame()
     record = quotient_record(frame)
     retrieved = (record.steps or [])[:2]
@@ -2660,9 +2479,6 @@ def test_a_card_names_and_lists_only_the_inputs_its_variable_was_computed_from(
 def test_a_card_over_a_computed_version_credits_the_sources_its_inputs_records_hold(
     frame_store, revision_store, release_registry, inputs_read
 ):
-    """A card over an `ops_` version whose frame holds its inputs' records lists the source
-    both inputs credit once, counting the series the card draws, ahead of the inputs, and
-    its citation line names it. Where the input read failed, it lists and cites the inputs."""
     frame = computed_frame()
     frame_store.put(
         resolved_frame=dataclasses.replace(
@@ -2703,8 +2519,6 @@ def test_a_card_over_a_computed_version_credits_the_sources_its_inputs_records_h
 def test_a_card_over_a_computed_version_without_a_record_or_a_source_stays_legacy(
     frame_store, revision_store, release_registry, member, record
 ):
-    """A card over an `ops_` version with no record, and a source card over one whose rows
-    name no source, carry no description and keep the legacy provenance members."""
     frame = computed_frame()
     frame_store.put(
         resolved_frame=described_frame(frame, _computed_record(frame)) if record else frame
@@ -2732,10 +2546,6 @@ def test_a_card_over_a_computed_version_without_a_record_or_a_source_stays_legac
 def test_a_revise_with_a_heads_intent_over_a_computed_version(
     frame_store, revision_store, release_registry, described_at_create, revision
 ):
-    """A line chart over an `ops_` version whose rows name no source, revised with the intent
-    its head stores once the version has a record. A head issued with a description, which
-    names the source by the input its description lists, keeps its bytes. A head issued before
-    the record gains the description in a new revision."""
     frame = computed_frame()
     described = described_frame(frame, _computed_record(frame))
     frame_store.put(resolved_frame=described if described_at_create else frame)
@@ -2771,18 +2581,13 @@ _ROOTS_CITATION = {
         {"ref": _WDI, "label": "World Development Indicators", "license": None, "url": ""},
     ],
 }
-"""The citation the frame store gives a quotient of a CRS root over a WDI root
-(`datasets_api.derived.recipe_citation`)."""
+"""What `datasets_api.derived.recipe_citation` gives a quotient of a CRS root over a WDI root."""
 
 
 @pytest.mark.parametrize("member", ["line_chart", "table"])
 def test_a_card_over_a_computed_version_published_without_steps_cites_its_roots(
     frame_store, revision_store, release_registry, member
 ):
-    """A card over an `ops_` version whose rows name no source and whose record, written by a
-    publish without steps, knows no input id, carries no description: its rows name the first
-    source the roots cite, which the record does not list. Its provenance lists every source
-    the roots cite, and each `source_ref` names one of them."""
     frame = dataclasses.replace(
         computed_frame(), manifest={"schema_version": 1, "citation": _ROOTS_CITATION}
     )
@@ -2820,9 +2625,6 @@ def test_a_card_over_a_computed_version_published_without_steps_cites_its_roots(
 def test_a_card_whose_series_name_the_cited_source_and_none_carries_no_description(
     frame_store, revision_store, release_registry
 ):
-    """A line chart over an `ops_` version where Ethiopia's rows name the CRS and the other
-    rows name no source, both named by the CRS's provenance id, carries no description, since
-    the description would name Ethiopia's series by the version's first input."""
     frame = build_resolved_frame(
         frame_ref=_OPS_FRAME,
         role_keys=("recipient",),
@@ -2889,11 +2691,9 @@ def test_a_cards_description_states_the_partial_periods_it_draws(
     window: dict[str, str],
     stated: list[dict[str, str]] | None,
 ) -> None:
-    """The envelope's provenance drops its `freshness` beside a description, so the card
-    description states each source of its version's record that a row the card draws reaches
-    (`provenance.drawn_partial_entries`), whatever its version's record marks beyond it. The
-    pinned description schema gains `freshness.partial_periods` with the kit, and the
-    description states it only then, so this composes without the envelope's validation."""
+    """The pinned description schema gains `freshness.partial_periods` with the kit, so this
+    composes without the envelope's validation.
+    """
     monkeypatch.setattr(description_blocks, "STATES_PARTIAL_PERIODS", True)
     manifest: dict[str, object] = {"schema_version": 1}
     if marked is not None:
@@ -2947,8 +2747,6 @@ def test_a_cards_description_states_the_partial_periods_it_draws(
 
 
 def test_a_name_of_today_goes_before_the_one_a_build_stored(release) -> None:
-    """A stored name is for what has none today. The sentences of the steps read it, and each
-    reference that has it is marked `at_mint`. A currency has its noun today, and a dataset is called what its steps call it."""
     malaria, code, dataset = "MalariaGrantDisbursements", "country/OLD", "spec_" + "a" * 32
     frame = described_frame(malaria_frame())
     labels = {
@@ -3070,8 +2868,6 @@ _WEO = "provenance/IMFWorldEconomicOutlook"
 
 
 def _projected_frame() -> ResolvedFrame:
-    """`_frame` for Ethiopia under IMF WEO, whose 2022 is a projection (`Estimated`) that
-    continues the reported series (`trace.continuations`)."""
     frame = malaria_frame(recipients=("country/ETH",), provenance=_WEO)
     columns = cast("list[str]", frame.frame["columns"])
     rows = [
@@ -3127,8 +2923,6 @@ def _projected_frame() -> ResolvedFrame:
 def test_a_minted_card_leads_with_its_latest_reported_figure(
     frame_store, revision_store, release_registry, recipients, projected, lead
 ):
-    """The lead names the frame's latest reported values through the mint, and is `null`
-    while the measure is known by its dcid alone."""
     frame = _projected_frame() if projected else described_frame(malaria_frame())
     frame_store.put(resolved_frame=frame)
 
@@ -3148,8 +2942,6 @@ def test_a_minted_card_leads_with_its_latest_reported_figure(
 
 
 def _kenya_ends_in_2021() -> ResolvedFrame:
-    """`_frame` for Ethiopia and Kenya, with no Kenya row in 2022, so 2021 is the last period
-    both hold a value in while Ethiopia also holds 2022."""
     frame = malaria_frame(recipients=("country/ETH", "country/KEN"))
     columns = cast("list[str]", frame.frame["columns"])
     rows = [
@@ -3171,7 +2963,6 @@ def _kenya_ends_in_2021() -> ResolvedFrame:
 
 
 def _shown_values(payload: Mapping[str, object]) -> list[tuple[str, float]]:
-    """The `(period, value)` of each figure a stat card or bar chart shows."""
     component = cast("dict[str, Any]", payload["component"])
     if component["type"] == "stat_card":
         return [(component["period"], component["value"])]
@@ -3244,10 +3035,6 @@ def _shown_values(payload: Mapping[str, object]) -> list[tuple[str, float]]:
 def test_a_cards_headline_lead_and_export_state_the_same_figures(
     frame_store, revision_store, release_registry, fields, shown, lead, exported, projected
 ):
-    """The lead is chosen from the points the card draws, which its export holds, so a card
-    that draws 2021 while Ethiopia reports 2022 leads with 2021, and a series the card shows
-    without a value at the period it draws, Kenya in a 2022 window, counts among the series
-    that could report."""
     frame = _projected_frame() if projected else _kenya_ends_in_2021()
     frame_store.put(resolved_frame=frame)
 
@@ -3277,9 +3064,6 @@ def test_a_cards_headline_lead_and_export_state_the_same_figures(
     assert [(row["recipient"], row["time_period"], row["value"]) for row in rows] == exported
 
 
-# -- the variables a sum step names, labelled by the frame store's read -----------------------
-
-
 _SUMMED_AID = tuple(f"dc/summed/aid{n:02d}" for n in range(64))
 _SUMMED_GRANTS = tuple(f"dc/summed/grants{n:02d}" for n in range(64))
 _KEPT_READ = datetime.date(2026, 9, 28)
@@ -3290,7 +3074,6 @@ def _graph_named(refs: Sequence[str]) -> dict[str, str]:
 
 
 def _kept(record: DescriptionRecord, refs: Sequence[str]) -> DescriptionRecord:
-    """`record` with the labels its mint read for `refs`, kept as evidence."""
     kept = [
         LabelEvidence(ref=ref, label=f"Kept {ref.rsplit('/', 1)[1]}", read=_KEPT_READ)
         for ref in refs
@@ -3301,15 +3084,12 @@ def _kept(record: DescriptionRecord, refs: Sequence[str]) -> DescriptionRecord:
 
 
 def _summed_root_record(frame_ref: FrameRef) -> DescriptionRecord:
-    """A dataset version's record whose one step sums the 64 aid members (`summed_steps`)."""
     record = description_record(malaria_frame(frame_ref=frame_ref), source="src_oecd_dac")
     steps = summed_steps([], variables=_SUMMED_AID)
     return record.model_copy(update={"steps": steps})
 
 
 def _joined_record(frame_ref: FrameRef) -> DescriptionRecord:
-    """A computed version's record joining two summed versions: each side's sum and its
-    retrieve, then the join, as its publish posts them, so the sums are steps `s1` and `s3`."""
     malaria = malaria_ethiopia_frame_ref()
     record = _computed_record(malaria_frame(frame_ref=frame_ref))
     aid = VersionRef(id=malaria.spec_id, content_version=malaria.content_version, label="Aid")
@@ -3326,7 +3106,6 @@ def _joined_record(frame_ref: FrameRef) -> DescriptionRecord:
 
 
 def _chosen_and_summed_record(frame_ref: FrameRef) -> DescriptionRecord:
-    """`_summed_root_record` whose version first chose its source over two others."""
     record = _summed_root_record(frame_ref)
     chose = Step(
         id="s1",
@@ -3346,7 +3125,6 @@ _OPEN_VALUES = ("dc/open/value0", "dc/open/value1")
 
 
 def _with_open_values(record: DescriptionRecord) -> DescriptionRecord:
-    """`record` with a dimension left open over `_OPEN_VALUES`, when it holds variables."""
     if record.variables is None:
         return record
     dimension = DimensionFacts(
@@ -3362,7 +3140,6 @@ def _with_open_values(record: DescriptionRecord) -> DescriptionRecord:
 
 
 def _summed_refs(description: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
-    """Each variable a served sum step names, by ref."""
     return {
         served["ref"]: served
         for step in description["steps"]
@@ -3394,11 +3171,6 @@ def _summed_refs(description: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
 def test_a_card_over_summed_variables_labels_each_from_the_frame_store_s_read(
     revision_store, release_registry, fixture, record_of, summed
 ):
-    """A card drawn from a version whose steps sum 64 variables, or join two such sums, draws
-    with each summed variable named by today's label from the `LiveFrameStore`'s label reads.
-    Those reads ask the graph for every ref the Datasets description door's label read asks
-    for, less the values of the version's open dimensions, which a card labels only where
-    its rows draw them, so the card names no `label` as a gap."""
     from dfo_apis.presentation.reads.vocabulary import LiveVocabularySource
     from tests.apis.presentation.frames import test_frame_store
 
@@ -3460,9 +3232,6 @@ def test_a_card_over_summed_variables_labels_each_from_the_frame_store_s_read(
 def test_a_card_over_summed_variables_words_them_at_mint_when_the_label_read_fails(
     revision_store, release_registry
 ):
-    """When the frame store's description label read fails, a card over a summed version names
-    each summed variable by the label its record kept at mint, marked `at_mint`, in the served
-    reference and in the step's sentence, with no gap."""
     from dfo_apis.presentation.reads.vocabulary import LiveVocabularySource
     from tests.apis.presentation.frames import test_frame_store
 
@@ -3504,9 +3273,7 @@ def test_a_card_over_summed_variables_words_them_at_mint_when_the_label_read_fai
 def test_a_card_whose_summed_variables_no_label_names_past_the_gaps_cap_is_refused(
     revision_store, release_registry, caplog
 ):
-    """A card over a join of two summed versions whose 128 variables neither the graph nor the
-    record's evidence labels holds more gaps than the kit allows: the mint refuses it as
-    `schema_invalid` at the description's `gaps` and the composer logs the count."""
+    """128 unlabelled variables make more gaps than the kit allows."""
     from dfo_apis.presentation.reads.vocabulary import LiveVocabularySource
     from tests.apis.presentation.frames import test_frame_store
 
@@ -3547,10 +3314,6 @@ def test_a_card_whose_summed_variables_no_label_names_past_the_gaps_cap_is_refus
 def test_a_card_over_summed_variables_the_graph_holds_no_name_for_probes_at_most_the_budget(
     revision_store, release_registry, monkeypatch, caplog
 ):
-    """When the graph answers every summed variable empty, the frame store's description label
-    read reads at most the probe budget its free probe slots allow of them again alone, logs the
-    read's probes at INFO, and the card
-    still draws, naming each summed variable by the label its record kept at mint."""
     from dfo_apis.presentation.reads.vocabulary import LiveVocabularySource
     from tests.apis.presentation.frames import test_frame_store
     from tests.data_tools.datacommons.graph.lone_name_mixer import lone_name_client, wire_nodes

@@ -1,6 +1,6 @@
-"""`GraphClient`'s public reads delegate to its transport and three read parts. Each delegator
-repeats the signature of the method it calls, so a parameter or default that drifts between the
-two copies fails here."""
+"""Each delegator repeats the signature of the method it calls, so a drifted parameter or default
+fails here.
+"""
 
 import inspect
 

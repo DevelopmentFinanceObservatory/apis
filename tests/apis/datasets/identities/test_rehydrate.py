@@ -1,5 +1,3 @@
-"""Tests rehydrating pinned definitions, including graph drift and role-alias handling."""
-
 from __future__ import annotations
 
 import time
@@ -40,10 +38,7 @@ def _enumerator(graph: FakeMintGraphReader) -> MemberEnumerator:
 
 
 def _stored(*, identity: dict[str, object], spec_id: str = "spec_test") -> StoredDefinition:
-    """Builds a stored definition for slot and shape tests without a registry round trip.
-
-    Pass a recomputed `spec_id` for hash validation. Other tests can use the placeholder.
-    """
+    """Pass a recomputed `spec_id` where hashes are validated. Other tests can use the placeholder."""
     return StoredDefinition(
         spec_id=spec_id,
         schema_version=1,
@@ -140,7 +135,7 @@ def test_resolve_shape_refusal_passes_through_as_member_not_resolvable():
             "requested_window": {"kind": "all"},
         }
     )
-    # The graph has no `typeOf` arc for this StatVar, so `resolve_shape` refuses it.
+    # The graph has no `typeOf` arc for this `StatVar`, so `resolve_shape` refuses it.
     graph = FakeMintGraphReader()
 
     with pytest.raises(MemberNotResolvable) as exc_info:
@@ -161,8 +156,8 @@ def test_declared_role_drift_since_minting_refuses_definition_not_reproducible()
     spec_id = recompute_identity(document).spec_id
     stored = _stored(identity=document, spec_id=spec_id)
 
-    # The identity hashes the caller's bare dcid, so a role change leaves its spec id fixed.
-    # `entities` binds `recipient`, allowing the declared-role check to detect drift.
+    # The identity hashes the caller's bare dcid, so a role change leaves its spec id fixed, and
+    # `entities` binds `recipient` so that the declared-role check detects the drift.
     drifted_graph = _graph(observationProperties=("provider",), measuredProperty=("amount",))
 
     with pytest.raises(DefinitionNotReproducible) as exc_info:
@@ -178,8 +173,7 @@ def test_declared_role_drift_since_minting_refuses_definition_not_reproducible()
 
 
 def test_a_stored_entity_role_the_statvar_never_declares_refuses_definition_not_reproducible():
-    # A stored identity can hold a role its variable does not declare: one
-    # whose `entities` block binds `provider` when the resolved shape declares `recipient`.
+    # A stored identity can bind a role its variable does not declare.
     graph = _graph(observationProperties=("recipient",), measuredProperty=("amount",))
     document = identity_document(_STAT_VAR_REF, entities={"provider": ["country/KEN"]})
     spec_id = recompute_identity(document).spec_id
@@ -217,14 +211,14 @@ def test_a_flow_axis_alias_entity_role_rehydrates_against_the_matching_raw_decla
 
     assert shape == minted_shape
     assert request.stat_var == _STAT_VAR_REF
-    # The identity hashes `destination`; the materialisation request maps it to the raw
-    # `financingRecipient` property the mixer filters on.
+    # The identity hashes `destination`; the request maps it to the raw `financingRecipient`
+    # property the mixer filters on.
     assert request.role_bindings == {"financingRecipient": ["country/KEN"]}
 
 
 def test_a_flow_axis_alias_naming_no_declared_role_still_refuses_definition_not_reproducible():
-    # The graph declares `financingProvider` (`origin`), while `destination` maps to
-    # `financingRecipient`; the alias must match its own axis role.
+    # `destination` maps to `financingRecipient`, and the graph declares `financingProvider`: the
+    # alias must match the role on its axis.
     graph = _graph(observationProperties=("financingProvider",), measuredProperty=("amount",))
     document = identity_document(_STAT_VAR_REF, entities={"destination": ["country/KEN"]})
     spec_id = recompute_identity(document).spec_id

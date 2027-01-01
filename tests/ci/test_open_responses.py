@@ -1,5 +1,6 @@
-"""The v2 contract leaves response schemas open, keeps request schemas closed, and publishes
-the closed form of its responses as `contract/v2/openapi.strict.json`."""
+"""The v2 contract leaves response schemas open, keeps request schemas closed, and publishes the
+closed form of its responses as `contract/v2/openapi.strict.json`.
+"""
 
 import copy
 import importlib.util
@@ -33,8 +34,6 @@ _CLOSING = ("additionalProperties", "unevaluatedProperties")
 
 
 def _closures(value: object, pointer: str) -> Iterator[str]:
-    """The pointer of each `additionalProperties: false` or `unevaluatedProperties: false`
-    under `value`."""
     if isinstance(value, dict):
         for key, item in value.items():
             if key in _CLOSING and item is False:
@@ -89,7 +88,8 @@ def test_the_strict_document_is_the_closed_form_of_the_contract() -> None:
 
 def test_the_generated_schemas_are_those_the_service_checks_against() -> None:
     """Run `python contract/v2/gen_identity_schemas.py` after a change of an identity schema or of
-    the chart intents."""
+    the chart intents.
+    """
     assert _script("gen_identity_schemas").render(SOURCE) == SOURCE
 
 
@@ -151,9 +151,6 @@ components:
 def test_an_extension_that_adds_to_a_base_member_closes_it_with_its_own(
     body: dict[str, Any], valid: bool
 ) -> None:
-    """A member the extension declares again with members of its own, as a drawing's
-    `payload` adds `chart`, is left open in the base and closed by the extension; one it
-    only refines stays closed in the base."""
     document = json.loads(strict.render(_EXTENDED))
     registry = Registry().with_resource("urn:contract", Resource.opaque(document))
     validator = Draft202012Validator(
@@ -166,8 +163,6 @@ _STRICT: dict[str, Any] = json.loads((_V2 / "openapi.strict.json").read_text(enc
 
 
 def _unknown_members(name: str, instance: dict[str, Any]) -> set[tuple[str, str]]:
-    """The (path, message) of each closing keyword's error when `instance` is read as the
-    strict document's schema `name`."""
     registry = Registry().with_resource("urn:contract", Resource.opaque(_STRICT))
     validator = Draft202012Validator(
         {"$ref": f"urn:contract#/components/schemas/{name}"}, registry=registry
@@ -242,8 +237,7 @@ def test_the_first_party_drawing_keeps_its_chart() -> None:
 
 _CONDITIONS = frozenset({"if", "then", "else", "not", "contains", "dependentSchemas"})
 _DATA = frozenset({"examples", "example", "enum", "const", "default", "discriminator"})
-# Object schemas a response body reaches that the strict document leaves open on purpose, by
-# the reason, each by its pointer. A renamed member inside one passes unseen.
+# Open on purpose, by reason and pointer. A renamed member inside one passes unseen.
 _OPEN_BY_DESIGN: dict[str, tuple[str, ...]] = {
     "an extension closes it with the members it adds or types": (
         "ComponentExtensible/payload",
@@ -365,8 +359,7 @@ _OPEN_BY_DESIGN: dict[str, tuple[str, ...]] = {
     ),
 }
 _ECHOED = "the caller's own definition or request members, served back as they were written"
-# Object schemas a response body reaches with members and no `required`, each by its pointer,
-# with the reason the service sends none of their members every time.
+# Response schemas with members and no `required`, with why the service does not always send one.
 _UNREQUIRED_BY_DESIGN: dict[str, str] = {
     "Problem/params": "the members depend on the code and its cause",
     "ProblemParams": "the members depend on the code and its cause",
@@ -397,11 +390,9 @@ _UNREQUIRED_BY_DESIGN: dict[str, str] = {
 def _reached_objects(
     document: dict[str, Any], *, memberless: bool = False
 ) -> list[tuple[str, dict[str, Any]]]:
-    """Each object schema with properties a response body reaches, or with `memberless` each
-    `type: object` that states none, by pointer, apart from an
-    `allOf` member, which its parent closes and requires for. An `allOf` member that names an
-    `<name>Extensible` copy is the open form an extension adds to: the copy itself is left
-    out, and the objects under it are included."""
+    """An `<name>Extensible` copy is the open form an extension adds to, so it is left out, and the
+    objects under it are included.
+    """
     schemas = document["components"]["schemas"]
     seen: set[str] = set()
     found: list[tuple[str, dict[str, Any]]] = []
@@ -455,10 +446,6 @@ def _reached_objects(
 
 
 def _open_schemas(document: dict[str, Any]) -> list[str]:
-    """The pointer of each object schema a response body reaches, with members or without,
-    that neither `additionalProperties` nor `unevaluatedProperties` closes or types. One with
-    `patternProperties` alone still takes any other member."""
-
     def closed(node: dict[str, Any]) -> bool:
         return any(node.get(key) is False or isinstance(node.get(key), dict) for key in _CLOSING)
 
@@ -467,9 +454,6 @@ def _open_schemas(document: dict[str, Any]) -> list[str]:
 
 
 def _unrequired_schemas(document: dict[str, Any]) -> list[str]:
-    """The pointer of each object schema a response body reaches whose members are all
-    optional: no `required` of its own, from an `allOf` member or in every branch of an
-    `anyOf` or `oneOf`. An `<name>Extensible` copy has its base's pointer."""
     schemas = document["components"]["schemas"]
 
     def requires(node: object) -> bool:
@@ -493,7 +477,8 @@ def _unrequired_schemas(document: dict[str, Any]) -> list[str]:
 
 def test_each_open_schema_a_response_body_reaches_is_listed_with_its_reason() -> None:
     """A base another schema extends is closed where a response names it; only its
-    `<name>Extensible` copy, inside an extension's `allOf`, stays open."""
+    `<name>Extensible` copy stays open.
+    """
     found = set(_open_schemas(_STRICT))
     listed = {pointer for pointers in _OPEN_BY_DESIGN.values() for pointer in pointers}
     assert sorted(found - listed) == []
@@ -527,14 +512,11 @@ _ALWAYS_SENT: dict[str, frozenset[str]] = {
 
 @pytest.mark.parametrize("name", sorted(_ALWAYS_SENT))
 def test_a_member_the_service_always_writes_is_required(name: str) -> None:
-    """The served-answer check sees a dropped member only when its schema requires it."""
     assert _ALWAYS_SENT[name] <= set(_STRICT["components"]["schemas"][name]["required"])
 
 
 def test_every_schema_with_members_a_response_body_reaches_requires_one() -> None:
-    """A schema that accepts an empty object is as open as an unclosed one, so each one with
-    members requires at least one, or is named here with its reason. Which members the service
-    always sends is `_ALWAYS_SENT` and the served-answer check's to say."""
+    """A schema that accepts an empty object is as open as an unclosed one."""
     found = set(_unrequired_schemas(_STRICT))
     assert sorted(found - _UNREQUIRED_BY_DESIGN.keys()) == []
     assert sorted(_UNREQUIRED_BY_DESIGN.keys() - found) == []
@@ -544,7 +526,6 @@ _RETRYING = frozenset({"ProblemRetry", "ComponentReadRetry"})
 
 
 def test_every_operation_that_reads_a_credential_answers_a_misplaced_one() -> None:
-    """An `X-API-Key` header and a repeated `Authorization` answer 400 request_invalid."""
     missing = [
         operation["operationId"]
         for methods in _STRICT["paths"].values()
@@ -559,9 +540,9 @@ def test_every_operation_that_reads_a_credential_answers_a_misplaced_one() -> No
 
 
 def test_every_operation_answers_429_and_503_with_retry_after() -> None:
-    """Every problem of 429 or 503 is retryable (`problems.problem_body`), so it carries
-    Retry-After, and every operation can answer both: rate_limited and
-    service_unavailable are common codes."""
+    """Every 429 and 503 problem is retryable (`problems.problem_body`), and rate_limited and
+    service_unavailable are common codes.
+    """
     responses = _STRICT["components"]["responses"]
     missing = [
         f"{method.upper()} {path} {status}"
@@ -602,7 +583,6 @@ def test_a_cache_rule_with_keys_beyond_class_and_when_is_refused() -> None:
     [("Accept", True), ("Accept, Origin", True), ("Origin, Accept", True), ("Origin", False)],
 )
 def test_a_vary_header_names_accept_among_others(vary: str, valid: bool) -> None:
-    """A deployment's CORS layer adds `Origin` to the `Vary` a citation link sends."""
     schema = DOCUMENT["components"]["headers"]["VaryAccept"]["schema"]
     assert Draft202012Validator(schema).is_valid(vary) is valid
 
@@ -612,8 +592,7 @@ def test_a_vary_header_names_accept_among_others(vary: str, valid: bool) -> None
     ["AnswerDefiniteWithAlternatives", "AnswerMixed", "AnswerDeclined", "AnswerCandidates"],
 )
 def test_an_answer_takes_how_the_question_was_read(example: str) -> None:
-    """An answer can say which words of the question each part read, the measure it chose and
-    the ones it passed over, by added members and codes alone."""
+    """An answer can say how the question was read by added members and codes alone."""
     answer = copy.deepcopy(DOCUMENT["components"]["examples"][example]["value"])
     measure = {"id": "measure/population", "name": "Population"}
     read = [{"text": "people", "as": "measure"}]

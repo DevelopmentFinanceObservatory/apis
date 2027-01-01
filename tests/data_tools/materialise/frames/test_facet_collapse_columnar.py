@@ -1,5 +1,3 @@
-"""Table-path facet collapse tests compare against the independent row oracle."""
-
 from __future__ import annotations
 
 import logging
@@ -64,18 +62,8 @@ def _collapse_table(rows: tuple[SdmxObservation, ...]) -> pa.Table:
 
 
 def _assert_table_matches_row_oracle(rows: tuple[SdmxObservation, ...]) -> None:
-    """Runs both paths over the same `rows` and asserts they keep the same
-    rows: the row oracle's result, converted through the same table
-    builder the table path's input goes through, must equal the table
-    path's own result.
-    """
     row_result = _row_oracle.collapse_duplicate_identity_facets(rows, declared_roles=_ROLES)
     assert _collapse_table(rows).equals(_table(row_result))
-
-
-# ---------------------------------------------------------------------------
-# A genuine grain collision resolves to one row on the table path too.
-# ---------------------------------------------------------------------------
 
 
 def test_same_facet_id_role_dropped_pair_leaves_both_rows_for_the_grammar_to_refuse():
@@ -94,11 +82,6 @@ def test_same_facet_id_role_dropped_pair_leaves_both_rows_for_the_grammar_to_ref
     )
 
     _assert_table_matches_row_oracle((present_row, omitted_row))
-
-
-# ---------------------------------------------------------------------------
-# Facets on the same identity survive together when their grain keys diverge.
-# ---------------------------------------------------------------------------
 
 
 def test_facets_on_the_same_identity_with_disjoint_years_both_survive():
@@ -138,11 +121,6 @@ def test_identity_equal_facets_with_partial_period_overlap_lose_only_the_contest
     _assert_table_matches_row_oracle((*wide_rows, narrow_2015, narrow_2016))
 
 
-# ---------------------------------------------------------------------------
-# Contest resolution is per grain key, not per facet or per component.
-# ---------------------------------------------------------------------------
-
-
 def test_two_independent_contested_keys_resolve_independently():
     a_row = _row(facet_id="A", observation_period="P1Y", time_period="2015", value="1")
     b_row = _row(facet_id="B", observation_period=None, time_period="2015", value="2")
@@ -150,11 +128,6 @@ def test_two_independent_contested_keys_resolve_independently():
     d_row = _row(facet_id="D", observation_period=None, time_period="2020", value="4")
 
     _assert_table_matches_row_oracle((a_row, b_row, c_row, d_row))
-
-
-# ---------------------------------------------------------------------------
-# Each ranking tier isolated, same as the row-path tests.
-# ---------------------------------------------------------------------------
 
 
 def test_only_the_observation_period_tier_decides():
@@ -208,11 +181,6 @@ def test_tiebreak_by_smallest_facet_id_is_order_independent():
 
     _assert_table_matches_row_oracle((row_c, row_b, row_a))
     _assert_table_matches_row_oracle((row_a, row_b, row_c))
-
-
-# ---------------------------------------------------------------------------
-# `facet_id` tiebreak edge cases.
-# ---------------------------------------------------------------------------
 
 
 def test_facet_id_tiebreak_is_deterministic_for_numerically_equal_ids():
@@ -296,13 +264,6 @@ def test_facets_differing_only_on_an_undeclared_role_collapse():
     _assert_table_matches_row_oracle((row_a, row_b))
 
 
-# ---------------------------------------------------------------------------
-# Early exit: the table function returns the identical table object when at
-# most one distinct facetId is present (zero rows, one real facet, or one
-# null pseudo-facet), matching the row function's own identity return.
-# ---------------------------------------------------------------------------
-
-
 def test_table_early_exit_returns_the_identical_object_for_zero_rows():
     table = _table(())
 
@@ -329,11 +290,7 @@ def test_table_early_exit_returns_the_identical_object_for_one_null_facet():
     assert collapse_duplicate_identity_facets_table(table, declared_roles=_ROLES) is table
 
 
-# ---------------------------------------------------------------------------
-# Seeded differential test: the row and table paths agree over many
-# randomly generated inputs designed to force facet contests, NFC variants,
-# variable spelling variants, and undeclared roles.
-# ---------------------------------------------------------------------------
+# Draws facet contests, NFC and variable spelling variants, and undeclared roles.
 
 _FACET_ID_POOL: tuple[str | None, ...] = (
     None,
@@ -381,11 +338,9 @@ def test_differential_against_the_row_path():
 
 
 def test_given_ranks_that_lack_a_facet_of_the_table_leave_every_facet_ranked_by_its_rows(caplog):
-    """The ranks name facet "1" alone, while the table holds facet "2" and a row with no
-    facet id too. Ranks over a window and ranks over rows are on different scales, so every
-    facet ranks by its rows: "2", two rows, beats "1", one row here though ten over the
-    window, on the 2016 key, and the null facet on 2017. The request's timings count the
-    fallback and an INFO line logs it."""
+    """Ranks over a window and over rows are on different scales, so ranks lacking a facet of the
+    table are dropped for all.
+    """
     rows = (
         _row(facet_id="1", observation_period=None, time_period="2016", value="a"),
         _row(facet_id="2", observation_period=None, time_period="2016", value="b"),
@@ -409,8 +364,7 @@ def test_given_ranks_that_lack_a_facet_of_the_table_leave_every_facet_ranked_by_
 
 
 def test_keep_mask_refuses_ranks_that_lack_a_facet_of_its_cells():
-    """A bulk caller ranks every facet of the cells it holds over the whole table; ranks
-    lacking one would mix scales, so `keep_mask` refuses them."""
+    """Ranks lacking a facet would mix scales."""
     cells = [
         CollapseCell(
             variable="Count_Person",
@@ -429,12 +383,6 @@ def test_keep_mask_refuses_ranks_that_lack_a_facet_of_its_cells():
     with pytest.raises(ValueError, match="no rank given"):
         keep_mask(cells, rank_within_series=False, ranks=ranks)
 
-
-# ---------------------------------------------------------------------------
-# Seeded oracle: the table path keeps the rows `keep_mask` keeps over the same
-# table's cells, with its rank fallback, under every ranking mode, at sizes up to
-# 200k rows.
-# ---------------------------------------------------------------------------
 
 _ORACLE_ROLES = ("donor", "recipient")
 _FACET_ID = "facetId"
@@ -458,7 +406,6 @@ _ORACLE_PERIODS: tuple[str | None, ...] = (
 
 
 def _oracle_cells(table: pa.Table) -> list[CollapseCell]:
-    """One `CollapseCell` per row of `table`, from its Python values, roles in sorted order."""
     columns = {name: table[name].to_pylist() for name in table.column_names}
     return [
         CollapseCell(
@@ -476,9 +423,7 @@ def _oracle_cells(table: pa.Table) -> list[CollapseCell]:
 
 
 def _oracle_table(rng: random.Random, *, rows: int, chunks: int) -> pa.Table:
-    """A table of `rows` rows over a few facets, drawn from small pools so grain keys repeat,
-    with nulls in every grain column but `variableMeasured`, NFC and NFD spellings of one
-    string, and `OBS_VALUE` holding each row's index. It holds `chunks` record batches."""
+    """`OBS_VALUE` is each row's index."""
     facets = rng.sample(_ORACLE_FACET_POOL, k=rng.randint(2, 5))
     places = rng.sample(_ORACLE_PLACES, k=rng.randint(2, len(_ORACLE_PLACES)))
     columns: dict[str, list[str | None]] = {
@@ -498,8 +443,7 @@ def _oracle_table(rng: random.Random, *, rows: int, chunks: int) -> pa.Table:
 
 
 def _oracle_ranks(rng: random.Random, table: pa.Table) -> dict[str | None, FacetRank]:
-    """Window-scale ranks for the table's facets, with ties broken by id as `facet_rank`
-    does, and sometimes one facet left out to force the fallback to ranks over rows."""
+    """Sometimes one facet is left out to force the fallback to ranks over rows."""
     facet_ids = set(table[_FACET_ID].to_pylist())
     if rng.random() < 0.3:
         facet_ids.discard(rng.choice(sorted(facet_ids, key=str)))
@@ -556,8 +500,7 @@ def test_seeded_tables_keep_the_rows_the_cell_oracle_keeps(mode):
 
 
 def test_a_200k_row_table_keeps_the_rows_the_cell_oracle_keeps():
-    """The size a mint's member table reaches, across several record batches. About 3 s,
-    nearly all of it building the table and running the per-cell oracle."""
+    """The size a mint's member table reaches; about 3 s."""
     rng = random.Random(20261128)
     table = _oracle_table(rng, rows=200_000, chunks=5)
 

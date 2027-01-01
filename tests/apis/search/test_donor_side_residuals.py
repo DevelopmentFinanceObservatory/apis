@@ -1,8 +1,6 @@
-"""A donor-side residual, such as IDS's unidentified creditors, that a donor role binds beside
-a group's members is no member of the group, as a recipient-side residual is on a recipient
-role (`scope.region.is_residual` on the role's axis). Each reader of the residuals a role
-binds reads them on that role's axis: the departures, the spec's named groups and a
-resubmit's posted groups."""
+"""A donor-side residual, such as IDS's unidentified creditors, is no group member, and every reader
+reads residuals on the role's axis (`scope.region.is_residual`).
+"""
 
 from __future__ import annotations
 
@@ -44,8 +42,6 @@ _BOUND = frozenset({*_MEMBERS, _RESIDUAL.dcid})
 
 
 class _WithResidual:
-    """The served code index with `_RESIDUAL` among its party rows."""
-
     def __init__(self, index: Any) -> None:
         self._index = index
         self.parties = {**index.parties, _RESIDUAL.dcid: _RESIDUAL}

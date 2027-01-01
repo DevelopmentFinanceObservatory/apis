@@ -1,5 +1,3 @@
-"""Shared-provider reference counting and recovery when ADC credentials fail."""
-
 from __future__ import annotations
 
 import logging
@@ -76,10 +74,7 @@ def test_release_shared_refuses_once_the_refcount_is_already_zero() -> None:
 def test_acquire_shared_returns_normally_when_adc_is_unreachable(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """`DFO_GRAPH_GENERATION_SERVICE` set, no ADC available: the 0-to-1
-    build's `refresh_now()` must contain the auth failure, never raise out
-    of `acquire_shared`, and leave the shared instance unknown.
-    """
+    """An ADC failure in the first `refresh_now` must not raise out of `acquire_shared`."""
     monkeypatch.setattr(config_module, "DFO_GRAPH_GENERATION", "")
     monkeypatch.setattr(config_module, "DFO_GRAPH_GENERATION_SERVICE", _SERVICE)
 

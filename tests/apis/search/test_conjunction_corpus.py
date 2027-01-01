@@ -1,5 +1,3 @@
-"""Replays cross-shape conjunction cases and checks each part's status and StatVars."""
-
 from __future__ import annotations
 
 import pytest
@@ -32,8 +30,6 @@ _PARAMS = [pytest.param(case, id=case.id) for case in _CROSS_SHAPE]
 
 @pytest.mark.parametrize("case", _PARAMS)
 def test_conjunction_cross_shape(case):
-    """Each part of a cross_shape case has the status its expectation names, and every
-    definite part carries its own variable_text back-pointer and the expected StatVars."""
     result = offline_resolve(make_request(case.query))
     expected_parts = case.expect.parts
 

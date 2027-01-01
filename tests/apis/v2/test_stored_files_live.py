@@ -1,5 +1,3 @@
-"""Exact historical artefacts are authorised before they are signed."""
-
 from contextlib import nullcontext
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -776,7 +774,6 @@ def test_a_replaced_saved_file_names_the_readable_successor(store, cause):  # no
             (_cv(3), _cv(4)),
         )
         if cause != "direct":
-            # A replacement closes its pinned legacy pair in the same transaction.
             assert pinned_map.revoke_pairs(tx, [(_DATASET, _VERSION, "replaced")])
             tx.execute(
                 "INSERT INTO datasets.takedown_cause (closed, root, why, set_by, set_at) "

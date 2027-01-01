@@ -1,5 +1,3 @@
-"""Prebuilt Graph documents use the same release, catalogue and generation as a live read."""
-
 from __future__ import annotations
 
 from contextlib import nullcontext

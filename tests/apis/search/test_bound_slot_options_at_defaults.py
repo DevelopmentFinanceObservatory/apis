@@ -1,6 +1,6 @@
-"""A v1 answer, outside the block routes 4 and 7 of `/v2` open
-(`AnswerProfile.counts_bound_options`), lists a bound slot of a graph-walked family as its
-bound value alone, uncounted, and reads none of the slot's other values."""
+"""A v1 answer lists a bound slot of a graph-walked family uncounted and reads none of its other
+values.
+"""
 
 from __future__ import annotations
 
@@ -52,8 +52,6 @@ def test_a_v1_resubmit_lists_only_the_bound_value_uncounted():
 def test_a_v1_first_answer_leaves_a_bound_slot_of_a_listed_walked_family_uncounted(
     unlisted_index: CodeIndex,
 ):
-    """The code index lists the debt family's variables, yet a v1 answer counts no option of
-    its bound flow type, as it counts none of any graph-walked family's bound slot."""
     rows = (_debt_row("Servicing"), _debt_row("Interest"))
     unlisted_index.listed_statvars = rows
     unlisted_index.listed_by_five_tuple = {
@@ -69,7 +67,7 @@ def test_a_v1_first_answer_leaves_a_bound_slot_of_a_listed_walked_family_uncount
 
 
 def test_a_v1_resubmit_after_a_v2_one_in_the_same_loop_lists_its_menu_uncounted():
-    """The block a v2 caller opens ends with its run, so the next run on the loop is v1's."""
+    """The counting block a v2 caller opens must end with its run."""
 
     async def both() -> tuple[dict, dict]:
         with answering(AnswerProfile(counts_bound_options=True)):

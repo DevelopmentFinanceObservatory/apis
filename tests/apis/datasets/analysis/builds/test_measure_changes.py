@@ -1,5 +1,3 @@
-"""The warning of a figure that rests on two measures of one dataset (`measures_mixed`)."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
@@ -51,7 +49,6 @@ _LINES = Lines(keys=frozenset({"provider"}), base=True)
 
 
 def _two_donors() -> Frame:
-    """The United Kingdom's headline aid from 2010, and France's as the same amounts from 2018."""
     frame = _uk_headline_aid()
     table = frame.table.drop(["status"])
     rows = table.to_pylist()
@@ -64,10 +61,9 @@ def _two_donors() -> Frame:
 
 @dataclass(kw_only=True)
 class _Headline(OwnInputs, StoredVersions):
-    """`StoredVersions` over `base`, the rows of the datasets `a` and `b` of `provenance`, each of
-    its window in `windows`, those in `gone` with no definition, and `stored`, the steps of a dataset
-    computed from others, `None` where its definition is gone. Datasets are named by one letter
-    each, and an origin of several letters is several datasets."""
+    """Datasets are named by one letter, so an origin of several letters is several; `gone` ones
+    have no definition, and `stored` is `None` where a computed dataset's is gone.
+    """
 
     base: Frame
     provenance: str = _HEADLINE.provenance
@@ -111,7 +107,6 @@ class _Headline(OwnInputs, StoredVersions):
         return self.tree(origin, steps)
 
     def tree(self, *names: Any) -> tuple[dict[str, Any], dict[str, Lines]]:
-        """The definition of the steps last in `names` over the dataset before, and its lines."""
         origin, steps = names
         inputs = {name: _dataset(name) for name in origin}
         definition = _canonical({"identity_version": 2, "inputs": inputs, "steps": steps})
@@ -159,8 +154,6 @@ def _source(*, base: Frame | None = None, **stated: Any) -> _Headline:
 def _stated(
     source: _Headline, origin: str, steps: list[dict[str, Any]], *, measure: str | None = None
 ) -> list[dict[str, Any]]:
-    """The `measures_mixed` warnings of a build of `steps` over the datasets `origin`, each of
-    which a reader calls by its `measure`."""
     versions = {name: _version(name) for name in origin}
     definition, lines = source.tree(origin, steps)
     read_inputs_again(source, definition, versions)
@@ -269,7 +262,6 @@ def test_a_figure_over_years_of_two_measures_names_its_years(case):
     [
         ("a", None, "The figures"),
         ("a", "headline aid", 'The figures of "headline aid"'),
-        # The figures of a stored share are percentages, which rest on the two all the same.
         ("c", None, "The figures"),
     ],
     ids=["no-name", "named", "stored-share"],
@@ -302,7 +294,6 @@ def test_the_warning_names_what_each_measure_is_and_the_years_that_mix_them(
     ("first", "last", "spans"), [(2017, 2018, [(2017, 2018)]), (2010, 2015, [])]
 )
 def test_a_step_over_a_stored_change_says_it_again(first, last, spans):
-    """The version says it of the rows it has, with no name of an input."""
     stored = {"c": ("a", [_growth(first, last)]), "d": ("c", [{**_RANK, "input": "c"}])}
     source = _source(stored=stored)
 
@@ -313,7 +304,7 @@ def test_a_step_over_a_stored_change_says_it_again(first, last, spans):
 
 
 def test_a_rank_of_stored_means_names_the_years_each_was_made_of():
-    """A mean has no column that says which dataset its years came from."""
+    """A mean has no column saying which dataset its years came from."""
     source = _source(stored={"c": ("a", [_over_years("a", "mean")])})
 
     [warning] = _stated(source, "c", [{**_RANK, "input": "c"}])
@@ -329,7 +320,6 @@ def test_a_change_over_stored_yearly_sums_reads_the_years_of_each():
 
 
 def _tied(*years: str) -> Frame:
-    """The United Kingdom's headline aid, zero in `years`."""
     table = _uk_headline_aid().table.drop(["status"])
     rows = [
         {**row, "value": 0.0} if row["time_period"] in years else row for row in table.to_pylist()
@@ -363,7 +353,6 @@ def test_a_shared_smallest_value_mixes_with_another_where_its_measure_is_known()
 
 
 def test_components_that_declare_one_measure_are_not_two(monkeypatch):
-    """Those of the first composite differ in their years alone, and so do two of the second's."""
     first, second = _HEADLINE.components
     alike = replace(_HEADLINE, components=(first, replace(second, basis=first.basis)))
     early = replace(first, periods=YearPeriod(first=None, last=2014))
@@ -392,7 +381,7 @@ def _mixed(amounts: Amounts) -> list[MeasuresMixed]:
 
 
 def test_a_value_counts_the_years_of_the_sum_it_is_divided_by():
-    """The second of two values, of 2017 as the first, is divided by an amount of 2018."""
+    """The second value is divided by a 2018 amount."""
     source = _uk_headline_aid().table
     at = {row["time_period"]: number for number, row in enumerate(source.to_pylist())}
 
@@ -419,7 +408,7 @@ def test_a_value_counts_the_years_of_the_sum_it_is_divided_by():
 
 
 def test_the_rows_of_another_dataset_are_not_read_for_the_years(monkeypatch):
-    """A headline figure divided by an amount of a large dataset reads its own rows alone."""
+    """A figure divided by an amount of a large dataset reads only its rows."""
     own = _uk_headline_aid().table
     place = own.column_names.index("provenance")
     other = own.set_column(place, "provenance", pa.array(["provenance/CRS"] * own.num_rows))
@@ -475,7 +464,6 @@ def test_what_an_input_says_stands_where_it_cannot_be_computed_again(step, named
     [warning] = _stated(source, "e", [step], measure=measure)
 
     if named and step["op"] == "aggregate":
-        # The calculation's own check comes to the same, and it is said once.
         assert warning == caution
         return
     lead = "" if measure else "In the data used here: "
@@ -492,9 +480,7 @@ def test_what_an_input_says_stands_where_it_cannot_be_computed_again(step, named
 )
 @pytest.mark.parametrize("origin", ["a", "e", "f"], ids=["base", "stored", "stored-over-stored"])
 def test_a_window_of_one_measure_drops_a_warning_that_two_may_mix(window, warned, origin):
-    """Where the rows that a value counts are not known, the window of the base says whether two
-    measures can mix, through each calculation between them, and what a stored one says of it is
-    passed on for a window of two alone."""
+    """Where a value's rows are unknown, the base's window says whether two measures can mix."""
     [caution] = _warned(_mixed(NOT_KNOWN))
     source = _source(
         windows={"a": window},
@@ -572,10 +558,9 @@ def test_a_window_that_reaches_one_measure_mixes_none(member, names, window, mix
 @pytest.mark.parametrize("names", ["ab", "ef", "c"], ids=["bases", "calculations", "one-of-both"])
 @pytest.mark.parametrize("gone", ["", "a", "ab"], ids=["none-gone", "one-gone", "both-gone"])
 def test_two_datasets_of_one_measure_each_mix_the_two(second, years, spans, names, gone):
-    """A calculation can take a year of net flows from one input and one of grant equivalents
-    from another, each of which holds one measure alone. A base whose definition is gone can
-    hold either measure of what another reads. Where every definition is gone, no base says
-    which dataset to check."""
+    """A calculation can take a year of one measure from each input. A base whose definition is gone
+    can hold either.
+    """
     windows = {"a": (2010, 2017), "b": second}
     source = _source(
         windows={name: {"kind": "range", "from": a, "to": b} for name, (a, b) in windows.items()},
@@ -599,8 +584,9 @@ def test_two_datasets_of_one_measure_each_mix_the_two(second, years, spans, name
 
 @pytest.mark.parametrize("gone", ["", "a"], ids=["none-gone", "one-gone"])
 def test_the_rows_say_that_a_yearly_difference_mixes_nothing(gone):
-    """No step adds, so the stored input is computed again for its measures alone, which its base
-    leaves open only where it has no definition."""
+    """No step adds, so the stored input is recomputed for its measures only where it has no
+    definition.
+    """
     window = {"kind": "range", "from": 2018, "to": 2025}
     source = _source(
         windows={"a": window, "b": window},
@@ -615,7 +601,6 @@ def test_the_rows_say_that_a_yearly_difference_mixes_nothing(gone):
 
 @pytest.mark.parametrize("gone", ["", "a"], ids=["none-gone", "one-gone"])
 def test_what_an_input_says_is_checked_where_one_of_its_bases_is_gone(gone):
-    """The other base names the dataset, and the rows of the input say which of its years mix."""
     [caution] = _warned(_mixed(NOT_KNOWN))
     halves = {"a": (2010, 2017), "b": (2018, 2025)}
     source = _source(

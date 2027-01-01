@@ -1,9 +1,3 @@
-"""Credential cases for the `/v2` caller resolver test (`test_caller_resolution`).
-
-Each case is a list of request headers. A value in braces is a website-signed token that
-`headers` mints: `{user}`, `{guest}`, `{first_party}`, `{first_party_listed}` and `{expired}`.
-"""
-
 from __future__ import annotations
 
 import time
@@ -76,7 +70,6 @@ CASES: dict[str, list[tuple[str, str]]] = {
 
 
 def headers(case: str, mint: Callable[..., str]) -> list[tuple[bytes, bytes]]:
-    """The raw headers of `case`, its tokens minted by `mint(**claims)`."""
     now = int(time.time())
     tokens = {
         "{user}": {},

@@ -1,6 +1,3 @@
-"""The decompiler of legacy `ops_` recipes (`ops_decompile`): the inverse of the derived
-build's compiler on its image, the parameters it holds, and check 1 of the proof."""
-
 from __future__ import annotations
 
 import copy
@@ -48,7 +45,6 @@ EMPTY = Taxonomy(families=())
 RULES = IdentityRules(baseline=EMPTY, working=EMPTY, aliases={})
 A = "spec_" + "a" * 32
 B = "spec_" + "b" * 32
-# The version 2 datasets the legacy roots `A` and `B` map to.
 A2 = "spec_" + "d" * 32
 B2 = "spec_" + "e" * 32
 SECTORS = Lines(
@@ -84,8 +80,7 @@ def _compiled(definition: Mapping[str, Any], lines: Lines = SECTORS) -> dict[str
 
 
 def _renamed(definition: Mapping[str, Any]) -> dict[str, Any]:
-    """`definition` with its inputs and steps named as the decompiler names them, for a vector
-    whose steps are already in the decompiler's order: inputs by first read, steps in order."""
+    """Inputs named by first read, steps in order, for a vector already in the decompiler's order."""
     names: dict[str, str] = {}
     for step in definition["steps"]:
         for side in ("input", "of"):
@@ -117,7 +112,6 @@ _ROUND_TRIPS = [
     _definition(
         {"as": "step0", "op": "aggregate", "input": "in0", "by": "provider", "operation": "max"}
     ),
-    # A total per period, grouped by `time_period` alone.
     _definition({"as": "step0", "op": "aggregate", "input": "in0", "by": "period"}),
     _definition(
         {"as": "step0", "op": "aggregate", "input": "in0", "by": [{"role": "sector", "level": 2}]}
@@ -184,7 +178,6 @@ _ROUND_TRIPS = [
     _definition(
         {"as": "step0", "op": "join", "input": "in0", "of": "in1", "by": "recipient"}, inputs=_TWO
     ),
-    # Columns the two sides name apart, and several columns.
     *(
         _definition(
             {"as": "step0", "input": "in0", "of": "in1", "by": by, **step},
@@ -282,12 +275,10 @@ _ROUND_TRIPS = [
         )
         for value in ("latest", {"latest": -4})
     ),
-    # A rank of one figure for all years of each line, which states no aggregation.
     _definition(
         {"as": "step0", "op": "aggregate", "input": "in0", "by": "sector", "period": "all"},
         {"as": "step1", "op": "rank", "input": "step0", "by": "value"},
     ),
-    # A step two later steps read, which the compiled tree computes under each.
     _definition(
         {"as": "step0", "op": "aggregate", "input": "in0", "by": "recipient"},
         {
@@ -317,7 +308,6 @@ def test_decompile_inverts_the_compiler_on_every_derive_vector(definition):
 
 
 def _moved(dataset: str) -> str:
-    """The version 2 dataset the legacy `dataset` maps to in these tests."""
     return "spec_" + dataset.removeprefix("spec_")[::-1]
 
 
@@ -406,7 +396,6 @@ def test_a_filter_on_a_level_of_place_maps_to_the_definition_a_new_one_has(word,
     canonical = _canonical(
         _definition(
             {"as": "step0", "op": "filter", "input": "in0", "where": where},
-            # The latest year is counted over the places at that level.
             {"as": "step1", "op": "rank", "input": "step0", "by": "value"},
         )
     )
@@ -478,7 +467,7 @@ _PLACE_LEVEL = {"kind": "place_level", "column": "observationAbout", "level": "C
         # A join takes two units, so without its pin it could gain rows.
         (_JOIN, _set(_params, "left_unit", "USD"), HeldReason.UNIT_PIN),
         (_AGGREGATE, _set(_params, "aggregation", "count"), HeldReason.PARAMETER),
-        # Version 2 ranks one year with no `per_period`, which gives amounts alone.
+        # Version 2 ranks one year with no `per_period`.
         (_LATEST_RANK, _set(_params, "per_period", True), HeldReason.PERIOD),
         (_ALL_RANK, _set(_params, "aggregation", "median"), HeldReason.PARAMETER),
         (_AGGREGATE, _set(_params, "strict", True), HeldReason.PARAMETER),
@@ -505,7 +494,6 @@ _PLACE_LEVEL = {"kind": "place_level", "column": "observationAbout", "level": "C
             HeldReason.ROLLING_ENTRY,
         ),
         (_JOIN, _set(_params, "join_keys", []), HeldReason.PARAMETER),
-        # Two columns one word names.
         (
             _JOIN,
             _set(_params, "join_keys", ["destination", "financingRecipient"]),
@@ -633,11 +621,9 @@ def test_two_legacy_datasets_mapped_to_one_dataset_are_held():
 
 
 def _unaggregated(definition: Mapping[str, Any]) -> dict[str, Any]:
-    """The recipe `definition` compiles to, its last step a rank that states no aggregation and
-    no limit, as version 1 records the call that states neither."""
+    """As version 1 records a call that states neither."""
     recipe = _compiled(_canonical(definition))
     _params(recipe)["aggregation"] = None
-    # A recorded recipe leaves out a limit the rank did not set.
     del _params(recipe)["limit"]
     return recipe
 
@@ -666,7 +652,6 @@ def test_a_rank_with_no_window_and_no_aggregation_reads_the_one_year_its_input_h
     outcome = structural_proof(_unaggregated(definition), {A: root}, rules=RULES)
 
     if period is None:
-        # A later version with a second year would add the two.
         assert isinstance(outcome, Held)
         assert outcome.reason is HeldReason.PERIOD
         return
@@ -708,9 +693,6 @@ _BY_RECIPIENT = Lines(keys=frozenset({"recipient"}), base=True)
 
 @dataclass
 class _Frames:
-    """`RootSource` over frames by dataset, recording each root's options as
-    the v1 API recorded a read root's (`mint_options`, its `enrichment` resolved to no columns)."""
-
     frames: Mapping[str, Frame]
     reads: list[str] = field(default_factory=list)
 
@@ -818,8 +800,6 @@ def test_a_recipe_the_runner_records_decompiles_and_proves():
 
 
 def _recorded_rank(rows: Sequence[tuple[str, str, float]]) -> dict[str, Any]:
-    """The recipe the runner records for a top-1 rank of the latest period of `A`, read over
-    `rows`."""
     definition = _canonical(
         _definition({"as": "step0", "op": "rank", "input": "in0", "by": "value", "limit": 1})
     )
@@ -854,9 +834,8 @@ def test_a_recorded_rolling_population_the_tree_gives_proves():
 @pytest.mark.parametrize(
     "population",
     [
-        # Bound to Kenya by a card's selection: the legacy rank keeps 2020 while 2021 arrives
-        # for Tanzania and Uganda alone, and the definition, counted over every recipient,
-        # moves to 2021.
+        # The legacy rank keeps 2020 while 2021 arrives only elsewhere, and the definition, counted
+        # over every recipient, moves to 2021.
         [{"spec_id": A, "bindings": {"recipient": ["country/KEN"]}}],
         [{"spec_id": B, "bindings": {}}],
         "every recipient",
@@ -893,7 +872,6 @@ def test_two_versions_of_one_dataset_are_held():
 
 
 def test_a_compare_on_two_columns_of_one_role_proves():
-    # The data side names the recipient by its flow axis, the other side by its role.
     definition = _canonical(_COMPARE)
     columns = {"in0": ("destination",), "in1": ("recipient",)}
     recipe = compiled_recipe(

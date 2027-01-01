@@ -1,5 +1,3 @@
-"""Prove `dfo_data_tools.datacommons.sdmx` imports without Search modules in a fresh subprocess."""
-
 from __future__ import annotations
 
 import subprocess

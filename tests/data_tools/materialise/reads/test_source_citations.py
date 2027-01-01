@@ -1,6 +1,3 @@
-"""Tests source citation naming from the origin catalogue and the graph, URL and licence
-fallback, and graph read counts."""
-
 from __future__ import annotations
 
 import json
@@ -42,7 +39,6 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
 )
 from tests.data_tools.materialise.conftest import FakeGraphReader
 
-# A catalogue listing no provenance, so every name is read from the graph.
 _UNLISTED = restrictive_catalogue()
 
 _GRAPH_API_FIXTURES_DIR = Path(__file__).parents[3] / "apis" / "graph" / "doors" / "fixtures"
@@ -53,7 +49,6 @@ _OECD_CRS = "provenance/OECDCreditorReportingSystem"
 
 _CC_BY = "CreativeCommonsAttributionLicense"
 _OECD_TERMS = "OECDTermsAndConditions"
-# The `licenseType` nodes the cited provenances name, with the names the graph holds.
 _LICENCE_NODES: dict[str, dict[str, tuple[str, ...]]] = {
     _CC_BY: {"name": ("Creative Commons Attribution License",)},
     _OECD_TERMS: {"name": ("OECD Terms and Conditions",)},
@@ -451,7 +446,6 @@ class TestCatalogued:
     @pytest.mark.parametrize(
         ("row", "documentation"),
         [
-            # The entry's documentation covers its typed Provenance children only.
             (
                 provenance_row(
                     "dc/base/Untyped",
@@ -482,7 +476,6 @@ class TestCatalogued:
 
 
 def test_each_child_of_a_dataset_is_cited_with_the_text_it_states_itself():
-    """The children of one Dataset ask for different texts, as the IATI publishers do."""
     texts = {"dc/base/A": "Agency A, IATI data", "dc/base/B": "Agency B, IATI data"}
     dataset = DatasetRef(ref="dc/d/Shared", label="Shared Dataset")
     entry = source_documentation_of(
@@ -507,8 +500,6 @@ def test_each_child_of_a_dataset_is_cited_with_the_text_it_states_itself():
 
 
 class _DocumentationFailingGraph(FakeGraphReader):
-    """Serves citation reads and fails every documentation read."""
-
     def node_arcs_many(self, dcids, *, properties, deadline=None, **kwargs):
         if tuple(properties) == NODE_PROPERTIES:
             raise GraphReadError("documentation read failed")
@@ -588,9 +579,6 @@ class TestDocumentation:
     def test_a_documentation_read_tells_nothing_to_document_from_a_failed_read(
         self, monkeypatch: pytest.MonkeyPatch, raised: Exception, failed: bool
     ):
-        """The graph documenting nothing is a lasting answer; only a failed read can change on
-        the next read, so only it is marked."""
-
         def read(*_args, **_kwargs):
             raise raised
 
@@ -630,9 +618,6 @@ class TestDocumentation:
 
 
 class TestDeclaredDataset:
-    """`dataset/Ledger` is declared of two member provenances, which the catalogue lists and
-    the graph does not hold under the dataset's id (`tests.data_tools.materialise._ledger`)."""
-
     @pytest.mark.parametrize(
         ("node_licence", "licence_type"),
         [(None, _CC_BY), (_OECD_TERMS, _OECD_TERMS)],

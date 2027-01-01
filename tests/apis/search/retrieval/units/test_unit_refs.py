@@ -1,6 +1,3 @@
-"""Graph-mapped CurrencyUnit dcids satisfy current-price requests by ISO 4217 code, and
-conversion makes every ISO code and role shape expressible at both price bases."""
-
 from __future__ import annotations
 
 import logging
@@ -60,7 +57,6 @@ def test_satisfies_a_graph_mapped_dcid_at_current_prices(dcid, currency):
 
 
 def test_satisfies_rejects_a_mismatched_currency():
-    """A USD dcid does not satisfy a current-price EUR request."""
     assert not satisfies(_graph(), _request("EUR", "current"), "CurrencyUSD", deadline=None)
 
 
@@ -69,14 +65,12 @@ def test_satisfies_rejects_a_mismatched_currency():
     ["dc/unknown/unit", "", "CurrencyUSD_2023", "NotInTheGraph"],
 )
 def test_satisfies_is_total_over_dcids_the_graph_does_not_map(dcid):
-    """An unmapped dcid satisfies no current-price request for any mapped currency."""
     graph = _graph()
     for currency in _UNITS.values():
         assert not satisfies(graph, _request(currency, "current"), dcid, deadline=None)
 
 
 def test_satisfies_never_honours_a_constant_price_request():
-    """Native unit refs express current prices; constant-price requests always fail."""
     assert not satisfies(_graph(), _request("USD", "constant", 2023), "CurrencyUSD", deadline=None)
 
 
@@ -98,8 +92,6 @@ def test_satisfies_fails_closed_on_a_failed_currency_units_read():
     ],
 )
 def test_a_registry_priced_unit_satisfies_its_own_prices(dcid, request_, expected):
-    """A unit the registry prices states its prices and base year with no graph read, and a
-    chain-linked one equals no fixed-base request."""
     graph = _graph(raise_on_call=True)
     assert satisfies(graph, _request(*request_), dcid, deadline=None) is expected
 
@@ -138,10 +130,9 @@ def test_admits_reduces_a_request_to_a_satisfies_predicate():
 def test_satisfies_native_facets_the_graph_types_without_an_iso_code_through_the_client_roster(
     monkeypatch,
 ):
-    """Base Data Commons `USDollar` and the `Currency` member `INR` carry no ISO code in the
-    graph; the roster `GraphClient.currency_units` returns still maps them, so a USDollar
-    facet satisfies a current-price USD request and an INR facet a current-price INR one,
-    with no conversion."""
+    """`USDollar` and `INR` have no ISO code in the graph, so only the client's currency roster maps
+    them.
+    """
 
     def fake_post(self, path, payload, *, deadline=None):
         if payload["property"] == "<-typeOf":
@@ -208,9 +199,7 @@ def test_unit_currency_names_no_currency_and_logs_the_unit_when_the_graph_read_f
 @pytest.mark.parametrize(
     ("unit", "prices"),
     [
-        # A unit only the graph types is unknown after a failed read.
         pytest.param(_GRAPH_ONLY_UNIT, PRICES_UNREAD, id="graph-typed"),
-        # The registry types these with no read.
         pytest.param("CurrencyUSD", UnitPrices("current", stated=True), id="registry-money"),
         pytest.param("Percent", None, id="registry-non-currency"),
     ],
@@ -222,8 +211,9 @@ def test_unit_prices_after_a_failed_graph_read_leaves_only_a_graph_typed_unit_un
 
 
 def test_an_expired_deadline_raises_rather_than_naming_no_currency(monkeypatch):
-    """A deadline failure is a `GraphInfraError`, yet classification must not read it as "no
-    currency": that would serve a EUR unit as `other` after the request budget ran out."""
+    """A deadline failure is a `GraphInfraError`, but reading it as "no currency" would serve a EUR
+    unit as `other`.
+    """
     graph = _graph()
 
     def expired(*, deadline: float | None = None) -> dict[str, str]:
@@ -239,18 +229,14 @@ def test_an_expired_deadline_raises_rather_than_naming_no_currency(monkeypatch):
 @pytest.mark.parametrize(
     ("unit", "qualifier", "prices"),
     [
-        # A unit the registry prices states its own basis, whatever the qualifier says.
         ("undata/UNIT_MEASURE-CR_USD_K", "Nominal", ("constant", True)),
         ("SDG_CU_USD", None, ("current", True)),
         ("ChainedUSDollarBaseYr2017", None, ("constant", True)),
-        # Any other currency unit is in the prices its qualifier states, else in current
-        # prices the rule infers.
         ("USDollar", "Nominal", ("current", True)),
         ("USDollar", "RealValue", ("constant", True)),
         ("USDollar", None, ("current", False)),
         ("USDollar", "Adjusted", ("current", False)),
         (_GRAPH_ONLY_UNIT, None, ("current", False)),
-        # A PPP unit is money only under a priced qualifier.
         ("PPPInternationalDollar", "RealValue", ("constant", True)),
         ("InternationalDollar", None, None),
         ("Percent", "Nominal", None),

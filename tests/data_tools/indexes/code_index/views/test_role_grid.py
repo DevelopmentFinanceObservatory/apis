@@ -1,16 +1,5 @@
-"""`index_family` and `dataset_declares_roles` decide the role grid as the rule in
-`tests.data_tools.indexes.statvar_members.role_grid` does.
-
-Each population is one dataset's rows of one family. The fixture populations are read
-from the fixture index, and each synthetic one from an index that holds it alone. A
-cell asks the index twice, naming the dataset and naming none. Each family of
-`role_grid.SHARED` is published by two or three datasets, and a cell asks its index
-naming none and naming each.
-
-The fixture grid keeps every population under every pair of role keys with no slot
-bound, every slot binding that holds a cell of a moved label, and `_SAMPLED_SLOTS`
-single-value bindings per population drawn with a fixed seed
-(`role_grid.sampled_fixture_cells`).
+"""`index_family` and `dataset_declares_roles` must decide the role grid as the rule in
+`statvar_members.role_grid` does. Sampled cells use a fixed seed.
 """
 
 from __future__ import annotations
@@ -74,7 +63,6 @@ def _index_of(grid: str, population: Population) -> CodeIndex:
 
 
 def _query(cell: Cell | SharedCell, source: str | None) -> FamilyQuery:
-    """The query `cell` asks, naming `source`."""
     five_tuple = cell.population.five_tuple if isinstance(cell, Cell) else cell.family.five_tuple
     return FamilyQuery(
         five_tuple=five_tuple,
@@ -86,9 +74,6 @@ def _query(cell: Cell | SharedCell, source: str | None) -> FamilyQuery:
 
 
 def _resolved(index: CodeIndex, query: FamilyQuery):
-    """`index_family`'s outcome for `query`: the elected dataset, its rows' dcids, the
-    dcids of their antichain (`antichain_minimal_rows`), the tie and the elected keys, or
-    `None` when the index leaves the query to the graph walk."""
     family = index_family(index, query)
     if family is None:
         return None
@@ -102,8 +87,6 @@ def _resolved(index: CodeIndex, query: FamilyQuery):
 
 
 def _agrees(resolved, dataset: str, expected: Election) -> bool:
-    """Whether `resolved` names `dataset`, the rule's family, tie and keys, and, where the
-    rule does not tie, an antichain that is the rule's members."""
     if resolved is None:
         return False
     provenance, family, members, tied, keys = resolved
@@ -114,7 +97,6 @@ def _agrees(resolved, dataset: str, expected: Election) -> bool:
 
 @pytest.mark.parametrize("grid", _GRIDS)
 def test_each_grid_holds_the_labels_its_cases_name(grid: str):
-    """A label a grid stops holding, and one it starts to hold, both fail here."""
     counts = count_by_label(_GRIDS[grid]())
     print(f"{grid}: {counts}")
 
@@ -130,10 +112,6 @@ def test_each_grid_holds_the_labels_its_cases_name(grid: str):
     ],
 )
 def test_index_family_returns_the_family_the_rule_elects(grid: str, label: str):
-    """Naming the dataset and naming none, `index_family` elects the cell's dataset and
-    returns the rows of the rule's family: the rows of the elected role set, or every row
-    placing the elected keys where the rule ties. Where it does not tie, the antichain of
-    those rows is the rule's members."""
     found = [cell for cell in _GRIDS[grid]() if cell.expected.label == label]
     assert found, f"the {grid} grid holds no cell labelled {label!r}"
 
@@ -166,8 +144,7 @@ def test_the_shared_grid_holds_every_case_of_the_dataset_rule():
 
 @pytest.mark.parametrize("case", DATASET_CASES)
 def test_index_family_elects_the_dataset_the_rule_elects_among_several(case: str):
-    """Naming no dataset, `index_family` elects the dataset the rule elects among those
-    publishing the family, with the family, tie and keys of that dataset's own reading."""
+    """With the family, tie and keys of the elected dataset's reading."""
     found = [cell for cell in shared_cells() if cell.expected.case == case]
 
     differences = [
@@ -184,8 +161,6 @@ def test_index_family_elects_the_dataset_the_rule_elects_among_several(case: str
 
 
 def test_index_family_reads_a_named_dataset_of_several_on_its_own_rows():
-    """Naming one of several publishers, `index_family` reads that dataset's rows alone by
-    the rule, and returns no row where the slot binding admits none of them."""
     differences = []
     for cell in shared_cells():
         index = shared_index(cell.family.name)
@@ -203,7 +178,6 @@ def test_index_family_reads_a_named_dataset_of_several_on_its_own_rows():
 
 
 def _queries(grid: str) -> Iterator[tuple[CodeIndex, FamilyQuery, str]]:
-    """Every query the cells of `grid` ask, naming a dataset and naming none."""
     if grid == "shared":
         for shared in shared_cells():
             index = shared_index(shared.family.name)
@@ -218,9 +192,9 @@ def _queries(grid: str) -> Iterator[tuple[CodeIndex, FamilyQuery, str]]:
 
 @pytest.mark.parametrize("grid", [*_GRIDS, "shared"])
 def test_asking_again_with_only_the_joined_open_keys_elects_the_same_family(grid: str):
-    """A query whose open keys are the open ones among the keys `index_family` returned
-    elects the same dataset, rows, keys and tie. Search mints an identity with those open
-    keys, so the mint reads the members Search answered from."""
+    """Search mints an identity with those open keys, so the mint reads the members Search answered
+    from.
+    """
     asked = 0
     differences = []
     for index, query, name in _queries(grid):
@@ -239,8 +213,6 @@ def test_asking_again_with_only_the_joined_open_keys_elects_the_same_family(grid
 def _declared(
     grid: str, population: Population, key_sets: Iterable[Collection[str]] = BOUND_KEYS
 ) -> list[tuple[bool, bool, str]]:
-    """For each set of `key_sets`: whether `dataset_declares_roles` and the rule say
-    the population's dataset declares it in the population's family."""
     index = _index_of(grid, population)
     family = next(
         family
@@ -258,8 +230,7 @@ def _declared(
 
 
 def test_each_fixture_dataset_declares_the_keys_the_rule_says():
-    """Some fixture datasets declare a set of keys and others do not, each as the
-    rule says."""
+    """Some fixture datasets declare a set of keys and others do not."""
     answers = [
         answer
         for population in fixture_populations(fixture_index())
@@ -271,8 +242,7 @@ def test_each_fixture_dataset_declares_the_keys_the_rule_says():
 
 
 def test_no_fixture_dac1_family_declares_a_recipient():
-    """OECD DAC1 publishes provider totals, two of them flows to one recipient. Both
-    `dataset_declares_roles` and the rule say it declares no recipient in any family."""
+    """DAC1 publishes provider totals, two of them flows to one recipient."""
     answers = [
         (declared, ruled)
         for population in fixture_populations(fixture_index())
@@ -286,8 +256,7 @@ def test_no_fixture_dac1_family_declares_a_recipient():
 
 @pytest.mark.parametrize("name", [population.name for population in SYNTHETIC])
 def test_each_synthetic_dataset_declares_the_keys_the_rule_says(name: str):
-    """A dataset declares a set of keys when a row its rows read with nothing bound, or a
-    twin of one, places them."""
+    """A dataset declares keys when a row it reads with nothing bound, or its twin, places them."""
     population = next(found for found in SYNTHETIC if found.name == name)
 
     answers = _declared("synthetic", population)

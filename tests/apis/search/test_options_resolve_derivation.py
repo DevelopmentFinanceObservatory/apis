@@ -1,5 +1,3 @@
-"""Tests `resolve_options_target` population, anchor, facet, window, and role derivation."""
-
 from __future__ import annotations
 
 import pytest
@@ -36,12 +34,10 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# This non-index shape resolves through the fixture-backed member reader.
 _LIFE_EXPECTANCY_SHAPE = IdentityShapeSchema(
     population_type="Person", measured_property="lifeExpectancy", stat_type="measuredValue"
 )
 
-# This indexed shape declares `financingProvider` and `financingRecipient`.
 _CRS_SHAPE = IdentityShapeSchema(
     population_type="FinancialFlow",
     measured_property="grantEquivalent",
@@ -104,9 +100,6 @@ def test_a_non_index_identity_resolves_with_no_resubmit_and_no_seed():
 
 
 def test_a_role_bearing_identity_derives_role_names_by_axis_from_the_population():
-    """No resubmit Spec, no fresh graph.node_arcs_batch read -- role_names_by_axis
-    comes straight off the population's own declared_roles, computed by
-    options_population itself while deriving the population."""
     identity = _crs_identity()
     req = _request(identity, role="destination")
 
@@ -145,8 +138,6 @@ def test_observationabout_against_a_role_bearing_shape_refuses():
 
 
 def test_a_directional_role_against_a_subject_only_shape_still_refuses():
-    """The mirror direction: a subject-only population accepts only
-    observationAbout."""
     identity = _life_expectancy_identity(entities={"observationAbout": [_KENYA_DCID]})
     req = _request(identity, role="destination")
 
@@ -202,9 +193,6 @@ def test_a_posted_entity_ref_the_graph_does_not_carry_refuses_invalid_role_ref()
 
 
 def test_a_present_but_typeless_entity_ref_also_refuses_invalid_role_ref():
-    """node_types_batch omits a present-but-type-less node exactly like an
-    absent one -- the two read identically through this one batched call
-    (see _typed_anchors's own docstring)."""
     identity = _life_expectancy_identity(entities={"observationAbout": ["country/TYPELESS"]})
     req = _request(identity)
     graph = FakeGraph(nodes={"country/TYPELESS": {"label": "No Type"}})
@@ -215,14 +203,10 @@ def test_a_present_but_typeless_entity_ref_also_refuses_invalid_role_ref():
     assert exc_info.value.code == "invalid_role_ref"
 
 
-# Role-target validation runs after the identity-core checks.
 def test_a_malformed_role_alongside_an_invalid_identity_core_refuses_under_the_earlier_check():
-    """Two slots naming the same property fail identity_edit.
-    validate_edited_identity -- population._member_slot_bindings would
-    otherwise collapse this last-write-wins into a single binding rather
-    than refuse. Posting that identity together with a role this
-    definition's population never declares still reads as request_invalid,
-    never option_target_invalid: the role check runs last."""
+    """`_member_slot_bindings` would collapse duplicate slots last-write-wins, so identity checks
+    run first and the role check last.
+    """
     identity = BaseIdentity(
         shape=_LIFE_EXPECTANCY_SHAPE,
         slots=[
@@ -243,12 +227,6 @@ def test_a_malformed_role_alongside_an_invalid_identity_core_refuses_under_the_e
     assert exc_info.value.status == 400
     assert exc_info.value.pointer == "/identity"
 
-
-# ---------------------------------------------------------------------------
-# A role-bearing family declaring only one flow axis: _check_role_target's
-# declared_axes comes straight off role_names_by_axis, so a destination-only
-# population accepts exactly "destination" and refuses "origin".
-# ---------------------------------------------------------------------------
 
 _DESTINATION_ONLY_SHAPE = IdentityShapeSchema(
     population_type="EconomicActivity", measured_property="amount", stat_type="measuredValue"

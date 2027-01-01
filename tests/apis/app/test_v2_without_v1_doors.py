@@ -1,5 +1,3 @@
-"""Exercise the application lifespans with the legacy HTTP routers omitted."""
-
 import socket
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import copy_context
@@ -142,7 +140,6 @@ def _test_tokens():
 
 @contextmanager
 def _serve_v2():
-    """Start the stripped image's Uvicorn factory over a loopback socket."""
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -276,8 +273,7 @@ def _install_surfaces(
 
 
 def _rows(store) -> dict[str, list[str]]:
-    """The rows, as text, of every table the store's role can read, without the count of a caller's
-    requests, which every metered read adds to."""
+    """The count of a caller's requests is left out, since every metered read adds to it."""
     with store.transaction() as tx:
         tables = tx.fetch_all(
             "SELECT format('%I.%I', schemaname, tablename) AS name FROM pg_tables "
@@ -314,14 +310,13 @@ _NOT_HELD = {
     "/internal/graph/schema/terms/un_system",
     "/internal/graph/schema/node",
 }
-"""The GET routes that answer an error in `test_question_to_chart`, whose fixtures hold no share,
-v1 card, calculation, published search catalogue, group, code system or UN graph."""
+"""GET routes that answer an error here, whose fixtures hold no share, v1 card, calculation,
+published catalogue, group, code system or UN graph.
+"""
 
 
 def _every_get_changes_no_row(client, stores, ids) -> None:
-    """Call each GET route of the contract, and compare the databases' rows before and after.
-    `ids` names the first path parameter by the path part before it. A use moves a dataset's
-    `last_used_at` once a day, so the sweep starts with one two days old."""
+    """A use moves a dataset's `last_used_at` once a day, so the sweep starts with one two days old."""
     chosen = {
         "axis": "unit",
         "name": "Kenya",
@@ -370,8 +365,6 @@ def _every_get_changes_no_row(client, stores, ids) -> None:
 
 
 class _Journey(NamedTuple):
-    """The served v2 app with a chart of the version that a question's dataset built."""
-
     client: httpx.Client
     rig: _Rig
     components: LiveDatasetStore
@@ -384,9 +377,6 @@ class _Journey(NamedTuple):
 
 @contextmanager
 def _question_to_chart(tmp_path, serve_catalogue, monkeypatch, request, shares=None, grants=None):
-    """Answer `QUESTION`, build its dataset and chart it, all over HTTP. `shares` gives the stores
-    of the share routes from the rig and the component database, and `grants` the grants of
-    more service accounts."""
     request.getfixturevalue("_shared_resolvekit_pack")
     _enable_v2_identity(monkeypatch, request)
     for name, value in principal_environment({_RECORDS: Grant.records}).items():
@@ -590,8 +580,8 @@ def test_v2_without_v1_doors(live_database, tmp_path, serve_catalogue, monkeypat
         assert component.status_code == 200 and component.json()["id"] == NOTE, component.text
         cv = job.json()["result"]["version"]
         first_party = service_headers(_REFRESH)
-        # The component store double knows only the `/v2/components` reads, so a drawing it
-        # cannot serve answers 500: the route is mounted either way.
+        # The component store double knows only the `/v2/components` reads, so an unserved drawing
+        # answers 500: the route is mounted either way.
         probe = TestClient(app, raise_server_exceptions=False)
         for path, params in (
             (CATALOGUE_PATH, {}),
@@ -602,13 +592,11 @@ def test_v2_without_v1_doors(live_database, tmp_path, serve_catalogue, monkeypat
             (NAMES_PATH, {"name": "Kenya"}),
         ):
             served = probe.get(path, params=params, headers=first_party)
-            # The note comes from no v1 card, so its legacy projection is missing. A route that is
-            # not mounted fails the two checks below.
+            # The note comes from no v1 card, so its legacy projection is missing.
             unmapped = path == LEGACY_PATH.format(component_id=NOTE)
             assert (served.status_code == 404) is unmapped, (path, served.text)
             refused = probe.get(path, params=params)
             assert (refused.status_code, refused.json()["code"]) == (401, "unauthenticated"), path
-            # The publish account is verified and lacks the refresh grant.
             forbidden = probe.get(path, params=params, headers=service_headers("first-party"))
             assert (forbidden.status_code, forbidden.json()["code"]) == (403, "forbidden"), path
         cited = client.get(f"{CITE_PREFIX}/{cv}")
@@ -637,7 +625,6 @@ def test_graph_explorer_can_authenticate_without_a_dataset_runtime(monkeypatch):
 
 
 def test_v2_composition_in_a_fresh_interpreter(tmp_path, monkeypatch):
-    """Build the real app where earlier imports cannot hide a dependency."""
     import subprocess
     import sys
     from pathlib import Path

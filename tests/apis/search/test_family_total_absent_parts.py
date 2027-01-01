@@ -1,9 +1,4 @@
-"""A part raises `family_total_absent` for the Specs it holds and for no other.
-
-The fact travels with the Spec it describes, so a Spec that leaves the answer takes
-its warning with it. It is the election's warning, so the part carries it and the
-sentence does not.
-"""
+"""A part raises `family_total_absent` only for its Specs."""
 
 from __future__ import annotations
 
@@ -44,7 +39,6 @@ _OBS = [{"earliestDate": "2015", "latestDate": "2022", "obsCount": 5}]
 
 
 def _node(label: str, *, meas_prop: str, meas_qual: str | None = None, **constraints: str) -> dict:
-    """A deaths StatVar asserting `constraints`."""
     arcs = reelection.statvar_arcs(
         label, pop_type="MortalityEvent", meas_prop=meas_prop, meas_qual=meas_qual
     )
@@ -74,7 +68,6 @@ def _resolve(
     with_data: dict[str, dict],
     also_plausible: list[int] | None = None,
 ):
-    """Resolve `query` in Kenya over `nodes`, in recall order, electing the first shape."""
     graph = FakeGraph(
         nodes={**_KEN_NODE, **nodes},
         detect={query: {"svs": list(nodes), "cosine_scores": scores}},
@@ -123,14 +116,12 @@ def _stat_vars(spec) -> list[str]:
 
 @pytest.fixture
 def status_reads_not_declared(monkeypatch):
-    """An absent fixtureStatus keeps a member asserting it in the family beside its total."""
     monkeypatch.setattr(
         standard_members, "absent_readings", lambda _index: {"fixtureStatus": "not_declared"}
     )
 
 
-# The count shape is elected. The rate shape holds a total without data and a narrower
-# member with data, so a rate Spec names the narrower member.
+# The rate shape has a total without data, so a rate Spec names the narrower member.
 _COUNT = "TESTFIXTURE/Deaths/Count"
 _RATE = "TESTFIXTURE/Deaths/Rate"
 _RATE_DISABLED = "TESTFIXTURE/Deaths/Rate_Disabled"
@@ -161,9 +152,6 @@ def _resolve_rate_in(
     narrower: tuple[int, int] = (2015, 2022),
     total_years: tuple[int, ...] | None = None,
 ):
-    """The rate shape alone: its total holds Kenya over `total`, by default 2000 to 2010,
-    or in `total_years` alone, each dated, and the narrower member over `narrower`, by
-    default 2015 to 2022."""
     obs = {
         f"{sv}|{_KEN}": [
             {"earliestDate": str(first), "latestDate": str(last), "obsCount": last - first + 1}
@@ -212,10 +200,6 @@ def _years(start: int, end: int) -> DateRequest:
 def test_a_total_with_data_only_outside_the_years_asked_is_said_to_lack_data_in_them(
     status_reads_not_declared,
 ):
-    """Dateless, the total answers and nothing warns. Asked for 2015 to 2020 the narrower
-    member answers, and the warning says the total has no data in the years asked: it holds
-    Kenya data in other years. Asked for 2011 to 2014, where neither holds a point, the
-    total answers for the window and nothing warns."""
     dateless = _resolve_rate_in(None)
     assert dateless.status == "definite", dateless
     assert _stat_vars(dateless.specs[0]) == [_RATE]
@@ -243,11 +227,9 @@ def test_a_total_with_data_only_outside_the_years_asked_is_said_to_lack_data_in_
 def test_a_trailing_span_starts_after_the_years_of_the_total_it_passed_over(
     status_reads_not_declared, total_years: tuple[int, ...] | None
 ):
-    """The total holds Kenya 2000 to 2018, or those years and a projected 2030, and the
-    narrower member 2000 to 2022. "The last five years" in 2026 finds no total point from
-    2019 to 2026, so the narrower member answers and its newest year is 2022. Its range
-    starts in 2019, after the total's last year before the judged years, so the plain range
-    its Spec states elects the same member and resolves to the same Spec."""
+    """The narrower member answers a trailing span, and its range must start after the total's last
+    year so the stated range resolves to the same Spec.
+    """
     dates, _warning = parse_time_text("the last five years", current_year=2026)
     held = {"total": (2000, 2018), "narrower": (2000, 2022), "total_years": total_years}
     trailing = _resolve_rate_in(dates_to_request(dates), **held)
@@ -276,9 +258,6 @@ def test_an_alternate_candidate_whose_total_has_no_data_warns(status_reads_not_d
 def test_a_no_data_part_warns_for_the_alternate_it_holds_and_not_for_the_elected_member(
     status_reads_not_declared,
 ):
-    """The elected shape's male and female members have no data, so the part is no_data
-    and holds the rate alternate. `elected_stat_vars` names the male member without a
-    Spec, so the only warning is the alternate's."""
     result = _resolve(
         "deaths",
         {
@@ -301,9 +280,6 @@ def test_a_no_data_part_warns_for_the_alternate_it_holds_and_not_for_the_elected
 
 
 def test_a_reelected_sibling_drops_the_first_shapes_warning_and_note():
-    """The elected shape's male and female members have no data in Kenya, so the
-    qualifier-variant sibling answers. Its one member is its family's total, and the part
-    and its sentence say nothing about the male member."""
     query = reelection.QUERY
     result = _resolve(
         query,
@@ -322,8 +298,7 @@ def test_a_reelected_sibling_drops_the_first_shapes_warning_and_note():
     assert "Deaths, male" not in _sentence(result, query)
 
 
-# The alternate shape holds a root without data and the registry twin of the elected
-# World Bank series, which the mint keeps beside the root.
+# The alternate shape has a root without data and the registry twin of the elected series.
 _SDG_ROOT = "sdg/SH_DYN_MORT_ROOT"
 _TWIN_NODES = {
     twins.MORT_WB: twins.node("Person", "mortalityWorldBank"),
@@ -373,9 +348,6 @@ def test_a_twin_moved_to_equivalent_readings_takes_its_warning_and_note(
 def test_a_candidates_part_warns_for_its_candidates_and_not_for_a_diverted_twin(
     status_reads_not_declared,
 ):
-    """Three shapes survive: the elected series, its twin, and the rate shape. The twin
-    moves under the elected Spec, and the two candidates left raise only the rate
-    shape's warning."""
     result = _resolve(
         _TWIN_QUERY,
         {**_TWIN_NODES, **_RATE_NODES},

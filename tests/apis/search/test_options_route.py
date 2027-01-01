@@ -1,5 +1,3 @@
-"""Tests the mounted `/api/search/options` route, including responses, refusals, deadlines, and wire shape."""
-
 from __future__ import annotations
 
 import asyncio
@@ -27,8 +25,9 @@ pytestmark = pytest.mark.usefixtures(
 def test_option_reads_finished_while_the_loop_was_held_are_kept(
     monkeypatch: pytest.MonkeyPatch, held_loop: HeldLoop
 ):
-    """Other work holds the loop past the deadline's timer and each of the door's two reads
-    finishes inside the hold, so the options are served instead of a timeout."""
+    """Other work holds the loop past the deadline's timer while both reads finish, so the options
+    are served, not a timeout.
+    """
     computed = object()
     monkeypatch.setattr(options_module, "resolve_options_target", lambda *_a, **_k: object())
     monkeypatch.setattr(options_module, "compute_options", lambda *_a, **_k: computed)
@@ -51,20 +50,12 @@ def test_option_reads_finished_while_the_loop_was_held_are_kept(
     assert len(held_loop.loops) == 2
 
 
-# ---------------------------------------------------------------------------
-# The mounted route: POST /api/search/options.
-# ---------------------------------------------------------------------------
-
-
 _V1_ORIGIN_WITH_COVERAGE = (
     Path(__file__).parents[2] / "fixtures" / "options_v1" / "ids_origin_with_coverage.json"
 )
-"""The version 1 options door's `for` and `options` for `_ids_origin_options` with coverage,
-recorded on the base release."""
 
 
 def _nulls(payload, path: str = "") -> list[str]:
-    """Every JSON path in `payload` whose value is null."""
     if payload is None:
         return [path or "<root>"]
     if isinstance(payload, dict):

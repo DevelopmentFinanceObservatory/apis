@@ -1,9 +1,3 @@
-"""Route 8 after a takedown (`builds.takedown`, `dfo_apis.v2.builds`), in process over a
-migrated Postgres clone: a dataset whose latest version was withdrawn is blocked, and answers
-the `410` with no build; one the takedown left open builds once, and a build of the same bytes
-answers the `410`, uploads nothing and ends the stale mark; and a version
-withdrawn after route 8 read it answers the `410` in place of its facts."""
-
 from __future__ import annotations
 
 import os
@@ -112,8 +106,8 @@ def test_a_withdrawn_latest_answers_its_410_and_builds_once_at_most(
         assert response.status_code == 410, response.text
         assert response.json()["code"] == code
         assert response.json().get("next") == expected_next
-    # Under the block neither request leaves a job. With the source corrected the first one built
-    # the same bytes, refused them before uploading, and ended the stale mark.
+    # With the source corrected the first request built the same bytes, refused them before
+    # uploading and ended the stale mark.
     assert buckets[Tier.working].live_names() == []
     builds = 2 if source_corrected else 1
     assert _sql("SELECT count(*) FROM datasets.operation WHERE kind = 'build'") == [(builds,)]
@@ -125,8 +119,6 @@ def test_a_withdrawn_latest_answers_its_410_and_builds_once_at_most(
 
 
 def _name_rows(store: LiveDatasetStore, variable: str, first_period: str | None = None) -> None:
-    """Name the rows of `variable` from `first_period` for `_REPLACEMENT`, a version of another
-    dataset."""
     rows = WithheldRows(_REPLACEMENT, variable, first_period=first_period)
     with store.transaction() as tx:
         withheld_rows.replace_rows(tx, _REPLACEMENT, [rows], set_by="ops")
@@ -235,7 +227,6 @@ def test_a_build_refused_for_a_named_row_over_a_latest_version_reads_its_source_
         ("rows", "lift", 201),
         ("rows", "other-rows", 201),
         ("withdrawal", "freed", 201),
-        # The source can have changed, and here it has not.
         ("rows", "release", 410),
         ("withdrawal", "release", 410),
         ("rows", "window", 410),
@@ -362,8 +353,8 @@ def test_a_waiter_whose_version_is_withdrawn_before_it_answers_gets_the_410(
     read = datasets_routes._stored_version
 
     def withdrawn_after_the_read(runtime, version_id):
-        # The job succeeded and the waiter read its row; the takedown commits before the
-        # response reads the facts.
+        # The takedown commits between the waiter's read of the row and the response's read of the
+        # facts.
         built = read(runtime, version_id)
         _withdraw(version_id)
         return built
@@ -449,5 +440,4 @@ def test_a_rebuild_distinguishes_withdrawal_from_expiry(
         assert refused.status_code == 410, refused.text
         assert refused.json()["code"] == "version_withdrawn"
         assert working.live_names() == []
-    # The block stands, so no request left a job.
     assert _sql("SELECT count(*) FROM datasets.operation WHERE dataset = %s", rig.dataset) == [(0,)]

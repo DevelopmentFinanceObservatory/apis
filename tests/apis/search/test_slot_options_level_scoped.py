@@ -1,10 +1,3 @@
-"""Index-sourced slot options show the bound code's children and parent, or two levels unbound.
-
-The fixture checks CRSPurposeCode120 and its three children, parent, and member counts against
- the fixture index. It also checks all nine flat `crsTypeOfFlow` codes and the unbound two-level
- crsPurpose menu.
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -54,10 +47,7 @@ def _row_label(index: CodeIndex, dcid: str) -> str:
 
 
 def test_fixture_matches_the_real_index():
-    """Independent cross-check of this file's own fixture constants against
-    the real fixture index, so a corpus refresh that moves the health
-    family fails loudly here rather than the tests below silently testing
-    stale assumptions."""
+    """Fails loudly if a corpus refresh moves the health family."""
     index = get_index()
     declaration = index.declarations[_PURPOSE]
     assert declaration.hierarchical is True
@@ -142,16 +132,13 @@ def test_unbound_slot_publishes_each_root_then_its_children():
     so = _slot_options(property_dcid=_PURPOSE, bound_dcid=None, nodes={})
     assert so.truncated is False
     assert [(o.value.ref.ref, o.relation, o.parent) for o in so.options] == expected
-    # Health sits under social infrastructure without a pick of its root first.
     assert (_HEALTH, "child", _HEALTH_PARENT) in expected
     for opt in so.options:
         assert opt.member_count == counts.get(opt.value.ref.ref, 0)
 
 
 def test_flat_system_slot_publishes_all_its_values_with_no_invented_hierarchy():
-    """crsTypeOfFlow is A4c's real flat system -- hierarchical=False, nine
-    codes, no specializationOf on any of them. Bound or not, its options are
-    every value it carries, each honestly a root, never a child or parent."""
+    """`crsTypeOfFlow` is a flat system, so bound or not every value is a root."""
     index = get_index()
     declaration = index.declarations[_FLOW]
     assert declaration.hierarchical is False

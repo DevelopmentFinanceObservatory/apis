@@ -1,5 +1,3 @@
-"""A slow place listing must form the same Graph batches during capture and replay."""
-
 import json
 from concurrent.futures import wait
 from time import monotonic
@@ -28,7 +26,6 @@ def test_slow_place_reads_keep_the_full_batch(tmp_path):
         return httpx.Response(200, json={"data": {key: {"arcs": arcs} for key in nodes}})
 
     def check(bank):
-        # Model reads that finish after the interactive windows without sleeping.
         def slow_listing(futures, *, timeout):
             assert timeout >= 600
             return wait(futures, timeout=5)

@@ -1,5 +1,3 @@
-"""Both stale warnings and walk-table eligibility follow the recorded day."""
-
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -13,7 +11,7 @@ from tests.data_tools.indexes.origin_catalogue.support import BUILT_AT, encode_s
 def test_replay_preserves_catalogue_age_across_the_stale_boundary():
     snapshot = candidate_catalogue(encode_sample(), un_system_enabled=True)
     last_fresh = (BUILT_AT + STALE_AFTER).date()
-    # Hold the independent ingestion check constant while advancing only age.
+    # Holds the ingestion check constant while only age advances.
     with (
         patch.object(catalogue, "release_walk_current", return_value=True),
         fixed_day(last_fresh + timedelta(days=1)),

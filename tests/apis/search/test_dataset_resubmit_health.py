@@ -1,9 +1,5 @@
-"""The reads after a describe's promote and its `DoneEvent` follow its part.
-
-Those reads keep the request deadline unless the promote's member walk ran the full read, and a
-part whose answer stands on less than a later request may read marks the `DoneEvent`
-`degraded_leg`, as the parsed door does. `resolve_definition` and `listed_sources` are
-patched at their call sites.
+"""The reads after a describe's promote keep the request deadline unless the member walk ran the
+full read, and a degraded part marks the `DoneEvent` `degraded_leg`.
 """
 
 from __future__ import annotations
@@ -49,8 +45,6 @@ pytestmark = pytest.mark.usefixtures(
 
 
 def _run(region: RegionResult, *, deadline: float) -> tuple[list[float], list[DoneEvent]]:
-    """Describe one dataset whose promote answers `region`. Returns the deadlines the sources
-    were listed under and the `DoneEvent`s."""
     listed: list[float] = []
 
     async def _fake_listed_sources(response, regions, *, deadline, **kwargs):
@@ -158,8 +152,7 @@ _PARSED_REQUEST = ResolveRequest(
     ],
 )
 def test_a_failing_request_raises_and_leaves_no_task_running(monkeypatch, fail, request_, error):
-    """A describe fails at its promote, and a parsed request in one of its legs while the
-    other resolves."""
+    """A describe fails at its promote, a parsed request in one leg while the other resolves."""
     fail(monkeypatch)
 
     async def resolve() -> set[asyncio.Task]:

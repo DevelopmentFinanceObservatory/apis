@@ -1,8 +1,4 @@
-"""Status rule 1: a qualifier variant with data answers when the elected shape has none.
-
-Tests cover the semantic guards, unscored expansion shapes, and the readings that do not
-count as a variant.
-"""
+"""Status rule 1: a qualifier variant with data answers when the elected shape has none."""
 
 from __future__ import annotations
 
@@ -126,7 +122,7 @@ _GHA_NODE = {"country/GHA": {"label": "Ghana", "type": "Country"}}
 # The bare growth-rate sibling differs only by measurementQualifier.
 _QUALIFIED_ELECTED_SV = "RealValueGrowthRateZeroObsGuard"
 _BARE_STAT_TYPE_SIBLING_SV = "BareGrowthRateZeroObsGuard"
-# The rural label triggers alternate_guard's population-narrowing rule.
+# The rural label triggers `alternate_guard`'s population-narrowing rule.
 _RURAL_QUALIFIER_SIBLING_SV = "RuralBareGrowthRateZeroObsGuard"
 _QUALIFIED_NODES = {
     **_GHA_NODE,
@@ -165,8 +161,6 @@ _QUALIFIED_NODES = {
 
 
 class _NoAmbiguityBindLLM:
-    """Elects the chosen shape and reports no also_plausible indices unless given some."""
-
     def __init__(self, chosen_shape_index: int, also_plausible: list[int] | None = None):
         self._chosen_shape_index = chosen_shape_index
         self._also_plausible = also_plausible
@@ -179,8 +173,6 @@ class _NoAmbiguityBindLLM:
 
 
 class _RecordingWalkReader(FakeMintGraphReader):
-    """A member walk reader that keeps the filters of each reverse query."""
-
     def __init__(self, graph: FakeGraph) -> None:
         super().__init__(arcs=graph.member_arcs())
         self.walked: list[dict[str, str]] = []
@@ -244,8 +236,6 @@ def _walk_reader(readers: list[_RecordingWalkReader]):
 
 
 def test_a_reelected_sibling_is_walked_before_it_answers():
-    """The sibling is walked before it is materialised, so the answer it gives lists the
-    members the mint serves and carries no `membership_unverified`."""
     readers: list[_RecordingWalkReader] = []
 
     result = run(
@@ -265,8 +255,6 @@ def test_a_reelected_sibling_is_walked_before_it_answers():
 
 
 def test_siblings_offered_as_candidates_are_each_walked():
-    """Two siblings hold data, so neither answers alone: each is walked before it is
-    offered, so each lists the members its own resubmit serves."""
     readers: list[_RecordingWalkReader] = []
 
     result = run(
@@ -328,11 +316,6 @@ _FEMALE_SIBLING_NAME = "Estimated female mortality event count"
 def test_single_sibling_reelection_names_the_stand_in_specs_shape_label(
     far_obs, also_plausible, status, binder
 ):
-    """The sibling shape holds two series. Recall ranks the female one first, so the shape
-    is drafted under its name, and only the other holds data in Kenya. The warning's
-    `elected` is the shape label of the Spec built for the stand-in, the served series'
-    name, whether the stand-in answers alone or is offered beside an also-plausible
-    alternate with data."""
     female_arcs = statvar_arcs(
         _FEMALE_SIBLING_NAME, pop_type="MortalityEvent", meas_prop="count", meas_qual="Estimated"
     )
@@ -423,8 +406,6 @@ def test_an_unrelated_reading_with_data_does_not_answer_for_an_empty_election():
 
 
 def test_a_weak_chosen_score_sets_no_status():
-    """Status rule 5: a weak retrieval score warns and leaves rule 1 to answer from the
-    qualifier sibling with data."""
     result = run(
         svs=[ELECTED_SV, SIBLING_SV],
         scores=[0.70, 0.66],  # Chosen score is within the weak-score band
@@ -586,7 +567,6 @@ def test_stat_type_distinct_sibling_reelects_to_definite():
     result = _run_qualified(
         svs=[_QUALIFIED_ELECTED_SV, _BARE_STAT_TYPE_SIBLING_SV],
         scores=[0.90, 0.85],  # margin 0.05: > SEARCH_NEAR_MARGIN, <= the sibling bound
-        # elected SV: no entry, zero obs; the bare-stat_type sibling has data.
         obs={f"{_BARE_STAT_TYPE_SIBLING_SV}|country/GHA": _GHA_OBS},
     )
     assert result.status == "definite"
@@ -682,12 +662,10 @@ _EXPANSION_NODES = {
 
 
 def test_an_unscored_expansion_sibling_answers_for_an_empty_election():
-    """Status rule 1 reads no score: a qualifier sibling reached through topic expansion
-    answers for the empty elected shape like any other."""
     detect = {
         QUERY: {
             "svs": [ELECTED_SV, _EXPANSION_TOPIC_ROOT],
-            # Equal scores keep the topic root within SEARCH_TOPIC_EXPAND_MARGIN.
+            # Equal scores keep the topic root within `SEARCH_TOPIC_EXPAND_MARGIN`.
             "cosine_scores": [0.90, 0.90],
             "types": {_EXPANSION_TOPIC_ROOT: "Topic"},
         }
@@ -696,7 +674,6 @@ def test_an_unscored_expansion_sibling_answers_for_an_empty_election():
         nodes=_EXPANSION_NODES,
         detect=detect,
         resolve={"Kenya": "country/KEN"},
-        # elected SV: no entry, zero obs; the expanded sibling has data.
         obs={f"{_EXPANDED_SIBLING_SV}|country/KEN": KEN_OBS},
     )
     result = asyncio.run(
@@ -746,14 +723,11 @@ _UNSCORED_ELECTED_NODES = {
 
 
 def test_an_unscored_empty_election_is_answered_by_its_scored_sibling():
-    """Index 1 elects an unscored expansion leaf; index 0 is a data-bearing qualifier variant.
-    Status rule 1 reads no score, so the sibling answers for the empty election."""
     detect = {
         QUERY: {
             "svs": [_ELECTED_EXPANSION_TOPIC_ROOT, SIBLING_SV],
-            # Tied scores: the topic root sits within SEARCH_TOPIC_EXPAND_MARGIN
-            # of the pool's own best score, so it qualifies as an expansion
-            # root without widening any threshold.
+            # Tied scores put the topic root within `SEARCH_TOPIC_EXPAND_MARGIN` of the best, so it
+            # qualifies as an expansion root.
             "cosine_scores": [0.90, 0.90],
             "types": {_ELECTED_EXPANSION_TOPIC_ROOT: "Topic"},
         }
@@ -762,7 +736,6 @@ def test_an_unscored_empty_election_is_answered_by_its_scored_sibling():
         nodes=_UNSCORED_ELECTED_NODES,
         detect=detect,
         resolve={"Kenya": "country/KEN"},
-        # elected SV: no entry, zero obs; the scored sibling has data.
         obs={f"{SIBLING_SV}|country/KEN": KEN_OBS},
     )
     result = asyncio.run(
@@ -836,8 +809,6 @@ _MEASURE_NODES = {
 
 
 class _BindsActivityLLM:
-    """Elects shape 0 and binds its activity source, as the model does for a named measure."""
-
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
             return NO_RATING
@@ -884,8 +855,6 @@ def _run_measure(*, svs: list[str], scores: list[float], obs: dict):
 
 
 def test_a_qualifier_variant_of_another_measure_is_not_elected_in_the_empty_shapes_place():
-    """GNI at purchasing power parity differs from inflation-adjusted GDP in its qualifier
-    and in the activity it measures, so its data does not answer a GDP question."""
     result = _run_measure(
         svs=[_REAL_GDP_SV, _PPP_GNI_SV],
         scores=[0.90, 0.85],
@@ -897,9 +866,6 @@ def test_a_qualifier_variant_of_another_measure_is_not_elected_in_the_empty_shap
 
 
 def test_a_qualifier_variant_holding_the_bound_values_is_elected():
-    """Nominal GDP covers the inflation-adjusted reading at Kenya, so the default reading
-    removes the empty inflation-adjusted shape before bind and Nominal is elected directly,
-    with no re-election warning."""
     result = _run_measure(
         svs=[_REAL_GDP_SV, _NOMINAL_GDP_SV, _PPP_GNI_SV],
         scores=[0.90, 0.86, 0.85],
@@ -928,8 +894,6 @@ _SIBLING_AND_FAR = ([ELECTED_SV, SIBLING_SV, _FAR_SV], [0.90, 0.85, 0.84])
 
 
 class _ReadRecordingGraph(FakeGraph):
-    """Records the default-scope and facet-batch reads the engine makes."""
-
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.reads: list[tuple[str, list[str]]] = []
@@ -1003,10 +967,6 @@ def _resubmit_placeless(spec, obs: dict):
 
 
 def test_placeless_sibling_reelects_over_its_own_default_scope(monkeypatch):
-    """With no place named, the sibling is probed over the default scope of its own StatVar.
-    The elected StatVar has data nowhere, the sibling at two of Earth's three countries, so
-    the answer covers and reads those two, warns once that the scope was defaulted, and
-    resubmits to the same spec."""
     read_entities: list[dict[str, list[str]]] = []
     observation_entities = phase_answer.answer_observation_entities
 
@@ -1040,9 +1000,6 @@ def test_placeless_sibling_reelects_over_its_own_default_scope(monkeypatch):
 
 
 def test_placeless_sibling_without_data_stays_no_observations():
-    """With no place named and no data anywhere, the sibling's default scope is empty, so the
-    first answer is no_observations and names no re-election. A resubmit of the sibling's
-    identity against the same graph answers no_data too."""
     result = _run_placeless({})
 
     assert result.status == "no_data"
@@ -1057,9 +1014,6 @@ def test_placeless_sibling_without_data_stays_no_observations():
 
 
 def test_adopted_placeless_sibling_reads_observations_over_its_own_default_scope():
-    """The elected StatVar has data nowhere, so its default scope is empty, and the sibling's
-    is two countries. The preview of the adopted sibling takes the one bulk read a defaulted
-    country scope allows."""
     facet = [{"earliestDate": "2015", "latestDate": "2022", "obsCount": 5, "facetId": "F1"}]
     obs = {f"{SIBLING_SV}|country/KEN": facet, f"{SIBLING_SV}|{_GHA_COUNTRY}": facet}
     graph = _placeless_graph(obs)
@@ -1096,10 +1050,6 @@ def _country_counts(result) -> dict[str, int | None]:
 
 
 def test_two_placeless_siblings_become_candidates_over_their_own_data():
-    """With no place named, two siblings hold data in different countries. Each is probed in
-    the default scope of its own StatVar and they answer as candidates: the first over its
-    two countries, the second at its one country as a single source. A resubmit of either
-    reports the coverage its candidate did."""
     obs = {**_SIBLING_OBS, f"{_SIBLING_SV_2}|country/TZA": KEN_OBS}
     result = _run_placeless(obs, graph=_placeless_graph(obs, *_TWO_SIBLINGS))
 
@@ -1116,11 +1066,6 @@ def test_two_placeless_siblings_become_candidates_over_their_own_data():
 
 
 def test_two_placeless_siblings_share_one_default_scope_read():
-    """The placeless menu of two siblings costs one listing of Earth's countries and no
-    presence read, since availability gives every StatVar's scope. The elected shape's
-    empty scope needs no facet batch; the batches are a prewarm and one per sibling for the
-    re-election, whose candidates the menu takes without a second read. Each candidate's
-    facet options then read its own StatVar's facets, in either order."""
     obs = {f"{SIBLING_SV}|country/KEN": KEN_OBS, f"{_SIBLING_SV_2}|country/KEN": KEN_OBS}
     graph = _placeless_graph(obs, *_TWO_SIBLINGS)
     result = _run_placeless(obs, graph=graph)
@@ -1149,10 +1094,6 @@ def test_two_placeless_siblings_share_one_default_scope_read():
 def test_flagged_alternate_beside_an_adopted_placeless_sibling_keeps_its_own_data(
     alternate_countries, alternate_observations
 ):
-    """The bind step flags an unrelated reading beside an empty elected shape, and the
-    sibling adopted in its place holds data in Kenya and Ghana. The sibling's default scope
-    spans the alternate's StatVar too, so the alternate answers as a candidate over all its
-    own countries and a resubmit reports the same coverage."""
     obs = {
         **_SIBLING_OBS,
         **{f"{_FAR_SV}|country/{country}": KEN_OBS for country in alternate_countries},
@@ -1229,8 +1170,7 @@ LITERACY_NODES = {
     _PROJECTED_FEMALE_LITERACY_SV: literacy_node(
         "Projected female literacy rate", "Female", "Projected"
     ),
-    # Another measured property over another denominator, so it is a reading of another
-    # measure with no gender slot.
+    # Another measured property and denominator, with no gender slot.
     _LITERACY_NO_GENDER_SV: literacy_node(
         "Adult literacy rate", None, denom="Count_Person_15OrMoreYears", meas_prop="literacy"
     ),
@@ -1240,9 +1180,6 @@ LITERACY_NODES = {
 
 
 def _unmet_value_outcome(result) -> tuple:
-    """The part's status and no-data reason, the unmet value terms each answer's trace
-    records (a refusal's flagged match for a miss), by its first member, and what departs
-    `measure_not_applied`."""
     answers = result.flagged_match or () if result.status == "no_data" else result.specs
     return (
         result.status,
@@ -1266,9 +1203,8 @@ def _unmet_value_outcome(result) -> tuple:
 @pytest.mark.parametrize(
     ("svs", "scores", "with_data", "also_plausible", "outcome"),
     [
-        # The bind leaves the elected literacy rate's gender slot open, so that answer would
-        # hold every gender, and it has no data. Its estimated sibling stands in (status rule
-        # 1), and its one member holds Female, so "female" is met and the part is definite.
+        # The bind leaves the elected gender slot open and that answer has no data, so the estimated
+        # sibling, which has Female, stands in.
         pytest.param(
             [*_LITERACY_SVS, _ESTIMATED_FEMALE_LITERACY_SV],
             [0.90, 0.90, 0.85],
@@ -1277,8 +1213,7 @@ def _unmet_value_outcome(result) -> tuple:
             ("definite", None, {_ESTIMATED_FEMALE_LITERACY_SV: []}, []),
             id="reelected-sibling",
         ),
-        # Two such siblings hold data, so they answer as a candidate set. Each applies
-        # Female, so the set departs nothing for "female", though the elected shape leaves
+        # Both siblings apply Female, so the set departs nothing although the elected shape leaves
         # it unmet.
         pytest.param(
             [*_LITERACY_SVS, _ESTIMATED_FEMALE_LITERACY_SV, _PROJECTED_FEMALE_LITERACY_SV],
@@ -1293,9 +1228,7 @@ def _unmet_value_outcome(result) -> tuple:
             ),
             id="sibling-set-applies-it",
         ),
-        # The elected literacy rate applies Female, and a nominated alternate of another
-        # measure with no gender slot answers beside it (status rule 2(b)). The alternate leaves "female" unmet, so its trace records it and
-        # the set departs it.
+        # The alternate has no gender slot, so it alone leaves "female" unmet.
         pytest.param(
             [_LITERACY_BY_SEX_SV, _LITERACY_NO_GENDER_SV],
             [0.90, 0.85],
@@ -1314,10 +1247,6 @@ def _unmet_value_outcome(result) -> tuple:
 def test_each_answer_is_judged_on_the_requested_value(
     svs, scores, with_data, also_plausible, outcome
 ):
-    """ "female literacy rate in Bangladesh": the value "female" is judged on each answer's
-    own shape and bindings, a stand-in sibling, each member of a candidate set and a
-    surviving alternate, and each answer's trace records it when that answer leaves it
-    unmet."""
     graph = FakeGraph(
         nodes=LITERACY_NODES,
         detect={_LITERACY_QUERY: {"svs": svs, "cosine_scores": scores}},
@@ -1353,8 +1282,6 @@ _ESTIMATED_MALE_LITERACY_SV = "Count_Person_Male_Literate_EstimatedZeroObsGuard"
 
 
 class _StrayFemaleBindLLM:
-    """Elects the first shape and drafts `gender` Female on it."""
-
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
             return NO_RATING
@@ -1376,12 +1303,6 @@ class _StrayFemaleBindLLM:
     ids=["sibling-holds-the-stray-value", "sibling-holds-another-value"],
 )
 def test_a_stray_value_is_met_by_a_stand_in_holding_it(sibling, outcome):
-    """ "female literacy rate in Bangladesh" elects a literacy rate with no gender slot and
-    no data, and the bind drafts Female on it, a stray value (`_stray_requirements`). The
-    alternate guard reads it as a value the request names (`requirements.stray_values`), so
-    an estimated sibling holding Female stands in (status rule 1), meets it, and nothing
-    refuses or departs for it. A sibling holding Male is pinned out, and the part refuses
-    `qualifier_not_bound` on the elected reading, naming exactly its trace's terms."""
     svs = [LITERACY_UNSEXED_SV, sibling]
     nodes = {
         **LITERACY_NODES,
@@ -1433,8 +1354,6 @@ ADULT_FEMALE_LITERACY_SV = "Literacy_Person_15OrMore_Female_RiderZeroObsGuard"
 
 
 class _StrayFemaleNominatingLLM:
-    """Elects the first shape, drafts `gender` Female on it and nominates the second."""
-
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
             return NO_RATING
@@ -1445,13 +1364,6 @@ class _StrayFemaleNominatingLLM:
 
 
 def test_a_rider_holding_the_stray_value_keeps_the_refusal_it_rides_on():
-    """ "female literacy rate in Bangladesh" elects a literacy rate with no gender slot and
-    no data, with Female drafted on it as a stray value. The nominated adult female
-    literacy rate, another measure, holds Female and has data, so it rides on the
-    `no_observations` refusal (`only_alternate_has_data`), judged on its own shape: it
-    meets Female, so its trace is empty and nothing departs. The refusal judged its match,
-    so the pipeline's hook for refusals that judged none (`settle_unjudged_refusal`)
-    leaves it alone, though the elected answer leaves Female unmet."""
     svs = [LITERACY_UNSEXED_SV, ADULT_FEMALE_LITERACY_SV]
     nodes = {
         **LITERACY_NODES,
@@ -1511,9 +1423,6 @@ _ESTIMATED_LITERACY_UNSEXED_SV = "Count_Person_Literate_EstimatedUnsexedZeroObsG
 
 
 class _StrayGenderNominatingTwoLLM:
-    """Elects the first shape, drafts `values` on `gender` on it and nominates the next
-    two."""
-
     def __init__(self, values: list[str]) -> None:
         self.values = values
 
@@ -1538,11 +1447,6 @@ def resolve_stray_gender(
     *,
     walk: bool = False,
 ):
-    """Resolve `query` in Bangladesh over `elected` and `others`, all with
-    data, with `drafted` drafted on `gender` on the elected shape and the others
-    nominated. With `walk`, the mint's walk settles each family over a graph holding no
-    literacy StatVar beyond these (`walk_options`), so a family holds the members named
-    here and no more."""
     nodes = {
         **LITERACY_NODES,
         LITERACY_UNSEXED_SV: literacy_node("Literacy rate", None),
@@ -1680,22 +1584,6 @@ def resolve_stray_gender(
 def test_a_stray_value_binds_every_candidate_the_elected_reading_included(
     elected, others, drafted, outcome
 ):
-    """ "female literacy rate in Bangladesh" elects a literacy rate with no gender slot that
-    has data, and the bind drafts `drafted` on it, stray values (`_stray_requirements`),
-    and nominates the two other readings, which have data. Each answer is held to every
-    drafted value: the alternate guard pins out a reading that holds another gender or none
-    (`AlternateJudge._stray_refusal`), and the elected reading, which cannot apply it,
-    leaves the answer when another does (`candidate_collapse._meeting_stray_values`).
-
-    Two nominees holding Female are the candidates. One nominee holding Female, a reading
-    of another measure, does not answer by elimination: the part refuses
-    `qualifier_not_bound` naming Female with the elected reading as flagged match and
-    nothing else, a response the wire model builds (`NoData`). A sibling of the elected
-    measure on another price basis, the axis an elected reading off the default leaves
-    open, answers alone. With no reading applying the value the part refuses on the elected
-    reading. A drafted set of Female and Male is read by membership: the female and the
-    male nominees are the candidates, without the unsexed elected reading, and with no
-    reading holding a value of the set the part refuses naming the set."""
     query = _LITERACY_QUERY if drafted == ["Female"] else "male and female literacy rate"
     result = resolve_stray_gender(elected, others, drafted, query, walk=True)
 
@@ -1746,9 +1634,6 @@ def test_the_measure_fold_reads_only_the_answers_that_meet_a_stray_value(monkeyp
 
 
 def test_a_stray_value_holds_the_candidates_of_a_part_with_an_operation():
-    """An operation on the part changes nothing of the stray rule: "female literacy rate in
-    Bangladesh" asked as a growth over years still offers the two nominees holding Female
-    and leaves the unsexed elected reading out."""
     result = resolve_stray_gender(
         LITERACY_UNSEXED_SV,
         [ADULT_FEMALE_LITERACY_SV, YOUTH_FEMALE_LITERACY_SV],
@@ -1763,11 +1648,6 @@ def test_a_stray_value_holds_the_candidates_of_a_part_with_an_operation():
 
 
 def test_a_lone_reading_of_a_drafted_set_discloses_the_value_it_leaves_out():
-    """ "male and female literacy rate in Bangladesh" drafts Female and Male on an elected
-    estimated literacy rate with no gender slot. The projected female literacy rate, a
-    sibling of the elected measure on the open price-basis axis, meets the set by
-    membership and answers alone; its members hold no Male, so the answer departs "Male"
-    (`measure_not_applied`, `query_qualifier_dropped`) and refuses nothing."""
     result = resolve_stray_gender(
         _ESTIMATED_LITERACY_UNSEXED_SV,
         [_PROJECTED_FEMALE_LITERACY_SV, _LITERACY_NO_GENDER_SV],
@@ -1826,11 +1706,6 @@ def test_a_drafted_set_the_elected_reading_holds_part_of_binds_that_part_and_dep
 def test_a_lone_survivor_answers_for_the_elected_reading_only_on_its_measure_and_direction(
     basis, answers
 ):
-    """When the elected reading has data and leaves for a stray value, a lone survivor
-    answers only when it reads the elected measure in the asked direction: a structural
-    sibling or a registry twin. A nominated reading of another measure, the other
-    direction, and a reading offered on no basis leave the part refusing on the elected
-    reading (`candidate_collapse.answers_for_the_elected_reading`)."""
     assert candidate_collapse.answers_for_the_elected_reading(basis) is answers
 
 
@@ -1890,8 +1765,6 @@ _BY_SEX_NODES = {
 
 
 class _NoDraftNominatingTwoLLM:
-    """Elects the first shape, drafts nothing and nominates the next two."""
-
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
             return NO_RATING
@@ -1906,10 +1779,6 @@ def resolve_by_sex(
     with_data: list[str] | None = None,
     walk: bool = False,
 ):
-    """Resolve `query` in Bangladesh over the unsexed literacy rate, elected, and the
-    by-sex literacy members `others`, with `drafted` drafted on `gender` and the next two
-    shapes nominated (nothing drafted when `drafted` is empty). Every StatVar has data
-    unless `with_data` names those that do."""
     svs = [LITERACY_UNSEXED_SV, *others]
     graph = FakeGraph(
         nodes={
@@ -1974,13 +1843,6 @@ _YOUTH_BY_SEX = [YOUTH_FEMALE_BY_SEX, _YOUTH_MALE_BY_SEX]
     ids=["families-holding-each-value", "families-with-a-total", "one-family-holds-one-value"],
 )
 def test_a_drafted_set_reaches_readings_whose_families_hold_each_value(others, members, departed):
-    """ "male and female literacy rate in Bangladesh" drafts Female and Male on an unsexed
-    elected reading and nominates adult and youth literacy. Each nominee binds its gender
-    slot to the drafted values its members hold, as a reply electing it grounds them
-    (`bind.grounded_drafts`), so it is read with exactly those members: a family of a
-    Female and a Male member
-    serves both sexes, a family's total, which holds no sex, is pinned out and never read,
-    and a family holding only Female serves it and departs "Male" once."""
     result = resolve_by_sex(others, ["Female", "Male"], walk=True)
 
     assert result.status == "candidates"
@@ -1989,8 +1851,7 @@ def test_a_drafted_set_reaches_readings_whose_families_hold_each_value(others, m
 
 
 def test_a_drafted_set_mints_one_identity_whatever_order_it_was_drafted_in():
-    """Female then Male and Male then Female bind the same set on each nominee, so the
-    candidates' identities are the same."""
+    """Female then Male and Male then Female bind the same set."""
     spec_ids = [
         sorted(
             spec.spec_id for spec in resolve_by_sex([*ADULT_BY_SEX, *_YOUTH_BY_SEX], drafted).specs
@@ -2016,9 +1877,6 @@ def test_a_drafted_set_mints_one_identity_whatever_order_it_was_drafted_in():
     ids=["a-nominee-serves-the-set", "no-nominee-meets-the-set"],
 )
 def test_a_drafted_set_beside_an_elected_reading_with_no_data(others, outcome):
-    """With no data on the unsexed elected reading, a nominee serving both sexes rides on
-    the `no_observations` refusal as its alternate match; with nominees that hold no sex,
-    the part refuses `qualifier_not_bound` naming the drafted set once."""
     result = resolve_by_sex(others, ["Female", "Male"], with_data=others)
 
     alternate = result.alternate_match
@@ -2031,10 +1889,7 @@ def test_a_drafted_set_beside_an_elected_reading_with_no_data(others, outcome):
 
 
 def test_a_part_with_no_stray_value_keeps_its_answer_and_identities():
-    """Nothing drafted on a missing slot changes nothing: "literacy rate in Bangladesh" over
-    the unsexed reading, nominating the two by-sex totals, offers the three readings with
-    the identities the engine minted before stray values were judged. The elected reading
-    binds the literacy status every member of its sample asserts as the slot's sole value."""
+    """The identities are those the engine minted before stray values were judged."""
     result = resolve_by_sex(
         [*ADULT_BY_SEX, _ADULT_TOTAL_BY_SEX, *_YOUTH_BY_SEX, _YOUTH_TOTAL_BY_SEX],
         [],
@@ -2050,9 +1905,6 @@ def test_a_part_with_no_stray_value_keeps_its_answer_and_identities():
 
 
 def test_a_stand_in_whose_probe_read_data_is_replayed_past_the_deadline(monkeypatch):
-    """The request's deadline passes once the stand-in's probe has read its data. The
-    replayed election still runs, its materialise read served from what the probe read, and
-    the part answers with the stand-in."""
     replayed = phase_place_materialise._replayed_election
 
     async def past_the_deadline(state, index, **kwargs):
@@ -2072,11 +1924,6 @@ def test_a_stand_in_whose_probe_read_data_is_replayed_past_the_deadline(monkeypa
 
 
 def test_a_stand_in_s_replay_cannot_elect_a_stand_in_the_probe_read_empty(monkeypatch):
-    """Two qualifier siblings stand in for the elected shape, and the probe reads data for
-    the second alone: the presence read lists the first at Kenya, but its probe reads none.
-    The second's replayed election elects it outright (`ResolveState.replayed_index`) and
-    holds every shape the request read empty (`ResolveState.read_empty`), the elected
-    shape and the first sibling, as confirmed absences."""
     probe = phase_place_materialise._materialise_alt_shapes
 
     def first_sibling_reads_empty(alternates, **kwargs):
@@ -2124,9 +1971,6 @@ def test_a_stand_in_s_replay_cannot_elect_a_stand_in_the_probe_read_empty(monkey
     ],
 )
 def test_only_a_probe_that_completed_empty_is_a_confirmed_absence(record, read_empty):
-    """A stand-in's replayed election takes as confirmed absences the elected shape and
-    each stand-in whose probe read completed with no data (`_read_empty`). A probe that
-    lost or cut a read found no data on a partial read, and the one with data is none."""
     state = cast(ResolveState, SimpleNamespace(elected_index=0))
 
     assert (
@@ -2136,9 +1980,6 @@ def test_only_a_probe_that_completed_empty_is_a_confirmed_absence(record, read_e
 
 
 def test_a_stand_in_s_held_facets_key_on_the_date_need_the_graph_reads_with():
-    """A read inside a block forcing full facets reads dated facets, as the live client keys
-    it, so the replay's view serves a forced read from a forced probe and reads a dateless
-    one through the graph (`_FacetReads`)."""
     reads: list[bool] = []
 
     class _Graph:
@@ -2158,10 +1999,6 @@ def test_a_stand_in_s_held_facets_key_on_the_date_need_the_graph_reads_with():
 
 
 def test_the_values_grounding_narrowed_out_are_those_the_grounded_bindings_carry(monkeypatch):
-    """The answer departs each value grounding removed from a drafted set, read from the
-    grounded bindings vetting settled (`phase_election._install_vetted`), so a rank that moves
-    the election to another shape departs the values grounding on the reply's shape
-    removed, and grounds nothing again on the shape the rank elected."""
     recorded: list[tuple[str, tuple[str, ...]]] = []
     monkeypatch.setattr(
         phase_election,
@@ -2198,9 +2035,9 @@ def test_the_values_grounding_narrowed_out_are_those_the_grounded_bindings_carry
 
 
 def test_an_adopted_stand_in_reads_through_the_part_s_own_graph(monkeypatch):
-    """Only the replay's materialise read goes through the probe's view of the graph
-    (`_FacetReads`), so nothing the part holds once it adopts the stand-in reads through
-    it: the pre-election snapshot reads the part's graph."""
+    """Only the replay's materialise read goes through the probe's view (`_FacetReads`), so the
+    pre-election snapshot reads the part's graph.
+    """
     adopted: list[object] = []
     adopt = phase_place_materialise.ResolveState.adopt
 

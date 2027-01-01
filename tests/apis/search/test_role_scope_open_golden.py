@@ -1,5 +1,6 @@
-"""Golden coverage for open ODA role-scope discovery and its preview dispatch.
-Regenerate with ROLE_SCOPE_GOLDEN_WRITE=1 uv run pytest <this file>."""
+"""Golden coverage for open ODA role-scope discovery and its preview dispatch. Regenerate with
+`ROLE_SCOPE_GOLDEN_WRITE=1 uv run pytest <this file>`.
+"""
 
 from __future__ import annotations
 
@@ -83,8 +84,6 @@ def _candidate_projection(candidate: RoleFacetCandidate) -> dict[str, Any]:
             candidate.pair_count, first_year=None, last_year=None
         )
     ]
-    # The member sets and pair count must describe the same role tuples the
-    # accessor reads back.
     members: dict[str, set[str]] = {}
     for role_tuple in pairs:
         for role, dcid in role_tuple:
@@ -107,15 +106,11 @@ def _candidate_projection(candidate: RoleFacetCandidate) -> dict[str, Any]:
 
 
 def _bulk_preview(result: Materialised, date_name: str) -> dict[str, Any]:
-    """The observation preview's dispatch over this discovery's read plan: the facet it
-    serves, the pairs it fetches, the roles its read filters on with each role's value
-    count, and the coverage points it counts for the rest."""
     plan = result.read_plan
     assert isinstance(plan, BulkPlan) and plan.elected is not None
     ranked = rank_role_candidates(
         plan.candidates, stat_vars=list(plan.members), window=window_of(plan.read_years)
     )
-    # Discovery plans the facet the preview serves, the ranking's top.
     assert ranked[0].facet_id == plan.facet_id
     fetch = _plan_role_bulk_fetch(plan)
     to_fetch = [[sv, [list(entry) for entry in rt]] for sv, rt in fetch.to_fetch]
@@ -123,7 +118,7 @@ def _bulk_preview(result: Materialised, date_name: str) -> dict[str, Any]:
         "time_period": list(plan.read_years) if plan.read_years is not None else None,
         "facet_id": plan.facet_id,
         "total_population": fetch.total_population,
-        # A ranked read fetches the whole population, so the golden holds its count and digest.
+        # A ranked read fetches the whole population, so the golden records its count and digest.
         "to_fetch": (
             to_fetch
             if fetch.order == "fixed"
@@ -147,7 +142,6 @@ def _projection(result: Materialised) -> dict[str, Any]:
                 for sv, candidates in value.items()
             }
         elif f.name == "read_plan" and isinstance(value, BulkPlan):
-            # The plan's candidates merge the role index projected above; name them by id.
             projected[f.name] = {
                 "members": list(value.members),
                 "years": _jsonable(value.years),
@@ -247,10 +241,9 @@ def test_open_oda_discovery_matches_the_golden(
 def test_a_latest_bulk_read_of_open_oda_reads_the_family_year_once(
     _snapshot: CoverageSnapshot,
 ) -> None:
-    """The members elect one year for the whole read, 2024. The read dispatches the 1,937
-    members holding a series in it and asks `LATEST` of them once, 20,777 rows. No series
-    ends after 2024, so no member is read again, and the `ranked` gate admitted the 6,179
-    series of 2024."""
+    """One year, 2024, is elected for the whole read: 1,937 members have a series in it and `LATEST`
+    returns 20,777 rows. The `ranked` gate admits that year's 6,179 series.
+    """
     plan = _discover(_snapshot, "latest", "destination").read_plan
     assert isinstance(plan, BulkPlan) and plan.elected_years is not None
     fetch = _plan_role_bulk_fetch(plan)

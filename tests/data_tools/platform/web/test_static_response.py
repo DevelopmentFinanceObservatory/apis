@@ -1,6 +1,3 @@
-"""Tests frozen and dynamic JSON responses, and frozen bodies of other media types, including
-compression, ETags, and cache headers."""
-
 from __future__ import annotations
 
 import gzip as gzip_module
@@ -57,7 +54,6 @@ def _client() -> TestClient:
 
 
 def _make_dynamic_app(current: list[Any]) -> FastAPI:
-    """Builds a route that reads the payload from a mutable list on each request."""
     app = FastAPI()
 
     @app.get("/dynamic")
@@ -115,8 +111,7 @@ def test_304_for_identity_etag_when_client_does_not_accept_gzip():
     ],
 )
 def test_if_none_match_compares_entity_tags_weakly(if_none_match: str, status: int):
-    """RFC 9110 section 8.8.3.2: a listed tag matches when its opaque tag, `W/` dropped, equals
-    the response's."""
+    """RFC 9110 section 8.8.3.2: tags compare with `W/` dropped."""
     etag = freeze_public_json(_COMPRESSIBLE_PAYLOAD, max_age=60).etag_identity
     header = if_none_match.format(etag=etag, opaque_prefix=etag.strip('"')[:-1])
 
@@ -238,7 +233,6 @@ def test_a_frozen_body_answers_its_media_type_in_either_encoding(
 
 
 def test_sequential_requests_do_not_accumulate_headers():
-    """Each call creates a fresh response; CORS appends one `Origin` token to its `Vary` header."""
     app = FastAPI()
     app.add_middleware(CORSMiddleware, allow_origins=["https://example.org"])
     frozen = freeze_public_json(_COMPRESSIBLE_PAYLOAD, max_age=60)
@@ -276,7 +270,6 @@ def test_accepts_gzip(header: str, expected: bool):
 
 
 def test_second_if_none_match_line_participates_in_the_conditional_check():
-    """A matching ETag on a later `If-None-Match` line yields 304."""
     frozen = freeze_public_json(_COMPRESSIBLE_PAYLOAD, max_age=60)
     client = _client()
     resp = client.get(
@@ -292,7 +285,6 @@ def test_second_if_none_match_line_participates_in_the_conditional_check():
 
 
 def test_second_accept_encoding_line_participates_in_negotiation():
-    """A `gzip` token on a later `Accept-Encoding` line selects gzip."""
     frozen = freeze_public_json(_COMPRESSIBLE_PAYLOAD, max_age=60)
     client = _client()
     resp = client.get(
@@ -316,9 +308,6 @@ def test_mismatched_gzip_pairing_raises_value_error():
             etag_gzip=None,
             cache_control="public, max-age=60",
         )
-
-
-# -- dynamic_public_json ----------------------------------------------------
 
 
 def test_dynamic_200_carries_a_strong_etag():
@@ -398,11 +387,6 @@ def test_dynamic_caller_supplied_cache_control():
     assert resp.headers["cache-control"] == "public, max-age=5"
 
 
-# -- encode_json_body / serve_encoded_json ----------------------------------
-#
-# The dynamic helper composes body encoding and response serving.
-
-
 def test_encode_json_body_matches_jsonresponse_body():
     body, _etag = encode_json_body(_TINY_PAYLOAD)
     assert body == bytes(JSONResponse(_TINY_PAYLOAD).body)
@@ -464,7 +448,6 @@ def test_serve_encoded_json_never_sets_content_encoding():
 
 
 def test_dynamic_public_json_is_encode_json_body_then_serve_encoded_json():
-    """The helper response matches sequential body encoding and response serving."""
     app = FastAPI()
 
     @app.get("/dynamic")

@@ -1,5 +1,3 @@
-"""Tests source mentions compiling to a part's scope over the committed dev catalogue build."""
-
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
@@ -86,7 +84,6 @@ def _only(*provenances: str) -> Allowed:
     return lambda _catalogue: frozenset(provenances)
 
 
-# Each row: the part's mentions, the refs they resolve to, the allowed set, and `named`.
 _SCOPES: list[tuple[str, list[SourceMention], list[str | None], Allowed, bool]] = [
     ("IDS", [_include("IDS")], [IDS], _only(IDS), True),
     ("CRS", [_include("crs")], [CRS], _only(CRS), True),
@@ -103,7 +100,6 @@ _SCOPES: list[tuple[str, list[SourceMention], list[str | None], Allowed, bool]] 
     # The IMF names a source, not the ONE conversion table whose name ends "(IMF)".
     ("IMF", [_include("IMF")], [IMF], _only(WEO), True),
     ("DAC2a", [_include("DAC2a")], [DAC2A], _only(DAC2A), True),
-    # A dataset label and its provenance's name match: the dataset contains the provenance.
     (
         "dataset over its provenance",
         [_include("World Development Indicators")],
@@ -114,7 +110,6 @@ _SCOPES: list[tuple[str, list[SourceMention], list[str | None], Allowed, bool]] 
     ("registry alias", [_include("WDI")], [WDI], _only(WDI), True),
     # SNPC is the French name of the CRS (Système de notification des pays créanciers).
     ("French alias", [_include("SNPC")], [CRS], _only(CRS), True),
-    # Naming an opt-in product opts into it.
     (
         "opt-in product named",
         [_include("ONE Imputed Multilateral Sectors")],
@@ -122,7 +117,6 @@ _SCOPES: list[tuple[str, list[SourceMention], list[str | None], Allowed, bool]] 
         _only(IMPUTED),
         True,
     ),
-    # Naming its publisher leaves the opt-in product out.
     (
         "opt-in publisher named",
         [_include("ONE Data")],
@@ -137,9 +131,7 @@ _SCOPES: list[tuple[str, list[SourceMention], list[str | None], Allowed, bool]] 
         lambda c: _published_by(c, OECD) - {CRS},
         True,
     ),
-    # Exclusion alone keeps every other admitted source, opt-in products included.
     ("exclude only", [_exclude("CRS")], [CRS], lambda c: _every(c) - {CRS}, False),
-    # Excluding a publisher removes its opt-in products too.
     (
         "exclude opt-in publisher",
         [_exclude("ONE Data")],
@@ -147,7 +139,6 @@ _SCOPES: list[tuple[str, list[SourceMention], list[str | None], Allowed, bool]] 
         lambda c: _every(c) - {CONVERSION_DAC, CONVERSION_IMF, IMPUTED},
         False,
     ),
-    # Excluded words that name no admitted source remove nothing and keep no ref.
     ("unresolved exclusion", [_exclude("Global Fund")], [None], _every, False),
     (
         "include beside an unresolved exclusion",
@@ -185,7 +176,6 @@ def test_mentions_compile_to_a_scope(
 
 _REFUSALS: list[tuple[str, list[SourceMention], str, list[str]]] = [
     ("unknown word", [_include("XYZ statistics")], "source_not_resolved", ["XYZ statistics"]),
-    # Two conversion tables share the words and neither contains the other.
     (
         "ambiguous word",
         [_include("ONE Conversion Tables")],
@@ -198,7 +188,6 @@ _REFUSALS: list[tuple[str, list[SourceMention], str, list[str]]] = [
         "source_not_resolved",
         ["XYZ"],
     ),
-    # Excluded words that match nothing do not refuse; ambiguous ones still do.
     (
         "unresolved exclusion beside an unmatched include",
         [_include("XYZ statistics"), _exclude("Global Fund")],
@@ -256,7 +245,6 @@ def test_an_ambiguous_refusal_lists_the_candidates_and_pins_the_resolved_mention
     )
 
 
-# Both readings of the words include and exclude the same provenance.
 _EVERY_READING_EMPTY = [_include("ONE Conversion Tables"), _exclude("ONE Conversion Tables")]
 
 
@@ -295,8 +283,7 @@ def test_an_unadmitted_ref_or_an_empty_scope_refuses_request_invalid(
 def test_an_empty_scope_compiles_without_refuse_empty(
     catalogue: CatalogueSnapshot, mentions: list[SourceMention], reason: str | None
 ) -> None:
-    """The raw-text door compiles mentions a model wrote, which the caller cannot correct,
-    so an empty scope answers no_data rather than refusing the request."""
+    """The raw-text door compiles mentions a model wrote, which the caller cannot correct."""
     pointers = ["/input/query"] * len(mentions)
     compiled = compile_sources(mentions, catalogue=catalogue, pointers=pointers, refuse_empty=False)
     if reason is None:
@@ -317,9 +304,7 @@ def test_no_mentions_compile_to_no_scope(catalogue: CatalogueSnapshot) -> None:
         ("DAC2a ODA", [_include("DAC2a")], "ODA"),
         ("ODA from DAC 2a", [_include("DAC 2a")], "ODA from"),
         ("CRS education aid", [_include("the CRS")], "education aid"),
-        # Words that resolved to no source may be the measure's.
         ("Global Fund grants", [_exclude("Global Fund")], "Global Fund grants"),
-        # A variable made only of source words stays.
         ("CRS", [_include("CRS")], "CRS"),
     ],
 )
@@ -371,7 +356,6 @@ def test_a_part_refusal_points_at_the_field_the_mention_was_posted_in(
 
 @contextmanager
 def _aliases_replaced(*aliases: Alias) -> Iterator[None]:
-    """Compile with the registry's aliases replaced by `aliases`."""
     clear_source_dictionaries()
     try:
         with patch.object(source_scope, "aliases", lambda: aliases):
@@ -381,7 +365,6 @@ def _aliases_replaced(*aliases: Alias) -> Iterator[None]:
 
 
 def _union(catalogue: CatalogueSnapshot, refs: list[str]) -> frozenset[str]:
-    """The provenances of `refs`, each a provenance, a Dataset or a Source."""
     return frozenset(
         row.id
         for row in catalogue.provenance_rows()
@@ -389,8 +372,6 @@ def _union(catalogue: CatalogueSnapshot, refs: list[str]) -> frozenset[str]:
     )
 
 
-# Each row: the words, the label the collection takes from its alias's first name, and the
-# references the alias gathers in this build.
 _COLLECTIONS: list[tuple[str, str, str, list[str]]] = [
     ("DAC", "DAC", "DAC", [CRS, DAC1, DAC2A, DAC2B]),
     ("DAC with a qualifier", "the OECD DAC", "DAC", [CRS, DAC1, DAC2A, DAC2B]),
@@ -415,7 +396,6 @@ def test_an_alias_of_several_refs_is_one_collection_over_the_union_of_its_member
     assert isinstance(collection, SourceCollection)
     assert (collection.label, [member.ref for member in collection.members]) == (label, members)
     assert (included.allowed, included.named) == (_union(catalogue, members), True)
-    # A collection has no ref to post back, so the mention keeps the user's words.
     assert included.mentions == (_include(text),)
 
     excluded = compile_sources([_exclude(text)], catalogue=catalogue, pointers=["/s"])
@@ -429,8 +409,6 @@ def test_an_alias_of_several_refs_is_one_collection_over_the_union_of_its_member
 def test_a_collection_member_that_is_a_source_follows_the_opt_in_rule(
     catalogue: CatalogueSnapshot,
 ) -> None:
-    """An included Source member leaves out its opt-in products; an excluded one removes
-    them."""
     with _aliases_replaced(Alias(refs=(ONE_DATA, CRS), names=("custom",))):
         included = compile_sources([_include("custom")], catalogue=catalogue, pointers=["/s"])
         excluded = compile_sources([_exclude("custom")], catalogue=catalogue, pointers=["/s"])
@@ -448,14 +426,13 @@ def test_an_alias_keeps_only_the_refs_the_catalogue_admits(catalogue: CatalogueS
     none_left = build_source_dictionary(
         tuple(r for r in catalogue.provenance_rows() if r.id not in dac)
     )
-    # One admitted ref names that reference, not a collection of one.
     named = one_left.keys["dac"]
     assert isinstance(named, tuple)
     assert [reference.ref for reference in named] == [CRS]
     assert "dac" not in none_left.keys
 
 
-# Keys the catalogue's own names give to unrelated references that no alias overrides.
+# Keys the catalogue's names give to unrelated references that no alias overrides.
 _DELIBERATELY_AMBIGUOUS = {
     "one conversion tables": "two provenances, the DAC and the IMF tables; neither contains the other",
 }

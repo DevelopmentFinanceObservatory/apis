@@ -1,5 +1,4 @@
-"""End-to-end tests for role-bearing observation series returned by resolve_variable.
-Synthetic fixtures use provider/recipient, the role names supported by the series wire model."""
+"""Synthetic fixtures use provider/recipient, the role names the series wire model supports."""
 
 from __future__ import annotations
 
@@ -42,11 +41,9 @@ _SWE = "country/SWE"
 _UGA = "country/UGA"
 
 _ROLE_NAMES = RoleNames(donor="provider", recipient="recipient")
-"""Role names declared by _declaring_arcs and stored in coverage."""
 
 
 def _dated_facet(dates: list[str], *, facet_id: str = "f1") -> Facet:
-    """Build a dated facet with a facet_id for LATEST confirmation."""
     return Facet(
         earliest_date=dates[0],
         latest_date=dates[-1],
@@ -58,7 +55,6 @@ def _dated_facet(dates: list[str], *, facet_id: str = "f1") -> Facet:
 
 
 def _materialise_points(dates: list[str]) -> tuple[tuple[str, float], ...]:
-    """Convert dated facet points to the materialisation fixture format."""
     return tuple((d, float(i)) for i, d in enumerate(dates))
 
 
@@ -72,8 +68,6 @@ def _declaring_arcs() -> dict:
 
 
 class _FixedBindLLM:
-    """Elects shape index 0 unconditionally, with no constraint bindings."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0), None
@@ -93,9 +87,9 @@ def _run(
     coverage_rows=None,
     coverage_facet_provenance=None,
 ):
-    """Run resolve_variable with optional patched coverage and materialisation doubles.
-
-    Coverage facet provenance must match each ObsFacetFixture or selection filters out its rows."""
+    """Coverage facet provenance must match each `ObsFacetFixture`, or selection filters out its
+    rows.
+    """
     coverage_snapshot = empty_coverage_snapshot()
     if coverage_rows is not None:
         assert monkeypatch is not None, "coverage_rows needs a monkeypatch fixture"
@@ -150,8 +144,6 @@ def _series_entities(series) -> frozenset[tuple[str, str]]:
 
 
 class TestDirectionalWordingBothOrders:
-    """Equivalent directional wording returns the same Norway-to-Kenya series."""
-
     def _sdmx(self) -> FakeSdmxClient:
         return FakeSdmxClient(
             observations={
@@ -159,13 +151,12 @@ class TestDirectionalWordingBothOrders:
                     (("provider", _NOR), ("recipient", _KEN)): [
                         _dated_facet(["2018", "2019", "2020"])
                     ],
-                    # Self-flow poison: a role-blind filter that folds the
-                    # origin entity into the destination side would match this.
+                    # Self-flow poison: a role-blind filter that folds origin into destination would
+                    # match it.
                     (("provider", _NOR), ("recipient", _NOR)): [
                         _dated_facet(["2010", "2011", "2012", "2013", "2014"])
                     ],
-                    # Reverse-flow poison: the two named places with their
-                    # roles swapped.
+                    # Reverse-flow poison: the two named places with roles swapped.
                     (("provider", _KEN), ("recipient", _NOR)): [
                         _dated_facet(["2001", "2002", "2003", "2004", "2005", "2006", "2007"])
                     ],
@@ -174,19 +165,15 @@ class TestDirectionalWordingBothOrders:
         )
 
     def _coverage_rows(self):
-        """Poison rows with a different donor or recipient fail the bound-role filter."""
         return [
             (_SV_DCID, "f1", _NOR, _KEN, [2018, 2019, 2020]),
-            # Self-flow poison: a role-blind filter that folds the origin
-            # entity into the destination side would match this.
+            # Self-flow poison.
             (_SV_DCID, "f2", _NOR, _NOR, [2010, 2011, 2012, 2013, 2014]),
-            # Reverse-flow poison: the two named places with their roles
-            # swapped.
+            # Reverse-flow poison.
             (_SV_DCID, "f3", _KEN, _NOR, [2001, 2002, 2003, 2004, 2005, 2006, 2007]),
         ]
 
     def _materialise(self):
-        """Only the role-split Norway-to-Kenya pair has a materialisation fixture."""
         return build_materialise_double(
             {
                 (_SV_DCID, (("provider", _NOR), ("recipient", _KEN))): [
@@ -215,9 +202,7 @@ class TestDirectionalWordingBothOrders:
         }
 
     def _coverage_facet_provenance(self):
-        # Must match _materialise's own ObsFacetFixture.provenance_id for
-        # f1 exactly (see _run's own docstring); f2/f3 are poison rows
-        # never dispatched, so their provenance is never read.
+        # Must match `_materialise`'s `ObsFacetFixture.provenance_id` for f1.
         return {"f1": "dc/base/RoleBearingObsE2E"}
 
     def test_from_norway_to_kenya(self, monkeypatch):
@@ -252,11 +237,6 @@ class TestDirectionalWordingBothOrders:
 
 
 class TestNoDirectionalWordingRefuses:
-    """A lone named place with no "from"/"to" wording carries no axis at all,
-    so the role-bearing shape has nothing to bind it to and the query
-    refuses. The poison row where that same place is the origin of a
-    different flow is never reached either way."""
-
     def test_lone_place_with_no_direction_refuses_role_not_resolved(self):
         sdmx = FakeSdmxClient(
             observations={
@@ -264,17 +244,13 @@ class TestNoDirectionalWordingRefuses:
                     (("provider", _NOR), ("recipient", _KEN)): [
                         _dated_facet(["2018", "2019", "2020"])
                     ],
-                    # Kenya-as-origin poison: aid that Kenya itself gives,
-                    # never asked for by a directionless query.
+                    # Kenya-as-origin poison, never asked for by a directionless query.
                     (("provider", _KEN), ("recipient", _NOR)): [
                         _dated_facet(["2001", "2002", "2003", "2004", "2005"])
                     ],
                 },
             },
         )
-        # The refusal fires before any observation fetch: no per-pair probe
-        # and no series read is ever made, so the poison pair's own
-        # (provider, recipient) shape above is never requested either.
         materialise_graph, materialise_sdmx, _requests = build_materialise_double(
             {
                 (_SV_DCID, (("recipient", _KEN),)): [
@@ -301,13 +277,8 @@ class TestNoDirectionalWordingRefuses:
 
 
 class TestMultiPlace:
-    """Plural origins and destinations keep their own roles in every series."""
-
     def test_one_origin_two_destinations_stay_on_their_own_axis(self, monkeypatch):
         resolve = {"Norway": _NOR, "Kenya": _KEN, "Uganda": _UGA}
-        # The coverage-backed confirmation's own bound-role filter guards
-        # against the self-flow/axis-swap poison rows below the same way
-        # TestDirectionalWordingBothOrders._coverage_rows' own does.
         coverage_rows = [
             (_SV_DCID, "f1", _NOR, _KEN, [2018, 2019, 2020]),
             (_SV_DCID, "f1", _NOR, _UGA, [2015, 2016, 2017, 2018]),
@@ -323,9 +294,7 @@ class TestMultiPlace:
                     (("provider", _NOR), ("recipient", _UGA)): [
                         _dated_facet(["2015", "2016", "2017", "2018"])
                     ],
-                    # Self-flow and axis-swap poisons: the origin as its own
-                    # destination, and a destination place acting as an
-                    # origin toward the real origin.
+                    # Self-flow and axis-swap poisons.
                     (("provider", _NOR), ("recipient", _NOR)): [
                         _dated_facet(["2001", "2002", "2003", "2004", "2005"])
                     ],
@@ -335,12 +304,7 @@ class TestMultiPlace:
                 },
             },
         )
-        # The observations preview's own per-pair fetch: one pair per
-        # (provider NOR, recipient X) destination. The poison pairs above
-        # are never enumerated in the first place (see
-        # TestDirectionalWordingBothOrders._materialise's own docstring).
-        # NOR is shared as "provider" across both pairs, so the
-        # union-candidates double is needed (see its own docstring).
+        # `provider` NOR is shared by both pairs, so the union-candidates double is needed.
         materialise_graph, materialise_sdmx, _requests = build_materialise_double_union_candidates(
             {
                 (_SV_DCID, (("provider", _NOR), ("recipient", _KEN))): [
@@ -368,9 +332,8 @@ class TestMultiPlace:
             materialise_sdmx=materialise_sdmx,
             monkeypatch=monkeypatch,
             coverage_rows=coverage_rows,
-            # Both pairs hold one facet, the group the variable serves at every pair. It must
-            # match the materialise fixture's own ObsFacetFixture provenance_id exactly (see
-            # _run's own docstring); f3/f4 are poison rows never dispatched.
+            # Must match the materialise fixture's `ObsFacetFixture` provenance id; f3/f4 are poison
+            # rows.
             coverage_facet_provenance={"f1": "dc/base/RoleBearingObsE2EKen"},
         )
         assert result.status == "definite", result
@@ -388,18 +351,10 @@ class TestMultiPlace:
         }, entity_pairs
 
     def test_two_origins_both_feed_fixed_destination_observations(self, monkeypatch):
-        """A fixed destination retains every provider's role tuple.
-
-        The materialise preview sees both complete provider/recipient pairs,
-        rather than truncating to the first origin while the emitted identity
-        still names both providers.
-        """
+        """Both pairs must reach the preview, not just the first origin's."""
         resolve = {"Norway": _NOR, "Sweden": _SWE, "Kenya": _KEN}
-        # Both rows share facet_id "f1": the materialise fixture below
-        # elects facet_id "f1" for BOTH the (NOR, KEN) and (SWE, KEN) pairs
-        # (see its own ObsFacetFixture entries), and the delivered rows
-        # survive only under the facet_id select_facet actually elects (see
-        # _run's own docstring).
+        # Both rows share `facet_id` "f1", which the fixture elects for both pairs; rows survive
+        # only under the elected id.
         coverage_rows = [
             (_SV_DCID, "f1", _NOR, _KEN, [2018, 2019, 2020]),
             (_SV_DCID, "f1", _SWE, _KEN, [2015, 2016, 2017, 2018]),
@@ -416,7 +371,6 @@ class TestMultiPlace:
                 },
             },
         )
-        # The observation preview enumerates each provider/recipient pair.
         materialise_graph, materialise_sdmx, _requests = build_materialise_double(
             {
                 (_SV_DCID, (("provider", _NOR), ("recipient", _KEN))): [
@@ -457,9 +411,6 @@ class TestMultiPlace:
 
 
 class TestEntityRoleLabelling:
-    """Spec.resolved.entities labels an origin place by its directional
-    role."""
-
     def test_origin_and_destination_entities_carry_their_directional_role(self, monkeypatch):
         sdmx = FakeSdmxClient(
             observations={

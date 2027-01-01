@@ -1,7 +1,5 @@
-"""A part refused before bind answers with the reason its refused readings elect.
-
-A menu emptied with no refusal recorded is a fault upstream: the part answers
-`variable_not_resolved` and the engine logs it at ERROR, once.
+"""A menu emptied with no refusal recorded is an upstream fault: the part answers
+`variable_not_resolved` and logs an ERROR.
 """
 
 from __future__ import annotations
@@ -37,7 +35,6 @@ _VARIABLE = "education spend per student"
 
 
 def _state() -> ResolveState:
-    """An empty menu, with no interpretation judged."""
     return ResolveState(
         identity_version="spec1",
         variable=_VARIABLE,

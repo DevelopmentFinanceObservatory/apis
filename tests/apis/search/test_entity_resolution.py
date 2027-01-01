@@ -1,4 +1,4 @@
-"""Tests entity resolution, place expansion, and batched observation probes."""
+"""Entity resolution, place expansion and batched observation probes."""
 
 from __future__ import annotations
 
@@ -62,7 +62,7 @@ _TO_ATLANTIS = target(
     measures=["health ODA grants"],
     entities=[{"text": "USA", "role": "origin"}, {"text": "Atlantis", "role": "destination"}],
 )
-# The reading of each raw-text query the tests post; other schemas answer from the recorded bank.
+# Other schemas answer from the recorded bank.
 _FAKE_LLM = ReadingLLM(
     {
         "health ODA grants from USA to Atlantis": _TO_ATLANTIS,
@@ -75,21 +75,18 @@ _FAKE_LLM = ReadingLLM(
     per_query=True,
 )
 
-# The graph names a provenance on every facet it serves; `select_facet` refuses one without.
+# `select_facet` refuses a facet without a provenance.
 _SOURCE = "dc/base/PlaceFixture"
 _CRS_PROVENANCE = "provenance/OECDCreditorReportingSystem"
 
 
 class _FixedBindLLM:
-    """Elects shape 0 without bindings."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, bindings=[], also_plausible=None), None
 
 
 def _resolve(query: str, graph: FakeGraph | None = None) -> ResolveResponse:
-    """Runs ``resolve_async`` offline with a fixed reading date."""
     req = ResolveRequest(input=RawTextInput(query=query))
     g = graph if graph is not None else FakeGraph()
     return asyncio.run(
@@ -98,7 +95,6 @@ def _resolve(query: str, graph: FakeGraph | None = None) -> ResolveResponse:
 
 
 def _set_binding_dcids(binding: BindingSet) -> list[str]:
-    """Returns each value's required dcid in binding order."""
     dcids = []
     for v in binding.values:
         assert v.ref is not None
@@ -121,9 +117,7 @@ class TestPartialEntityResolution:
 
 
 class TestLiveResolveEmptyCandidatesReachesEntityNotResolved:
-    """A compliant empty ``/v2/resolve`` response reaches ``entity_not_resolved``.
-
-    The test uses the live client's response parser."""
+    """A compliant empty `/v2/resolve` response, read by the live client's parser."""
 
     def test_live_client_empty_candidates_response_lands_entity_not_resolved(
         self, monkeypatch
@@ -168,10 +162,7 @@ class TestDonorFallback:
 
 
 class TestPreResolvedDedup:
-    """Multiple variables share one resolver call over the deduplicated entity set."""
-
     def test_duplicate_entity_resolved_in_one_call(self):
-        """Duplicate names are sent to the resolver once."""
         fake_graph = FakeGraph()
         resolver = make_resolver(fake_graph)
         resolve_calls: list[list[str]] = []
@@ -179,7 +170,7 @@ class TestPreResolvedDedup:
         _original_resolve = resolver.resolve
 
         async def _tracked_resolve(texts: list[str], **kwargs) -> list[Resolution]:
-            # The parser path's name-correction read (`near_matches`) is a read of its own.
+            # The parser path's name-correction read (`near_matches`) is separate.
             if not kwargs.get("near_matches"):
                 resolve_calls.append(list(texts))
             return await _original_resolve(texts, **kwargs)
@@ -216,7 +207,6 @@ class TestPreResolvedDedup:
         assert resolve_calls == [["Kenya"]]
 
     def test_unique_entities_resolved_in_the_same_one_call(self):
-        """Distinct names share one resolver call."""
         fake_graph = FakeGraph()
         resolver = make_resolver(fake_graph)
         resolve_calls: list[list[str]] = []
@@ -224,7 +214,7 @@ class TestPreResolvedDedup:
         _original_resolve = resolver.resolve
 
         async def _tracked_resolve(texts: list[str], **kwargs) -> list[Resolution]:
-            # The parser path's name-correction read (`near_matches`) is a read of its own.
+            # The `near_matches` read is separate.
             if not kwargs.get("near_matches"):
                 resolve_calls.append(list(texts))
             return await _original_resolve(texts, **kwargs)
@@ -262,8 +252,6 @@ class TestPreResolvedDedup:
 
 
 class TestExpandPlaces:
-    """A region's members come from the membership policy."""
-
     _POLICY = with_regions(
         MembershipPolicy([]),
         {
@@ -282,16 +270,13 @@ class TestExpandPlaces:
         }
 
     def test_returns_every_member_past_the_place_bound(self, search_settings):
-        """Expansion truncates nothing. The bound on the places a Spec binds refuses the
-        shape that reads them (`place_context`)."""
+        """The bound on places refuses the shape (`place_context`), not the expansion."""
         search_settings(max_child_places=2)
         expansion = expand_places(["testonia"], membership=self._POLICY)["testonia"]
         assert expansion is not None
         assert expansion.children == ["country/T1", "country/T2", "country/T3"]
 
     def test_a_region_the_policy_omits_reads_as_its_node_alone(self):
-        """A region the policy omits holds no country, so it reads as its node alone; graph
-        containment is not read in its place, and the answer is not degraded."""
         policy = MembershipPolicy(list(self._POLICY), omitted_regions={"antarctica"})
         with recording_degraded_reads() as lost:
             results = expand_places(["antarctica"], membership=policy)
@@ -302,7 +287,6 @@ class TestExpandPlaces:
         assert expand_places([], membership=self._POLICY) == {}
 
 
-# Packaged GDP arcs exercise the normal five-tuple derivation path.
 _GDP_SV = "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
 _GDP_NODE = {
     "label": "Nominal gross domestic product",
@@ -333,8 +317,6 @@ _GDP_NODE = {
     "_regions",
 )
 class TestPlaceExpansionEndToEnd:
-    """Place-set members are probed in one batched call."""
-
     _COUNTRIES: ClassVar[list[str]] = ["country/T1", "country/T2", "country/T3"]
 
     @pytest.fixture
@@ -394,8 +376,7 @@ class TestPlaceExpansionEndToEnd:
         assert result.status == "definite"
         spec = result.specs[0]
         assert spec.resolved.members[0].ref.ref == _GDP_SV
-        # The region's node holds no observation, so the Spec binds its member countries,
-        # and coverage counts those that hold data.
+        # The region's node has no observation, so the Spec binds its members.
         assert [e.ref for e in spec.resolved.entities] == self._COUNTRIES
         assert isinstance(spec.resolved.coverage, CoverageExact)
         assert spec.resolved.coverage.dimensions is not None
@@ -403,7 +384,6 @@ class TestPlaceExpansionEndToEnd:
         assert countries_dim.count == 2
 
     def test_region_multi_facet_country_reports_distinct_count_not_facet_count(self):
-        """The countries dimension counts each country once across multiple facets."""
         obs = {
             f"{_GDP_SV}|country/T1": [
                 {
@@ -474,7 +454,6 @@ class TestPlaceExpansionEndToEnd:
         assert result.status == "no_data"
 
     def test_query_place_unknown_to_both_resolve_entity_and_resolve_place(self):
-        """A place name unresolved by both resolvers returns ``entity_not_resolved``."""
         result: RegionResult = asyncio.run(
             resolve_variable(
                 "gdp",
@@ -517,7 +496,6 @@ class TestPlaceExpansionEndToEnd:
         ids=["no-source-scope", "included-source", "excluded-source"],
     )
     def test_named_entity_miss_refuses_before_shape_and_bind(self, source_scope):
-        """An unresolved place refuses before shape and bind and retains its source scope."""
         graph = FakeGraph(
             nodes={_GDP_SV: _GDP_NODE},
             obs={},
@@ -572,9 +550,9 @@ class TestPlaceExpansionEndToEnd:
     def test_a_total_or_residual_party_the_graph_confirms_resolves_as_an_aggregate(
         self, dcid: str, graph_type: str
     ):
-        """Search's resolver reads the code index production passes, so a party the index
-        lists as a total, by its row or by its graph type, is an `aggregate` where its graph
-        type alone would class it `other`."""
+        """A party the code index lists as a total is an `aggregate` though its graph type would
+        class it `other`.
+        """
         graph = FakeGraph(
             nodes={dcid: {"type": graph_type, "label": "Qqq party"}},
             obs={},
@@ -591,9 +569,9 @@ class TestPlaceExpansionEndToEnd:
         assert resolution.entity.kind == "aggregate"
 
     def test_a_country_name_a_us_state_shares_resolves_to_the_country(self):
-        """Search binds the country for "Georgia" and asks for no near matches, while the same
-        resolver, asked as the Graph API's resolve route asks, names the US state the graph
-        also calls Georgia."""
+        """The Graph API's resolve route names the US state for "Georgia"; Search must bind the
+        country.
+        """
         graph = FakeGraph(
             nodes={
                 _GDP_SV: _GDP_NODE,
@@ -646,8 +624,7 @@ class TestPlaceExpansionEndToEnd:
         assert [e.ref for e in result.specs[0].resolved.entities] == ["country/GEO"]
 
     def test_least_developed_countries_resolve_from_the_registry_with_no_member_held(self):
-        """The membership registry, not the graph, confirms a group and its members, so a
-        graph holding none of the Least Developed Countries still resolves the group."""
+        """The membership registry confirms the group, so the graph need have no member."""
         graph = FakeGraph(nodes={}, obs={}, detect={}, resolve={}, places={})
 
         (resolution,) = asyncio.run(make_resolver(graph).resolve(["Least Developed Countries"]))
@@ -657,7 +634,6 @@ class TestPlaceExpansionEndToEnd:
         assert len(resolution.members) == 43
 
     def test_empty_entity_list_still_reaches_default_scope_and_materialise(self):
-        """No named entity reaches default scope and materialisation."""
         graph = FakeGraph(
             nodes={_GDP_SV: _GDP_NODE},
             obs={
@@ -696,7 +672,6 @@ class TestPlaceExpansionEndToEnd:
         assert "materialise" in result.timing_by_step
 
     def test_unresolvable_variable_and_place_reports_entity_not_resolved(self):
-        """An unresolvable place outranks an unrecognised variable."""
         graph = FakeGraph(nodes={}, obs={}, detect={}, resolve={}, places={})
         result: RegionResult = asyncio.run(
             resolve_variable(
@@ -719,8 +694,7 @@ class TestPlaceExpansionEndToEnd:
         assert result.no_data_reason == "entity_not_resolved"
 
     def test_ungeoregion_name_resolves_and_expands_end_to_end(self):
-        """A ``UNGeoRegion`` resolves and, holding no observation at its node, binds the
-        countries the membership policy holds for it, whatever its graph children are."""
+        """It binds the membership policy's countries, whatever its graph children are."""
         obs = {
             f"{_GDP_SV}|country/ZAF": [
                 {
@@ -770,7 +744,6 @@ class TestPlaceExpansionEndToEnd:
         ]
 
     def test_partial_entity_resolution_names_only_unresolved_ordered_and_deduped(self):
-        """Unresolved names appear once each in query order."""
         obs = {
             f"{_GDP_SV}|country/T1": [
                 {
@@ -819,8 +792,6 @@ class TestPlaceExpansionEndToEnd:
         assert result.unresolved_entity_names == ("Republic of Zedonia", "Republic of Atlantis")
 
     def test_european_union_absent_from_the_graph_resolves_to_its_registry_group(self):
-        """The European Union is a group the membership registry confirms, so a graph holding
-        nothing still resolves it, and the request fails on its variable, not its entity."""
         graph = FakeGraph(nodes={}, obs={}, detect={}, resolve={}, places={})
 
         (resolution,) = asyncio.run(make_resolver(graph).resolve(["European Union"]))
@@ -848,9 +819,6 @@ class TestPlaceExpansionEndToEnd:
         assert result.no_data_reason == "variable_not_resolved"
 
     def test_bare_arc_match_to_a_non_place_node_counts_as_resolved_in_this_slice(self):
-        """A named non-place node counts as resolved.
-
-        With no recalled variable, the result is ``variable_not_resolved``."""
         graph = FakeGraph(
             nodes={
                 "sv/SomeIndicator": {"label": "Some Indicator Name", "type": "StatisticalVariable"}
@@ -882,7 +850,6 @@ class TestPlaceExpansionEndToEnd:
         assert result.no_data_reason == "variable_not_resolved"
 
     def test_mixed_unknown_and_uncovered_type_names_report_entity_not_resolved(self):
-        """A NotFound and a NotHeld result combine to ``entity_not_resolved``."""
         graph = FakeGraph(nodes={}, obs={}, detect={}, resolve={}, places={})
         result: RegionResult = asyncio.run(
             resolve_variable(
@@ -905,7 +872,6 @@ class TestPlaceExpansionEndToEnd:
         assert result.no_data_reason == "entity_not_resolved"
 
     def test_mapped_region_empty_membership_is_not_entity_not_resolved(self):
-        """A resolved region with no members reaches ordinary no-observations handling."""
         graph = FakeGraph(
             nodes={
                 _GDP_SV: _GDP_NODE,
@@ -939,8 +905,6 @@ class TestPlaceExpansionEndToEnd:
 
 
 class _CountingChildPlacesGraph(FakeGraph):
-    """Records arguments for each ``child_places_batch`` call."""
-
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.child_places_batch_calls: list[tuple[list[str], str]] = []
@@ -965,8 +929,7 @@ class _CountingChildPlacesGraph(FakeGraph):
     "_regions",
 )
 class TestMultiPlaceSetExpansion:
-    """Named place sets take their members from the membership policy, and no graph
-    containment is read for them."""
+    """No graph containment is read for named place sets."""
 
     _TESTONIA_COUNTRIES: ClassVar[list[str]] = ["country/T1", "country/T2"]
     _TESTLANDIA_COUNTRIES: ClassVar[list[str]] = ["country/L1", "country/L2"]
@@ -1021,7 +984,6 @@ class TestMultiPlaceSetExpansion:
         assert graph.child_places_batch_calls == []
 
     def test_a_country_and_a_region_read_no_graph_containment(self):
-        # Kenya resolves as a country. Testlandia expands through the membership policy.
         graph = self._graph(resolve={"Kenya": "country/KEN"})
         result: RegionResult = asyncio.run(
             resolve_variable(
@@ -1044,8 +1006,6 @@ class TestMultiPlaceSetExpansion:
         assert graph.child_places_batch_calls == []
 
     def test_two_place_query_binds_a_set_in_query_order(self):
-        """The where set holds Kenya and the members of Testlandia, whose node holds no
-        observation, in place order."""
         graph = self._graph(
             resolve={"Kenya": "country/KEN"},
             nodes={
@@ -1093,7 +1053,6 @@ class TestMultiPlaceSetExpansion:
         assert _set_binding_dcids(where_slot.binding) == ["country/KEN", "country/L1", "country/L2"]
 
     def test_two_place_query_finds_data_regardless_of_naming_order(self):
-        """Kenya's data resolves when the data-less region appears first."""
         graph = self._graph(
             resolve={"Kenya": "country/KEN"},
             nodes={
@@ -1133,12 +1092,10 @@ class TestMultiPlaceSetExpansion:
         assert result.status == "definite", f"expected definite, got {result.status!r}"
         where_slot = next(s for s in result.specs[0].resolved.slots if s.key.axis == "where")
         assert isinstance(where_slot.binding, BindingSet)
-        # Places are stated in the one place order, by dcid, whatever order they were named.
+        # Places are stated by dcid order.
         assert _set_binding_dcids(where_slot.binding) == ["country/KEN", "country/L1", "country/L2"]
 
     def test_regions_over_the_place_bound_answer_entity_set_too_large(self, search_settings):
-        """Two regions whose members exceed the bound are expanded from the membership
-        policy and refused whole, and no member list is truncated."""
         search_settings(max_child_places=2)
         graph = self._graph()
         result: RegionResult = asyncio.run(
@@ -1165,7 +1122,7 @@ class TestMultiPlaceSetExpansion:
 
 
 class _CountingCachingGraph(FakeGraph):
-    """Caches observation probes and counts simulated network requests."""
+    """Counts simulated network requests."""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -1197,8 +1154,6 @@ class _CountingCachingGraph(FakeGraph):
 
 
 class TestPlaceExpansionBatchingGuard:
-    """A place set issues one observation POST across all member countries."""
-
     _COUNTRIES: ClassVar[list[str]] = [f"country/T{i}" for i in range(10)]  # a 10-country region
 
     def _shape(self) -> ShapeDraft:
@@ -1255,8 +1210,6 @@ class TestPlaceExpansionBatchingGuard:
 
 
 class TestAltShapesBatchingGuard:
-    """Alternate shapes share one batched observation POST."""
-
     _RECIPIENT = "country/USA"
 
     def _shape(self, shape_id: str, sv: str) -> ShapeDraft:

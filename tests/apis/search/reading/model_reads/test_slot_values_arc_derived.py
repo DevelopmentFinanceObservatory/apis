@@ -1,8 +1,3 @@
-"""Each StatVar's wire `slot_values` must reflect its own constraint arcs.
-
-A synthetic two-member set binding exercises values that the recorded query fixtures lack.
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -72,9 +67,6 @@ _NODES = {
 
 
 def _member_arcs(node_arcs: dict) -> dict[str, tuple[str, ...]]:
-    """This fixture's `{"prop": {"nodes": [{"dcid"|"value": ...}, ...]}}`
-    node-arc shape flattened into the `{property: (dcid_or_value, ...)}`
-    tuple form the materialise-side FakeGraphReader's own `arcs=` expects."""
     return {
         prop: tuple(n.get("dcid") or n.get("value") for n in entry["nodes"])
         for prop, entry in node_arcs.items()
@@ -110,9 +102,6 @@ def _obs_facet(*, value: float, provenance_id: str) -> dict:
 
 
 def test_two_stat_vars_carry_only_their_own_set_binding_member():
-    """A how-axis set binding across two StatVars sharing one five-tuple:
-    each StatVar's own arcs assert one member, so each StatVar's slot_values
-    on the wire carries only its own member, never its sibling's."""
     obs = {
         f"{_SV_A}|country/KEN": [_obs_facet(value=10.0, provenance_id="dc/base/SlotValuesA")],
         f"{_SV_B}|country/KEN": [_obs_facet(value=20.0, provenance_id="dc/base/SlotValuesB")],

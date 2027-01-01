@@ -1,5 +1,3 @@
-"""Tests frame building and table-to-frame parity against SDMX observations."""
-
 from __future__ import annotations
 
 import random
@@ -70,7 +68,6 @@ def _method_rows(*cells: tuple[str, str | None]) -> list[dict[str, object]]:
 
 
 def test_method_periods_widen_across_frames_and_leave_out_rows_with_no_method():
-    """A group folds each chunk's frame in turn, so a method's bounds span every chunk."""
     held: dict[str, tuple[str, str]] = {}
 
     fold_method_periods(
@@ -111,7 +108,7 @@ def test_declared_roles_reads_from_sdmx_data_result_roles_not_role_bindings():
         ),
     )
 
-    # The result alone supplies roles. `role_bindings` is outside this API.
+    # The result alone supplies roles.
     assert declared_roles(result) == ("recipient",)
 
 
@@ -146,7 +143,6 @@ def _observed_table(rows: tuple[SdmxObservation, ...]):
 
 
 def _row_dict(row: SdmxObservation, *, roles: Sequence[str] = _ROLE_KEYS) -> dict[str, object]:
-    """Map an observed `SdmxObservation` to the row shape expected by `Frame.build`."""
     stat_var = row.variable if row.variable.startswith("dcid:") else f"dcid:{row.variable}"
     built: dict[str, object] = {
         "stat_var": stat_var,
@@ -246,7 +242,7 @@ def test_build_frame_from_table_rejects_an_unfiltered_table_as_caller_misuse():
 
 
 def test_build_frame_from_table_normalizes_bare_dcid_from_real_dc_sdmx_fixture():
-    # The mixer fixture uses bare `Count_Person`. Other tests use DCID-prefixed values.
+    # The mixer fixture uses bare `Count_Person`.
     text = (_DC_SDMX_FIXTURES_DIR / "data_single_entity.csv").read_text()
     result = parse_data_csv(text)
     assert result.rows[0].variable == "Count_Person"  # bare, confirming the premise
@@ -283,7 +279,7 @@ def _random_observed_row(rng: random.Random) -> SdmxObservation:
 def test_differential_against_build_frame_over_generated_rows():
     rng = random.Random(20260904)
     for _ in range(100):
-        # Unique recipient and period pairs keep duplicate-row errors out of this parity check.
+        # Unique recipient and period pairs keep duplicate-row errors out of this check.
         seen: set[tuple[str, str | None]] = set()
         generated: list[SdmxObservation] = []
         for _ in range(rng.randint(1, 15)):

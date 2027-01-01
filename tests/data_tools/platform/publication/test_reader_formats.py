@@ -1,5 +1,3 @@
-"""Both producers must agree on both reader formats before touching a pointer."""
-
 import json
 
 import pytest

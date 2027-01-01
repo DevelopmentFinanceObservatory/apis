@@ -1,7 +1,3 @@
-"""Tests manifest assembly and the separation between assembly and storage, and the encoded
-version-record bodies.
-"""
-
 from __future__ import annotations
 
 import json
@@ -98,8 +94,8 @@ _REF_A = f"dcid:{_STAT_VAR_A}"
 _RETRIEVED = date(2026, 9, 28)
 
 
-# The mixer uses bare StatVar ids in queries and CSV. Graph refs use the `dcid:` prefix.
-# Role-bearing probes group rows by the bare `row.variable`.
+# The mixer uses bare `StatVar` ids in queries and CSV, graph refs use the `dcid:` prefix, and
+# role-bearing probes group rows by the bare `row.variable`.
 
 
 def test_build_citation_keeps_one_entry_per_ref_and_processing_level_pair():
@@ -120,9 +116,6 @@ def test_build_citation_keeps_one_entry_per_ref_and_processing_level_pair():
 
 
 def test_build_citation_names_a_catalogued_source_from_the_provenance_table():
-    """A Provenance the origin catalogue lists takes its label, url, source, Data Commons and
-    licence, as a display label, its dcid and its terms page, from the provenance table.
-    `citation.text` is the citation line over the label."""
     wdi = "dc/base/WorldDevelopmentIndicators"
     graph = FakeMintGraphReader()
     row = ProvenanceRow(
@@ -167,8 +160,6 @@ def test_build_citation_names_a_catalogued_source_from_the_provenance_table():
 
 
 def test_build_citation_snapshots_each_source_s_documentation():
-    """The documentation read beside a citation lands on its source, mapped member by member;
-    a source read without documentation carries none."""
     crs = "provenance/OECDCreditorReportingSystem"
     graph = FakeMintGraphReader(
         arcs={
@@ -220,8 +211,6 @@ def test_build_citation_snapshots_each_source_s_documentation():
 
 
 def test_build_citation_names_an_unlisted_source_after_its_graph_dataset():
-    """A Provenance the catalogue does not list takes its parent Dataset's graph name and
-    carries no source or Data Commons."""
     graph = FakeMintGraphReader(
         arcs={
             "dc/base/SomeImport": {
@@ -259,7 +248,6 @@ def test_build_citation_falls_back_to_the_ref_for_a_source_with_no_resolved_entr
 
 
 def test_build_citation_names_every_source_in_one_line_in_first_seen_order():
-    """Two sources read as one citation line, in the order the refs arrive."""
     citation, _warnings = build_citation(
         processed=False,
         provenance_refs=["dc/base/B", "dc/base/A"],
@@ -274,8 +262,6 @@ _WDI = "dc/base/WorldDevelopmentIndicators"
 
 
 def _documented_wdi() -> CatalogueSnapshot:
-    """A catalogue listing a licensed and documented source: a mint fills every citation
-    field."""
     row = ProvenanceRow(
         id=_WDI,
         data_commons=BASE,
@@ -346,8 +332,6 @@ def test_a_citation_source_refuses_licence_spellings_that_differ(
 
 
 def test_a_healed_citation_fills_an_old_body_with_what_a_fresh_mint_stores():
-    """A body stored before the citation carried a licence, url, source and Data Commons heals to
-    the source a first mint builds from the same catalogue."""
     graph = FakeMintGraphReader()
     catalogue = _documented_wdi()
     live = read_source_citations(graph, [_WDI], catalogue=catalogue, documented=True)
@@ -373,8 +357,6 @@ def test_a_healed_citation_fills_an_old_body_with_what_a_fresh_mint_stores():
     assert citation_healed_from(stored, live) == fresh
 
 
-# Citations from a catalogue the catalogue job built over the same graph.
-
 _CRS = "provenance/OECDCreditorReportingSystem"
 _CRS_DATASET = "dc/d/OECD_CreditorReportingSystem"
 _OECD = "dc/s/OrganisationForEconomicCo-operationAndDevelopmentOecd"
@@ -399,9 +381,6 @@ label = "World Health Organization (WHO)"
 
 
 def _catalogued_graph() -> FakeMintGraphReader:
-    """A documented DFO provenance under its Dataset, a licensed base orphan, and a base
-    Dataset with two children, each carrying the citation's licence and documentation
-    arcs."""
     return FakeMintGraphReader(
         arcs={
             _OECD: {"typeOf": ("Source",), "name": ("OECD",)},
@@ -488,7 +467,6 @@ def _catalogued_graph() -> FakeMintGraphReader:
 
 
 def _catalogue_built_from(graph: FakeMintGraphReader) -> CatalogueSnapshot:
-    """The catalogue the job's provenance stage builds from `graph`."""
     stage = build_provenance_table(
         registry=parse_registry(_CATALOGUED_REGISTRY.encode()),
         dfo_provenances=frozenset({_CRS}),
@@ -513,9 +491,9 @@ _CATALOGUED_CITATION = Path(__file__).parent / "fixtures" / "catalogued_citation
 
 
 def test_a_first_mint_s_catalogued_citation_is_the_wire_the_graph_reads_gave():
-    """The citation of catalogued sources, licence and documentation included, is the bytes a
-    first mint stored when it read them from the graph. The coverage lookup names the
-    Provenances each document covers as its currencies, so the bytes pin that set too."""
+    """The coverage lookup names the Provenances each document covers as its currencies, so the
+    bytes pin that set too.
+    """
     graph = _catalogued_graph()
     catalogue = _catalogue_built_from(graph)
 
@@ -537,8 +515,6 @@ def test_a_first_mint_s_catalogued_citation_is_the_wire_the_graph_reads_gave():
 
 
 def test_a_first_mint_s_catalogued_citation_reads_no_graph():
-    """Licence and documentation come from the catalogue, and each document is the one
-    `read_provenance_doc` reads from the graph, members off the wire included."""
     graph = _catalogued_graph()
     catalogue = _catalogue_built_from(graph)
     reads_before = dict(graph.calls)
@@ -558,9 +534,6 @@ def test_a_first_mint_s_catalogued_citation_reads_no_graph():
         )
         for ref in _CATALOGUED_REFS
     }
-
-
-# Statistics placement in definition manifests.
 
 
 def _statistics_fixture_frame():
@@ -590,9 +563,6 @@ def _statistics_fixture_frame():
 
 
 def _statistics_file(frame):
-    """Builds the production `series-statistics/1` artifact.
-    These tests cover manifest wiring.
-    """
     sink = SeriesStatisticsSink(continuing=())
     sink.write(compute_series_statistics_table(frame))
     return sink.finish()
@@ -659,7 +629,6 @@ def test_assemble_manifest_carries_the_materialisations_own_series_count():
 
 
 def test_assemble_manifest_carries_code_index_stamp_beside_graph_revision():
-    # Assembly stamps the manifest from the `CodeIndex` used for capabilities.
     frame = _statistics_fixture_frame()
     result = _statistics_fixture_result(frame)
     stored = StoredDefinition(
@@ -745,9 +714,6 @@ def test_top_level_series_count_is_allowed_on_a_definition_manifest():
     assert manifest.series_count == 1
 
 
-# Assembly builds the response. Record functions write version bodies.
-
-
 def _fixture_stored_definition(*, spec_id: str, identity_digest: str) -> StoredDefinition:
     return StoredDefinition(
         spec_id=spec_id,
@@ -803,9 +769,9 @@ _CONVERSION_ENTRY = {
 def test_a_manifest_citation_routes_through_the_dfo_as_the_version_s_steps_do(
     version: str, route: str, monkeypatch: pytest.MonkeyPatch
 ):
-    """The manifest's line reads "processed by" the DFO where the version's description
-    record holds a step that changes figures, here a conversion. A version that passes its source's figures through reads "via", as does a converted
-    version whose steps cannot be built. The mint still goes on."""
+    """A version that passes its source's figures through reads "via", as does a converted version
+    whose steps cannot be built.
+    """
     frame = _statistics_fixture_frame()
     result = _statistics_fixture_result(frame)
     if version in {"converted", "unbuildable"}:
@@ -873,9 +839,6 @@ def test_definition_version_record_stores_its_facts(
     default_scope: tuple[str, ...],
     plural: bool,
 ):
-    """The facts store each converted series' record and whether the default place scope was
-    plural, alongside the Manifest fields, and assemble the manifest the mint built. Facts
-    without them read no records and an unknown scope, and assemble the same manifest."""
     frame = _statistics_fixture_frame()
     result = replace(
         _statistics_fixture_result(frame),
@@ -931,12 +894,7 @@ def _stored_version(record: VersionRecord) -> StoredVersion:
     )
 
 
-# The caller's injected CodeIndex must also supply the manifest capability stamp.
-
-
 def _fixture_code_index(*, code_system: str = "syntheticAxis") -> CodeIndex:
-    """Builds an index with a synthetic axis absent from the fixture index, which
-    `_STAT_VAR_A` carries, so a frame of it can sum over it."""
     return CodeIndex(
         stamp=IndexStamp(
             graph_endpoint="https://fixture.example.org",
@@ -971,7 +929,6 @@ def _fixture_code_index(*, code_system: str = "syntheticAxis") -> CodeIndex:
 
 
 def _with_resolved_stat_var_a(result: MaterialisationResult) -> MaterialisationResult:
-    """`result` with `_STAT_VAR_A` in its trace's resolved StatVars."""
     return replace(result, trace=replace(result.trace, resolved_stat_vars=({"ref": _REF_A},)))
 
 
@@ -1028,8 +985,7 @@ def test_assemble_manifest_reports_the_injected_declarations_not_the_singletons(
 def test_coverage_dimensions_name_their_flow_axis_and_its_members(
     family: FlowFamily | None,
 ) -> None:
-    """The family words the members a flow dimension counts (`role_wording`), which its
-    label does not: `financingProvider` counts providers of aid and creditors of debt."""
+    """`financingProvider` counts providers of aid and creditors of debt."""
     coverage = Coverage(
         rows=3,
         dimensions=(

@@ -1,5 +1,3 @@
-"""End-to-end tests for the slot option taxonomies returned with a resolved spec."""
-
 from __future__ import annotations
 
 import copy
@@ -37,9 +35,6 @@ def _resolve(query: str) -> DefinitePart:
 
 
 def test_slot_options_key_matches_a_bound_slot():
-    """Every SlotOptions.key corresponds to a real Slot in spec.resolved.slots
-    (axis + property.dcid), so a client can always resolve the binding a set
-    of options belongs to."""
     r = _resolve("fertility rate in Kenya")
     spec = r.spec
     slot_keys = {
@@ -51,10 +46,7 @@ def test_slot_options_key_matches_a_bound_slot():
 
 
 def test_no_taxonomy_yields_no_slot_options():
-    """A shape with no constraint slots returns an empty options list.
-
-    The direct _ground_answer call avoids live taxonomy discovery.
-    """
+    """Calls `_ground_answer` directly to avoid live taxonomy discovery."""
     shape_draft = ShapeDraft(
         shape_id="person_count_measuredvalue",
         label="Total population",
@@ -65,7 +57,7 @@ def test_no_taxonomy_yields_no_slot_options():
         meas_denom_dcid=None,
         slot_keys=(),
     )
-    # slot_options is tuple index 7. inapplicable_slots and warnings follow at 8 and 9.
+    # `slot_options` is tuple index 7; `inapplicable_slots` and warnings are at 8 and 9.
     result = _ground_answer(
         shape_draft,
         bindings=[],
@@ -79,8 +71,6 @@ def test_no_taxonomy_yields_no_slot_options():
 
 
 class _LabelBatches(FakeGraph):
-    """A graph that records the ids of each label batch."""
-
     def __init__(self, **kwargs) -> None:
         super().__init__(**kwargs)
         self.batches: list[frozenset[str]] = []
@@ -101,9 +91,9 @@ class _LabelBatches(FakeGraph):
 def test_an_open_slot_of_a_listed_flow_family_offers_every_value_it_takes(
     monkeypatch, labelled, bound, offered, truncated
 ):
-    """Recall gives one variable of a flow family whose three the code index lists. An open
-    slot offers all three values, named in the one label batch grounding reads, and is
-    truncated only where one has no label. A bound slot keeps the recalled value."""
+    """Recall gives one of three indexed variables. An open slot is truncated only where a value has
+    no label.
+    """
     rows = tuple(
         StatVarRow(
             dcid=f"TESTFIXTURE/debt/{value}",
@@ -166,7 +156,6 @@ def test_an_open_slot_of_a_listed_flow_family_offers_every_value_it_takes(
 
 
 def test_total_population_india_now_has_residence_classification_taxonomy():
-    """Count_Person exposes its Rural and Urban residence options."""
     r = _resolve("total population India")
     spec = r.spec
     assert [sv.ref.ref for sv in spec.resolved.members] == ["Count_Person"]
@@ -182,7 +171,6 @@ def test_total_population_india_now_has_residence_classification_taxonomy():
 
 
 def test_spec_id_stable_regardless_of_slot_options():
-    """Recomputing slot options leaves the spec id unchanged."""
     r1 = _resolve("fertility rate in Kenya")
     r2 = _resolve("fertility rate in Kenya")
     assert r1.spec.spec_id == r2.spec.spec_id

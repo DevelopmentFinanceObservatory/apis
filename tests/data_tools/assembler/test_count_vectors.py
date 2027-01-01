@@ -1,6 +1,3 @@
-"""The chart count vectors committed in `tests/fixtures/chart_count_vectors.json` are the ones
-dfo-apis' own resolver and limit checks give today."""
-
 from __future__ import annotations
 
 from dfo_data_tools.assembler.catalogue import CatalogueRelease

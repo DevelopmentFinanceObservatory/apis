@@ -1,7 +1,3 @@
-"""Pins `python -m dfo_data_tools.release.jobs.verify`: the exit status and outcome for a release that opens
-with its views, one whose views do not build, a format with no pointer, no URI, and a release
-built from another builder code hash or declarations hash than the image's."""
-
 from __future__ import annotations
 
 import json
@@ -28,13 +24,12 @@ _SETTINGS = {
 
 
 def _build_declarations_hash(withhold: str = "") -> str:
-    """The declarations hash the build job records under the withhold setting `withhold`."""
+    """The hash the build job records under `withhold`."""
     settings = job.JobSettings(**_SETTINGS, withhold_datasets=withhold)
     return job.release_declarations(settings).declarations_hash()
 
 
 def _image_release(root: str) -> Manifest:
-    """A release whose views build, built from this image's inputs with nothing withheld."""
     return build_view_release(root, **_image_inputs())
 
 
@@ -105,7 +100,6 @@ def test_verify_refuses_without_a_uri(
 
 
 def _image_inputs() -> dict[str, str]:
-    """The builder code and declarations hashes this image builds from with nothing withheld."""
     return {
         "builder_code_hash": job.builder_code_hash(),
         "declarations_hash": _build_declarations_hash(),
@@ -189,7 +183,7 @@ def test_verify_reads_the_state_files_record_of_the_release(
     status: int,
     outcome: str,
 ):
-    # The manifest holds other inputs, as after a build whose release id equals the serving one.
+    # As after a build whose release id equals the serving one.
     root = (tmp_path / "releases").as_uri()
     published = build_view_release(root)
     state = record(published.release_id, _image_inputs())
@@ -237,8 +231,7 @@ def test_verify_opens_a_held_release_built_from_other_inputs(
     capsys: pytest.CaptureFixture[str],
     state: bytes | None,
 ):
-    # The builder builds nothing while the pointer is held, so refusing the held release would
-    # stop every deploy, the one fixing what the hold rolled back included.
+    # The builder builds nothing while held, so refusing a held release would stop every deploy.
     root = (tmp_path / "releases").as_uri()
     published = build_view_release(root, hold=True)
     if state is not None:

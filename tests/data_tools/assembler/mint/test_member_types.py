@@ -1,5 +1,3 @@
-"""Pin member-specific write, frame, and composition behaviour."""
-
 from __future__ import annotations
 
 import jsonschema
@@ -12,8 +10,6 @@ from dfo_data_tools.assembler.pipeline.write import write_revision
 from dfo_data_tools.assembler.testing.frames import malaria_ethiopia_resolved_frame
 from tests.data_tools.assembler._pipeline_support import malaria_intent, stat_card_intent
 from tests.stored_components import create_component, mint_composition_id
-
-# -- composition ---------------------------------------------------------------
 
 
 def test_create_outside_any_composition_reports_null_composition_fields(
@@ -123,9 +119,6 @@ def test_substantive_revise_of_a_component_outside_any_composition_reports_null_
     assert revised.composition_revision is None
 
 
-# -- stat_card -----------------------------------------------------------------
-
-
 def test_stat_card_create_headline_is_the_latest_observed_point(
     frame_store, revision_store, release_registry
 ):
@@ -142,11 +135,7 @@ def test_stat_card_create_headline_is_the_latest_observed_point(
     assert reply.fact_summary["change"] is None
 
 
-# -- note_narration --------------------------------------------------------
-
-
 def test_note_narration_create_pins_no_frame(frame_store, revision_store, release_registry):
-    """`note_narration` has no `frame_ref`, so create resolves and pins no frame."""
     reply = create_component(
         intent={"type": "note_narration", "text": "Disbursements rose each year after 2020."},
         frame_store=frame_store,
@@ -192,13 +181,9 @@ def test_note_narration_revise_updates_text(frame_store, revision_store, release
     assert record.resolved_payload["component"]["text"] == "Revised text."
 
 
-# -- source_card -------------------------------------------------------------
-
-
 def test_source_card_create_names_its_sources_and_pins_nothing(
     frame_store, revision_store, release_registry
 ):
-    """`source_card` resolves its frame but binds no series, and pins nothing."""
     frame = malaria_ethiopia_resolved_frame()
     frame_store.put(resolved_frame=frame)
 
@@ -233,7 +218,6 @@ def test_source_card_create_names_its_sources_and_pins_nothing(
 def test_source_card_naming_an_unknown_frame_is_frame_unavailable(
     frame_store, revision_store, release_registry
 ):
-    """An unknown source-card frame raises `FrameUnavailable`."""
     with pytest.raises(FrameUnavailable):
         create_component(
             intent={

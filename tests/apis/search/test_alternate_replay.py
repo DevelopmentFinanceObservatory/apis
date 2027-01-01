@@ -1,7 +1,3 @@
-"""An alternate that settles the bind reply on its own shape mints the identity the same
-question electing it mints (`_alternate_replay.assert_alternates_replay`), on the CRS and
-imputed multilateral fixtures that offer one."""
-
 from __future__ import annotations
 
 import asyncio
@@ -74,8 +70,6 @@ pytestmark = pytest.mark.usefixtures(
 def _aid_to_kenya(
     variable: str, *members: str, drafted: tuple[SlotBindingDraft, ...] = ()
 ) -> Callable[[], Answer]:
-    """`variable` to Kenya, electing the shape of the first of `members` with the reply
-    drafting `drafted`, and nominating the second's."""
     return lambda: aid.resolve_scripted(
         f"{variable} to Kenya",
         aid.ScriptedLLM(variable, drafted=drafted, also_plausible=[1]),
@@ -84,23 +78,17 @@ def _aid_to_kenya(
     )
 
 
-# Official development assistance, a flow the financial-obligation alternate holds and its
-# first recalled member, at flow 30, does not.
+# Official development assistance, a flow the financial-obligation alternate has and its first
+# recalled member, at flow 30, does not.
 _ODA = "CRSTypeOfFlow10"
 
 
-# An adult literacy rate spelled with an upper-case gender value, beside the adult female
-# literacy rate in one family, so the family's gender taxonomy holds two values equal to
-# "female" once normalised.
+# An upper-case gender spelling beside the adult female rate, so the family's taxonomy has two
+# values equal to "female" once normalised.
 _ADULT_UPPER_FEMALE_LITERACY_SV = "Literacy_Person_15OrMore_UpperFemale_ReplayZeroObsGuard"
 
 
 def _female_literacy_with_two_spellings(monkeypatch: pytest.MonkeyPatch) -> Answer:
-    """ "literacy rate in Bangladesh" electing the adult literacy rate, whose gender
-    taxonomy holds Female and FEMALE, with the reply drafting ``female`` on gender, and the
-    youth literacy rate, of a female and a male member, nominated. Grounding on the elected
-    shape leaves gender to the engine, the value equalling two taxonomy values
-    (`bind._grounded_in_taxonomy`); on the youth shape it binds Female."""
     monkeypatch.setattr(
         zero_observation,
         "LITERACY_NODES",
@@ -123,7 +111,6 @@ def _female_literacy_with_two_spellings(monkeypatch: pytest.MonkeyPatch) -> Answ
             zero_observation.YOUTH_MALE_LITERACY_SV,
         ],
         ["female"],
-        # No word of the query names the gender, so only the reply's draft binds it.
         "literacy rate",
     )
 
@@ -131,9 +118,6 @@ def _female_literacy_with_two_spellings(monkeypatch: pytest.MonkeyPatch) -> Answ
 def test_an_alternate_grounds_the_reply_as_written_on_its_own_shape(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A value the elected shape's grounding leaves to the engine still reaches an
-    alternate whose shape grounds it, as a reply electing that shape does
-    (`ResolveState.reply_drafts`)."""
     assert assert_alternates_replay(
         monkeypatch, lambda: _female_literacy_with_two_spellings(monkeypatch)
     )
@@ -171,9 +155,6 @@ def test_an_alternate_mints_the_identity_electing_it_mints(
 
 
 class _FlowDraftingLLM:
-    """Elect the CRS grant-equivalent shape with the reply drafting `flow` on
-    ``crsTypeOfFlow``, and nominate the financial-obligation shape."""
-
     def __init__(self, flow: str) -> None:
         self._flow = flow
 
@@ -195,10 +176,6 @@ class _FlowDraftingLLM:
 def test_a_flow_type_the_reply_drafts_on_the_elected_shape_reaches_the_alternate(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A flow type the reply drafts on the CRS shape (``crsTypeOfFlow=10``), beside a
-    question whose words name no flow, reaches the financial-obligation alternate, which
-    declares the slot, as a reply electing that shape binds it, in place of the flow its
-    first recalled member states."""
     specs = assert_alternates_replay(
         monkeypatch,
         lambda: provenance.run(
@@ -214,17 +191,12 @@ _UNDER_FIVE = "undata/AGE-Y0T4"
 
 
 def _held_whole(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Read every held family as the whole family a walk can elect
-    (`walked_members.held_family_exact`), as the catalogue holds a UN family: what its
-    taxonomy lacks, the family lacks (`bind.narrows_at`)."""
     monkeypatch.setattr(
         bind_module, "held_family_exact", lambda shape: shape.held_family is not None
     )
 
 
 def _age_shape() -> ShapeDraft:
-    """A menu shape whose age slot holds the 5 to 9 band alone, over a family the catalogue
-    holds whole (`ShapeDraft.held_family`), so the band is all the family holds."""
     return ShapeDraft(
         shape_id="age_5_to_9",
         label="age 5 to 9",
@@ -240,8 +212,6 @@ def _age_shape() -> ShapeDraft:
 
 
 def _drafting_under_five(*, named: bool) -> tuple[ResolveState, SettledShape]:
-    """A state whose reply drafted the under-five band on age, and an alternate's settling
-    that admits a qualifier match naming the band when `named`."""
     match = QualifierMatch(
         code_system="undataAge",
         code_dcid=_UNDER_FIVE,
@@ -278,11 +248,6 @@ def _drafting_under_five(*, named: bool) -> tuple[ResolveState, SettledShape]:
 def test_a_drafted_value_the_alternates_shape_lacks_opens_or_drops_by_the_questions_words(
     named, dropped, monkeypatch: pytest.MonkeyPatch
 ):
-    """The reply drafted the under-five band for the elected shape, and an alternate's age
-    slot holds the 5 to 9 band alone. The value does not transfer, so the alternate leaves
-    age to the engine (`_alternate_drafts`). Where the question names the value for the
-    alternate (`value_labels.named_values`), the alternate is dropped instead, as the
-    elected answer would refuse on it (`_named_unheld`)."""
     _held_whole(monkeypatch)
     state, settled = _drafting_under_five(named=named)
     shape = _age_shape()
@@ -297,12 +262,10 @@ def test_a_drafted_value_the_alternates_shape_lacks_opens_or_drops_by_the_questi
 def test_an_alternate_settles_again_beside_another_elected_shape(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """An alternate's settling reads the part as it stood on entry to the election and its
-    own places, so the memo serves it once per election entry and assignment of its places
-    (`phase_place_materialise._alternate_settled`): kept when a copy of the elected shape
-    takes its place, settled again after a stand-in's adopted replay brings an entry of its
-    own, and after the part binds the alternate's places again within one election, never
-    reused from before."""
+    """An alternate's settling reads the part as it stood on entry to the election, so it is
+    memoised per election entry and place assignment and never reused from before
+    (`phase_place_materialise._alternate_settled`).
+    """
     settled_beside: list[object] = []
 
     def settle(_entry, shape, drafts, binder, **_kwargs):
@@ -343,9 +306,6 @@ def test_an_alternate_settles_again_beside_another_elected_shape(
 def test_an_alternate_whose_settling_raises_drops_and_the_others_plan(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ):
-    """The alternates settle off the event loop (`ready_alternate_plans`), and one whose
-    settling raises drops, a fault in the code logged at error, while the others are
-    planned."""
     threads: list[threading.Thread] = []
 
     def settle(_entry, shape, drafts, binder, **_kwargs):
@@ -383,9 +343,6 @@ def test_an_alternate_whose_settling_raises_drops_and_the_others_plan(
 
 
 def _hold_literacy_families(bind_catalogue: Callable[[Catalogue], None]) -> None:
-    """Bind a catalogue holding the unsexed, adult female and youth female literacy rates of
-    `test_zero_observation_election.resolve_stray_gender`, each the whole of its family,
-    so the nominees' gender taxonomies are exact (`ShapeDraft.held_family`)."""
     arcs = {
         zero_observation.LITERACY_UNSEXED_SV: zero_observation.literacy_node("Literacy rate", None)[
             "arcs"
@@ -429,13 +386,6 @@ _LITERACY_SOURCE = "dc/base/WorldDevelopmentIndicators"
 def test_a_stray_value_the_question_names_drops_an_alternate_whose_taxonomy_lacks_it(
     monkeypatch: pytest.MonkeyPatch, bind_catalogue: Callable[[Catalogue], None]
 ):
-    """ "male literacy rate in Bangladesh" elects the unsexed literacy rate, which has no
-    gender slot and admits no match on gender, and the reply drafts Male there, a stray
-    value. Each nominee's family, which the catalogue holds whole, holds Female alone, so
-    the draft does not transfer and would leave gender to the engine, serving Female. The
-    question names Male by its words (`value_labels.named_values`), so the walk drops each
-    nominee (`_walk_plan`, `_named_unheld`); the guard refuses them on the stray value too,
-    so the part's answer is the refusal it was."""
     _hold_literacy_families(bind_catalogue)
     _held_whole(monkeypatch)
     placed: list[ResolveState] = []
@@ -473,15 +423,10 @@ def test_a_stray_value_the_question_names_drops_an_alternate_whose_taxonomy_lack
 def test_an_alternate_narrows_a_drafted_set_on_its_walked_family_as_electing_it_does(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """ "male and female literacy rate in Bangladesh" drafts Female and Male on the unsexed
-    elected reading and nominates adult literacy, of a female and a male member, and youth
-    literacy, of a female member alone. Each nominee's taxonomy is a recall sample, so
-    grounding leaves the set as written (`bind.narrows_at`), and the walk of the
-    youth family narrows it to Female (`phase_place_materialise._alternate_on_walked`), as
-    the same question electing youth literacy narrows it (`_narrow_to_walked`). The served
-    alternate records "Male" as a requirement that departs and refuses nothing
-    (`candidate_collapse._record_narrowed_out`), the one the question electing youth
-    literacy records and answers under."""
+    """Each nominee's taxonomy is a recall sample, so grounding leaves the set as written
+    (`bind.narrows_at`) and the walk of the youth family narrows it to Female, as the question
+    electing youth literacy does.
+    """
 
     def resolve() -> Answer:
         return zero_observation.resolve_by_sex(
@@ -525,11 +470,9 @@ def test_the_walk_narrows_exactly_the_sets_grounding_leaves_as_written(
     taxonomy_from_index: bool,
     grounding_narrows: bool,
 ):
-    """A drafted set narrows at grounding where the taxonomy is the whole family's
-    (`bind.narrows_at`), and after the walk otherwise, on the elected shape
-    (`_narrow_to_walked`) and on an alternate (`_alternate_on_walked`). A family the index
-    carries whose taxonomy was not read from the index's rows is no whole taxonomy, so
-    grounding leaves the set and the walk narrows it."""
+    """A family the index carries whose taxonomy was not read from its rows is no whole taxonomy, so
+    grounding leaves the set and the walk narrows it.
+    """
     rows = (object(),) if index_rows else ()
     monkeypatch.setattr(bind_module, "identity_index_rows", lambda _shape: rows)
     monkeypatch.setattr(bind_module, "held_family_exact", lambda _shape: False)
@@ -582,10 +525,6 @@ def test_the_walk_narrows_exactly_the_sets_grounding_leaves_as_written(
 def test_a_narrowed_out_value_departs_under_a_label_the_part_holds(
     monkeypatch: pytest.MonkeyPatch, menu_labels: dict[str, str], indexed: bool, departs: str
 ):
-    """A value the walk narrows out of a drafted set departs under the label of the shape
-    it was narrowed on, else one the part holds with no read
-    (`value_labels.held_value_labels`): a menu shape's, then the code index's. Only a
-    value none labels departs under its dcid (`phase_election.require_narrowed_out`)."""
     index = SimpleNamespace(
         code_by_dcid=lambda dcid: (
             SimpleNamespace(label="Under five") if indexed and dcid == _UNDER_FIVE else None
@@ -616,10 +555,6 @@ _LOST_EXITS = frozenset({"graph-read-fails", "graph-deadline", "timeout"})
 
 
 def _failing_replay(monkeypatch: pytest.MonkeyPatch, failure: BaseException | None) -> Any:
-    """`test_zero_observation_election`'s part whose stand-in's probe reads data, with its
-    replayed election failing by `failure` after it queued a member walk and started its
-    alternates' presence read, or refusing at a phase with no `failure`. Returns the walks
-    and presence reads the fork queued, and the part's result or the exception it raised."""
     fork_walks: list[concurrent.futures.Future] = []
     fork_presence: list[concurrent.futures.Future] = []
     start_presence = phase_place_materialise._start_alternates_presence_read
@@ -628,7 +563,6 @@ def _failing_replay(monkeypatch: pytest.MonkeyPatch, failure: BaseException | No
     def queued_presence(state, plan):
         if not state.read_empty:
             return start_presence(state, plan)
-        # As `_submit_alternates_read` queues it: a slot held until the read ends.
         assert phase_place_materialise._ALTERNATES_SLOTS.acquire(blocking=False)
         future: concurrent.futures.Future = concurrent.futures.Future()
         future.add_done_callback(lambda _: phase_place_materialise._ALTERNATES_SLOTS.release())
@@ -638,10 +572,8 @@ def _failing_replay(monkeypatch: pytest.MonkeyPatch, failure: BaseException | No
     async def failing_facet_requests(state):
         if not state.read_empty:
             return await facet_requests(state)
-        # A walk the fork queued behind a busy pool (`_start_alternate_walks`).
         fork_walks.append(concurrent.futures.Future())
         state.alternate_walks[("queued by the fork",)] = fork_walks[-1]
-        # A scope only the fork's reading consulted.
         note_unsettled_scope(zero_observation.SIBLING_SV)
         if failure is not None:
             raise failure
@@ -663,11 +595,6 @@ def _failing_replay(monkeypatch: pytest.MonkeyPatch, failure: BaseException | No
 def _failing_alternate(
     monkeypatch: pytest.MonkeyPatch, site: str, failure: BaseException | None
 ) -> Any:
-    """Plan the alternate at menu index 1 beside an elected shape (`ready_alternate_plans`),
-    its settling (`_settle_each`) or plan (`_guarded_plan`) failing by `failure` at `site`,
-    or its settled bindings refusing with no `failure`. Returns the part's state, whether
-    the answer is degraded, and the exception planning raised, if any."""
-
     def settle(_entry, _shape, _drafts, _binder, **_kwargs):
         if site == "settle" and failure is not None:
             raise failure
@@ -712,13 +639,9 @@ def _failing_alternate(
 def test_a_failed_optional_reading_drops_by_one_rule(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, site: str, exit_: str
 ):
-    """An optional reading beside the elected one, a stand-in's replayed election
-    (`_replayed_election`) or an alternate's settling (`_settle_each`) or plan
-    (`_guarded_plan`), drops by one rule wherever it fails (`_failed_optional_read`): the
-    elected result stands, a read it lost (`degraded_reads.LOST_READ_ERRORS`) degrades the
-    answer and is logged at warning, a fault in the code is logged at error and degrades
-    nothing, a refusal does neither, and cancellation propagates. No read the reading
-    queued is left queued."""
+    """An optional reading drops by one rule (`_failed_optional_read`): a lost read degrades the
+    answer, a code fault is logged at error, a refusal does neither, and cancellation propagates.
+    """
     failure = _EXITS[exit_]
     lost = exit_ in _LOST_EXITS
     with caplog.at_level(logging.WARNING, logger=phase_place_materialise.logger.name):
@@ -771,10 +694,6 @@ def test_a_failed_optional_reading_drops_by_one_rule(
 def test_a_role_bearing_alternate_is_judged_unrealisable_on_the_claims_its_walk_reads(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A sampled claim selects no member until the walk confirms it, so the walk reads the
-    family with the claim open. Where that family holds no member, the alternate is judged
-    unrealisable on the same open bindings, and a claim the walk left open does not drop
-    it (`candidates.walk_alternate`)."""
     claim = SlotBindingDraft(
         axis="how", property_dcid="gender", kind="value", value_dcids=["Female"], sampled=True
     )
@@ -814,9 +733,6 @@ def test_a_role_bearing_alternate_is_judged_unrealisable_on_the_claims_its_walk_
     ["text_recognized", "grouped", "measure_elected", "defaulted"],
 )
 def test_two_plans_share_a_walk_only_where_its_result_carries_the_same(field: str):
-    """A walk's result carries the plan's records of where its slots came from
-    (`candidates._Alternate`), so two plans that differ in one share no walk
-    (`_walk_key`)."""
     roles = cast(Any, SimpleNamespace(role_keys=SimpleNamespace(bound=(), open=())))
     plan = phase_place_materialise._WalkPlan(_age_shape(), [], roles)
     other = dataclasses.replace(plan, **{field: frozenset({"undataAge"})})
@@ -824,9 +740,6 @@ def test_two_plans_share_a_walk_only_where_its_result_carries_the_same(field: st
     assert phase_place_materialise._walk_key(1, plan) != phase_place_materialise._walk_key(1, other)
 
 
-# The population kinds the engine tells apart, as the facts each reads: whether the index
-# carries the identity's rows, whether the slot taxonomy was read from them, whether the
-# catalogue holds the family whole, and whether it holds any member of it.
 _POPULATION_KINDS = {
     "index_rows": (True, True, False, False),
     "index_rows_recalled_taxonomy": (True, False, False, False),
@@ -837,8 +750,6 @@ _POPULATION_KINDS = {
 
 
 def _population_kind(monkeypatch: pytest.MonkeyPatch, kind: str) -> ShapeDraft:
-    """`_age_shape` read as population `kind`, its claim population every member asserting
-    ``gender=Female``."""
     index_rows, taxonomy_from_index, exact, holds = _POPULATION_KINDS[kind]
     female = sv_arcs(
         pop_type="Person", meas_prop="count", stat_type="measuredValue", label="f", gender="Female"
@@ -875,14 +786,6 @@ def test_each_population_kind_answers_each_question_by_one_table(
     missing_value_open: bool,
     read: str,
 ):
-    """Each population kind (`bind.population_kind`) answers the engine's three questions of
-    it by one table: whether a drafted set narrows at grounding (`bind.narrowed_to_held`)
-    or on the walked family (`_narrow_to_walked`, `_alternate_on_walked`), whether a
-    ``sole_option`` claim is judged on the whole family or marked sampled for the walk
-    (`phase_election._validate_sole_option_bindings`), and whether a bound value no member
-    holds reads open in the alternate guard (`AlternateJudge.selected_members`). The guard
-    reads the members its query selects, so a read the index decides and an exact elected
-    set (`ShapeDraft.sv_arc_facts_complete`) close it whatever the kind."""
     shape = _population_kind(monkeypatch, kind)
     assert bind_module.population_kind(shape) == kind
     drafted = SlotBindingDraft(

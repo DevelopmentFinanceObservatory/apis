@@ -1,6 +1,3 @@
-"""A standard answer over a `where` set probes every place in the set, so a set whose data
-sits only at a place after the first still answers with it."""
-
 from __future__ import annotations
 
 import asyncio
@@ -33,7 +30,6 @@ _SV = "Count_Person"
 _GTM, _SLV = "country/GTM", "country/SLV"
 _SOURCE = "dc/base/WhereSetFixture"
 
-# El Salvador alone holds data; Guatemala, named first, holds none.
 _OBS = {
     f"{_SV}|{_SLV}": [
         {"earliestDate": "2021", "latestDate": "2021", "obsCount": 1, "provenanceId": _SOURCE}
@@ -69,8 +65,6 @@ def _shape() -> ShapeDraft:
 
 
 def test_standard_resolve_probes_every_place_of_a_where_set():
-    """The set binds Guatemala and El Salvador. A probe of Guatemala alone finds nothing;
-    the plan probes both and serves El Salvador's series."""
     result = standard_resolve(
         identity_version="spec1",
         shape=_shape(),
@@ -91,16 +85,12 @@ def test_standard_resolve_probes_every_place_of_a_where_set():
 
 
 class _FixedBindLLM:
-    """Elects the sole candidate shape with no constraint bindings."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, also_plausible=None), None
 
 
 def test_a_first_answer_over_two_named_places_serves_the_second_places_data():
-    """ "Population of Guatemala and El Salvador" binds both as a set, and the answer serves
-    El Salvador's data although Guatemala, named first, holds none."""
     query = "population"
     graph = FakeGraph(
         nodes=_NODES,

@@ -1,8 +1,5 @@
-"""Compare binding against the worked line-chart fixture.
-
-The test checks the exact points, label, and source reference for the matching observation window.
-It skips the worked series' structured `unit`, which binding cannot produce, and the fixture's
-select dimension names and series id, which are illustrative placeholders.
+"""Compare binding against the worked line-chart fixture. Its structured `unit` is skipped since
+binding cannot produce it, and its dimension names and series id are placeholders.
 """
 
 from __future__ import annotations

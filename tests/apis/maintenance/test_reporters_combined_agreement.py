@@ -1,8 +1,5 @@
-"""A stored version 1 row states one reporter verdict, the one it stores.
-
-The record beside a card's frame reads the stored verdict (`description_record.served_record`).
-`datasets-maintenance backfill-reporters-combined` gives a version stored before versions counted
-their reporters, or counted under another policy, the warning of its frame.
+"""A stored version 1 row states one reporter verdict, the one it stores;
+`backfill-reporters-combined` gives it to rows counted under no policy or another.
 """
 
 from __future__ import annotations
@@ -58,9 +55,6 @@ from tests.apis.presentation.frames.test_frame_store_composition import NoOpRefe
 
 
 class _RefusingReads(_InventoryRecordingArtifactStore):
-    """An artifact store that raises on any byte read while `refusing`, which every view of it
-    shares, so a door that fetches a frame fails the test."""
-
     def __init__(self, *, inventory: LiveArtifactInventory) -> None:
         super().__init__(inventory=inventory)
         self._refusing = [False]
@@ -109,8 +103,6 @@ def _minted(rig: _Rig, sidecar: dict[str, Any]) -> Minted:
 
 
 def _mark_derived(rig: _Rig, content_version: str, *, summed: bool) -> None:
-    """Record the version as one derived from another, a collapse when `summed`, else a
-    party-totals cut."""
     with rig.store.transaction() as tx:
         tx.execute(
             "UPDATE datasets.version_record SET base_content_version = %s, frame_summed = %s "
@@ -120,7 +112,6 @@ def _mark_derived(rig: _Rig, content_version: str, *, summed: bool) -> None:
 
 
 def _manifest_verdict(warnings: list[dict]) -> list[tuple[str, int | None]]:
-    """The reporter warnings of a manifest, by code and the count a caveat states."""
     return [
         (
             warning["code"],
@@ -134,7 +125,6 @@ def _manifest_verdict(warnings: list[dict]) -> list[tuple[str, int | None]]:
 
 
 def _caveat_verdict(caveats: list[dict]) -> list[tuple[str, int | None]]:
-    """The reporter caveats of a description, once per kind, by kind and count."""
     kinds: dict[str, int | None] = {}
     for caveat in caveats:
         if caveat["kind"] in ("reporters_summed", "reporters_combined"):
@@ -162,8 +152,6 @@ _REPORTER_CODES = ("reporters_summed", "reporters_combined")
 
 
 def _without_reporter_warnings(rig: _Rig, spec_id: str, content_version: str) -> None:
-    """Rewrite the version row as an image that counted no reporters stored it, holding
-    neither reporter warning and no policy stamp."""
     with rig.store.transaction() as tx:
         row = tx.fetch_one(
             "SELECT warnings, immutable_body FROM datasets.version_record "
@@ -192,7 +180,6 @@ _COMBINED_TWO = [("reporters_combined", 2)]
 
 
 def _policy_stamp(rig: _Rig, spec_id: str, content_version: str) -> str | None:
-    """The overlap policy key the version row's reporter verdict was counted under."""
     with rig.store.transaction() as tx:
         row = tx.fetch_one(
             "SELECT reporter_policy_key FROM datasets.version_record "
@@ -218,8 +205,6 @@ def _backfill_lines(
     code_index: Any = None,
     budget: int = 1 << 30,
 ) -> list[dict]:
-    """Run the backfill under `overlapping`, else the policy of `dfo_data_tools.indexes.code_index`, else the rig's
-    code index's, and return every line it emitted."""
     codes = (
         code_index
         if code_index is not None
@@ -246,7 +231,6 @@ def _backfilled(
     code_index: Any = None,
     budget: int = 1 << 30,
 ) -> dict:
-    """`_backfill_lines`' counts line."""
     [counts] = [
         line
         for line in _backfill_lines(
@@ -276,8 +260,6 @@ def _stored_warnings(rig: _Rig, spec_id: str, content_version: str) -> tuple[Any
 def _store_warnings(
     rig: _Rig, spec_id: str, content_version: str, warnings: list, *, policy_key: str
 ) -> None:
-    """Write `warnings` to the version row's column and body alike, counted under the policy
-    `policy_key` names."""
     with rig.store.transaction() as tx:
         row = tx.fetch_one(
             "SELECT immutable_body FROM datasets.version_record "
@@ -319,9 +301,6 @@ def test_a_rerun_under_another_policy_recounts_a_stored_reporters_combined(
     verdict: list[tuple[str, int | None]],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A version stored warning `reporters_combined` counting 2, under a policy that named two
-    of its four reporters, is counted again under the current policy: the warning is rewritten
-    to the new count, or removed when fewer than two remain."""
     spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT, _THIRD_RECIPIENT))
     rig = _rig(_FOUR, absent_zero=True)
     minted = _minted(rig, sidecar)
@@ -356,9 +335,7 @@ def test_a_rerun_under_another_policy_recounts_a_stored_reporters_combined(
 def test_the_backfill_never_selects_a_collapse(
     stripped: bool, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A collapse's stored frame cannot give its verdict, so the run's selection passes over
-    every version recorded as a collapse (`frame_summed`), under any policy and on every run:
-    it reads no artifact or version state for one, writes none and logs none."""
+    """A collapse's stored frame cannot give its verdict, so the run passes over it."""
     spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
     rig = _rig(_APART, absent_zero=True)
     minted = _minted(rig, sidecar)
@@ -389,11 +366,6 @@ def test_the_backfill_never_selects_a_collapse(
 def test_the_backfill_counts_a_party_totals_cut_as_a_raw_version(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A party-totals cut folds nothing and keeps every reporter cell, so the run counts its
-    stored frame as a raw version's: a cut naming North, South and East gets
-    `reporters_combined` counting 3. The row is a version of three reporters recorded as a cut
-    of another version (`frame_summed` false), as a cut's record states it; the run reads no
-    base."""
     spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
     rig = _rig(_FOUR, absent_zero=True)
     cut = _minted(rig, sidecar)
@@ -411,8 +383,6 @@ def test_the_backfill_counts_a_party_totals_cut_as_a_raw_version(
 def test_the_backfill_passes_over_a_row_stamped_with_the_current_policy(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A row whose reporter verdict was counted under the current policy is not selected, so
-    the run reads no frame for it, whatever its warnings hold."""
     spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
     rig = _rig(_APART, absent_zero=True)
     minted = _minted(rig, sidecar)
@@ -436,9 +406,7 @@ def test_the_backfill_passes_over_a_row_stamped_with_the_current_policy(
 def test_the_backfill_never_selects_a_row_holding_reporters_summed(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A count of a stored frame cannot restate a `reporters_summed` verdict, so the run's
-    selection passes over a row holding it, unstamped, on every run, with no frame or state
-    read and no line."""
+    """A count of a stored frame cannot restate a `reporters_summed` verdict."""
     spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
     rig = _rig(_APART, absent_zero=True)
     minted = _minted(rig, sidecar)
@@ -465,8 +433,6 @@ def test_the_backfill_never_selects_a_row_holding_reporters_summed(
 def test_the_backfill_stamps_a_row_whose_warnings_column_is_null(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A row recorded before its body held `warnings` has a NULL `warnings` column, which the
-    run reads as no warning: it gets its verdict and the stamp, and a second run reads nothing."""
     spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
     rig = _rig(_APART, absent_zero=True)
     minted = _minted(rig, sidecar)
@@ -513,9 +479,9 @@ def test_the_backfill_stamps_a_row_whose_warnings_column_is_null(
 def test_a_frame_whose_record_counts_no_rows_is_judged_by_its_size_before_any_fetch(
     past_budget: bool, counted: object
 ) -> None:
-    """A canonical frame whose record counts no rows gives its row count only from its bytes,
-    which the store serves whole: one larger than the job's ledger is left before its bytes
-    are fetched, so the run never holds more than the ledger."""
+    """A frame whose record counts no rows gives its count only from its bytes, so one larger than
+    the job's ledger is left before they are fetched.
+    """
     spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
     rig = _rig(_APART, absent_zero=True)
     minted = _minted(rig, sidecar)
@@ -613,8 +579,6 @@ class TestReporterAgreement:
         pre_code: bool,
         verdict: list[tuple[str, int | None]],
     ) -> None:
-        """The record beside a card's frame states the verdict the version stores. A version stored
-        before versions counted their reporters states none until the backfill runs."""
         spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT, _SECOND_RECIPIENT))
         rig = _rig(declared, absent_zero=True)
         minted = _minted(rig, sidecar)
@@ -632,10 +596,9 @@ class TestReporterAgreement:
         self,
         combined_first: bool,
     ) -> None:
-        """An older revision's collapse copies its base's `reporters_combined` beside the
-        `reporters_summed` its own sum raises. `reporters_summed` says a value adds several
-        reporters, which `reporters_combined` says no value does, so a card states the sum's
-        verdict alone, in whichever order the row stores the two."""
+        """`reporters_summed` says a value adds several reporters and `reporters_combined` says none
+        does, so a card states the sum's verdict alone.
+        """
         spec_id, sidecar = _ledger_spec(recipients=(_RECIPIENT,))
         rig = _rig(_TWO_MEMBERS, absent_zero=False)
         minted = _minted(rig, sidecar)
@@ -668,11 +631,6 @@ class TestReporterAgreement:
     def test_the_backfill_gives_a_version_stored_before_the_count_what_a_fresh_mint_stores(
         self, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        """A mint stamps the row with the policy it counted under. A dry run of a row stored with
-        no stamp counts it, reports the bytes and rows of the frame it reads, and writes nothing.
-        The run writes, in the column and the body, the warnings a fresh mint of the same frame
-        stores, and the policy stamp, after which every read states what it states for a fresh
-        mint, and a second run selects nothing."""
         recipients = (_RECIPIENT, _SECOND_RECIPIENT)
         spec_id, sidecar = _ledger_spec(recipients=recipients)
         rig = _rig(_APART, absent_zero=True)

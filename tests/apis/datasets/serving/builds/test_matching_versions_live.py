@@ -1,7 +1,7 @@
 # ruff: noqa: F811 (tests take the imported fixtures by name)
-"""A takedown that names wrong source rows, over versions whose files hold real frames: which stored
-versions it finds and closes, and which builds are refused after it. The feed holds `_STAT_VAR` for
-Kenya in 2015 and 2016, and the figure of 2016 is the wrong one."""
+"""A takedown that names wrong source rows, over versions whose files contain real frames. The
+figure of 2016 for Kenya is the wrong one.
+"""
 
 from __future__ import annotations
 
@@ -81,8 +81,6 @@ def _window(first: int, last: int) -> dict[str, object]:
 
 @pytest.fixture
 def build(store, jobs, buckets) -> Callable:
-    """Builds the dataset of a window from the feed, and returns the finished job."""
-
     def run(window: dict[str, object] | None = None, *, dataset: str | None = None):
         dataset = dataset or register_definition(build_deps(store), window=window)
         return _build(store, jobs, buckets[Tier.working], _claimed(jobs, dataset))
@@ -92,14 +90,12 @@ def build(store, jobs, buckets) -> Callable:
 
 @pytest.fixture
 def take_down(command, buckets, monkeypatch) -> Callable:
-    """`command` over the files, with the search `test_takedown_live` leaves out."""
     monkeypatch.setattr(takedown_command, "find_matches", matching_versions.find_matches)
     monkeypatch.setattr(takedown_command, "rows_checked", matching_versions.rows_checked)
     return partial(command, buckets, rows=_IN_2016)
 
 
 def _accepting(take_down, root: str, **options):
-    """`take_down` with the approval of its rows, which a closed version has no file to compare with."""
     status, lines = take_down(root, dry_run=True, **options)
     assert status == 1
     return take_down(root, accept_unchecked=lines[-1]["approvals"]["unchecked"], **options)
@@ -134,7 +130,6 @@ def _caused_by(store, root: str) -> set[str]:
 
 
 def _bind(store, buckets, version: str | None, *, revoked: bool) -> str:
-    """Store a v1 version, bound to the v2 `version` when one is given. Return its dataset."""
     old = register_definition(build_deps(store), window=_window(1990, 2016))
     _store_v1(store, buckets[Tier.working], old)
     with store.transaction() as tx:
@@ -156,8 +151,6 @@ def _dataset_of(version: str) -> str:
 def test_a_wrong_row_is_withdrawn_wherever_it_is_stored_and_not_built_again(
     store, jobs, buckets, build, take_down
 ):
-    """Another dataset with the same rows, one with other years, what is computed from that one,
-    and a v1 version with its grouping. The version without the row stays."""
     root = build().result_version
     same = build(_window(2015, 2016)).result_version
     other_years = build(_window(2016, 2016)).result_version
@@ -189,7 +182,6 @@ def test_a_wrong_row_is_withdrawn_wherever_it_is_stored_and_not_built_again(
     for dataset in map(_dataset_of, (root, same, other_years)):
         refused = build(dataset=dataset)
         assert refused.problem is not None and refused.problem["code"] == "version_withdrawn"
-    # A dataset that nobody had asked for yet has the row too.
     unseen = build(_window(2014, 2016))
     assert unseen.problem is not None and unseen.problem["code"] == "version_withdrawn"
     assert build(_window(2014, 2015)).status == "succeeded"
@@ -413,7 +405,6 @@ def test_a_corrected_replacement_is_approved_after_a_lift_too(
         assert f"--accept-public={code}" in lines[-1]["next"][0]
     status, lines = take_down(root, better, rows=(), accept_public=code)
     assert (status, _closed(store, better)) == (0, set())
-    # What shares show is read as in a first run.
     monkeypatch.setattr(takedown_command, "versions_shown", None)
     status, lines = take_down(root, better, rows=(), accept_public=code)
     assert (status, f"--accept-public={code}" in lines[-1]["command"]) == (1, True)
@@ -443,7 +434,6 @@ def test_a_repeat_whose_added_row_is_in_the_replacement_is_refused(store, build,
 
     status, lines = take_down(root, better, rows=(named_rows(f"variable={_STAT_VAR}"),))
     assert (status, lines[-1]["event"]) == (1, "datasets_maintenance_failed")
-    # The row was not added, and a repeat goes on as before.
     assert take_down(root, better, rows=())[0] == 0
 
 
@@ -456,8 +446,6 @@ def _computed_from(store, jobs, buckets, version: str, name: str, year: int) -> 
 def test_what_stays_public_for_the_replacement_waits_for_its_own_approval(
     store, jobs, buckets, build, take_down
 ):
-    """The replacement and another version are computed from a match. The three stay public, and no
-    other option settles them."""
     root, match = build().result_version, build(_window(2016, 2016)).result_version
     other = build(_window(2015, 2016)).result_version
     better = _computed_from(store, jobs, buckets, match, _DERIVED, 2001)
@@ -476,7 +464,6 @@ def test_what_stays_public_for_the_replacement_waits_for_its_own_approval(
     assert "--accept-public" not in plan["command"]
     assert any(f"--accept-public={codes['left_public']}" in each for each in plan["next"])
 
-    # The match that has nothing to do with the replacement closes, and the search stays open.
     for given in (None, "3-00000000"):
         status, lines = take_down(root, better, matches=codes["matches"], accept_public=given)
         assert (status, _closed(store, *everything)) == (4, {root, other})
@@ -492,7 +479,6 @@ def test_what_stays_public_for_the_replacement_waits_for_its_own_approval(
     # The approval is of one run, and a repeat asks again.
     assert take_down(root, better)[0] == 4
 
-    # Once the match is taken down by its name, a repeat finds nothing.
     assert take_down(match)[0] == 0
     assert _closed(store, *everything) == set(everything)
     status, lines = take_down(root, better)
@@ -534,8 +520,6 @@ def test_a_replacement_that_cannot_be_compared_waits_for_its_own_approval(
 
 
 def test_a_revoked_pair_brings_no_public_version(store, buckets, build, take_down, lift):
-    """A v2 version was issued again and the v1 one that has its rows was not. The v2 one is closed
-    only when the operator approves it."""
     root, public = build().result_version, build(_window(2016, 2016)).result_version
     old = _bind(store, buckets, public, revoked=True)
 
@@ -563,7 +547,6 @@ def test_a_revoked_pair_whose_file_is_gone_closes_no_sound_version(
 
 @pytest.mark.parametrize("stored", [True, False])
 def test_a_pair_revoked_before_gets_the_cause_alone(store, buckets, build, take_down, stored):
-    """One whose rows cannot be read is `unread`, and the operator says whether it gets it."""
     root = build().result_version
     old = _bind(store, buckets, None, revoked=True)
     name = f"{old}@{_V1}"
@@ -577,7 +560,6 @@ def test_a_pair_revoked_before_gets_the_cause_alone(store, buckets, build, take_
 
     assert take_down(root, unread=None if stored else "withdraw")[0] == 0
     assert name in _caused_by(store, root)
-    # Settled, so a repeat asks nothing.
     status, lines = take_down(root)
     assert (status, _unread(lines)) == (0, {})
 
@@ -586,8 +568,6 @@ def test_a_pair_revoked_before_gets_the_cause_alone(store, buckets, build, take_
 def test_a_v1_version_closes_whole_whichever_of_its_ids_is_named(
     store, buckets, build, take_down, named
 ):
-    """Its rows, a grouping of them and the v2 version bound to it. Naming the grouping finds the
-    rows it was made from by the search."""
     bound = build(_window(2016, 2016)).result_version
     old = _bind(store, buckets, bound, revoked=False)
     store_version(store, _v1_record(old, _V1_GROUPED, base=_V1))
@@ -708,7 +688,7 @@ def test_a_v1_version_with_the_rows_of_two_takedowns_waits_for_both_lifts(
 
 
 def test_a_version_imported_after_a_lift_is_compared(store, buckets, build, take_down, lift):
-    """Its frame is an old one, though its row is new. A build of today is left out."""
+    """Its frame is an old one, though its row is new."""
     root = build().result_version
     assert take_down(root)[0] == 0
     assert lift(_dataset_of(root), "--apply")[0] == 0
@@ -799,7 +779,6 @@ def test_a_run_that_is_killed_is_named_until_a_repeat_ends_it(
     _, line = lift(_dataset_of(root))
     assert (line["search_unfinished"], line["severity"]) == ([root], "WARNING")
 
-    # The command that `recover` gives has no rows and no approval.
     status, lines = take_down(root, rows=())
     if name == "withdraw_matches":
         assert (status, _found(lines), _unfinished(store)) == (4, {match}, [root])
@@ -817,7 +796,6 @@ def test_matches_that_nobody_approved_keep_the_search_open(store, build, take_do
     _sql("UPDATE datasets.takedown_search SET since = now() - interval '2 days'")
     [left] = upkeep.unfinished_searches(store)
     assert left.overdue
-    # The lift warns, and `recover` is quiet from then on.
     _, line = lift(_dataset_of(root), "--apply")
     assert line["search_unfinished"] == [root]
     assert _unfinished(store) == []
@@ -826,8 +804,9 @@ def test_matches_that_nobody_approved_keep_the_search_open(store, build, take_do
 def test_a_lift_ends_the_search_of_a_takedown_whose_source_was_corrected(
     store, build, take_down, lift
 ):
-    """Its blocks were lifted at once. Issued again, the version cannot be taken down by a repeat, so
-    `recover` would name a command that is always refused."""
+    """Issued again, the version cannot be taken down by a repeat, so `recover` would name a command
+    that is always refused.
+    """
     root = build().result_version
     build(_window(2016, 2016))
     assert take_down(root, source_corrected=True)[0] == 4
@@ -844,7 +823,6 @@ def test_a_lift_ends_the_search_of_a_takedown_whose_source_was_corrected(
 
 
 def test_a_lift_with_nothing_else_to_do_ends_a_search(store, build, take_down, lift):
-    """This closes a search whose matches the operator found sound."""
     root = build().result_version
     build(_window(2016, 2016))
     assert take_down(root, source_corrected=True)[0] == 4
@@ -881,7 +859,6 @@ def test_a_takedown_that_begins_again_is_not_overdue_at_once(store, build, take_
 def test_the_command_after_a_failure_approves_the_pairs_not_yet_recorded(
     store, buckets, build, take_down, monkeypatch
 ):
-    """A public version and a revoked pair cannot be compared, and closing them fails."""
     root, unread = build().result_version, build(_window(2016, 2016)).result_version
     old = _bind(store, buckets, None, revoked=True)
     for prefix in (f"{unread}/", "sha256:"):
@@ -978,7 +955,6 @@ def test_an_error_after_the_withdrawal_is_not_said_to_have_written_nothing(
 
 
 def test_a_takedown_that_named_no_rows_says_that_nothing_was_compared(store, build, take_down):
-    """As one from before a takedown took rows."""
     root = build().result_version
     build(_window(2016, 2016))
     assert take_down(root)[0] == 4
@@ -1018,8 +994,9 @@ def test_a_mistyped_variable_is_refused_when_the_rows_cannot_be_read(
 def test_rows_that_cannot_be_compared_with_the_version_wait_for_an_approval(
     store, buckets, build, take_down, run
 ):
-    """The file is gone, or is a tombstone of the first run. A mistyped place matches nothing, and the
-    run that replaced the right rows with it would end as `purged`."""
+    """A mistyped place matches nothing, and the run that replaced the right rows with it would end
+    as `purged`.
+    """
     root, match = build().result_version, build(_window(2016, 2016)).result_version
     if run == "first":
         for name in buckets[Tier.working].names(f"{root}/"):
@@ -1045,7 +1022,6 @@ def test_rows_that_cannot_be_compared_with_the_version_wait_for_an_approval(
     assert {each.first_period for each in rows} == before
     assert _closed(store, root) == ({root} if before else set())
 
-    # The code is of these rows alone.
     wrong_code = line["approvals"]["unchecked"]
     right = _IN_2016 if run == "first" else (replace(_IN_2016[0], nodes=frozenset()),)
     status, lines = take_down(root, rows=right, accept_unchecked=wrong_code, **options)
@@ -1054,7 +1030,6 @@ def test_rows_that_cannot_be_compared_with_the_version_wait_for_an_approval(
     status, lines = take_down(root, rows=right, accept_unchecked=code, **options)
     [done] = _lines(lines, "version_taken_down")
     assert (status, len(done["rows_not_checked"]), _found(lines)) == (4, 1, {match})
-    # The rows are in force, so a repeat asks nothing of them.
     assert "--accept-unchecked" not in lines[-1]["command"]
     assert take_down(root, rows=right, matches=1)[0] == 0
 
@@ -1066,7 +1041,6 @@ def test_a_search_reads_a_page_at_a_time(store, buckets, build, take_down, monke
         for first, last in ((2016, 2016), (2015, 2016), (2014, 2016))
     }
     for name in ("cv_" + "0" * 32, "cv_" + "f" * 32):
-        # Left out by their record, at both ends of the ids.
         _copy_version(name, of=root, inputs=json.dumps({"x": root}))
     for first in (1990, 1991, 1992):
         old = register_definition(build_deps(store), window=_window(first, 2016))
@@ -1172,14 +1146,12 @@ def test_rows_of_a_source_need_the_graph_release(store, build, take_down, monkey
     assert take_down(root, rows=rows)[0] == 0
     assert _closed(store, root) == {root}
 
-    # A repeat takes the rows that are stored, and they need it too.
     monkeypatch.setattr(takedown_command, "get_release_service", None)
     status, lines = take_down(root, rows=())
     assert (status, "leave the source out" in lines[-1]["error"]) == (1, True)
 
 
 def test_a_repeat_with_again_narrows_the_rows(store, build, take_down):
-    """A sound version that the wide rows found is no match of the narrow ones."""
     root, wrong = build().result_version, build(_window(2016, 2016)).result_version
     sound = build(_window(2015, 2015)).result_version
     status, lines = take_down(root, rows=(named_rows(f"variable={_STAT_VAR}"),))
@@ -1242,7 +1214,6 @@ def test_rows_refused_in_advance_cannot_be_built_until_the_lift(
     status, lines = take_down(root, dry_run=True, **options)
     code = lines[-1]["approvals"]["unchecked"]
     assert (status, code.startswith("1-")) == (1, True)
-    # Rows that --rows names have to be in the version all the same.
     refused = take_down(root, rows=(*_IN_2016, *_IN_2017), accept_unchecked=code)
     assert (refused[0], _closed(store, root)) == (1, set())
 
@@ -1250,7 +1221,6 @@ def test_rows_refused_in_advance_cannot_be_built_until_the_lift(
     assert (status, lines[-1]["rows_not_checked"][0]["periods"]) == (0, ["2017", "2017"])
     refused = build_2017()
     assert refused.problem is not None and refused.problem["code"] == "version_withdrawn"
-    # A repeat keeps them, whether or not it names them.
     for repeated in (options, {}):
         assert take_down(root, **repeated)[0] == 0
     with store.transaction() as tx:
@@ -1258,7 +1228,6 @@ def test_rows_refused_in_advance_cannot_be_built_until_the_lift(
 
     _, planned = lift(_dataset_of(root))
     assert {each["periods"][0] for each in planned["rows_allowed"][root]} == {"2016", "2017"}
-    # The lift frees no version, and the rows alone need the approval.
     assert (planned["freed"], planned["approvals"]["frees"][:2]) == ([], "2-")
     status, refused = lift(_dataset_of(root), "--apply", "--frees=2-00000000")
     assert (status, refused["rows_allowed"]) == (1, planned["rows_allowed"])
@@ -1269,8 +1238,7 @@ def test_rows_refused_in_advance_cannot_be_built_until_the_lift(
 
 @pytest.mark.parametrize("options", [{"rows": ()}, {"source_corrected": True}, {"again": True}])
 def test_rows_in_advance_never_stand_alone(store, build, take_down, options):
-    """The search would find none, and the run would end as `purged` with the wrong row public. With
-    a corrected source no row is refused."""
+    """The search would find none, and the run would end as `purged` with the wrong row public."""
     root = build().result_version
     if "again" in options:
         assert take_down(root)[0] == 0

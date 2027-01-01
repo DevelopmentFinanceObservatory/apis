@@ -1,11 +1,6 @@
-"""A part's whole: its own identity with the sector slot unbound, compiled with every other
-choice held by an explicit entry from its choice, so the whole keeps the part's donor, recipient, basis, prices, window and provider
-scope or refuses.
-
-The bilateral parts resolve over `test_basis`'s fixture graph, where OECD DAC1 donor totals
-sit beside the CRS health members, so a whole that left the CRS would be elected there. The
-inclusive parts resolve over `test_provider`'s, which adds the imputed multilateral table's
-health members.
+"""A part's whole: its identity with the sector slot unbound and every other choice held. Parts
+resolve over `test_basis`'s and `test_provider`'s fixture graphs, where a whole that left the CRS
+would elect DAC1.
 """
 
 from __future__ import annotations
@@ -61,9 +56,6 @@ _HEALTH = ["CRSPurposeCode120", "CRSPurposeCode130"]
 
 
 def _sector_whole(scope: PartScope) -> PartScope | Refusal | WholeRefusal:
-    """The whole of the part `scope` states: `scope.base.identity`
-    with the slot its sector options bind set unbound, its entries less the sector's, and an
-    explicit entry from each other choice holding the option it holds."""
     (sector,) = (c for c in scope.choices if c.axis == "sector")
     bindings = {o.binding.slot for o in sector.options if isinstance(o.binding, SlotBinding)}
     (slot,) = bindings
@@ -86,7 +78,6 @@ def _sector_whole(scope: PartScope) -> PartScope | Refusal | WholeRefusal:
 
 
 def _describe_whole(whole: PartScope | Refusal | WholeRefusal, *, graph, llm) -> Spec:
-    """The Spec a describe answers for the dataset `whole` compiles."""
     assert isinstance(whole, PartScope), whole
     response = offline_resolve(
         describe_request(whole.compiled.identity),
@@ -111,7 +102,6 @@ def _actives(spec: Spec) -> dict[str, str]:
 
 
 def _without_sector(identity: BaseIdentity) -> dict:
-    """`identity` as a document with its purpose slot unbound."""
     document = identity.model_dump(mode="json", exclude_none=True)
     for item in document["slots"]:
         if item["property"] == "crsPurpose":
@@ -133,9 +123,6 @@ def _bilateral_whole(monkeypatch: pytest.MonkeyPatch) -> tuple[Spec, Spec]:
 def assert_the_part_is_withdrawn_under_each_id_it_has(
     part: Spec, whole: Spec, scope: PartScope
 ) -> None:
-    """The whole `scope` derives states what it read of the part, the years both serve and the
-    members it sums, until the part's dataset is withdrawn under one of its ids. `whole` is
-    the Spec the whole answers."""
     assert scope.derived is not None
     dated = scope.derived.model_copy(update={"years": [(2015, 2023)]})
     resolved = whole.resolved.model_copy(
@@ -152,7 +139,6 @@ def assert_the_part_is_withdrawn_under_each_id_it_has(
     assert len(names) > 1
     for name in names:
         assert stated(name) == dated.model_copy(update={"years": None, "members": None})
-    # A source row that the part can have, by the provider it binds.
     identity = part.definition.identity
     (provider, *_), (recipient, *_) = (
         identity.entities.get(role) or ["country/KEN"] for role in ("origin", "destination")
@@ -164,9 +150,6 @@ def assert_the_part_is_withdrawn_under_each_id_it_has(
 
 
 def test_a_bilateral_crs_sector_parts_whole_is_the_crs_bilateral_total(monkeypatch):
-    """US bilateral health aid in 2023, CRS 120 + 130 gross. Its whole is the CRS's gross
-    bilateral total over every purpose code, with the part's donor, window, basis and
-    provider scope, under a spec_id of its own."""
     part, whole = _bilateral_whole(monkeypatch)
 
     purpose = next(s for s in part.definition.identity.slots if s.property == "crsPurpose")
@@ -189,8 +172,6 @@ def test_a_bilateral_crs_sector_parts_whole_is_the_crs_bilateral_total(monkeypat
 
 
 def test_a_whole_edited_with_its_own_entries_compiles_to_itself(monkeypatch):
-    """The whole's own scope base and entries compile to the whole, as a later switch of it
-    does."""
     _, whole = _bilateral_whole(monkeypatch)
     scope = _scope(whole)
 
@@ -216,9 +197,6 @@ def _describe_inclusive_whole(scope: PartScope) -> Spec:
 
 
 def test_an_inclusive_parts_whole_is_the_inclusive_total_over_every_sector(monkeypatch):
-    """A named donor's total of health aid counts bilateral plus imputed multilateral flows.
-    Its whole is the same composite over every purpose code, served from both tables over the
-    part's years."""
     part = _inclusive_part(monkeypatch)
     assert _actives(part)["provider"] == "provider:inclusive"
 
@@ -239,9 +217,6 @@ def test_an_inclusive_parts_whole_is_the_inclusive_total_over_every_sector(monke
 
 
 def test_an_inclusive_whole_the_imputed_table_cannot_serve_refuses(monkeypatch):
-    """Where the imputed table carries no row for the donor, the inclusive scope is not
-    offered on the whole, and the explicit entry holding it refuses, so the whole cannot fall
-    back to bilateral flows."""
     part = _inclusive_part(monkeypatch)
     rows, extra = provider_fixture._coverage_rows(provider_fixture._ALL_YEARS)
     imputed = set(provider_fixture._IMPUTED_MEMBERS)
@@ -258,13 +233,10 @@ def test_an_inclusive_whole_the_imputed_table_cannot_serve_refuses(monkeypatch):
 
     assert isinstance(refused, Refusal)
     assert refused.code == "requested_option_unavailable"
-    # The held provider entry is the last of the entries.
     assert refused.entry == 1
 
 
 def test_a_part_binding_no_sector_states_no_sector_choice(monkeypatch):
-    """A donor's total of all aid binds no purpose code, so its scope offers no sector
-    choice, which is how a reader knows it has no whole."""
     basis_fixture._cover(monkeypatch, basis_fixture._DAC1_MEMBERS)
 
     part = basis_fixture._ask("aid", time="2019", recipient=False)
@@ -274,7 +246,6 @@ def test_a_part_binding_no_sector_states_no_sector_choice(monkeypatch):
 
 
 def _donor_whole(part: Spec) -> PartScope:
-    """The whole of `part` over every donor, derived from its scope's base and entries."""
     scope = _scope(part)
     whole = edited_scope(scope.base.identity, scope.entries, whole=WholeRequest(axis="donor"))
     assert isinstance(whole, PartScope), whole
@@ -282,7 +253,6 @@ def _donor_whole(part: Spec) -> PartScope:
 
 
 def _over_window(scope: PartScope, start: int, end: int) -> PartScope:
-    """The scope `scope`'s base and entries compile to over `start` to `end`."""
     identity = scope.base.identity.model_copy(
         update={"requested_window": IdentityWindowRange(start_year=start, end_year=end)}
     )
@@ -292,21 +262,14 @@ def _over_window(scope: PartScope, start: int, end: int) -> PartScope:
 
 
 def _open_roles(spec: Spec) -> set[str]:
-    """The role axes `spec`'s answer states it leaves open (`resolved.role_axis_facts`)."""
     return {fact.role for fact in spec.resolved.role_axis_facts or ()}
 
 
 def _bound(spec: Spec, role: str) -> list[str]:
-    """The refs `spec`'s answer binds on `role` (`resolved.entities`)."""
     return [entity.ref for entity in spec.resolved.entities if entity.role == role]
 
 
 def test_a_summed_donor_whole_states_its_open_donors_over_any_window(monkeypatch):
-    """US bilateral health aid's whole over every donor on the CRS is summed over its
-    members: its answer states the donor side open in `role_axis_facts` and binds no donor,
-    and so does a describe of the whole's identity over another window, which states
-    no derived whole. How the whole serves its donor side reads off any answer for the
-    whole's identity."""
     basis_fixture._cover(monkeypatch, basis_fixture._DAC1_MEMBERS)
     part = basis_fixture._ask("health aid", time="2023", recipient=False)
     graph = basis_fixture._graph("aid", basis_fixture._ALL_MEMBERS)
@@ -327,10 +290,6 @@ def test_a_summed_donor_whole_states_its_open_donors_over_any_window(monkeypatch
 
 
 def test_a_published_donor_whole_binds_its_total_over_any_window(monkeypatch):
-    """US total ODA's whole over every donor on DAC1 is DAC countries' published total: its
-    answer binds that total on the donor side in `resolved.entities` and states the side
-    open nowhere, and so does a describe of the whole's identity over another
-    window."""
     donor_only = RoleNames(donor="financingProvider", recipient=None)
     patch_coverage(
         monkeypatch,
@@ -378,8 +337,6 @@ _FLOW = "flowCode"
 
 
 def _sector_off_default(base: BaseIdentity, record, facts) -> AxisTable:
-    """`_axes`'s sector table read off `base`, preferring CRS 120 alone over the codes
-    `base` holds, so a base holding CRS 120 and 130 holds its sector off the default."""
     table = next(t for t in axes.tables() if t.axis == "sector")
     (codes,) = (s.binding for s in base.slots if s.property == "crsPurpose")
     held = axes.SECTOR_SET if isinstance(codes, IdentityBindingSet) else axes.SECTOR_ONE
@@ -389,8 +346,6 @@ def _sector_off_default(base: BaseIdentity, record, facts) -> AxisTable:
 
 
 def _flows(base: BaseIdentity, record, facts) -> AxisTable:
-    """A published total's provider table read off the flow code `base` binds: bilateral
-    flows, whose whole is the total with contributions."""
     (flow,) = (s.binding.ref for s in base.slots if s.property == _FLOW)
     options = {"provider:bilateral": "Bilateral", "provider:contributions": "Total"}
     held = next(option_id for option_id, code in options.items() if code == flow)
@@ -414,9 +369,6 @@ def _flows(base: BaseIdentity, record, facts) -> AxisTable:
 
 
 def test_the_whole_of_a_stored_base_held_off_its_defaults_keeps_its_held_options():
-    """A stored dataset holding CRS 120 and 130 where its sector table prefers CRS 120
-    alone: its provider whole keeps the sector it holds, as the whole's re-posted compile
-    reads the base's held options, and binds the total flows."""
     rules = {"sector": _sector_off_default, "provider": _flows}
     base = axes.BASE.model_copy(
         update={

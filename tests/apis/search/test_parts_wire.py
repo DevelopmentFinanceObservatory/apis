@@ -1,5 +1,3 @@
-"""Pins the order of a response's parts, their options and the fields no payload holds."""
-
 from __future__ import annotations
 
 from typing import Any
@@ -24,10 +22,6 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# ---------------------------------------------------------------------------
-# Parts answer in query order
-# ---------------------------------------------------------------------------
-
 _THREE_VAR_QUERY = "population and left-handedness and GDP in Brazil"
 _THREE_VARS = ["population", "left-handedness", "GDP"]
 
@@ -45,8 +39,6 @@ _FERTILITY_KEY = "FertilityRate_Person_Female|country/BRA"
 
 
 def test_parts_answer_in_query_order_with_their_own_counted_options():
-    """The two definite parts and the one that finds no measure keep the query's order, and
-    the part whose options are counted states them on its own Spec."""
     variables = ["population", "fertility rate", "left-handedness"]
     obs = _load_json("graph_obs.json")
     materialise_graph, materialise_sdmx = materialise_double_from_obs(
@@ -69,12 +61,8 @@ def test_parts_answer_in_query_order_with_their_own_counted_options():
     assert any(o.coverage is not None for menu in menus for o in menu.options)
 
 
-# ---------------------------------------------------------------------------
-# No response carries a removed field anywhere
-# ---------------------------------------------------------------------------
-
-# Issue #567 retires `Warning.part_index`. `SentenceToken.part_index` remains valid.
-# Check the key only inside warning objects because both models use that name.
+# `SentenceToken.part_index` stays valid, so the removed `part_index` is checked only inside warning
+# objects.
 _REMOVED_KEYS = ("interpretations",)
 _REMOVED_KEYS_IN_WARNINGS = ("part_index",)
 

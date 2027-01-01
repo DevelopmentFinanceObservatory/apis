@@ -1,32 +1,11 @@
-"""Search's first resolve elects the dataset, the family and the pins every identity door
-reads back from the identity it mints.
+"""Search's first resolve elects the dataset, the family and the pins, and every identity door
+(mint, options, resubmit) must read them back from the identity it mints, whether or not the pins
+are bound.
 
-The first resolve keeps the part's candidate shapes (`_dataset_candidates`), withholds the
-invariants every dataset of the part declares (`shape_invariants`), takes the model's
-codes, puts each slot an invariant of the elected dataset fixes in canonical form
-(`canonical_pin_bindings`), reads
-the family (`shape_member_facts`) and mints the identity from the bindings (`build_slot`,
-`build_spec_identity`). The Datasets mint
-(`resolve_definition_members`), the options door (`options_population`) and the resubmit
-(`canonicalise_identity`, `refuse_source_outside_family`) then read that identity, and the
-same identity with every pin bound. Each cell of the grid asserts the dataset, the members
-and the pins it expects, and that every door agrees with the first resolve on all three.
-
-The fixture index stands in for the aid tables. Datasets whose rows of a five-tuple carry one
-property set form one family there (`CodeIndex.family_of`), and the election runs among a
-family's datasets. On the shared five-tuple `_BROAD` (rank 0) has donor-and-recipient rows;
-`_DETAIL` (rank 1) shares one row with it, alone carries the `channel` codes K1 and K2, and
-pins `flow`; `_DONORS` (rank 2) has donor-only rows. The opt-in `_BESIDE` publishes beside
-them, and all four carry `basis`, `channel`, `flow` and `sector`, so they are one family. The
-opt-in `_ALONE` alone publishes a second five-tuple. `_BROAD` alone publishes a third. On a
-fourth, `_BROAD`'s donor-and-recipient rows and `_DONORS`' donor-only rows differ on the
-measure axis `netting`. On a fifth, `_TOTALS` publishes donor-only rows without `sector`
-beside `_BROAD`'s rows by sector and channel, so the two are separate families. The
-perturbation tests show which cells the rank order, opt-in and the exact-role-set preference
-decide. The repair-step tests drive `settle_shape` from places the question
-names. The drill-down tests read the answer's slot menus (`offers_slot`) and each option's
-coverage under the dataset its election serves (`option_families`) on the fifth five-tuple,
-for each of its families.
+Datasets whose rows of a five-tuple have one property set form one family (`CodeIndex.family_of`).
+On the shared five-tuple `_BROAD` (rank 0), `_DETAIL` (rank 1, alone has channels K1 and K2, pins
+`flow`), `_DONORS` (rank 2, donor-only) and the opt-in `_BESIDE` are one family; the opt-in `_ALONE`
+publishes a second five-tuple alone.
 """
 
 from __future__ import annotations
@@ -318,16 +297,15 @@ def _row(
 
 
 ROWS = (
-    # Each dataset of the shared five-tuple carries `channel` on a row, K3 outside
-    # `_DETAIL`, so all four carry one property set and form one family.
-    # `_BROAD` holds `basis` G on every row, so it declares `basis` as an invariant.
+    # K3 outside `_DETAIL` gives all four datasets one property set, so one family. `_BROAD`
+    # declares `basis` G.
     _row("broad_a", {"basis": "G", "flow": "F1", "sector": "A"}, BROAD),
     _row("broad_b", {"basis": "G", "flow": "F2", "sector": "B"}, BROAD),
     _row("both_c", {"basis": "G", "channel": "K3", "flow": "F3", "sector": "C"}, BROAD, _DETAIL),
-    # `_DETAIL` holds `flow` F3 on every row, so it declares `flow`; `channel` is its own.
+    # `_DETAIL` declares `flow`, which every row of it has at F3.
     _row("detail_d_k1", {"basis": "H", "channel": "K1", "flow": "F3", "sector": "D"}, _DETAIL),
     _row("detail_d_k2", {"basis": "H", "channel": "K2", "flow": "F3", "sector": "D"}, _DETAIL),
-    # `_DONORS` declares the donor alone and holds `basis` G and `flow` F1 on every row.
+    # `_DONORS` declares the donor alone.
     _row("donors_a", {"basis": "G", "flow": "F1", "sector": "A"}, _DONORS, roles=_DONOR),
     _row(
         "donors_b",
@@ -335,16 +313,14 @@ ROWS = (
         _DONORS,
         roles=_DONOR,
     ),
-    # The opt-in `_BESIDE` alone carries sector E.
+    # The opt-in `_BESIDE` alone has sector E.
     _row("beside_a", {"basis": "G", "flow": "F9", "sector": "A"}, _BESIDE),
     _row("beside_e", {"basis": "G", "channel": "K3", "flow": "F9", "sector": "E"}, _BESIDE),
     _row("alone_a", {"basis": "G", "sector": "A"}, _ALONE, five_tuple=_OPT_IN_ONLY),
     _row("alone_b", {"basis": "G", "sector": "B"}, _ALONE, five_tuple=_OPT_IN_ONLY),
     _row("sole_a", {"basis": "G", "sector": "A"}, BROAD, five_tuple=SOLE),
     _row("sole_b", {"basis": "G", "sector": "B"}, BROAD, five_tuple=SOLE),
-    # `_BROAD` reports `netting` gross, the measure vote's preferred value, and `_DONORS`
-    # reports it net on its one row of the five-tuple. Both carry `flow`, so they are one
-    # family.
+    # `_BROAD` reports `netting` gross, the measure vote's preferred value, and `_DONORS` net.
     _row(
         "gross_a",
         {"basis": "G", "flow": "F1", "netting": "Gross", "sector": "A"},
@@ -364,9 +340,8 @@ ROWS = (
         roles=_DONOR,
         five_tuple=_MEASURED,
     ),
-    # `_TOTALS` publishes donor-only rows and carries no `sector`; `_BROAD` publishes the
-    # same five-tuple by sector and channel for donor and recipient, so the two are separate
-    # families, and both record the donor-only channel K3 row.
+    # `_TOTALS` has no `sector`, so its rows and `_BROAD`'s are separate families; both record the
+    # channel K3 row.
     _row("total", {}, _TOTALS, roles=_DONOR, five_tuple=_DRILLED),
     _row("drill_a", {"basis": "G", "channel": "K1", "sector": "A"}, BROAD, five_tuple=_DRILLED),
     _row("drill_b", {"basis": "G", "channel": "K2", "sector": "B"}, BROAD, five_tuple=_DRILLED),
@@ -378,8 +353,7 @@ ROWS = (
         roles=_DONOR,
         five_tuple=_DRILLED,
     ),
-    # `_BROAD` reports `flow` F2 alone and `_DETAIL` F3 alone, so each pins its own flow on
-    # this five-tuple.
+    # `_BROAD` and `_DETAIL` each pin a different `flow` here.
     _row("pinned_f2_a", {"basis": "G", "flow": "F2", "sector": "A"}, BROAD, five_tuple=_PINNED),
     _row("pinned_f2_b", {"basis": "G", "flow": "F2", "sector": "B"}, BROAD, five_tuple=_PINNED),
     _row("pinned_f3_a", {"basis": "G", "flow": "F3", "sector": "A"}, _DETAIL, five_tuple=_PINNED),
@@ -393,8 +367,6 @@ _OPT_IN = frozenset({_ALONE, _BESIDE})
 
 
 def _invariants(rows: tuple[StatVarRow, ...], provenance: str) -> dict[str, str]:
-    """The constraint values every row of `provenance` in `rows` holds, which the fixture
-    declares as the dataset's invariants (`DatasetDeclaration.invariants`)."""
     held = [row.constraint_properties for row in rows if provenance in row.datasets]
     if not held:
         return {}
@@ -415,11 +387,9 @@ def fixture_index(
     disjoint: bool = True,
     defaults: Mapping[str, DeclaredDefault] | None = None,
 ) -> CodeIndex:
-    """The fixture index over `rows`, declaring `codes`. A code system with a code in
-    `parents` is hierarchical, each such code a child of its parent, and its parent rows
-    are apart from their children's when `disjoint` (`disjoint_from_children`), else
-    their totals. A code system in `defaults` declares that default. Each dataset declares
-    as invariants the values every one of its rows holds (`_invariants`)."""
+    """A code with a parent is hierarchical; parent rows are apart from their children's when
+    `disjoint`, else their totals.
+    """
     parents = parents or {}
     defaults = defaults or {}
     return CodeIndex(
@@ -471,7 +441,6 @@ def fixture_index(
 
 
 def use_index(monkeypatch: pytest.MonkeyPatch, index: CodeIndex) -> None:
-    """Serve `index` wherever a loaded module reads the fixture index."""
     packaged = shared_module.get_index
     for module in list(sys.modules.values()):
         if vars(module).get("get_index") is packaged:
@@ -491,10 +460,7 @@ def _derived_shape(
     index_rows: tuple[StatVarRow, ...] = ROWS,
     family_of: str | None = None,
 ) -> ShapeDraft:
-    """A shape as `derive_shapes` builds it on `five_tuple` for one index family: the slot
-    keys and taxonomy of every row of that family among `index_rows`, whatever dataset of
-    the family publishes it, and a source slot. The family is the one `family_of` belongs
-    to, else the five-tuple's first (`CodeIndex.families_by_five_tuple`)."""
+    """The slot keys and taxonomy of every row of one index family, plus a source slot."""
     population_type, measured_property = five_tuple
     families = fixture_index(rows=index_rows).families_by_five_tuple[
         FiveTuple(
@@ -533,7 +499,6 @@ def _derived_shape(
     )
 
 
-# The entities a question names, keyed as `ShapeDraft.entities_by_role` keys them.
 _ENTITIES: dict[str, dict[str, list[str]]] = {
     "none": {},
     "donor": {"financingProvider": ["country/DEU"]},
@@ -561,16 +526,13 @@ class Outcome:
     """What a first resolve settles for one part."""
 
     datasets: tuple[str, ...] | None
-    """The datasets candidacy stamps on the part's shape; None when it keeps no shape."""
     withheld: Mapping[str, str] = dataclasses.field(default_factory=dict)
     elected: str | None = None
     members: Mapping[str, ElectedDataset | None] = dataclasses.field(default_factory=dict)
     identity: BaseIdentity | None = None
     spec_id: str | None = None
     shape: ShapeDraft | None = None
-    """The part's candidate shape, stamped with its datasets."""
     bindings: tuple[SlotBindingDraft, ...] = ()
-    """The bindings the identity is minted from."""
     pins: Mapping[str, str] = dataclasses.field(default_factory=dict)
     """The elected dataset's pins (`elected_pins`) on the identity's query."""
 
@@ -585,9 +547,9 @@ def first_resolve(
     family_of: str | None = None,
     index_rows: tuple[StatVarRow, ...] = ROWS,
 ) -> Outcome:
-    """Run the first resolve of one part on `five_tuple`'s shape of the family `family_of`
-    belongs to among `index_rows` (`_derived_shape`), naming `source` or none, about the
-    entities of `roles`, where the bind model binds `model`."""
+    """Run the first resolve of one part, naming `source` or none, where the bind model binds
+    `model`.
+    """
     candidates = _dataset_candidates(
         [_derived_shape(five_tuple, index_rows=index_rows, family_of=family_of)], part_scope(source)
     )
@@ -602,7 +564,7 @@ def first_resolve(
         SlotBindingDraft(axis="how", property_dcid=prop, kind="value", value_dcids=[value])
         for prop, value in model.items()
     ]
-    # Vetting names the dataset the elected shape names (`_phase_settle`).
+    # As `_phase_settle` does.
     if shape.named_dataset is not None:
         drafted.append(source_binding(shape.named_dataset))
     return _minted(shape, drafted, roles, window=window)
@@ -618,11 +580,9 @@ def _minted(
     open_roles: Collection[RoleAxis] | None = None,
     served: Sequence[str] = (),
 ) -> Outcome:
-    """Mint the identity of `shape` under the vetted `drafted` bindings, about the entities
-    of `roles`, as the first resolve does after vetting. The part asks `open_axes` of every
-    member, and the identity names `open_roles`, by default the axes asked, and binds its
-    source to `served`, as a part with a source mention does. The members are read under
-    the shape's query, which equals the identity's own when it binds no source."""
+    """The members are read under the shape's query, which equals the identity's when it binds no
+    source.
+    """
     bindings, _shared = bind_shared_values(shape, drafted)
     asked = entity_role_keys(_ENTITIES[roles], open_axes=open_axes)
     bindings = canonical_pin_bindings(shape, bindings, asked)
@@ -681,8 +641,6 @@ def _minted(
 
 
 class _IndexRoles:
-    """Serves the declared-role refresh of an index-sourced population from `rows`."""
-
     def __init__(self, rows: Sequence[StatVarRow]) -> None:
         self._roles = {row.dcid: row.observation_properties for row in rows}
 
@@ -693,9 +651,7 @@ class _IndexRoles:
 def _admitted(
     outcome: Outcome, roles: str, rows: Sequence[StatVarRow]
 ) -> NoDataDraft | AdmittedPopulation:
-    """What Search's role path admits for the part `outcome` mints, about the entities of
-    `roles` and asking the open roles its identity names
-    (`role_resolve.admit_population`)."""
+    """What `role_resolve.admit_population` admits for the part `outcome` mints."""
     assert outcome.shape is not None and outcome.identity is not None
     entities = _ENTITIES[roles]
     query = identity_query(outcome.identity)
@@ -735,8 +691,7 @@ def _bound_slots(identity: BaseIdentity) -> dict[str, str]:
 
 
 def _with_pins_bound(identity: BaseIdentity, pins: Mapping[str, str | None]) -> BaseIdentity:
-    """`identity` with each slot it declares that `pins` names bound to the pinned value, or
-    unbound where `pins` maps it to `None`."""
+    """A slot `pins` maps to `None` is left unbound."""
     document = identity.model_dump(mode="json", exclude_none=True)
     for slot in document["slots"]:
         if slot["property"] in pins:
@@ -748,11 +703,9 @@ def _with_pins_bound(identity: BaseIdentity, pins: Mapping[str, str | None]) -> 
 
 
 def _assert_doors_agree(outcome: Outcome, index: CodeIndex) -> None:
-    """The mint, the options door and the resubmit read the first resolve's identity back
-    to its dataset, members and pins. The identity is canonical. An identity that names its
-    dataset, posted with every invariant of it unbound, canonicalises to it; one that names
-    none, posted with every pin bound, keeps its own bindings. Either reaches the members
-    at every door."""
+    """An identity naming its dataset is posted with its invariants unbound; one naming none, with
+    every pin bound.
+    """
     identity = outcome.identity
     assert identity is not None
     query = identity_query(identity)
@@ -774,16 +727,10 @@ def _assert_doors_agree(outcome: Outcome, index: CodeIndex) -> None:
     assert elected_pins(index, query) == outcome.pins
 
 
-# ---------------------------------------------------------------------------
-# The grid
-# ---------------------------------------------------------------------------
-
-
 @dataclasses.dataclass(frozen=True)
 class Expected:
     elected: str
     members: Mapping[str, tuple[str, ...]]
-    """Each member mapped to the datasets that record it."""
     pins: Mapping[str, str]
 
 
@@ -792,24 +739,20 @@ class Scenario:
     five_tuple: tuple[str, str]
     source: str | None
     sector: str
-    """The sector code the bind model binds."""
     datasets: tuple[str, ...] | None
     withheld: Mapping[str, str]
     by_roles: Mapping[str, Expected]
     named_by_measure: str | None = None
-    """The opt-in dataset the elected shape names for a part that names none."""
 
     @property
     def names(self) -> str | None:
-        """The dataset the identity names."""
         return self.source or self.named_by_measure
 
 
 _BROAD_PINS = {"basis": "G"}
 _DONORS_PINS = {"basis": "G", "flow": "F1"}
 
-# Keyed by (named, publishers, opt-in). An unnamed opt-in scenario binds a code an opt-in
-# dataset also carries; a named one names the opt-in dataset.
+# Keyed by (named, publishers, opt-in).
 _SCENARIOS: dict[tuple[str, str, str], Scenario] = {
     ("unnamed", "two", "not-opt-in"): Scenario(
         five_tuple=_SHARED,
@@ -818,8 +761,8 @@ _SCENARIOS: dict[tuple[str, str, str], Scenario] = {
         datasets=(BROAD, _DETAIL, _DONORS),
         withheld={},
         by_roles={
-            # `_DONORS` has no sector C row, so neither role set places exactly and the
-            # rank serves the shared row from `_BROAD`.
+            # `_DONORS` has no sector C row, so neither role set places exactly and the rank picks
+            # `_BROAD`.
             "donor": Expected(BROAD, {"both_c": (BROAD, _DETAIL)}, _BROAD_PINS),
             "donor-recipient": Expected(BROAD, {"both_c": (BROAD, _DETAIL)}, _BROAD_PINS),
         },
@@ -913,7 +856,6 @@ class Cell:
     scenario: Scenario
     roles: str
     model_binds_pins: bool
-    """Whether the bind model binds the elected dataset's pins itself."""
 
     @property
     def expected(self) -> Expected | None:
@@ -968,7 +910,7 @@ def _assert_cell(cell: Cell, outcome: Outcome) -> None:
     assert outcome.pins == expected.pins
     bound = _bound_slots(outcome.identity)
     if cell.scenario.names is None:
-        # A part that names no dataset keeps the pins the model bound, and binds no other.
+        # A part that names no dataset keeps the pins the model bound.
         assert {prop: bound.get(prop) for prop in expected.pins} == {
             prop: cell.model.get(prop) for prop in expected.pins
         }
@@ -982,11 +924,9 @@ def _assert_cell(cell: Cell, outcome: Outcome) -> None:
 
 @pytest.mark.parametrize("cell", _CELLS.values(), ids=_CELLS.keys())
 def test_the_first_resolve_and_every_identity_door_elect_one_dataset(index, cell: Cell):
-    """An unnamed part never answers from an opt-in dataset beside a default one. On a
-    five-tuple only one opt-in dataset publishes, the shape names that dataset, so the part
-    mints the identity a part naming it mints. A donor-only question reads the donor-only
-    dataset where it has the row, and the rank decides otherwise. A named part reads its
-    dataset's rows, with that dataset's pins withheld from the model and left unbound."""
+    """An unnamed part never answers from an opt-in dataset beside a default one. A donor-only
+    question reads the donor-only dataset where it has the row.
+    """
     outcome = cell.resolve()
 
     _assert_cell(cell, outcome)
@@ -1000,9 +940,7 @@ def test_the_first_resolve_and_every_identity_door_elect_one_dataset(index, cell
     ids=lambda pair: "-".join((*pair[0], pair[1])),
 )
 def test_the_identity_is_one_whether_or_not_the_model_binds_the_pins(index, scenario_roles):
-    """A part that names its dataset, or elects a shape that names one, mints one identity
-    whether or not the model binds the dataset's invariants. One that names none keeps what the model bound, so the two mint
-    two identities that serve the same members."""
+    """Only a part that names no dataset mints two identities, by whether the model binds the pins."""
     key, roles = scenario_roles
     with_pins = _CELLS["-".join((*key, roles, "none"))].resolve()
     without = _CELLS["-".join((*key, roles, "pins"))].resolve()
@@ -1012,9 +950,6 @@ def test_the_identity_is_one_whether_or_not_the_model_binds_the_pins(index, scen
 
 
 def test_a_code_only_the_second_dataset_carries_elects_it_at_every_door(index):
-    """The unnamed part's bind model sees `_DETAIL`'s own `channel` codes. Binding one
-    elects `_DETAIL` over the first-ranked `_BROAD`, and every door serves `_DETAIL`. The part
-    names no dataset, so the identity binds only what the model bound."""
     outcome = first_resolve(_SHARED, None, "donor-recipient", {"channel": "K1"})
 
     assert outcome.elected == _DETAIL
@@ -1039,12 +974,6 @@ def test_a_code_only_the_second_dataset_carries_elects_it_at_every_door(index):
     ],
 )
 def test_a_named_part_refuses_a_code_its_table_does_not_carry(index, named, member_name, refused):
-    """`channel` K1 is a code only `_DETAIL`'s rows of `_SHARED` carry. The part naming
-    `_DONORS` keeps the shared shape, whose slot keys are the whole five-tuple's, yet its
-    table holds no `channel` code, so the term is unavailable on it and the part refuses
-    `qualifier_not_bound` once bound. The part naming `_DETAIL` can bind it. Member names
-    cover only a term in a code system the shape declares no slot for, so `_DONORS` still
-    refuses K1 when every member's name holds it."""
     (shape,) = _dataset_candidates([_derived_shape(_SHARED)], part_scope(named))
     if member_name is not None:
         shape = dataclasses.replace(
@@ -1072,9 +1001,6 @@ def test_a_named_part_refuses_a_code_its_table_does_not_carry(index, named, memb
 
 
 def test_a_part_excluding_a_dataset_answers_from_the_other_publishers(index):
-    """A part excluding the first-ranked publisher of `_SHARED` keeps the shape, stamped with
-    the other publishers that are not opt-in. A part excluding every one of them keeps
-    nothing of the shape, since an opt-in publisher answers only a part that names it."""
     (unnamed,) = _dataset_candidates([_derived_shape(_SHARED)], None)
     first, *others = unnamed.datasets
     assert others
@@ -1092,11 +1018,7 @@ def test_a_part_excluding_a_dataset_answers_from_the_other_publishers(index):
     )
 
 
-# ---------------------------------------------------------------------------
-# Source words
-# ---------------------------------------------------------------------------
-
-# `_BROAD` and the opt-in `_BESIDE` alone publish a five-tuple of their own, as one family.
+# `_BROAD` and the opt-in `_BESIDE` alone publish this five-tuple, as one family.
 _SLOTTED = ("TestFlow", "slotAmount")
 _SLOTTED_ROWS = (
     *ROWS,
@@ -1109,7 +1031,7 @@ _SLOTTED_ROWS = (
     ),
 )
 
-# A source a part's words exclude, spelled as the table with this prefix.
+# Marks a source the words exclude.
 _EXCLUDED = "excluded:"
 
 
@@ -1118,9 +1040,7 @@ def _excluded(provenance: str) -> str:
 
 
 def _worded_scope(*sources: str) -> SourceScope | None:
-    """The scope of a part whose source words, as a raw-text query's extraction carries
-    them, name each table of `sources` and exclude each `_excluded` one: the named tables,
-    else every declared one, less the excluded."""
+    """The scope of a part whose words name `sources` and exclude each `_excluded` one."""
     excluded = {
         source.removeprefix(_EXCLUDED) for source in sources if source.startswith(_EXCLUDED)
     }
@@ -1154,17 +1074,14 @@ def _worded_resolve(
     index_rows: tuple[StatVarRow, ...] = ROWS,
     admitted: tuple[QualifierMatch, ...] = (),
 ) -> Outcome | RegionResult:
-    """Run the first resolve of a part on `five_tuple` whose words name the table `source`
-    or exclude the `_excluded` one (`_worded_scope`), where the bind model binds `model` and
-    the query text matches the codes `admitted`: candidacy under the scope
-    (`_dataset_candidates`), whose refusal names the scope's sources
-    (`_out_of_scope_records`), then vetting (`_phase_settle`). The minted outcome, or
-    the refusal."""
+    """Candidacy under the words' scope, then vetting; `admitted` are the codes the query text
+    matches.
+    """
     scope = _worded_scope(source)
     assert scope is not None
     derived = dataclasses.replace(
         _derived_shape(five_tuple, index_rows=index_rows),
-        # The shape declares the flow roles, so vetting reads the role keys the identity binds.
+        # Vetting reads the role keys the identity binds.
         declared_roles=_DONOR_RECIPIENT,
         optional_roles=frozenset({"financingRecipient"}),
     )
@@ -1187,8 +1104,6 @@ def _worded_resolve(
 
 
 def _described_spec(monkeypatch: pytest.MonkeyPatch, outcome: Outcome) -> Spec:
-    """The spec a describe answers for `outcome`'s identity, where each member of the outcome holds a series from Germany to Kenya under
-    the dataset that serves it."""
     assert outcome.identity is not None
     assert outcome.spec_id is not None
     patch_coverage(
@@ -1257,12 +1172,9 @@ def _described_spec(monkeypatch: pytest.MonkeyPatch, outcome: Outcome) -> Spec:
 def test_source_words_name_the_table_the_identity_binds(
     index, monkeypatch, source, roles, sector, named
 ):
-    """Words naming a table, the opt-in `_BESIDE` included, make the part a part naming it.
-    Words excluding a table name the one the election serves
-    among the others: `_DETAIL` for the shared sector C row once `_BROAD` is out, and the
-    rank's `_BROAD` for a donor-only question once the donor-only `_DONORS` is out. The
-    identity names the table, so it is the identity a part naming it mints, a
-    describe answers it under the same spec_id, and every door agrees."""
+    """Words naming or excluding a table name the one the election serves, so the identity equals
+    that of a part naming it.
+    """
     outcome = _worded_resolve(_SHARED, source, roles, {"sector": sector})
 
     assert isinstance(outcome, Outcome)
@@ -1291,10 +1203,6 @@ def test_source_words_name_the_table_the_identity_binds(
 def test_an_exclusion_that_changes_no_election_leaves_the_part_unnamed(
     index, monkeypatch, source, roles, sector
 ):
-    """`_BROAD` serves the shared sector A row to a donor-and-recipient question, so
-    excluding `_DETAIL`, the opt-in `_BESIDE` or the donor-only `_DONORS` leaves the
-    election where it was. The part names no table and mints the plain question's identity,
-    which a describe answers under the same spec_id."""
     outcome = _worded_resolve(_SHARED, source, roles, {"sector": sector})
     plain = first_resolve(_SHARED, None, roles, {"sector": sector})
 
@@ -1311,13 +1219,9 @@ def test_an_exclusion_that_changes_no_election_leaves_the_part_unnamed(
 
 @pytest.mark.parametrize("excluded", [True, False], ids=["excluded", "not-excluded"])
 def test_an_alternate_under_an_exclusion_mints_the_identity_a_fresh_question_mints(index, excluded):
-    """Bind elects `_PINNED` and nominates `_SHARED` beside it, and the part's words exclude
-    `_BROAD`. With no bindings, `_DETAIL` would serve `_SHARED` to a donor-and-recipient
-    question once `_BROAD` is out, but the alternate's representative `donors_a` binds
-    sector A, which no `_DETAIL` row holds, so `_DONORS` serves it. The walked alternate
-    names `_DONORS` and mints the identity a fresh question electing `_SHARED` under the
-    same exclusion and bindings mints. Without the exclusion it names no table, as the
-    plain question does."""
+    """`_DETAIL` would serve `_SHARED` once `_BROAD` is excluded, but the alternate's representative
+    binds sector A, which `_DETAIL` lacks.
+    """
     roled = [
         dataclasses.replace(
             _derived_shape(five_tuple),
@@ -1374,10 +1278,7 @@ def test_an_alternate_under_an_exclusion_mints_the_identity_a_fresh_question_min
 def test_words_that_leave_no_table_refuse_naming_the_excluded_and_opt_in_tables(
     monkeypatch, source, refused
 ):
-    """On a family `_BROAD` and the opt-in `_BESIDE` publish, excluding `_BROAD`
-    leaves no table an unnamed part may answer from, so the part refuses
-    `qualifier_not_bound` naming `_BROAD`, and `_BESIDE`, which a part answers from only by
-    naming it. Naming `_BESIDE` answers from it."""
+    """`_BESIDE` is opt-in, so excluding `_BROAD` leaves an unnamed part no table."""
     use_index(monkeypatch, fixture_index(rows=_SLOTTED_ROWS))
 
     outcome = _worded_resolve(
@@ -1421,12 +1322,9 @@ def test_words_that_leave_no_table_refuse_naming_the_excluded_and_opt_in_tables(
 def test_words_naming_a_table_refuse_a_bound_code_the_table_lacks(
     index, source, sector, forced, refused
 ):
-    """A part whose words name `_DETAIL`, or the opt-in `_BESIDE`, is offered that table's
-    sectors alone, so a model binding sector A or B, which no row of the named table
-    holds, refuses `qualifier_not_bound` naming the sector, as a part naming the table by
-    its ref refuses the term once bound. A sector the query text names, which the engine
-    forces into the bindings after the model's (`_force_qualifier_bindings`), refuses
-    alike. A sector the named table holds binds."""
+    """A code the named table lacks refuses, whether the model drafts it or the query text forces it
+    (`_force_qualifier_bindings`).
+    """
     match = QualifierMatch(
         code_system="sector", code_dcid=sector, label=sector, source="code", matched_text=sector
     )
@@ -1459,12 +1357,6 @@ def test_words_naming_a_table_refuse_a_bound_code_the_table_lacks(
     ids=["excluded-broad-sector-a", "excluded-broad-sector-c", "excluded-detail-sector-d"],
 )
 def test_an_exclusion_reads_a_forced_code_as_it_reads_a_drafted_one(index, source, sector, elected):
-    """A sector the query text names reaches the bindings as a forced match
-    (`_force_qualifier_bindings`), and the exclusion reads it as it reads the same sector
-    the model drafts. Once `_BROAD` is out, sector A, which `_DETAIL` lacks, names
-    `_DONORS`, and the shared sector C names `_DETAIL`. Once `_DETAIL` is out, no remaining
-    table holds sector D, so the part refuses `qualifier_not_bound` naming the sector and
-    never answers from the excluded table."""
     match = QualifierMatch(
         code_system="sector", code_dcid=sector, label=sector, source="code", matched_text=sector
     )
@@ -1496,9 +1388,6 @@ def test_an_exclusion_reads_a_forced_code_as_it_reads_a_drafted_one(index, sourc
     ids=["nothing-excluded", "excluded-detail"],
 )
 def test_the_code_check_reads_the_part_s_tables_less_the_excluded_ones(index, excluded, unheld):
-    """Only `_DETAIL` holds sector D on `_SHARED`. The unnamed part's shape is stamped with
-    every default publisher, so the check holds sector D, unless the part excludes
-    `_DETAIL` and candidacy stamps the shape without it."""
     (shape,) = _dataset_candidates([_derived_shape(_SHARED)], part_scope(excluded=excluded))
     sector_d = SlotBindingDraft(axis="how", property_dcid="sector", kind="value", value_dcids=["D"])
 
@@ -1525,13 +1414,9 @@ def test_the_code_check_reads_the_part_s_tables_less_the_excluded_ones(index, ex
 def test_a_named_part_refuses_a_code_only_another_table_holds_once_bound(
     index, monkeypatch, named, variable, refused
 ):
-    """`_DETAIL` and `_BROAD` both carry `sector` on `_SHARED`, but no `_DETAIL` row holds
-    sector A or B and no `_BROAD` row holds sector D. A part naming one table and a sector
-    only the other holds goes on to bind and records the sector as unbound with evidence
-    "unavailable". Once its bindings are final the part refuses `qualifier_not_bound`
-    naming the sector, because no row of its scope's tables holds the forced code
-    (`_unheld_bound_codes`). A part naming the table that holds the sector records
-    nothing unavailable and binds it."""
+    """`sector` is on both tables' `_SHARED` shape, but no row of the named table has the code
+    (`_unheld_bound_codes`).
+    """
     state = _repair_state(_derived_shape(_SHARED), {}, {})
     state.variable = variable
     state.shapes_found = [_derived_shape(_SHARED)]
@@ -1583,8 +1468,6 @@ async def _no_record(_state: ResolveState) -> None:
 
 
 def test_a_donor_only_question_reads_the_donor_only_dataset_though_it_ranks_last(index):
-    """`_BROAD` ranks first and carries sector A for donor and recipient. A question naming
-    the donor alone reads `_DONORS`, whose rows declare exactly that role."""
     outcome = first_resolve(_SHARED, None, "donor", {"sector": "A"})
 
     assert _RANKS[_DONORS] > _RANKS[BROAD]
@@ -1594,10 +1477,6 @@ def test_a_donor_only_question_reads_the_donor_only_dataset_though_it_ranks_last
 
 
 def test_the_election_reads_no_observation(index):
-    """No step of the election takes coverage or observations, so a requested year only
-    `_DETAIL` might cover still elects `_BROAD` for the shared row. The fixture index
-    carries no observations. The window changes the identity and nothing the election
-    reads."""
     outcome = first_resolve(
         _SHARED, None, "donor-recipient", {"sector": "C"}, window=TimeWindow(start_year=2030)
     )
@@ -1607,11 +1486,6 @@ def test_the_election_reads_no_observation(index):
     assert outcome.members == plain.members
     assert outcome.spec_id != plain.spec_id
     _assert_doors_agree(outcome, index)
-
-
-# ---------------------------------------------------------------------------
-# Perturbations: each turns the cells it decides red
-# ---------------------------------------------------------------------------
 
 
 def _red_cells() -> set[str]:
@@ -1629,7 +1503,6 @@ def test_the_grid_is_green_on_the_fixture_index(index):
 
 
 def test_reversing_the_ranks_turns_the_rank_decided_cells_red(monkeypatch):
-    """With the ranks reversed, the shared row of sector C is served by `_DETAIL`."""
     use_index(monkeypatch, fixture_index(ranks={p: len(_RANKS) - r for p, r in _RANKS.items()}))
 
     red = _red_cells()
@@ -1645,8 +1518,7 @@ def test_reversing_the_ranks_turns_the_rank_decided_cells_red(monkeypatch):
 
 
 def test_treating_every_dataset_as_not_opt_in_turns_the_unnamed_cells_red(monkeypatch):
-    """Every unnamed part on the shared five-tuple would answer from `_BESIDE`'s rows too,
-    and the shape only `_ALONE` publishes would name no dataset."""
+    """`_BESIDE` would then serve, and `_ALONE`'s shape would name no dataset."""
     use_index(monkeypatch, fixture_index(opt_in=frozenset()))
 
     red = _red_cells()
@@ -1660,7 +1532,6 @@ def test_treating_every_dataset_as_not_opt_in_turns_the_unnamed_cells_red(monkey
 
 
 def test_dropping_the_exact_role_set_preference_turns_the_donor_only_cells_red(monkeypatch):
-    """Without it a donor-only question reads `_BROAD`, which ranks first."""
     use_index(monkeypatch, fixture_index())
     monkeypatch.setattr(members_module, "places_exactly", lambda facts, rows, role_keys: True)
 
@@ -1670,13 +1541,9 @@ def test_dropping_the_exact_role_set_preference_turns_the_donor_only_cells_red(m
     assert _CELLS["unnamed-two-opt-in-donor-pins"].resolve().elected == BROAD
 
 
-# ---------------------------------------------------------------------------
-# The repair phase: role keys from the question's places
-# ---------------------------------------------------------------------------
-
 _NETTING = MeasureAxis(axis="netting", kind="constraint", role="free", prefer=("Gross", "Net"))
 
-# Each question's places, keyed as `_ENTITIES` is, with the axis the door read for each.
+# Each question's places with the axis the door read for each.
 _PLACES: dict[str, dict[str, RoleAxis]] = {
     "none": {},
     "donor": {"Germany": "origin"},
@@ -1693,9 +1560,7 @@ def _flow_shape(
     source: str | None = None,
     scope: SourceScope | None = None,
 ) -> ShapeDraft:
-    """The candidate shape of a part under `scope`, else naming `source` or none, on
-    `five_tuple` among `index_rows`, declaring `roles`, of which the recipient is
-    optional."""
+    """The recipient is optional."""
     (shape,) = _dataset_candidates(
         [_derived_shape(five_tuple, index_rows=index_rows)],
         scope if scope is not None else part_scope(source),
@@ -1710,8 +1575,6 @@ def _flow_shape(
 def _repair_state(
     shape: ShapeDraft, places: Mapping[str, RoleAxis], model: Mapping[str, str]
 ) -> ResolveState:
-    """The state `settle_shape` reads, for a question naming `places` whose bind
-    model binds `model` on `shape`."""
     return ResolveState(
         identity_version="spec1",
         variable="aid",
@@ -1762,9 +1625,7 @@ def _repair(
     *axes: MeasureAxis,
     vetted: bool = True,
 ) -> list[SlotBindingDraft]:
-    """Run `settle_shape` and `_install` under the measure `axes`, and return the bindings the
-    qualifier dispositions read. `vetted=False` runs the repair stage alone on the drafts as
-    given (`_settle_repair`, `_install_repaired`), so vetting pins no dataset invariant."""
+    """`vetted=False` runs the repair stage alone, so vetting pins no dataset invariant."""
     monkeypatch.setattr(
         phase_election_module,
         "get_measure_index",
@@ -1814,11 +1675,9 @@ def _values(bindings: list[SlotBindingDraft]) -> dict[str, str]:
     [
         ("donor", _DONOR_RECIPIENT, {"origin"}, _DONORS_PINS),
         ("donor-recipient", _DONOR_RECIPIENT, {"origin", "destination"}, _BROAD_PINS),
-        # The recipient has no role on a donor-only shape, so the places refuse
-        # `role_incompatible`, and the refusal's flagged identity binds no entity.
+        # A donor-only shape refuses the recipient, and the flagged identity binds no entity.
         ("donor-recipient", _DONOR, "role_incompatible", _BROAD_PINS),
-        # A role-bearing shape takes no default scope, so a question naming no place binds
-        # no entity and elects under no role key.
+        # A role-bearing shape takes no default scope.
         ("none", _DONOR_RECIPIENT, set(), _BROAD_PINS),
     ],
     ids=["donor", "donor-recipient", "role-incompatible", "no-place"],
@@ -1827,10 +1686,9 @@ def _values(bindings: list[SlotBindingDraft]) -> dict[str, str]:
 def test_the_repair_keeps_the_models_pins_before_the_qualifier_dispositions(
     index, monkeypatch, places, roles, role_keys, pins, model_binds_pins
 ):
-    """`_DETAIL` holds `basis` H and `_DONORS` alone pins `flow`, so neither is a pin every
-    dataset of the part shares. The part names no dataset, so the repair keeps the pins the
-    model binds and binds none it leaves open, before qualifier dispositions read the
-    bindings and before any refusal mints a flagged identity."""
+    """`_DETAIL` has `basis` H and only `_DONORS` pins `flow`, so neither pin is shared by every
+    dataset.
+    """
     shape = _flow_shape(_SHARED, roles=roles)
     model = {"sector": "A", **(pins if model_binds_pins else {})}
     state = _repair_state(shape, _PLACES[places], model)
@@ -1851,11 +1709,7 @@ def test_the_repair_keeps_the_models_pins_before_the_qualifier_dispositions(
 
 
 def test_a_question_naming_no_place_elects_under_no_role_key_at_every_door(index):
-    """A question naming no place mints an identity with no entity, so every door reads no
-    role key. No row is subject-only, so every row stays in the election and the rank
-    serves `_BROAD`: Search, the option coverage of the bound sector, the mint, the options
-    door and a resubmit read the same dataset, family and pins, and the identity binds only
-    the sector the question names."""
+    """With no entity every door reads no role key, so every row stays in the election."""
     outcome = first_resolve(_SHARED, None, "none", {"sector": "A"})
 
     assert outcome.identity is not None
@@ -1877,11 +1731,9 @@ def test_a_question_naming_no_place_elects_under_no_role_key_at_every_door(index
 
 
 def test_unbinding_a_default_and_the_measure_partition_takes_back_what_they_stated(monkeypatch):
-    """A donor-only question names the sector slot and binds none, so the declared default
-    binds sector A and warns, answering the dropped phrase "sector", and the measure vote
-    forces net. When no member holds them together with the rest and both give way
-    (`unbind_unrealisable`), the default's warning and the phrase it answered go, and so
-    do the measure election's partition and dropped axes."""
+    """When no member has the default, the measure vote and the rest together, both give way
+    (`unbind_unrealisable`) and take back what they stated.
+    """
     default = DeclaredDefault(code="A", when_bound_under=(), when_open=True)
     use_index(monkeypatch, fixture_index(defaults={"sector": default}))
     shape = _flow_shape(_MEASURED, roles=_DONOR_RECIPIENT)
@@ -1925,13 +1777,9 @@ def test_unbinding_a_default_and_the_measure_partition_takes_back_what_they_stat
 def test_only_a_sole_option_claim_of_the_bind_reply_is_refuted_by_a_conflict(
     index, monkeypatch, drafted_by, unbound, refused_on
 ):
-    """Flow F1 is bound as a sole option and sector A is named by the words. One member
-    conflicts on the sector alone and another on both. A value the engine wrote under that evidence,
-    as recall's partition value or a series code's shared value is, claims nothing of
-    every member: the minimal set goes, the named sector, which the part then refuses on,
-    and the flow stays. The bind reply's own claim is refuted by the member conflicting on
-    it and goes first, silently. The sector is text-recognised only while it stays bound,
-    so a default or the measure election may bind it afterwards."""
+    """A value the engine wrote claims nothing of every member, so the minimal set goes; the bind
+    reply's sole-option claim, refuted by its conflict, goes first and silently.
+    """
     shape = _flow_shape(_SHARED, roles=_DONOR_RECIPIENT)
     state = _repair_state(shape, _PLACES["donor-recipient"], {"sector": "A"})
     state.bindings = [
@@ -1965,12 +1813,7 @@ def test_only_a_sole_option_claim_of_the_bind_reply_is_refuted_by_a_conflict(
 
 
 def test_the_measure_vote_reads_the_dataset_the_role_keys_elect(index, monkeypatch):
-    """`_BROAD` ranks first and reports gross. A donor-only question elects `_DONORS`, which
-    reports net, so the vote forces net and the family stays `_DONORS`'. Electing by rank
-    alone would force gross, which no `_DONORS` row holds, and gross would stay bound since
-    releasing it elects `_DONORS`. `_DONORS`' one row of the five-tuple pins the netting and
-    the sector beside its invariants, so no sentence states them, but the question names no
-    dataset, so the identity keeps both bound."""
+    """Electing by rank alone would force gross, which no `_DONORS` row has."""
     shape = _flow_shape(_MEASURED, roles=_DONOR_RECIPIENT)
     state = _repair_state(shape, _PLACES["donor"], {"sector": "A"})
 
@@ -1988,11 +1831,9 @@ def test_the_measure_vote_reads_the_dataset_the_role_keys_elect(index, monkeypat
 def test_the_answer_reads_the_measure_partition_of_the_dataset_the_role_keys_elect(
     index, monkeypatch
 ):
-    """The answer's measure partition, which the Spec and the related-measures read take
-    (`start_answer_related_read`), is read under the role keys the identity binds its
-    places under. A donor-only question serves `_DONORS`' net row. Read by rank alone, the
-    family would be `_BROAD`'s, whose gross partitions hold no served member's values, and
-    the answer would have no partition."""
+    """The measure partition is read under the identity's role keys; by rank alone the answer would
+    have none.
+    """
     shape = _flow_shape(_MEASURED, roles=_DONOR_RECIPIENT)
     state = _repair_state(shape, _PLACES["donor"], {"sector": "A"})
     bindings = _repair(monkeypatch, state, _NETTING)
@@ -2021,13 +1862,9 @@ def test_the_answer_reads_the_measure_partition_of_the_dataset_the_role_keys_ele
     assert partition.members == ("net_a",)
 
 
-# ---------------------------------------------------------------------------
-# Drill-down: slot menus and option coverage on a five-tuple two tables publish
-# ---------------------------------------------------------------------------
-
 _DONOR_PLACE = "country/DEU"
 
-# Each `_DRILLED` member's facets at the donor, `_BROAD`'s and `_TOTALS`', by points held.
+# Each `_DRILLED` member's facets at the donor, by points.
 _DRILLED_POINTS = {
     "drill_a": {BROAD: 2, _TOTALS: 9},
     "drill_b": {BROAD: 4, _TOTALS: 8},
@@ -2037,7 +1874,6 @@ _DRILLED_POINTS = {
 
 
 def recall_arcs(row: StatVarRow) -> dict[str, dict[str, list[dict[str, str]]]]:
-    """`row` as the recall reads its arcs."""
     return {
         "populationType": {"nodes": [{"dcid": row.population_type}]},
         "measuredProperty": {"nodes": [{"dcid": row.measured_property}]},
@@ -2048,8 +1884,6 @@ def recall_arcs(row: StatVarRow) -> dict[str, dict[str, list[dict[str, str]]]]:
 
 
 class _Labels:
-    """A graph that labels and types nothing, so labels come from the code index."""
-
     def node_labels_batch(self, dcids: list[str]) -> dict[str, str]:
         return {}
 
@@ -2058,7 +1892,6 @@ class _Labels:
 
 
 def _menus(outcome: Outcome) -> dict[str, set[str]]:
-    """The values of the answer's slot menus for `outcome`'s identity, by property."""
     assert outcome.shape is not None
     grounded = _ground_answer(
         outcome.shape,
@@ -2078,9 +1911,9 @@ def _menus(outcome: Outcome) -> dict[str, set[str]]:
 
 
 def test_a_bound_invariant_scopes_its_slot_menu_around_its_value(monkeypatch):
-    """`flow` is hierarchical here, F3 a child of F. A part naming `_DETAIL` on `_PINNED`
-    binds `_DETAIL`'s `flow` invariant F3, and its menu is the one the index scopes around
-    F3 (`level_scoped_options`), not the unbound menu of every root and its children."""
+    """`flow` is hierarchical here, so the menu is the one scoped around F3
+    (`level_scoped_options`).
+    """
     index = fixture_index(
         codes={**_CODES, "flow": ("F", "F2", "F3")}, parents={"F2": "F", "F3": "F"}
     )
@@ -2103,9 +1936,7 @@ def _option_points(
     rows: tuple[StatVarRow, ...] = ROWS,
     points: Mapping[str, Mapping[str, int]] = _DRILLED_POINTS,
 ) -> dict[tuple[str, str], int]:
-    """Each option's points at the donor, by property and value, as the trailing coverage
-    probe states them over the recalled members of `_DRILLED` among `rows`, each holding
-    `points`."""
+    """Each option's points at the donor, as the trailing coverage probe states them."""
     from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 
     assert outcome.shape is not None
@@ -2171,11 +2002,6 @@ def _option_points(
 
 
 def test_a_donor_total_and_its_breakdowns_are_two_families(index):
-    """`_TOTALS` carries no sector on `_DRILLED`, so its rows form a family apart from
-    `_BROAD`'s breakdowns by sector and channel (`CodeIndex.family_of`), and derive builds a
-    shape of each. The donor total's shape elects `_TOTALS` and offers the channel menu
-    alone; the breakdowns' shape elects `_BROAD` and offers channel and sector. `shared_k3`,
-    which both tables record, is a member of each family."""
     total = first_resolve(_DRILLED, None, "donor", {}, family_of=_TOTALS)
 
     assert total.elected == _TOTALS
@@ -2193,8 +2019,6 @@ def test_a_donor_total_and_its_breakdowns_are_two_families(index):
 
 
 def test_a_named_donor_total_offers_no_menu_its_table_does_not_carry(index):
-    """Named, `_TOTALS` serves its own family, whose rows carry channel alone. A part naming
-    `_TOTALS` keeps no shape of `_BROAD`'s family, which `_TOTALS` does not publish."""
     outcome = first_resolve(_DRILLED, _TOTALS, "donor", {}, family_of=_TOTALS)
 
     assert outcome.elected == _TOTALS
@@ -2212,10 +2036,7 @@ _TOTALS_K1 = _row("totals_k1", {"channel": "K1"}, _TOTALS, roles=_DONOR, five_tu
     ids=["broad-serves-k1", "totals-records-k1-in-its-own-family"],
 )
 def test_each_option_counts_the_facets_of_the_table_its_election_serves(monkeypatch, extra):
-    """Each option of the breakdowns' answer counts only the points of the table that serves
-    it once bound, `_BROAD`. Channel K3, which both tables record, counts `_BROAD`'s points.
-    A `_TOTALS` row of K1 belongs to the totals' own family, so the K1 option still elects
-    `_BROAD` and counts `drill_a` alone."""
+    """A `_TOTALS` row of K1 belongs to another family, so the K1 option still elects `_BROAD`."""
     rows = (*ROWS, *extra)
     use_index(monkeypatch, fixture_index(rows=rows))
     outcome = first_resolve(_DRILLED, None, "donor", {}, family_of=BROAD)
@@ -2243,8 +2064,6 @@ def test_each_option_counts_the_facets_of_the_table_its_election_serves(monkeypa
 def test_resubmitting_a_picked_option_elects_the_table_its_coverage_read(
     index, prop, value, members
 ):
-    """The family an option's coverage reads (`option_families`) is the one every door
-    serves once the option is bound."""
     total = first_resolve(_DRILLED, None, "donor", {})
     families = option_families(
         index, identity_query(cast(BaseIdentity, total.identity)), prop, [value]
@@ -2263,10 +2082,7 @@ def test_resubmitting_a_picked_option_elects_the_table_its_coverage_read(
 
 
 def test_option_families_share_a_memo_across_the_slot_s_own_binding_alone(index):
-    """`option_families` memoises per query less the slot's binding, so a query with sector B
-    picked reads the family the open query elected for sector A. Role keys key their own
-    entry, so a donor-only query elects `_DONORS` for sector A where a donor-and-recipient
-    query elects `_BROAD`."""
+    """`option_families` memoises per query less the slot's binding, and per role keys."""
     query = identity_query(
         cast(BaseIdentity, first_resolve(_SHARED, None, "donor-recipient", {}).identity)
     )
@@ -2288,10 +2104,7 @@ def test_option_families_share_a_memo_across_the_slot_s_own_binding_alone(index)
 
 
 def test_an_option_another_table_serves_under_another_pinned_value_elects_that_table(index):
-    """An unnamed donor-and-recipient answer elects `_BROAD`, which pins `basis` G. Sector D
-    is `_DETAIL`'s alone, under `basis` H. The answer names no dataset, so its identity
-    leaves `basis` unbound, and the option's coverage, a resubmit that binds sector D and a
-    fresh question binding it all elect `_DETAIL`."""
+    """Sector D is `_DETAIL`'s alone, under `basis` H, and the answer leaves `basis` unbound."""
     answer = first_resolve(_SHARED, None, "donor-recipient", {})
     assert answer.identity is not None
     families = option_families(index, identity_query(answer.identity), "sector", ["D"])
@@ -2311,11 +2124,8 @@ def test_an_option_another_table_serves_under_another_pinned_value_elects_that_t
     _assert_doors_agree(fresh, index)
 
 
-# `_BROAD` and `_DETAIL` both publish `collide_shared`, a donor row. `_BROAD` alone
-# publishes `collide_broad`, a row of sector A that places the donor under another role
-# beside a recipient. Neither role set holds the other, so `_BROAD`'s election of sector A
-# ties: a pick of flow F1 elects `_BROAD` and a pick of sector A elects `_DETAIL`, whose
-# one role class places the donor exactly.
+# Neither role set has the other, so `_BROAD`'s election of sector A ties: flow F1 elects `_BROAD`
+# and sector A elects `_DETAIL`.
 _COLLIDE = ("TestFlow", "collideAmount")
 _COLLIDE_ROWS = (
     _row(
@@ -2334,15 +2144,12 @@ _COLLIDE_ROWS = (
         five_tuple=_COLLIDE,
     ),
 )
-# The rows each dataset's facets hold of any series.
+# The rows each dataset's facets have of any series.
 _DATASET_ROWS = {BROAD: 1, _DETAIL: 2}
 
 
 @dataclasses.dataclass(frozen=True)
 class _DatasetRowsFilter:
-    """A donor's served test that serves each member one series, with the rows
-    `_DATASET_ROWS` gives the dataset the member is read from."""
-
     probe_entities: Mapping[str, list[str]] = dataclasses.field(
         default_factory=lambda: {"financingProvider": [_DONOR_PLACE]}
     )
@@ -2366,8 +2173,7 @@ class _DatasetRowsFilter:
 
 
 def test_each_pick_counts_the_facets_of_its_own_election_where_picks_share_a_row(monkeypatch):
-    """Flow F1 and sector A both read `collide_shared`, from `_BROAD` and from `_DETAIL`.
-    Each option counts the facets of the dataset its own pick elects."""
+    """Both picks read `collide_shared`, from different datasets."""
     use_index(monkeypatch, fixture_index(rows=_COLLIDE_ROWS, ranks={BROAD: 0, _DETAIL: 1}))
     shape = dataclasses.replace(
         _derived_shape(_COLLIDE, index_rows=_COLLIDE_ROWS), declared_roles=_DONOR
@@ -2400,13 +2206,12 @@ _PLACE_ROWS = (
     _row("place_a", {"sector": "A"}, BROAD, roles=_SUBJECT, five_tuple=_PLACE_AMOUNT),
     _row("place_b", {"sector": "B"}, BROAD, roles=_SUBJECT, five_tuple=_PLACE_AMOUNT),
 )
-# Sector D, which `_DETAIL` alone carries, so a pick of it elects `_DETAIL`.
+# Only `_DETAIL` has sector D.
 _PLACE_D = _row("place_d", {"sector": "D"}, _DETAIL, roles=_SUBJECT, five_tuple=_PLACE_AMOUNT)
 
 
 def _place_plan(years: PlanYears, *, unit_b: str = "USD") -> PairPlan:
-    """An answer's plan over sector A, which has 2016 to 2023 in dollars, and sector B, which
-    has 2016 to 2020 in `unit_b`."""
+    """Sector A has 2016 to 2023 in dollars, sector B 2016 to 2020 in `unit_b`."""
     return plan_pairs(
         [
             PlanSeries(
@@ -2443,10 +2248,9 @@ def _place_plan(years: PlanYears, *, unit_b: str = "USD") -> PairPlan:
 def test_a_subject_place_menu_is_counted_from_the_plan_only_when_one_dataset_can_serve_it(
     monkeypatch, extra, counted
 ):
-    """An unnamed subject-place answer elects `_BROAD` and its plan serves sectors A and B.
-    Where `_DETAIL` also publishes the five-tuple, a pick of sector D elects `_DETAIL`,
-    whose series the plan does not hold, so the menu gets no fact and stays for the probe,
-    which counts each option over the dataset its election serves."""
+    """A plan does not have the series of a dataset a pick would elect, so the menu is left to the
+    probe.
+    """
     rows = (*_PLACE_ROWS, *extra)
     use_index(monkeypatch, fixture_index(rows=rows, ranks={BROAD: 0, _DETAIL: 1}))
     facts = option_axis_facts(
@@ -2474,9 +2278,7 @@ def test_a_subject_place_menu_is_counted_from_the_plan_only_when_one_dataset_can
 )
 @pytest.mark.parametrize("unit_b", ["USD", "EUR"])
 def test_a_place_menu_counts_each_pick_from_its_own_read(monkeypatch, years, rows, unit_b):
-    """Sector A's series ends in 2023 and sector B's in 2020, in dollars or in euros. An answer
-    over both serves one unit, and under `latest` one year, but a pick of B reads B alone and
-    serves its rows. No count reads the graph."""
+    """A pick of B reads B alone, in its unit and latest year."""
     use_index(monkeypatch, fixture_index(rows=_PLACE_ROWS, ranks={BROAD: 0}))
     plan = _place_plan(years, unit_b=unit_b)
     alone = years == "latest" or unit_b == "EUR"
@@ -2510,10 +2312,7 @@ def test_a_place_menu_counts_each_pick_from_its_own_read(monkeypatch, years, row
 def test_a_place_option_whose_facets_tie_is_listed_uncounted_with_no_read(
     monkeypatch, years, rows, read_before
 ):
-    """Sector B's series is in dollars and in euros over the same years, a tie only the
-    variable's profile settles. Sector A settles the answer's own election. Counting reads no
-    profile and marks nothing degraded: B stays listed with no count, unless the profile was
-    read before the count, which then uses it."""
+    """Only the variable's profile settles a tie between units, and counting reads no profile."""
     use_index(monkeypatch, fixture_index(rows=_PLACE_ROWS, ranks={BROAD: 0}))
     plan = _place_plan(years)
     [b] = [s for s in plan.series if s.stat_var == "place_b"]
@@ -2581,16 +2380,10 @@ def _refuse_read(*_args, **_kwargs):
     raise AssertionError("a count probed the graph")
 
 
-# ---------------------------------------------------------------------------
-# Alternate guard: an alternate is judged by the rows of the table that serves it
-# ---------------------------------------------------------------------------
-
 _GUARDED = ("TestFlow", "guardAmount")
 
 
-# The elected shape reads sector alone. On its real-terms sibling `_BROAD` reports each
-# sector by channel, and a second table of the same family, which carries channel too,
-# reports sector A alone.
+# A second table of the family reports sector A alone.
 def _guard_rows(second: str) -> tuple[StatVarRow, ...]:
     return (
         _row("guard_a", {"sector": "A"}, BROAD, five_tuple=_GUARDED),
@@ -2611,8 +2404,6 @@ def _guard_rows(second: str) -> tuple[StatVarRow, ...]:
 
 
 def _guard_shape(qualifier: str | None) -> ShapeDraft:
-    """A shape on `_GUARDED` under `qualifier`, as `derive_shapes` builds it, with the slot
-    keys of every row of its five-tuple, whatever dataset publishes it."""
     rows = [row for row in _guard_rows(_BESIDE) if row.measurement_qualifier == qualifier]
     props = sorted({prop for row in rows for prop in row.constraint_properties})
     return ShapeDraft(
@@ -2637,11 +2428,9 @@ def _guard_shape(qualifier: str | None) -> ShapeDraft:
 def test_an_alternate_is_judged_by_the_rows_of_the_table_that_serves_it(
     monkeypatch, second, stamped
 ):
-    """An unnamed question answers the real-terms alternate from `_BROAD`. The opt-in
-    `_BESIDE` is no candidate, and `_DETAIL` ranks below `_BROAD` in the election. Each
-    `_BROAD` row narrows to a channel the elected reading does not name, so the guard
-    refuses the alternate. Judged by every candidate table's rows, the second table's
-    sector-only row would pass and admit it."""
+    """Judged by every candidate table's rows, the second table's sector-only row would admit the
+    alternate.
+    """
     use_index(monkeypatch, fixture_index(rows=ROWS + _guard_rows(second)))
     elected, alternate = _dataset_candidates([_guard_shape(None), _guard_shape("RealValue")], None)
     assert alternate.datasets == stamped
@@ -2660,8 +2449,6 @@ _FLOW_KEYS = frozenset({"origin", "destination"})
 
 
 def _real_terms_alternate(constraints: Mapping[str, str]) -> ShapeDraft:
-    """A real-terms alternate on `_SHARED`'s population and measure whose one recalled
-    member holds `constraints`."""
     row = dataclasses.replace(
         _row("alt", dict(constraints), _DETAIL), measurement_qualifier="RealValue"
     )
@@ -2696,11 +2483,9 @@ def _real_terms_alternate(constraints: Mapping[str, str]) -> ShapeDraft:
 def test_the_guard_judges_alternates_against_the_family_the_answer_serves(
     index, constraints, refusal, evidence
 ):
-    """Binding `channel` K1 elects `_DETAIL` over the first-ranked `_BROAD`, so the answer
-    serves `detail_d_k1`. The guard elects under the same bindings: its elected reading is
-    that family, an alternate holding the answer's values passes, and one holding values
-    only `_BROAD`'s rows hold differs in concept, whether the model or the engine bound
-    the channel."""
+    """The guard elects under the same bindings, so an alternate holding only `_BROAD`'s values
+    differs in concept.
+    """
     outcome = first_resolve(_SHARED, None, "donor-recipient", {"channel": "K1"})
     assert outcome.shape is not None
     assert outcome.elected == _DETAIL
@@ -2728,10 +2513,9 @@ def test_the_guard_judges_alternates_against_the_family_the_answer_serves(
 def test_the_guard_widens_an_elected_code_as_its_binding_reads(
     monkeypatch, disjoint, refusal, named
 ):
-    """Sector A2 is a child of A, which `broad_a` holds. Where parent rows are apart from
-    their children's, A's reading spans A2 and an alternate on A2 is that reading. Where a
-    parent row is its children's total, A names A alone, and A2 is another concept. A
-    query naming A pins the same values."""
+    """Where parent rows are apart from their children's, A's reading spans its child A2; where they
+    are totals, it does not.
+    """
     index = fixture_index(
         codes={**_CODES, "sector": (*_CODES["sector"], "A2")},
         parents={"A2": "A"},
@@ -2762,16 +2546,11 @@ def test_the_guard_widens_an_elected_code_as_its_binding_reads(
         assert reason.startswith(refusal)
 
 
-# ---------------------------------------------------------------------------
-# Canonical form: one identity per elected family, whatever pins the input binds
-# ---------------------------------------------------------------------------
-
 _TWO_PINS = ("TestFlow", "twoPinAmount")
 _PAIRED = "provenance/PairedLedger"
 
-# `_PAIRED` publishes `_TWO_PINS` and declares `basis` G and `flow` F3. Binding either keeps
-# `_TOTALS`' one row out of the election, and leaving both open lets `_TOTALS`, ranked above
-# it, serve unless the identity names `_PAIRED`.
+# Leaving both pins open lets `_TOTALS`, ranked above `_PAIRED`, serve unless the identity names
+# `_PAIRED`.
 _TWO_PIN_ROWS = (
     _row("two_totals", {"basis": "H", "flow": "F9", "sector": "A"}, _TOTALS, five_tuple=_TWO_PINS),
     _row(
@@ -2785,8 +2564,6 @@ _TWO_PIN_RANKS = {**_RANKS, _PAIRED: 6}
 
 
 def _two_pin_document(source: str | None = None, **bound: str) -> dict:
-    """An identity on `_TWO_PINS` declaring `basis`, `flow` and `sector`, each bound to its
-    value in `bound` or unbound, with the provenance facet bound to `source` when given."""
     document: dict = {
         "identity_version": "spec1",
         "shape": {
@@ -2818,11 +2595,7 @@ def _two_pin_document(source: str | None = None, **bound: str) -> dict:
     ids=["both-pins", "basis-only", "flow-only"],
 )
 def test_every_binding_of_the_pins_that_elects_one_family_reaches_one_spec_id(monkeypatch, bound):
-    """Each identity names `_PAIRED` and elects its two rows, so its canonical form binds
-    both invariants. The Datasets doors (`canonical_identity`), the Search resubmit and
-    options doors (`canonicalise_identity`) and a first answer's bindings
-    (`canonical_pin_bindings`) all reach that one identity, whichever invariants the input
-    binds."""
+    """Every door reaches one identity, whichever invariants the input binds."""
     source = _PAIRED
     rows = ROWS + _TWO_PIN_ROWS
     index = fixture_index(rows=rows, ranks=_TWO_PIN_RANKS)
@@ -2851,8 +2624,7 @@ def test_every_binding_of_the_pins_that_elects_one_family_reaches_one_spec_id(mo
 _PARENT_PIN = ("TestFlow", "parentAmount")
 _PARENT = "provenance/ParentLedger"
 
-# `_PARENT` publishes `_PARENT_PIN` alone, and its rows all hold sector A, which has a child
-# A1, so it declares a code with descendants as an invariant.
+# `_PARENT` declares sector A, which has a child A1, as an invariant.
 _PARENT_PIN_ROWS = (
     _row("parent_g", {"basis": "G", "sector": "A"}, _PARENT, five_tuple=_PARENT_PIN),
     _row("parent_h", {"basis": "H", "sector": "A"}, _PARENT, five_tuple=_PARENT_PIN),
@@ -2865,10 +2637,9 @@ _PARENT_PIN_ROWS = (
     ids=["unbound", "value", "exact"],
 )
 def test_an_invariant_with_descendants_binds_as_a_value_binding_spells_it(sector):
-    """`_PARENT` declares sector A, a code with a child, so a `value` binding widens to A and A1
-    while an `exact` binding does not. All three forms of an identity naming `_PARENT` elect
-    the same family. The unbound and `exact` ones canonicalise to the `value` binding Search
-    spells, which is canonical as posted."""
+    """A `value` binding widens A to A1 and an `exact` one does not; unbound and `exact`
+    canonicalise to `value`.
+    """
     index = fixture_index(
         rows=ROWS + _PARENT_PIN_ROWS,
         ranks={**_RANKS, _PARENT: 6},
@@ -2910,7 +2681,6 @@ def test_an_invariant_with_descendants_binds_as_a_value_binding_spells_it(sector
 
 
 def _canonical_query(index: CodeIndex, query: FamilyQuery) -> FamilyQuery:
-    """`query` with the slots `invariant_bindings` names bound to their values."""
     bound = invariant_bindings(index, query)
     return dataclasses.replace(
         query,
@@ -2919,11 +2689,7 @@ def _canonical_query(index: CodeIndex, query: FamilyQuery) -> FamilyQuery:
 
 
 def test_the_canonical_form_depends_only_on_the_elected_family():
-    """Over every index family of the fixture index, every binding of its properties, the
-    datasets publishing it and three role-key sets, the canonical query elects the query's
-    family and is its own canonical form, and every variant that binds another subset of
-    the elected dataset's invariants and elects the same family has the same canonical
-    form."""
+    """Checked over every family, binding, publisher set and three role-key sets."""
     index = fixture_index(rows=ROWS + _TWO_PIN_ROWS, ranks=_TWO_PIN_RANKS)
     variants = 0
     for five_tuple, index_family in sorted(
@@ -2990,14 +2756,9 @@ def test_the_canonical_form_depends_only_on_the_elected_family():
     assert variants > 1000
 
 
-# ---------------------------------------------------------------------------
-# Role-class rebinding: the wire slots and the identity read one set of bindings
-# ---------------------------------------------------------------------------
-
 _MIXED = ("TestFlow", "mixedAmount")
 
-# `_BROAD` publishes subject-only rows and pins `basis` G, and `_DETAIL` publishes a
-# donor-and-recipient row beside them under `basis` H. Every row carries `channel`.
+# `_DETAIL`'s donor-and-recipient row is under `basis` H, `_BROAD`'s subject-only rows pin G.
 _MIXED_ROWS = tuple(
     _row(dcid, {**constraints, "channel": "K1"}, dataset, roles=roles, five_tuple=_MIXED)
     for dcid, constraints, dataset, roles in (
@@ -3009,10 +2770,9 @@ _MIXED_ROWS = tuple(
 
 
 def _mixed_shape(*, decided: bool) -> ShapeDraft:
-    """The recalled shape on `_MIXED`, holding every row as a member and declaring the union
-    of their roles. Undecided, the members and the slot keys leave out `channel`, which
-    every index row carries, so the index does not decide the shape and the role-class
-    election runs among its members (`elected_role_class_shape`)."""
+    """Undecided, the shape leaves out `channel`, so the role-class election runs
+    (`elected_role_class_shape`).
+    """
     props = ("basis", "channel", "sector") if decided else ("basis", "sector")
     members = {}
     for row in _MIXED_ROWS:
@@ -3045,15 +2805,7 @@ def _mixed_shape(*, decided: bool) -> ShapeDraft:
 def test_the_wire_slots_and_the_identity_agree_when_the_role_class_election_rebinds(
     monkeypatch, decided
 ):
-    """A question naming no place on a five-tuple mixing subject-only and flow rows. The
-    repair canonicalises the bindings under the role keys of the recalled shape's places, and the
-    identity is canonical under the role keys of the places bound to the shape the
-    role-class election returns. Where the index decides the shape, the election keeps it,
-    so the keys are one, and the question names no dataset, so `basis` stays bound. Where it
-    does not, the election narrows the role-bearing shape to its subject-only members and
-    the places bind again, and the canonical identity binds nothing more, since the index
-    decides no family for slot keys it does not cover. Either way the slots the answer states
-    are the identity's."""
+    """The identity is canonical under the role keys of the shape the role-class election returns."""
     use_index(monkeypatch, fixture_index(rows=ROWS + _MIXED_ROWS))
     shape = _mixed_shape(decided=decided)
     state = _repair_state(shape, _PLACES["none"], {"basis": "G", "sector": "A"})
@@ -3106,10 +2858,9 @@ def test_the_wire_slots_and_the_identity_agree_when_the_role_class_election_rebi
 
 
 def test_a_constant_no_serving_dataset_declares_stays_in_the_bind_menu_and_the_identity(index):
-    """`_BROAD` and `_DETAIL` both hold `basis` G on every row of `_PINNED`, but `_DETAIL`
-    does not declare it, since its other rows hold H. The bind menu offers `basis`, and a
-    question that binds it keeps it bound in the identity Search mints, so a later export
-    that adds `_DETAIL` rows of basis H to the five-tuple still serves basis G alone."""
+    """`_DETAIL` does not declare `basis`, so a later export adding `basis` H rows must still serve
+    G alone.
+    """
     (shape,) = _dataset_candidates([_derived_shape(_PINNED)], None)
 
     prompt = _build_universal_bind_prompt("pinned amount", [shape])
@@ -3122,17 +2873,12 @@ def test_a_constant_no_serving_dataset_declares_stays_in_the_bind_menu_and_the_i
     assert _bound_slots(outcome.identity) == {"basis": "G", "flow": "F3"}
 
 
-# ---------------------------------------------------------------------------
-# Resubmit: an edit to the entities re-elects the dataset and its pins
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("five_tuple", "model", "base_roles", "posted_roles", "elected"),
     [
         (_SHARED, {"sector": "A"}, "donor", "donor-recipient", BROAD),
         (_SHARED, {"sector": "A"}, "donor-recipient", "donor", _DONORS),
-        # `_DONORS` pins `flow` F1 and `_BROAD`'s sector B row holds F2.
+        # `_DONORS` pins `flow` F1 and `_BROAD`'s sector B row has F2.
         (_SHARED, {"sector": "B"}, "donor", "donor-recipient", BROAD),
         (_PINNED, {"flow": "F3"}, "donor-recipient", "donor-recipient", _DETAIL),
         (_PINNED, {"flow": "F3"}, "donor", "donor-recipient", _DETAIL),
@@ -3148,12 +2894,7 @@ def test_a_constant_no_serving_dataset_declares_stays_in_the_bind_menu_and_the_i
 def test_a_resubmit_that_changes_the_roles_reaches_the_family_a_fresh_question_reaches(
     index, five_tuple, model, base_roles, posted_roles, elected
 ):
-    """The base answer names no dataset, so its identity leaves the pins unbound. A resubmit
-    that adds or drops the recipient posts that identity with the new entities, and its
-    canonical form is the identity a first resolve of the same question mints, so every door
-    serves the dataset those roles elect. A code the question binds that only one dataset reports
-    (`flow` F3, `_DETAIL`'s alone) stays bound, since unbinding it would elect another
-    dataset, with no edit or with the recipient added."""
+    """A code only one dataset reports stays bound, since unbinding it would elect another."""
     base = first_resolve(five_tuple, None, base_roles, model)
     fresh = first_resolve(five_tuple, None, posted_roles, model)
     assert base.identity is not None
@@ -3169,16 +2910,11 @@ def test_a_resubmit_that_changes_the_roles_reaches_the_family_a_fresh_question_r
     _assert_doors_agree(dataclasses.replace(fresh, identity=described), index)
 
 
-# ---------------------------------------------------------------------------
-# Role axes: each dataset of a family declares its own
-# ---------------------------------------------------------------------------
-
 _PARTIAL = "provenance/PartialLedger"
 _FULL = "provenance/FullLedger"
 
-# `_PARTIAL` ranks first and publishes a donor-only total beside one donor-and-recipient
-# flow, as DAC1's provider totals hold two flows to the West Bank and Gaza Strip. `_FULL`
-# publishes every row for donor and recipient. Both carry `sector`, so they are one family.
+# `_PARTIAL` ranks first, with a donor-only total beside one donor-and-recipient flow, as DAC1's
+# provider totals have.
 _PARTIAL_ROWS = (
     _row("partial_a", {"sector": "A"}, _PARTIAL, roles=_DONOR),
     _row("partial_b", {"sector": "B"}, _PARTIAL),
@@ -3189,7 +2925,7 @@ _FULL_ROWS = (
 )
 
 
-# Rows no dataset publishes: an index export whose five-tuple has no coverage row.
+# Rows no dataset publishes.
 _UNPUBLISHED_ROWS = (
     _row("unpublished_a", {"sector": "A"}),
     _row("unpublished_b", {"sector": "B"}),
@@ -3232,13 +2968,7 @@ def _axis_index(
 def test_a_shape_declares_the_recipient_when_a_table_the_part_reads_holds_it_on_every_row(
     monkeypatch, rows, named, lacks
 ):
-    """ "aid to Kenya" needs the recipient. `_FULL` holds it on every row, so the unnamed
-    part keeps the shape though `_PARTIAL`'s total lacks it. Alone, `_PARTIAL` holds it on
-    one row only, and the shape lacks it, as DAC1's provider totals do. A part naming
-    `_PARTIAL` reads that table alone (`_dataset_candidates`), so its shape lacks the
-    recipient beside `_FULL`, as the election of its identity finds. A family no dataset
-    publishes declares what its rows hold. Beside `_PARTIAL` those rows serve no part, so
-    the shape lacks the recipient as `_PARTIAL` alone does."""
+    """A shape declares the recipient only where a table the part reads has it on every row."""
     _axis_index(monkeypatch, rows)
     shape = _flow_shape(_SHARED, roles=_DONOR_RECIPIENT, index_rows=rows, source=named)
     state = _repair_state(shape, {"Kenya": "destination"}, {})
@@ -3246,9 +2976,8 @@ def test_a_shape_declares_the_recipient_when_a_table_the_part_reads_holds_it_on_
     assert lacks_query_axis(state, shape) is lacks
 
 
-# `_PARTIAL` and `_FULL` carry `channel` on one row each and `_THIRD` carries `sector`
-# alone, so the first two form one family and `_THIRD` another. A shape of the first
-# family that keeps the `sector` slot alone selects `_THIRD`'s family by its keys.
+# `_PARTIAL` and `_FULL` form one family and `_THIRD` another, which a `sector`-only shape selects
+# by its keys.
 _SPLIT_ROWS = (
     _row("partial_a", {"sector": "A"}, _PARTIAL),
     _row("partial_k", {"sector": "A", "channel": "K1"}, _PARTIAL),
@@ -3258,7 +2987,7 @@ _SPLIT_ROWS = (
     _row("third_a", {"sector": "A"}, _THIRD),
     _row("third_b", {"sector": "B"}, _THIRD),
 )
-# The same families, where `_PARTIAL` holds donor totals and `_FULL` each recipient.
+# `_PARTIAL` has donor totals and `_FULL` each recipient.
 _SPLIT_TOTAL_ROWS = (
     _row("partial_a", {"sector": "A"}, _PARTIAL, roles=_DONOR),
     _row("partial_k", {"sector": "A", "channel": "K1"}, _PARTIAL, roles=_DONOR),
@@ -3268,22 +2997,19 @@ _SPLIT_TOTAL_ROWS = (
 )
 _THIRD_TOTAL = _row("third_total", {"sector": "A"}, _THIRD, roles=_DONOR)
 _PARTIAL_TOTAL = _row("partial_total", {"sector": "A"}, _PARTIAL, roles=_DONOR)
-# One family, since every row carries `channel`. `_PARTIAL` holds sector A and channel K2
-# on separate rows, and `_FULL` alone holds them on one.
+# `_PARTIAL` has sector A and channel K2 on separate rows, `_FULL` on one.
 _JOINT_ROWS = (
     _row("partial_a_k1", {"sector": "A", "channel": "K1"}, _PARTIAL),
     _row("partial_b_k2", {"sector": "B", "channel": "K2"}, _PARTIAL),
     _row("full_a_k2", {"sector": "A", "channel": "K2"}, _FULL),
 )
-# The same, where `_PARTIAL` holds sector A on a row with no channel.
+# The same, with sector A on a row with no channel.
 _JOINT_BARE_ROWS = (
     _row("partial_a", {"sector": "A"}, _PARTIAL),
     _row("partial_b_k2", {"sector": "B", "channel": "K2"}, _PARTIAL),
     _row("full_a_k2", {"sector": "A", "channel": "K2"}, _FULL),
 )
-# `_PARTIAL` holds sector A only beside a channel, and `_THIRD`, a family of its own,
-# holds it alone. A shape of `_PARTIAL`'s family that keeps the `sector` slot alone
-# selects `_THIRD`'s family by its keys.
+# `_PARTIAL` has sector A only beside a channel, and `_THIRD`'s family has it alone.
 _OTHER_FAMILY_ROWS = (
     _row("partial_b", {"sector": "B"}, _PARTIAL),
     _row("partial_a_k2", {"sector": "A", "channel": "K2"}, _PARTIAL),
@@ -3294,22 +3020,17 @@ _OTHER_FAMILY_ROWS = (
 
 @dataclasses.dataclass(frozen=True)
 class NamedPart:
-    """One part on `_SHARED` among `rows`, and the table its identity names and serves."""
-
     rows: tuple[StatVarRow, ...]
     sector: str
     bound: frozenset[str]
     names: str | None
     members: frozenset[str]
-    """The members every door serves. Empty for a part no table of its own serves, which
-    refuses (`PartNotServed`)."""
+    """Empty for a part none of its tables serves, which refuses (`PartNotServed`)."""
     open: frozenset[str] = frozenset()
     excluded: frozenset[str] = frozenset()
     recorded_in: str | None = None
-    """The row whose family the shape is built from, keeping the `sector` slot alone. A
-    shape with none is derived from the five-tuple's first family."""
+    """A shape with none derives from the five-tuple's first family."""
     channel: str | None = None
-    """The channel the part binds beside its sector, if any."""
     opt_in: frozenset[str] = frozenset()
 
     @property
@@ -3433,8 +3154,7 @@ def _rows_held(
     keys: frozenset[str],
     codes: Mapping[str, str],
 ) -> set[str]:
-    """The rows of `rows` that one of `tables` publishes, that declare only `keys`, and
-    that hold every code of `codes`: read from the rows themselves, with no election."""
+    """Read from the rows themselves, with no election."""
     return {
         row.dcid
         for row in rows
@@ -3448,14 +3168,9 @@ def _rows_held(
 def test_the_table_search_serves_is_the_table_the_mint_elects_for_the_minted_identity(
     monkeypatch, part: NamedPart
 ):
-    """Search reads the part's members under the role keys it asks, from the shape as
-    `part_source` names it. The identity it mints states the bound keys, the open keys
-    those members serve and the named table, and the mint resolves it alone. Both read one
-    table of the part's own (`part_datasets`) and the same members, whichever table the
-    part excludes and whichever family its slot keys select. A part none of whose own
-    tables holds a row with its codes together has no such identity and is not served
-    (`PartNotServed`), though a table it excludes, or a table of the family its slot keys
-    select, holds one."""
+    """Search and the mint must read one table of the part's and the same members, whichever table
+    it excludes or its slot keys select.
+    """
     index = _axis_index(monkeypatch, part.rows, opt_in=part.opt_in)
     shape = _named_part_shape(part)
     own = part_datasets(shape, part_scope(excluded=part.excluded), index)
@@ -3525,10 +3240,7 @@ def _unread_role_keys() -> RoleKeys:
 
 
 def test_a_shape_the_index_does_not_carry_names_no_table(monkeypatch):
-    """`_PARTIAL` and `_FULL` publish two families of one five-tuple, and a series keyed
-    on `channel` alone covers no row of either, so the index does not carry its shape
-    though its key selects `_FULL`'s family. No table serves the part, and its identity
-    names none, the elected shape's and a walked alternate's alike."""
+    """The shape's key selects `_FULL`'s family but covers no row of either, so no table is named."""
     rows = (
         _row("partial_a", {"sector": "A"}, _PARTIAL),
         _row("full_a", {"channel": "K1", "sector": "A"}, _FULL),
@@ -3549,9 +3261,6 @@ def test_a_shape_the_index_does_not_carry_names_no_table(monkeypatch):
 
 
 def test_the_role_keys_are_not_read_where_one_table_alone_could_serve(monkeypatch):
-    """One table publishes the shape and its slot keys select that family, so the part's
-    identity names none whatever places the part binds, and the place binding is not
-    read."""
     _axis_index(monkeypatch, _FULL_ROWS)
     shape = _flow_shape(_SHARED, roles=_DONOR_RECIPIENT, index_rows=_FULL_ROWS)
 
@@ -3566,8 +3275,6 @@ def test_the_role_keys_are_not_read_where_one_table_alone_could_serve(monkeypatc
 def test_a_recipient_question_never_reads_a_publisher_holding_the_recipient_on_some_rows(
     monkeypatch, model, members
 ):
-    """`_PARTIAL` ranks first and its sector B flow holds the recipient, but its total does
-    not, so it does not declare the recipient and `_FULL` serves at every door."""
     index = _axis_index(monkeypatch, _PARTIAL_ROWS + _FULL_ROWS)
 
     outcome = first_resolve(
@@ -3579,12 +3286,7 @@ def test_a_recipient_question_never_reads_a_publisher_holding_the_recipient_on_s
     _assert_doors_agree(outcome, index)
 
 
-# ---------------------------------------------------------------------------
-# A part no table of its own serves
-# ---------------------------------------------------------------------------
-
-# One family of `_SHARED`, since every row carries `channel`. `_BROAD` holds sector A and
-# channel K2 on separate rows, and `_DETAIL` alone holds them on one.
+# `_BROAD` has sector A and channel K2 on separate rows, `_DETAIL` on one.
 _JOINT_LEDGER_ROWS = (
     _row("broad_a_k1", {"sector": "A", "channel": "K1"}, BROAD),
     _row("broad_b_k2", {"sector": "B", "channel": "K2"}, BROAD),
@@ -3600,9 +3302,6 @@ def _part_state(
     open_axes: Collection[RoleAxis] = (),
     scope: SourceScope | None = None,
 ) -> ResolveState:
-    """The state vetting reads for a part electing `shape`, its one candidate, under the
-    source scope `scope`, about the entities of `roles` and asking `open_axes` of every
-    member, where the bind model binds `model`."""
     state = _repair_state(shape, _PLACES[roles], model)
     state.open_axes = frozenset(open_axes)
     state.capped_shapes = [shape]
@@ -3611,8 +3310,6 @@ def _part_state(
 
 
 def _settle(monkeypatch: pytest.MonkeyPatch, state: ResolveState) -> RegionResult | None:
-    """Run settlement (`_phase_settle`) on `state`, under no measure axis: its refusal,
-    or `None` once `state.shape_draft` and `state.bindings` are final."""
     monkeypatch.setattr(
         phase_election_module,
         "get_measure_index",
@@ -3656,12 +3353,7 @@ def _refused_names(result: RegionResult | None) -> list[list[str]]:
 def test_a_part_none_of_whose_tables_holds_its_codes_together_refuses_naming_the_table(
     monkeypatch, rows, source, slots, model, refused, elected
 ):
-    """Each code the part binds is held by a row of a table it may answer from, so the
-    code check passes (`_unheld_bound_codes`), but no such table holds them on one row.
-    The part refuses `qualifier_not_bound` once its bindings are final: naming the table it
-    excludes, where that table alone holds the row, and the table it names, by its ref or
-    by its words, where that table lacks it. It answers from no other table. A part
-    one of whose tables holds the row answers from it."""
+    """No table the part may answer from has its codes on one row, so it refuses naming the table."""
     use_index(monkeypatch, fixture_index(rows=rows))
     scope = part_scope(source) if source is not None else _worded_scope(*slots)
     shape = _flow_shape(_SHARED, roles=_DONOR_RECIPIENT, index_rows=rows, scope=scope)
@@ -3679,10 +3371,6 @@ def test_a_part_none_of_whose_tables_holds_its_codes_together_refuses_naming_the
 
 
 def test_a_part_naming_two_tables_neither_serves_refuses_naming_only_those_tables(monkeypatch):
-    """A part names `_BROAD` and `_DETAIL` by their words. `_BROAD` holds sector B and
-    channel K1 on separate rows and `_DETAIL` neither, while the opt-in `_BESIDE` holds
-    them on one. The part refuses `qualifier_not_bound` naming the two tables it named and
-    no table it left out."""
     rows = (*_JOINT_LEDGER_ROWS, _row("beside_b_k1", {"sector": "B", "channel": "K1"}, _BESIDE))
     use_index(monkeypatch, fixture_index(rows=rows))
     scope = _worded_scope(BROAD, _DETAIL)
@@ -3702,10 +3390,7 @@ def test_a_part_naming_two_tables_neither_serves_refuses_naming_only_those_table
 
 
 def test_a_plain_part_with_one_table_is_left_alone_whatever_rows_the_table_holds(monkeypatch):
-    """`_BROAD` alone publishes the family and holds sector A and channel K2 on separate
-    rows. The part names and excludes no table and its keys select no other, so no other
-    table can serve it: settling refuses nothing, names no table, and leaves the shape and
-    the model's bindings as they were. Every door then resolves no member for it."""
+    """No other table can serve it, so settling refuses nothing and every door resolves no member."""
     rows = _JOINT_LEDGER_ROWS[:2]
     index = fixture_index(rows=rows)
     use_index(monkeypatch, index)
@@ -3724,10 +3409,6 @@ def test_a_plain_part_with_one_table_is_left_alone_whatever_rows_the_table_holds
 
 
 def test_a_part_whose_keys_select_another_family_refuses_naming_its_codes(monkeypatch):
-    """`_PARTIAL`'s shape keeping the `sector` slot alone holds sector A on no row, and its
-    key selects the family of `_THIRD`, which holds it. The part names and excludes no
-    table, so it refuses `qualifier_not_bound` naming the sector, and `_THIRD` never
-    answers for it."""
     part = _NAMED_PARTS["keys-select-a-default-family-that-alone-holds-the-code"]
     index = _axis_index(monkeypatch, part.rows)
     (shape,) = _dataset_candidates(
@@ -3742,9 +3423,7 @@ def test_a_part_whose_keys_select_another_family_refuses_naming_its_codes(monkey
 
 
 def _record_stray_female(state: ResolveState) -> None:
-    """Record in `state`'s ledger the requirement bind records for `gender` Female drafted
-    on a slot the elected shape lacks (`_stray_requirements`), which the word "female"
-    names."""
+    """ "female" is drafted on a slot the elected shape lacks (`_stray_requirements`)."""
     stray = SlotBindingDraft(
         axis="how", property_dcid="gender", kind="value", value_dcids=["Female"]
     )
@@ -3763,13 +3442,7 @@ def _record_stray_female(state: ResolveState) -> None:
 
 
 def _ledger_dispositions(state: ResolveState, result: RegionResult) -> dict[str, list[str]]:
-    """How the part's final result discloses each phrase of its ledger, sorted: named by
-    the refusal, met by every answer judged, and once per departure that discloses it, so
-    a phrase disclosed exactly once reads as one entry. What departs is the judgement's
-    own `departures()`, as the pipeline emits them (`with_requirement_departures`). A
-    departure discloses each phrase whose requirement carries its warning, as its own
-    departure or the one disclosing it alone; a generic one, which names no phrase,
-    discloses each phrase of its requirements left neither named nor met."""
+    """What departs is the judgement's `departures()`; a phrase disclosed once reads as one entry."""
     judgement = state.judgement or judge(state.requirements, ())
     departed = {warning_key(warning) for warning, _fact in judgement.departures()}
     named = {normalize(term.text) for term in result.unbound_qualifiers}
@@ -3806,9 +3479,7 @@ def _ledger_dispositions(state: ResolveState, result: RegionResult) -> dict[str,
 
 @pytest.mark.parametrize("twice", [False, True], ids=["once", "twice"])
 def test_the_ledger_dispositions_count_each_departure_disclosing_a_phrase(twice):
-    """A value carries its own departure, shared with another value, and the one
-    disclosing it alone. Where the judgement departs one of them the phrase reads as
-    departing once; where it departs both, twice, which the invariant tests reject."""
+    """A phrase departed twice is what the invariant tests reject."""
     joined = unapplied_departure("female and male", asked="female and male", property_dcid="gender")
     alone = unapplied_departure("female", asked="female", property_dcid="gender")
     female = Requirement(
@@ -3834,12 +3505,7 @@ def test_the_ledger_dispositions_count_each_departure_disclosing_a_phrase(twice)
 
 
 def _early_refusal_state(monkeypatch: pytest.MonkeyPatch, case: str) -> ResolveState:
-    """The state of a part that settlement refuses before any answer is judged: a part
-    naming `_DETAIL` that binds sector A, which no row of it holds (`_unheld_bound_codes`);
-    one binding sector C and channel K1, which `_DETAIL` holds on no one row
-    (`_settle_served_dataset`, naming the table); one whose keys select `_THIRD`'s family
-    (naming the code); and a plain part binding no code that no table serves, which has
-    no source or code to name."""
+    """Each case is a way settlement refuses before any answer is judged."""
     if case == "keys-select-another-family":
         part = _NAMED_PARTS["keys-select-a-default-family-that-alone-holds-the-code"]
         _axis_index(monkeypatch, part.rows)
@@ -3880,12 +3546,9 @@ def _early_refusal_state(monkeypatch: pytest.MonkeyPatch, case: str) -> ResolveS
 def test_a_refusal_before_any_answer_names_a_stray_value_and_departs_nothing_for_it(
     monkeypatch, case, refused
 ):
-    """The bind drafted `gender` Female on a slot the elected shape lacks, and recorded it
-    in the ledger (`_stray_requirements`). Each refusal settlement makes before any answer
-    is judged names it beside its own records (`requirements.settle_unanswered`), as a
-    refusal on a judged answer would, and nothing departs for it. A part with no source
-    or code to name names it alone, and refuses `qualifier_not_bound` in place of
-    `variable_not_resolved`."""
+    """A refusal before any answer names the stray value (`requirements.settle_unanswered`), and
+    nothing departs for it.
+    """
     state = _early_refusal_state(monkeypatch, case)
     _record_stray_female(state)
 
@@ -3897,8 +3560,6 @@ def test_a_refusal_before_any_answer_names_a_stray_value_and_departs_nothing_for
 
 
 def test_a_part_no_table_serves_with_nothing_to_name_does_not_resolve(monkeypatch):
-    """Without a stray value, the plain part binding no code that no table serves has no
-    source, code or requirement to name, and refuses `variable_not_resolved`."""
     state = _early_refusal_state(monkeypatch, "no-table-serves-a-part-binding-no-code")
 
     result = _settle(monkeypatch, state)
@@ -3908,19 +3569,16 @@ def test_a_part_no_table_serves_with_nothing_to_name_does_not_resolve(monkeypatc
 
 
 def _settled_ledger_state(monkeypatch: pytest.MonkeyPatch) -> ResolveState:
-    """A part naming `_DETAIL` and binding sector D and channel K1, settled, with a ledger
-    holding one requirement of each rule: the stray value Female (`ValueRule`), sector D,
-    which the answer binds, and sector C, which it does not (`CodeRule`), the query record
-    "widgets" ("unbound") and the term "gizmos" no answer is judged on (`None`)."""
+    """One requirement of each ledger rule."""
     use_index(monkeypatch, fixture_index(rows=ROWS))
     scope = part_scope(_DETAIL)
     shape = _flow_shape(_SHARED, roles=_DONOR_RECIPIENT, index_rows=ROWS, scope=scope)
     state = _part_state(shape, "donor-recipient", {"sector": "D", "channel": "K1"}, scope=scope)
     _record_stray_female(state)
     assert _settle(monkeypatch, state) is None
-    # The pass judges coverage before it judges a refusal (`judge_coverage`).
+    # The pass judges coverage before it judges a refusal.
     asyncio.run(judge_coverage(state))
-    # The flagged match a refusal giving way to `qualifier_not_bound` carries reads labels.
+    # The flagged match of a `qualifier_not_bound` refusal reads labels.
     state.graph = cast(EngineGraphClient, FakeGraph())
     for code in ("D", "C"):
         state.requirements = with_requirement(
@@ -3960,20 +3618,16 @@ _OUTRANKED = NO_DATA_RESOLUTION_ORDER[NO_DATA_RESOLUTION_ORDER.index("qualifier_
 def test_every_refusal_of_a_settled_part_names_or_departs_each_requirement_once(
     monkeypatch, reason
 ):
-    """A refusal returned once the bindings are final that judged no answer is judged on
-    the elected answer (`settle_unjudged_refusal`). Every phrase of the ledger is then
-    named by the refusal, departs or is met by the answer, exactly one of these. A reason
-    `NO_DATA_RESOLUTION_ORDER` ranks after `qualifier_not_bound` gives way to it, naming
-    the terms the answer leaves unmet, with the elected answer as its flagged match whose
-    trace records them; any other reason stands and those terms depart."""
+    """Each phrase is named, departs or is met, exactly one. A reason ranked after
+    `qualifier_not_bound` gives way to it.
+    """
     state = _settled_ledger_state(monkeypatch)
     if reason == "unsupported":
         refusal = dataclasses.replace(
             state.no_data("no_observations"), status="unsupported", no_data_reason=None
         )
     else:
-        # The nearest readings with data the refusal found, which a refusal giving way
-        # to `qualifier_not_bound` keeps; their content is not read here.
+        # Kept by a refusal that gives way; their content is not read.
         nearest = cast(tuple[NearestRealSpec, ...], (SimpleNamespace(),))
         refusal = state.no_data(reason, nearest_real=nearest)
 
@@ -3999,10 +3653,9 @@ def test_every_refusal_of_a_settled_part_names_or_departs_each_requirement_once(
 
 
 def test_a_refusal_raised_for_a_candidate_is_judged_on_that_candidate(monkeypatch):
-    """A refusal the candidates door answers with on a candidate's behalf
-    (`RegionResult.refused_answer`) is judged on that candidate, here the elected shape
-    read under sector C in place of D: sector C is met and sector D departs, though the
-    elected answer meets D and leaves C unmet."""
+    """A refusal made on a candidate's behalf (`RegionResult.refused_answer`) is judged on that
+    candidate.
+    """
     state = _settled_ledger_state(monkeypatch)
     candidate_bindings = tuple(
         binding.model_copy(update={"value_dcids": ["C"]})
@@ -4028,10 +3681,7 @@ def test_a_refusal_raised_for_a_candidate_is_judged_on_that_candidate(monkeypatc
 
 
 def test_an_excluded_table_does_not_serve_after_a_slot_default(monkeypatch):
-    """`sector` declares the default D, which only `_DETAIL` holds. A part excluding
-    `_DETAIL` carries the shape of the tables that remain and the codes their rows hold, so
-    the default finds no D to bind, and the family the final bindings elect is not
-    `_DETAIL`'s."""
+    """The default D is only `_DETAIL`'s, which is excluded, so there is no D to bind."""
     rows = (
         _row("a", {"basis": "G", "flow": "F1", "sector": "A"}, BROAD),
         _row("b", {"basis": "G", "flow": "F2", "sector": "B"}, BROAD),
@@ -4076,11 +3726,7 @@ def test_an_excluded_table_does_not_serve_after_a_slot_default(monkeypatch):
     ids=["two-named", "two-excluded", "named-beside-another-excluded"],
 )
 def test_several_source_words_compose_into_one_scope(index, monkeypatch, sources, sector, elected):
-    """Words naming two tables allow both, and the election serves the first that holds
-    the row; words excluding two tables leave the rest; words naming one table and
-    excluding another allow the named one. Words naming and excluding one table leave
-    nothing, and compile refuses them before any phase runs
-    (`source_scope.compile_sources`)."""
+    """Words naming and excluding one table are refused at compile (`source_scope.compile_sources`)."""
     scope = _worded_scope(*sources)
     shape = _flow_shape(_SHARED, roles=_DONOR_RECIPIENT, scope=scope)
     state = _part_state(shape, "donor-recipient", {"sector": sector}, scope=scope)
@@ -4092,10 +3738,9 @@ def test_several_source_words_compose_into_one_scope(index, monkeypatch, sources
 
 
 def test_an_exclusion_pin_elects_the_family_and_members_of_the_shape_query(index, monkeypatch):
-    """Excluding a table the plain question does not elect leaves the shape naming no
-    dataset, so its `shape_query` names none, while the identity binds the table that
-    served and its `identity_query` names that table. The two queries differ, and elect
-    the same family and members."""
+    """The shape query names no dataset and the identity query names the served table; both elect
+    the same members.
+    """
     scope = _worded_scope(_excluded(_DETAIL))
     shape = _flow_shape(_SHARED, roles=_DONOR_RECIPIENT, scope=scope)
     state = _part_state(shape, "donor-recipient", {"sector": "C"}, scope=scope)
@@ -4123,8 +3768,7 @@ def test_an_exclusion_pin_elects_the_family_and_members_of_the_shape_query(index
     assert shape_members == identity_members == pinned.members
 
 
-# The property test's worlds: two or three default tables and, in some, an opt-in one,
-# publishing rows of `_SHARED` by sector, by channel, by both or by neither.
+# Random worlds of default and opt-in tables.
 _WORLD_TABLES = (BROAD, _DETAIL, _DONORS)
 _OPEN_AXES: tuple[tuple[RoleAxis, ...], ...] = (
     (),
@@ -4132,7 +3776,7 @@ _OPEN_AXES: tuple[tuple[RoleAxis, ...], ...] = (
     ("destination",),
     ("origin", "destination"),
 )
-# Role sets that place one flow axis, two of them beside a role on neither axis.
+# Role sets that place one flow axis, two beside a role on neither axis.
 _ONE_AXIS_ROLES = (
     _DONOR,
     ("financingRecipient",),
@@ -4165,8 +3809,7 @@ def _world_rows(rng: random.Random) -> tuple[StatVarRow, ...]:
 
 
 def _one_axis_world_rows(rng: random.Random) -> tuple[StatVarRow, ...]:
-    """A world whose three tables each publish rows by sector under one role set of
-    `_ONE_AXIS_ROLES`, so no table ties alone and the tables read different open axes."""
+    """No table ties alone, and the tables read different open axes."""
     rows = []
     for table, roles in zip(_WORLD_TABLES, rng.sample(_ONE_AXIS_ROLES, 3), strict=True):
         for sector in rng.sample(_WORLD_CODES["sector"], rng.choice((1, 2))):
@@ -4177,11 +3820,7 @@ def _one_axis_world_rows(rng: random.Random) -> tuple[StatVarRow, ...]:
 def _world_shapes(
     index: CodeIndex, rows: tuple[StatVarRow, ...]
 ) -> list[tuple[ShapeDraft, tuple[str, ...]]]:
-    """Each family of the world as a shape with every slot key of the family, and with one
-    key left out where a row of the family declares the others alone, beside the tables
-    publishing the family. A shape whose keys the index does not decide is left out, and
-    so is one the index reads as another family's (`shape_datasets`), as it does a shape
-    recorded in a row that tables of two families publish."""
+    """Shapes whose keys the index does not decide, or reads as another family's, are left out."""
     shapes: list[tuple[ShapeDraft, tuple[str, ...]]] = []
     for family in index.families_by_five_tuple[_WORLD_FIVE_TUPLE]:
         full = dataclasses.replace(
@@ -4215,31 +3854,10 @@ def _world_shapes(
 
 
 def test_no_door_serves_a_part_from_a_table_it_excludes_or_does_not_own(monkeypatch):
-    """Over seeded random worlds, each part is one shape, a choice of table (none, one
-    named by its ref, one named by its words, one excluded by its words), codes for some of its
-    slots, and places. The rows the part may be served are read from the world itself: the
-    rows of the shape's own tables, the named one alone or the default ones less the
-    excluded, that declare only the shape's keys and hold every code (`_rows_held`).
-
-    Where there are none, the part refuses `qualifier_not_bound` and names what it cannot
-    bind, or `variable_not_resolved` when it names and excludes no table and binds no
-    code. A part that names and excludes no table, has at most one table of its own and
-    whose keys select no other table is the exception: no other table can serve it, so it
-    is not refused, and no door resolves a member for it. A part naming the one opt-in
-    table that alone publishes its shape mints that part's identity and is treated alike.
-    Where there are some, the first answer's members are among them, and the mint,
-    the described identity and the stated members read the identity back to the same
-    table and members.
-
-    Each part also asks no open axis, one, or both, less the axes its places bind. Search's
-    role path (`admit_population`) reads the part under the axes asked, the identity
-    names the open roles it records, and the mint serves exactly the members it admits,
-    from the same table. Two worlds in seven hold three tables that each place one flow
-    axis (`_one_axis_world_rows`), where an admitted member can declare a role on an axis
-    the election set aside and the identity omits that axis. Where the rows declare role
-    sets the election cannot order, Search's role path and the mint both refuse
-    `role_signature_incompatible`, and no member count is stated. Where no row places
-    every bound role, Search refuses `role_incompatible`."""
+    """Over seeded random worlds, no door serves a part from a table it excludes or does not own.
+    The expected rows are read from the world itself (`_rows_held`). With none the part refuses,
+    unless no other table could serve it, when no door resolves a member.
+    """
     rng = random.Random(1165)
     answered = refused = tied = unplaced = set_aside = 0
     for world in range(280):
@@ -4328,8 +3946,8 @@ def test_no_door_serves_a_part_from_a_table_it_excludes_or_does_not_own(monkeypa
                     else:
                         assert admitted.reason == "role_incompatible", case
                         if not open_axes:
-                            # No row places every bound role, so the mint keeps every row
-                            # for its reproducibility check, or refuses their role sets.
+                            # No row places every bound role, so the mint keeps every row or refuses
+                            # their role sets.
                             with contextlib.suppress(RoleSignatureIncompatible):
                                 assert _mint(read.identity, index) == read.members, case
                         unplaced += 1

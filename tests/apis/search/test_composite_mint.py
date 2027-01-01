@@ -1,8 +1,4 @@
-"""`build_spec` minting a composite (`scope.composite.CompositeMint`) builds a Spec that states
-the composite's identity and spec_id and counts the composite's components.
-
-Each case runs a part and records the `build_spec` calls that minted a Spec as the composite.
-"""
+"""`build_spec` minting a composite states its identity and spec_id and counts its components."""
 
 from __future__ import annotations
 
@@ -63,20 +59,16 @@ _CALLERS = (
     phase_shared,
     same_shape,
 )
-"""Every module that builds a Spec."""
 
 
 @dataclass(frozen=True)
 class _Built:
-    """One `build_spec` call and the Spec it built."""
-
     args: tuple[Any, ...]
     kwargs: dict[str, Any]
     spec: Spec
 
 
 def recorded_builds(monkeypatch: pytest.MonkeyPatch) -> list[_Built]:
-    """Every `build_spec` call any caller makes from here on, in order."""
     built: list[_Built] = []
 
     def recording(*args: Any, **kwargs: Any) -> Spec:
@@ -90,15 +82,13 @@ def recorded_builds(monkeypatch: pytest.MonkeyPatch) -> list[_Built]:
 
 
 def _minted(monkeypatch: pytest.MonkeyPatch, run: Callable[[], object]) -> list[_Built]:
-    """Each `build_spec` call `run` makes that mints a Spec as a composite."""
     built = recorded_builds(monkeypatch)
     run()
     return [item for item in built if item.kwargs.get("composite") is not None]
 
 
 def headline_coverage(document: dict[str, Any], *, origin: str = USA) -> FakeCoverageService:
-    """Series over 2005 to 2024 from `origin`, the United States unless named, for every
-    member a mint of `document`'s table or of any of its components serves."""
+    """Series over 2005 to 2024 for every member a mint of `document`'s table or components serves."""
     index = get_index()
     identities = [
         table_identity(index, document).identity,
@@ -114,7 +104,6 @@ def headline_coverage(document: dict[str, Any], *, origin: str = USA) -> FakeCov
 
 @pytest.fixture
 def _dac2a_coverage(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The DAC2a fixture's coverage snapshot (`test_dac2a_destination_populations`)."""
     patched_coverage(monkeypatch, HELD)
 
 
@@ -169,12 +158,9 @@ def test_a_minted_dac2a_composite_states_the_composite_s_identity_and_components
 def test_the_mint_states_the_defaulted_scope_count_its_role_axis_fact_counts(
     listed: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A `role_scope_defaulted` warning on the composite's open axis, keyed to the minted
-    Spec or to none, states what the fresh answer's response states there, the count the
-    Spec's role axis fact states, found by its code and axis whatever its text says, also
-    where the snapshot cannot list the composite's parties and the fact keeps the table's
-    count. A warning on an axis the composite counts nothing on stands, as does one keyed
-    to another reading beside the answer."""
+    """The warning is found by code and axis whatever its text says, also where the snapshot cannot
+    list the composite's parties.
+    """
     if not listed:
         monkeypatch.setattr(composite, "lists_parties", lambda *_args: False)
     responses: list[Any] = []
@@ -212,9 +198,6 @@ def test_the_mint_states_the_defaulted_scope_count_its_role_axis_fact_counts(
 def test_a_composite_candidate_listing_no_member_drops_the_defaulted_scope_warning(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Grounding a candidate minted as a composite whose Spec lists no member on the open
-    axis removes the `role_scope_defaulted` warning, as it does for any candidate
-    (`grounding.restate_role_scope_warnings`)."""
     (first, *_rest) = _minted(monkeypatch, _fresh("H2"))
     mat = Materialised(
         sv_dcids=[],

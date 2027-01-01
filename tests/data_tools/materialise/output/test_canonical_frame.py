@@ -1,6 +1,4 @@
-"""The canonical frame: a frame's grammar table stored as Parquet. Its bytes depend on the rows
-alone, whatever chunks they arrive in, and reading them back gives the frame, its rows, and the
-frame1 document Presentation's assembler reads."""
+"""The canonical frame's bytes depend on the rows alone, whatever chunks they arrive in."""
 
 from __future__ import annotations
 
@@ -25,12 +23,12 @@ from dfo_data_tools.materialise.output.formats import (
 )
 
 _LARGE_VALUES = (9007199254740993.0, 1.2345678901234567e19, -1.2345678901234567e17, 1e21, -0.0)
-"""Whole values at and above 2**53, where a double's exact integer and the digits JCS writes
-for it differ, one in exponent form, and negative zero."""
+"""Whole values at and above 2**53, where a double's exact integer differs from the digits JCS
+writes, plus exponent form and negative zero.
+"""
 
 
 def _value(index: int) -> float:
-    """Whole and fractional values, as JCS writes them differently, after `_LARGE_VALUES`."""
     if index < len(_LARGE_VALUES):
         return _LARGE_VALUES[index]
     return float(index) if index % 2 else index + 0.25
@@ -90,9 +88,9 @@ _RECIPE_UNIT = {"currency": "USD", "prices": "constant", "base_year": 2020, "rec
 
 @pytest.mark.parametrize("later_unit", [_RECIPE_UNIT, "USD"], ids=["recipe", "plain"])
 def test_a_mint_sink_reads_every_chunk_back_in_the_whole_frames_unit_layout(later_unit):
-    """A chunk takes the recipe `unit` layout only when its own cells carry a recipe, so a
-    mint's first chunk can lack the layout a later chunk needs. The canonical frame of what the
-    sink reads back is the whole frame's."""
+    """A chunk takes the recipe `unit` layout only when its cells have a recipe, so a first chunk
+    can lack the layout a later one needs.
+    """
     rows = [
         {
             "stat_var": stat_var,
@@ -150,7 +148,7 @@ def test_the_document_equals_the_parsed_frame1_document():
     document = canonical_frame_document(read_canonical_frame_table(data))
 
     assert document == json.loads(canonical_frame_bytes(frame))
-    # Key order and number types carry into an assembler's own JSON output.
+    # Key order and number types pass into an assembler's JSON output.
     assert json.dumps(document) == json.dumps(json.loads(canonical_frame_bytes(frame)))
 
 

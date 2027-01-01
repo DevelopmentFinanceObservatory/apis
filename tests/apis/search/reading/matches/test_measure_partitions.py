@@ -1,6 +1,4 @@
-"""Tests declared measure election and family collapse.
-
-Synthetic axes prove `role="basis"` follows declarations, not field names."""
+"""Declared measure election and family collapse follow the declarations, not field names."""
 
 from __future__ import annotations
 
@@ -39,8 +37,6 @@ pytestmark = pytest.mark.usefixtures(
     "_reset_trace_id",
 )
 
-
-# Eight partitions across six axes include the grant-equivalent carve-out.
 
 _MEASURE_AXES = (
     MeasureAxis(
@@ -161,10 +157,6 @@ _WORKED_EXAMPLE = [
 ]
 
 
-# Literal partitions isolate the election; `collapse_measure_families` builds the same values
-# from ShapeDraft fields.
-
-
 def _partition(values: dict[str, str | None], *members: str) -> MeasurePartition:
     return MeasurePartition(values=tuple(values.items()), members=members)
 
@@ -274,21 +266,17 @@ def test_worked_example_elects_gross_nominal_disbursement_with_five_amount_sibli
         "SV_FO_amount_Nominal_Commit",
         "SV_FO_amount_RealValue_Commit",
     }
-    # Neither grantEquivalent partition -- measuredProperty is the one
-    # role="basis" axis, and the election's own value for it is "amount".
+    # Neither grantEquivalent partition is a sibling: `measuredProperty` is the one basis axis, and
+    # the elected value on it is "amount".
     assert "SV_FF_grantEq_Nominal_Disb" not in sibling_members
     assert "SV_FF_grantEq_RealValue_Disb" not in sibling_members
 
 
 def test_no_partitions_returns_no_election():
-    # A deployment with no declared measure family reaches this with an
-    # empty partitions sequence -- not an empty election, no election at all.
     assert elect_default_partition((), _MEASURE_AXES) is None
 
 
 def test_most_significant_axis_decides_over_a_later_one():
-    # SV_A wins the first (most significant) axis but loses the second;
-    # SV_B is the reverse. The first axis decides regardless of the second.
     axes = (
         MeasureAxis(
             axis="populationType",
@@ -314,9 +302,7 @@ def test_most_significant_axis_decides_over_a_later_one():
 
 
 def test_value_absent_from_the_prefer_list_sorts_after_every_preferred_value():
-    # A partition's own value on an axis, when outside that axis's own
-    # prefer list -- None included, a member that never declares the axis at
-    # all -- never outranks one that IS on the list, on that axis alone.
+    # A value outside an axis's prefer list, None included, never outranks one on the list.
     axis = MeasureAxis(axis="nettingBasis", kind="constraint", role="free", prefer=("Gross", "Net"))
     preferred = _partition({"nettingBasis": "Gross"}, "SV_PREFERRED")
     unlisted_value = _partition({"nettingBasis": "Other"}, "SV_UNLISTED_VALUE")
@@ -327,9 +313,6 @@ def test_value_absent_from_the_prefer_list_sorts_after_every_preferred_value():
     assert election is not None
     assert election.elected.members == ("SV_PREFERRED",)
 
-
-# Swap the CRS roles so measurementQualifier is basis and measuredProperty is free.
-# This proves sibling rules follow declarations, not axis names.
 
 _S3_AXES = tuple(
     axis.__class__(axis=axis.axis, kind=axis.kind, prefer=axis.prefer, role=role)
@@ -352,12 +335,10 @@ def test_s3_inverted_basis_grant_equivalent_becomes_a_sibling_of_amount():
         "SV_FO_amount_Nominal_Commit",
         "SV_FF_grantEq_Nominal_Disb",
     }
-    # `measurementQualifier` is basis, so only Nominal partitions qualify.
     assert not any("RealValue" in dcid for dcid in sibling_members)
 
 
-# ShapeDrafts group by five-tuples. Constraint axes such as `nettingBasis` affect election
-# without splitting shapes.
+# Constraint axes such as `nettingBasis` affect election without splitting shapes.
 
 
 def _shape(
@@ -390,8 +371,6 @@ def _shape(
 
 
 def _worked_example_shapes() -> dict[str, ShapeDraft]:
-    """Build six shapes with two amount qualifiers per population type and two
-    grant-equivalent qualifiers."""
     return {
         "t1": _shape(
             "t1_ff_amount_nominal",
@@ -451,7 +430,6 @@ def test_grant_equivalent_family_collapses_to_its_own_elected_member():
 
     collapsed = collapse_measure_families([shapes["t5"], shapes["t6"]], index, _MEASURE_AXES)
 
-    # The basis axis separates grant-equivalent from amount; both qualifiers still collapse.
     assert collapsed == (shapes["t5"],)
 
 
@@ -467,8 +445,6 @@ def test_a_family_collapses_whatever_arc_order_its_shapes_declare_their_roles_in
 
 
 def test_collapse_ignores_which_members_the_sv_arc_facts_sample_happens_to_hold():
-    # Gross, Net, and empty recall samples give the same result;
-    # membership follows the five-tuple.
     index = _index(_WORKED_EXAMPLE)
     common = {
         "pop_type_dcid": "FinancialFlow",
@@ -544,7 +520,6 @@ def test_family_differing_on_a_non_measure_field_does_not_collapse_together():
 
 
 def test_no_declared_axes_leaves_shapes_unchanged():
-    # An empty axis declaration preserves shapes and order.
     shapes = _worked_example_shapes()
     index = _index(_WORKED_EXAMPLE)
 
@@ -605,7 +580,7 @@ def test_shapes_spanning_a_basis_constraint_axis_are_never_collapsed():
 
 
 def test_collapse_preserves_order_so_a_caller_indexing_the_result_finds_the_right_shape():
-    # Bind prompt indices must continue to identify the same shapes after collapse.
+    # Bind prompt indices must still identify the same shapes after collapse.
     before = _shape(
         "before",
         pop_type_dcid="FinancialObligation",
@@ -629,10 +604,6 @@ def test_collapse_preserves_order_so_a_caller_indexing_the_result_finds_the_righ
     assert collapsed[1].shape_id == "t1_ff_amount_nominal"
 
 
-# Survivors inherit their family's best score, keeping them within the bind cap.
-# `_unrelated` shapes use five-tuples outside the fixture index.
-
-
 def _unrelated(i: int, *, representative_score: float) -> ShapeDraft:
     return _shape(
         f"unrelated{i}",
@@ -644,9 +615,8 @@ def _unrelated(i: int, *, representative_score: float) -> ShapeDraft:
 
 
 def test_survivor_scores_as_family_max_and_reaches_the_cap_past_crowding_unrelated_shapes():
-    # t2 scores 0.6615 and wins retrieval, while preferred t1 scores 0.6605.
-    # Eight unrelated shapes fit between them and fill K=8.
-    # t1 must inherit the top score to stay in the cap.
+    # t2 (0.6615) beats the preferred t1 (0.6605), and eight unrelated shapes between them fill K=8,
+    # so t1 stays in the cap only by inheriting the top score.
     shapes = _worked_example_shapes()
     index = _index(_WORKED_EXAMPLE)
     t1 = replace(shapes["t1"], representative_score=0.6605)
@@ -660,7 +630,6 @@ def test_survivor_scores_as_family_max_and_reaches_the_cap_past_crowding_unrelat
 
     collapsed = collapse_measure_families(ranked_shapes, index, _MEASURE_AXES)
 
-    # The elected identity stays Nominal; only its score changes.
     assert collapsed[0].shape_id == "t1_ff_amount_nominal"
     assert collapsed[0].representative_score == pytest.approx(0.6615)
     assert len(collapsed) == 9  # ten in, one family member folded away
@@ -694,9 +663,6 @@ def test_collapsed_list_stays_score_descending():
     assert scores == sorted(scores, reverse=True)
 
 
-# Query matches narrow each group before election; an unmatched group keeps its default partition.
-
-
 def _measure_match(
     code_system: str, code_dcid: str, matched_text: str | None = None
 ) -> QualifierMatch:
@@ -718,20 +684,18 @@ _DISBURSEMENT = ("financialFlowType", "Disbursement", "disbursements")
     ("group", "named", "elected"),
     [
         (("t1", "t2", "t3", "t4"), (_COMMITMENTS,), "t3"),
-        # "ODA commitments in constant 2022 dollars" on the nominal CRS shapes: no shape
-        # carries "constant", which the unit layer converts to anyway.
+        # No nominal CRS shape has "constant", which the unit layer converts to anyway.
         (("t1", "t3"), (_COMMITMENTS, _CONSTANT), "t3"),
-        # Each value is carried by another shape. The unit layer converts the FinancialObligation
-        # shape to constant prices, but it cannot turn a disbursement into a commitment.
+        # The unit layer converts to constant prices but cannot turn a disbursement into a
+        # commitment.
         (("t1", "t2", "t3"), (_COMMITMENTS, _CONSTANT), "t3"),
-        # Two values the unit layer cannot convert to, each carried by another shape, tie,
-        # and the declared default elects between them.
+        # The two values tie, each on a different shape, so the declared default elects between
+        # them.
         (("t1", "t3"), (_COMMITMENTS, ("nettingBasis", "Net", "net")), "t1"),
     ],
 )
 def test_named_constraint_value_steers_the_collapse_across_a_shape_axis(group, named, elected):
-    # The `commitments` filter selects FinancialObligation through `financialObligationType`,
-    # which is absent from `_family_key` (#743).
+    # `financialObligationType` is absent from `_family_key` (#743).
     shapes = _worked_example_shapes()
     index = _index(_WORKED_EXAMPLE)
 
@@ -748,11 +712,8 @@ def test_named_constraint_value_steers_the_collapse_across_a_shape_axis(group, n
 @pytest.mark.parametrize(
     ("group", "named", "elected"),
     [
-        # A follow-up asking for "ODA" with commitments carried names no measure value.
         (("t1", "t3"), (), "t3"),
-        # The carried basis and the words' price basis steer together.
         (("t1", "t2", "t3", "t4"), (_CONSTANT,), "t4"),
-        # The question's own measure words outvote a carried basis.
         (("t1", "t3"), (_DISBURSEMENT,), "t1"),
     ],
 )
@@ -772,7 +733,6 @@ def test_a_stated_or_carried_basis_steers_the_collapse_as_its_words_would(group,
 
 
 def test_named_shape_axis_value_steers_the_collapse_to_the_matching_qualifier():
-    # The qualifier filter elects RealValue instead of the Nominal default.
     shapes = _worked_example_shapes()
     index = _index(_WORKED_EXAMPLE)
     named = (_measure_match("measurementQualifier", "RealValue", "in real terms"),)
@@ -799,7 +759,6 @@ def test_query_naming_no_measure_collapses_exactly_as_the_undecorated_call_does(
 
 
 def test_basis_axis_match_elects_exactly_as_no_match_does():
-    # A `measuredProperty` basis match does not steer collapse.
     shapes = _worked_example_shapes()
     index = _index(_WORKED_EXAMPLE)
     group = [shapes["t1"], shapes["t2"], shapes["t3"], shapes["t4"]]
@@ -812,7 +771,7 @@ def test_basis_axis_match_elects_exactly_as_no_match_does():
 
 
 def test_named_value_no_family_member_carries_elects_the_default_and_never_empties():
-    # Grant-equivalent rows omit nettingBasis, so unmatched `Net` leaves Nominal as the default.
+    # Grant-equivalent rows omit `nettingBasis`, so unmatched `Net` leaves Nominal as the default.
     shapes = _worked_example_shapes()
     index = _index(_WORKED_EXAMPLE)
     named = (_measure_match("nettingBasis", "Net", "net"),)
@@ -825,7 +784,6 @@ def test_named_value_no_family_member_carries_elects_the_default_and_never_empti
 
 
 def test_two_values_of_one_axis_in_one_variable_are_dropped_and_elect_the_default():
-    # Conflicting Gross and Net matches leave the axis unbound for election.
     shapes = _worked_example_shapes()
     index = _index(_WORKED_EXAMPLE)
     group = [shapes["t1"], shapes["t2"], shapes["t3"], shapes["t4"]]
@@ -848,12 +806,7 @@ def test_shape_carries_measure_value_reads_the_index_not_just_the_shape():
     assert shape_carries_measure_value(shapes["t1"], index, netting_axis, "Net")
     assert shape_carries_measure_value(shapes["t1"], index, netting_axis, "Gross")
 
-    # No grant-equivalent row carries `nettingBasis`.
     assert not shape_carries_measure_value(shapes["t5"], index, netting_axis, "Net")
-
-
-# Authored labels match subsets of a partition's populated axes; synthetic values pin subset,
-# largest-match, and tie behavior.
 
 
 def test_subset_label_matches_and_a_label_naming_an_absent_axis_does_not():
@@ -905,7 +858,6 @@ def test_no_matching_label_returns_the_absence_not_an_exception():
 
 
 def test_none_valued_axes_are_excluded_before_matching():
-    # Labels match populated axes; this partition has no `size` value.
     partition = _partition({"color": "Red", "size": None}, "SV_A")
     label_naming_the_absent_axis = MeasurePartitionLabel(
         axis_values=(("color", "Red"), ("size", "Large")), label="large red"
@@ -919,9 +871,6 @@ def test_none_valued_axes_are_excluded_before_matching():
     )
 
     assert match == PartitionLabelMatch(label="red", uncovered=())
-
-
-# Four fixture partitions each have one label; `measurementQualifier` remains uncovered.
 
 
 def _real_partitions() -> tuple[MeasurePartition, ...]:
@@ -940,10 +889,8 @@ def _real_partitions() -> tuple[MeasurePartition, ...]:
 
 
 def test_real_index_every_populated_partition_resolves_to_exactly_one_label():
-    """Each partition has one label, and no two partitions of one basis family share it.
-
-    Labels state no price basis, so a family holding both a Nominal and a
-    RealValue partition would show two identical entries in the measure switch.
+    """Labels state no price basis, so a family with both a Nominal and a RealValue partition would
+    show two identical entries in the measure switch.
     """
     from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
     from dfo_data_tools.indexes.code_index.views.labels import compose_measure_label

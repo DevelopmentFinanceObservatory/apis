@@ -1,8 +1,5 @@
-"""Test that candidate specs bind their place in the where slot.
-
-The Nigeria remittances golden (remittances-pct-gdp-nigeria), which offers two shares of
-GDP, checks alternate sentences, identity hashes, and StatVar slot values offline. Its bind
-reply is the hand-built `REMITTANCES_CANDIDATES`, since the sampled one answers definite.
+"""Candidate specs bind their place in the where slot. The bind reply is the hand-built
+`REMITTANCES_CANDIDATES`, since the sampled one answers definite.
 """
 
 from __future__ import annotations
@@ -56,9 +53,6 @@ def _candidates() -> CandidatesPart:
     return part
 
 
-# Every candidate spec carries its place
-
-
 class TestAlternateSpecsCarryWhereSlot:
     def test_every_spec_has_a_bound_where_slot(self):
         resp = _candidates()
@@ -76,7 +70,6 @@ class TestAlternateSpecsCarryWhereSlot:
             assert where.binding.value.ref.ref == _ENTITY_DCID
 
     def test_every_spec_entities_list_also_carries_nigeria(self):
-        """The where slot and resolved entity list both identify Nigeria."""
         resp = _candidates()
         for spec in resp.candidates.specs:
             assert [e.ref for e in spec.resolved.entities] == [_ENTITY_DCID]
@@ -99,8 +92,6 @@ class TestAlternateSpecSentencesIncludePlace:
 
 
 class TestPrimarySpecUnaffected:
-    """The elected shape retains its own bound where slot."""
-
     def test_definite_single_entity_query_unaffected(self):
         result = offline_resolve(ResolveRequest(input=RawTextInput(query="total population India")))
         assert result.parts[0].status == "definite"
@@ -111,12 +102,8 @@ class TestPrimarySpecUnaffected:
         assert where.binding.value.ref.ref == "country/IND"
 
 
-# Where-slot binding leaves identity and StatVar values unchanged
-
-
 class TestFixDoesNotPerturbSpecIdentity:
     def test_alt_spec_id_matches_pre_fix_unbound_where_slot(self):
-        """Restoring an unbound where slot leaves each spec id unchanged."""
         resp = _candidates()
         for spec in resp.candidates.specs:
             pre_fix_slots = [
@@ -141,10 +128,6 @@ class TestFixDoesNotPerturbSpecIdentity:
 
 class TestStatVarSlotValuesExcludeWhereSlot:
     def test_no_statvar_gains_the_where_slot(self):
-        """The where slot identifies the observation subject.
-
-        StatVar slot values carry constraints.
-        """
         resp = _candidates()
         for spec in resp.candidates.specs:
             for sv in spec.resolved.members:

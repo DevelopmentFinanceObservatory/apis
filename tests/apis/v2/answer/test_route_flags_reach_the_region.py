@@ -1,9 +1,3 @@
-"""Route 4's question path binds `answer_profile.V2` for its run (`route._engine_answer`): it
-leaves out the previews and menus no part shows and leaves party totals out of the open roles'
-groups. The region code reads the profile on whatever thread the engine runs it on, so each read
-there must see the one the route set.
-"""
-
 from __future__ import annotations
 
 import sys
@@ -26,8 +20,6 @@ _REGION = "search.engine.region."
 def test_a_question_answer_reads_its_flags_set_in_the_region_code(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """The run of a question with four series counts no slot menu, builds the provenance facet
-    menu alone and reads no preview. Its `unit_per_series` names come from the read plan."""
     reads: list[tuple[str, answer_profile.AnswerProfile, str]] = []
     real = answer_profile.current
 
@@ -73,7 +65,6 @@ def test_a_question_answer_reads_its_flags_set_in_the_region_code(
 def test_an_answer_that_can_have_a_named_row_states_no_count_and_reads_no_preview(
     monkeypatch: pytest.MonkeyPatch, variable: str, withheld: bool
 ) -> None:
-    """The answer of four series shows no preview, and reads none for a row of its variable."""
     previews: list[object] = []
     monkeypatch.setattr(dispatch, "_build_observations", lambda *a, **_: previews.append(a))
     withdrawn = Withdrawn(rows=frozenset({WithheldRows(version_id="cv_a", stat_var=variable)}))

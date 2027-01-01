@@ -1,7 +1,5 @@
-"""Writer, schema, cap, and streaming tests for `dfo_data_tools.materialise.output.formats`.
-Excel and Parquet checks compare content and repeat-write digests because
-library metadata affects bytes (`openpyxl==3.1.5`, `pyarrow==24.0.0`). CSV
-has a byte-exact golden fixture.
+"""Excel and Parquet checks compare content and repeat-write digests because library metadata
+affects bytes. CSV has a byte-exact golden fixture.
 """
 
 from __future__ import annotations
@@ -52,11 +50,6 @@ from tests.data_tools.materialise.conftest import read_fixture_text
 
 
 class _Sink:
-    """Minimal in-memory `dfo_data_tools.materialise.output.formats.Sink`: buffers every byte
-    written, so a test can inspect what actually reached it after the
-    writer call returns.
-    """
-
     def __init__(self) -> None:
         self._buffer = bytearray()
 
@@ -70,8 +63,6 @@ class _Sink:
 
 @dataclass(frozen=True)
 class _Written:
-    """Artifact metadata and bytes captured by its sink."""
-
     data: bytes
     media_type: str
     digest: str
@@ -105,16 +96,11 @@ def write_frame1(chunks) -> _Written:
 
 @dataclass(frozen=True)
 class _Table:
-    """A plain literal table satisfying `formats.Table`'s structural
-    contract.
-    """
-
     columns: tuple[str, ...]
     rows: tuple[tuple[object, ...], ...]
 
 
 def _frame1_source_frame():
-    """Build a real frame for the `write_frame1` tests."""
     return build_frame(
         role_keys=("recipient",),
         rows=[
@@ -187,10 +173,6 @@ _RAW_DUPLICATE_COLUMNS_TABLE = _Table(columns=("dup", "dup"), rows=(("1", "2"),)
 
 
 class _Stringable:
-    """A tiny object with a deterministic `__str__`, standing in for an
-    arbitrary non-scalar cell (e.g. a domain object CSV/Parquet already
-    stringify)."""
-
     def __init__(self, text: str) -> None:
         self._text = text
 
@@ -200,9 +182,6 @@ class _Stringable:
 
 def _recompute_digest(data: bytes) -> str:
     return "sha256:" + hashlib.sha256(data).hexdigest()
-
-
-# --- write_csv -------------------------------------------------------------
 
 
 def test_write_csv_matches_checked_in_golden_bytes():
@@ -252,8 +231,7 @@ def test_write_csv_neutralises_formula_trigger_cells():
         ("\rcr", "'\rcr"),
         ("plain", "plain"),
         ("'already", "'already"),
-        # Trigger cells with leading apostrophes gain one more apostrophe,
-        # preserving distinct raw values.
+        # Trigger cells with leading apostrophes gain one more, preserving distinct raw values.
         ("'=foo", "''=foo"),
         ("''=foo", "'''=foo"),
         (None, None),
@@ -266,8 +244,7 @@ def test_sanitize_csv_cell(value, expected):
 
 
 def test_sanitize_csv_cell_collision_pair_round_trips_to_distinct_originals():
-    # Counting leading apostrophes keeps sanitised `=foo` and `'=foo`
-    # distinct and reversible.
+    # Counting apostrophes keeps sanitised `=foo` and `'=foo` distinct and reversible.
     bare_written = sanitize_csv_cell("=foo")
     quoted_written = sanitize_csv_cell("'=foo")
     assert bare_written == "'=foo"
@@ -276,7 +253,6 @@ def test_sanitize_csv_cell_collision_pair_round_trips_to_distinct_originals():
 
 
 def test_sanitize_csv_cell_is_reversible_for_neutralised_cells():
-    # Removing one added apostrophe must recover each original trigger cell.
     for original in (
         "=cmd",
         "+1+1",
@@ -291,9 +267,6 @@ def test_sanitize_csv_cell_is_reversible_for_neutralised_cells():
         assert neutralised.startswith("'")
         stripped = neutralised[1:]
         assert stripped == original
-
-
-# --- table_schema_for --------------------------------------------------------
 
 
 def _excel_cells(data: bytes) -> list[list[object]]:
@@ -315,7 +288,6 @@ def test_table_schema_for_golden_table():
 
 
 def _unit_frame(unit: object) -> Frame:
-    """A frame of two rows, the second holding `unit`, with an all-null `status` column."""
     rows = [
         {
             "stat_var": "dcid:Exemplar",
@@ -340,9 +312,7 @@ def _unit_frame(unit: object) -> Frame:
     ids=["ref", "null", "converted", "composed"],
 )
 def test_a_frame_writes_what_its_rows_write_and_never_builds_them(unit, monkeypatch):
-    """The rows as `Frame.rows` gives them set the bytes. With `rows` barred, every writer reads
-    the frame column by column, and with `iter_rows` and `_column_cells` barred too, typing reads
-    the schema and the distinct unit cells and builds no row at all."""
+    """Barring `rows`, `iter_rows` and `_column_cells` shows that writers and typing build no row."""
     frame = _unit_frame(unit)
     table = _Table(columns=frame.columns, rows=frame.rows)
     expected = (
@@ -396,8 +366,6 @@ _CONVERTED_UNIT_FRAME = build_frame(
 
 @pytest.mark.parametrize("converted_first", [False, True], ids=["ref-first", "converted-first"])
 def test_a_frame_s_unit_column_is_typed_alike_whichever_chunk_comes_first(converted_first):
-    """A chunk of ref units ahead of a chunk of converted units types `unit` as the reverse
-    order does, so every writer gives each unit as its canonical text."""
     chunks = (_REF_UNIT_FRAME, _CONVERTED_UNIT_FRAME)
     if converted_first:
         chunks = chunks[::-1]
@@ -454,9 +422,6 @@ def test_a_declared_column_type_holds_whatever_the_cells(rows):
     assert str(parquet.field("value").type) == "double"
 
 
-# All four writers use sanitised, unique headers.
-
-
 def test_a_trigger_leading_friendly_header_is_sanitized_identically_everywhere():
     csv_artifact = write_csv((_TRIGGER_HEADER_TABLE,), rendering=_TRIGGER_HEADER_RENDERING)
     csv_header_line = csv_artifact.data.split(b"\r\n", 1)[0].decode("utf-8")
@@ -497,9 +462,6 @@ def test_a_tables_own_duplicate_column_names_refuse_even_without_friendly_header
     assert "dup" in str(exc_info.value)
 
 
-# Excel content, formula safety, and byte stability.
-
-
 @pytest.mark.parametrize("read_only", [False, True], ids=["loaded", "streamed"])
 @pytest.mark.parametrize(
     ("totals", "sheets"),
@@ -510,9 +472,9 @@ def test_a_tables_own_duplicate_column_names_refuse_even_without_friendly_header
     ],
 )
 def test_write_excel_content_round_trips(read_only, totals, sheets):
-    """A streaming read, as frictionless makes, sizes rows by the sheet's dimension, so a row
-    ending in an empty cell reads at full width only when the writer records that range, on
-    the totals sheet as on the data sheet."""
+    """A streaming read sizes rows by the sheet's dimension, so a row ending in an empty cell reads
+    at full width only when the writer records that range.
+    """
     artifact = write_excel(
         (_GOLDEN_TABLE,),
         rendering=_FRIENDLY_RENDERING,
@@ -535,7 +497,6 @@ def test_write_excel_neutralises_formula_trigger_cells_and_they_are_inert():
     workbook = openpyxl.load_workbook(io.BytesIO(artifact.data))
     sheet = workbook.active
     cells = [row[0] for row in sheet.iter_rows(min_row=2)]
-    # Formula-trigger cells load as strings.
     assert all(cell.data_type != "f" for cell in cells)
     values = [cell.value for cell in cells]
     assert values == [
@@ -544,7 +505,7 @@ def test_write_excel_neutralises_formula_trigger_cells_and_they_are_inert():
         "'-2+3",
         "'@SUM(A1:A9)",
         "'\ttab-lead",
-        # XML normalizes bare CR to LF when parsing text.
+        # XML normalises bare CR to LF when parsing text.
         "'\ncr-lead",
         "plain text",
         "'already-quoted",
@@ -625,16 +586,12 @@ def test_every_tabular_writer_renders_a_structured_unit_cell_as_canonical_json(u
 
 
 def test_write_excel_is_byte_stable_across_a_real_wall_clock_second_boundary():
-    # openpyxl timestamps properties and ZIP members to the second. The
-    # 1.1-second sleep crosses a timestamp boundary.
+    # openpyxl timestamps to the second; the 1.1 second sleep crosses a boundary.
     first = write_excel((_GOLDEN_TABLE,), rendering=_FRIENDLY_RENDERING)
     time.sleep(1.1)
     second = write_excel((_GOLDEN_TABLE,), rendering=_FRIENDLY_RENDERING)
     assert first.digest == second.digest
     assert first.data == second.data
-
-
-# Excel row, column, and cell-length limits.
 
 
 def test_write_excel_refuses_over_column_cap():
@@ -680,8 +637,7 @@ def test_write_excel_within_all_three_caps_succeeds():
 
 
 def test_write_excel_refuses_when_a_trigger_leading_cell_at_the_raw_cap_would_overflow_on_write():
-    # Sanitisation adds one quote to a trigger cell at the cap. Check the
-    # written value to avoid openpyxl truncation.
+    # Sanitisation adds one quote at the cap. Check the written value, as openpyxl would truncate.
     raw = "=" + "x" * (EXCEL_MAX_CELL_CHARS - 1)
     assert len(raw) == EXCEL_MAX_CELL_CHARS
     table = _Table(columns=("only",), rows=((raw,),))
@@ -693,14 +649,10 @@ def test_write_excel_refuses_when_a_trigger_leading_cell_at_the_raw_cap_would_ov
 
 
 def test_write_excel_non_trigger_twin_at_the_exact_cell_cap_still_succeeds():
-    # A non-trigger cell at the cap needs no extra sanitisation character.
     raw = "x" * EXCEL_MAX_CELL_CHARS
     table = _Table(columns=("only",), rows=((raw,),))
     artifact = write_excel((table,), rendering=_PLAIN_RENDERING)
     assert artifact.data
-
-
-# Excel illegal-character handling.
 
 
 def test_write_excel_refuses_a_cell_with_an_xml_illegal_control_character():
@@ -711,7 +663,7 @@ def test_write_excel_refuses_a_cell_with_an_xml_illegal_control_character():
     assert isinstance(error, MaterialisationError)
     assert error.code == "excel_illegal_character"
     assert error.status == 422
-    # The header is row 0, so the one data row is row 1. Column 1 is "b".
+    # The header is row 0 and column 1 is "b".
     assert error.row == 1
     assert error.column == 1
 
@@ -726,7 +678,7 @@ def test_write_excel_refuses_an_illegal_character_in_the_header_row():
 
 
 def test_write_excel_tolerates_tab_and_newline_which_stay_xml_legal():
-    # `\t` and `\n` are XML-legal whitespace and pass through unchanged.
+    # `\t` and `\n` are XML-legal.
     table = _Table(columns=("only",), rows=(("line one\nline two\ttabbed",),))
     artifact = write_excel((table,), rendering=_PLAIN_RENDERING)
     assert artifact.data
@@ -736,9 +688,6 @@ def test_write_excel_a_clean_frame_with_no_illegal_characters_renders():
     table = _Table(columns=("a", "b"), rows=(("clean", "also clean"), ("more", "text")))
     artifact = write_excel((table,), rendering=_PLAIN_RENDERING)
     assert artifact.data
-
-
-# --- write_parquet -----------------------------------------------------------
 
 
 def test_write_parquet_content_round_trips():
@@ -778,8 +727,6 @@ def test_write_parquet_is_byte_stable_across_a_real_wall_clock_second_boundary()
 
 
 def test_write_parquet_refuses_over_its_size_bound():
-    # A small table with a tiny injected size_bound exercises the refusal
-    # without needing to materialise a genuinely huge table.
     table = _Table(columns=("value",), rows=tuple((f"row-{i}",) for i in range(500)))
     with pytest.raises(ParquetSizeBoundError) as exc_info:
         write_parquet((table,), rendering=_PLAIN_RENDERING, size_bound=64)
@@ -797,7 +744,7 @@ def test_write_parquet_within_its_size_bound_succeeds():
 
 
 def test_write_parquet_refuses_on_an_empty_table_whose_batch_loop_never_runs():
-    # An empty table has no batches, so only the closing-time check sees bound 0.
+    # An empty table has no batches, so only the closing check sees bound 0.
     table = _Table(columns=("value",), rows=())
     with pytest.raises(ParquetSizeBoundError) as exc_info:
         write_parquet((table,), rendering=_PLAIN_RENDERING, size_bound=0)
@@ -807,8 +754,7 @@ def test_write_parquet_refuses_on_an_empty_table_whose_batch_loop_never_runs():
 
 
 def test_write_parquet_refuses_when_only_the_closing_footer_crosses_the_bound():
-    # `writer.close()` adds a footer after the in-loop size check. The final
-    # closed size must obey the bound.
+    # `writer.close()` adds a footer after the in-loop check.
     table = _Table(columns=("value",), rows=(("fits",),))
     baseline = write_parquet((table,), rendering=_PLAIN_RENDERING)
     bound = len(baseline.data) - 1
@@ -831,10 +777,9 @@ _ORACLE_FACETS = (None, "", "OECD_CRS", "Gross")
 
 
 def _oracle_frame(seed: int, rows: int, *, units: tuple[object, ...], null_head: int = 0) -> Frame:
-    """A seeded frame of `rows` rows drawing its units from `units` and its facet cells from
-    `_ORACLE_FACETS`, nulls and empty strings among them. `Frame.build` refuses an empty facet,
-    so the facet columns are set on the built table, which `Frame` trusts. The first `null_head`
-    rows hold null facets, so a chunk of only those rows types the facet columns `any`."""
+    """`Frame.build` refuses an empty facet, so facet columns are set on the built table. A chunk of
+    only the `null_head` rows types the facet columns `any`.
+    """
     rng = random.Random(seed)
     frame = build_frame(
         role_keys=("provider", "recipient"),
@@ -860,7 +805,6 @@ def _oracle_frame(seed: int, rows: int, *, units: tuple[object, ...], null_head:
 
 
 def _uneven_chunks(frame: Frame, seed: int) -> list[Frame]:
-    """`frame` sliced into chunks of seeded sizes from 1 to 90 rows, empty chunks among them."""
     rng = random.Random(seed)
     chunks, start = [], 0
     while start < frame.table.num_rows:
@@ -871,8 +815,6 @@ def _uneven_chunks(frame: Frame, seed: int) -> list[Frame]:
 
 
 def _parquet_row_path_and_arrow_path(chunks: list[Frame], *, rendering: Rendering, monkeypatch):
-    """The Parquet written from `chunks` as row tables, the row path, and as frames, with the row
-    conversion barred so the frames take the Arrow path alone."""
     rows = write_parquet(
         [_Table(columns=chunk.columns, rows=chunk.rows) for chunk in chunks], rendering=rendering
     )
@@ -901,11 +843,9 @@ def _parquet_row_path_and_arrow_path(chunks: list[Frame], *, rendering: Renderin
 def test_a_frame_writes_the_parquet_digest_of_its_rows(
     seed, rendering, units, null_head, monkeypatch
 ):
-    """A frame written in Arrow gives the file its rows give, over groups that split chunks:
-    null against empty facets, `any` columns, composed and converted units, empty chunks."""
     monkeypatch.setattr(materialise_formats, "PARQUET_ROW_GROUP_ROWS", 50)
     frame = _oracle_frame(seed, 400, units=units, null_head=null_head)
-    # The first chunk alone holds the null facets, so they type `any` from it.
+    # The first chunk alone has the null facets, so they type `any` from it.
     head = (
         [Frame(columns=frame.columns, table=frame.table.slice(0, null_head))] if null_head else []
     )
@@ -921,8 +861,7 @@ def test_a_frame_writes_the_parquet_digest_of_its_rows(
 
 
 def test_a_frame_chunk_converts_one_group_window_at_a_time(monkeypatch):
-    """A single 400-row frame chunk written in 50-row groups hands the Arrow conversion at most
-    one group's rows per call, so buffered memory is one group whatever the chunk's size."""
+    """Buffered memory is one group whatever the chunk's size."""
     monkeypatch.setattr(materialise_formats, "PARQUET_ROW_GROUP_ROWS", 50)
     frame = _oracle_frame(0, 400, units=_ORACLE_UNITS)
     converted: list[int] = []
@@ -939,9 +878,7 @@ def test_a_frame_chunk_converts_one_group_window_at_a_time(monkeypatch):
 
 
 def test_a_large_frame_writes_the_parquet_digest_of_its_rows(monkeypatch):
-    """At the real group size, chunks that straddle the 100,000-row groups and columns past one
-    data page write the file the rows write. 250,000 rows take about two seconds on the row
-    path, the smallest frame with three groups."""
+    """250,000 rows, the smallest frame with three 100,000-row groups."""
     rows = 250_000
     table = pa.table(
         {
@@ -967,9 +904,6 @@ def test_a_large_frame_writes_the_parquet_digest_of_its_rows(monkeypatch):
     metadata = pq.ParquetFile(io.BytesIO(arrow.data)).metadata
     assert metadata.num_row_groups == 3
     assert metadata.row_group(0).column(1).total_uncompressed_size > 1 << 20
-
-
-# --- write_frame1 -----------------------------------------------------
 
 
 def test_write_frame1_bytes_are_exactly_canonical_frame_bytes():
@@ -1037,8 +971,7 @@ def test_write_frame1_over_several_chunks_gives_the_bytes_and_digest_of_one_whol
 def test_write_frame1_streams_a_multi_chunk_frame_in_bounded_writes(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    # Each 64-row chunk is sixteen 4-row encoder slices, so a write holds the
-    # write buffer plus at most one slice, never a whole chunk.
+    # A write has the write buffer plus at most one encoder slice, never a whole chunk.
     monkeypatch.setattr(materialise_formats, "FRAME1_WRITE_BYTES", 512)
     monkeypatch.setattr(frame_grammar_frame, "CANONICAL_SLICE_ROWS", 4)
     frame = _many_row_frame(200)
@@ -1050,8 +983,6 @@ def test_write_frame1_streams_a_multi_chunk_frame_in_bounded_writes(
         )
 
     empty = document(0, 0)
-    # The longest row's bytes with its leading comma, and the longest piece:
-    # the document prefix or one slice of such rows.
     row_bytes = max(len(document(row, 1)) - len(empty) + 1 for row in range(200))
     largest_piece = max(len(empty) - len(b"]}"), 4 * row_bytes)
 
@@ -1071,12 +1002,9 @@ def test_write_frame1_streams_a_multi_chunk_frame_in_bounded_writes(
     assert max(sink.writes) < 512 + largest_piece < len(whole)
 
 
-# --- read_frame1 / frame_entity_columns -----------------------------
-
-
 def test_read_frame1_round_trips_write_csv_bytes():
-    # The frame contains `1000.0`; JSON parsing can turn it into an int.
-    # CSV equality confirms `read_frame1` restores the float.
+    # JSON parsing can turn `1000.0` into an int; CSV equality shows `read_frame1` restores the
+    # float.
     frame = _frame1_source_frame()
     table = read_frame1(write_frame1((frame,)).data)
     assert (
@@ -1086,8 +1014,6 @@ def test_read_frame1_round_trips_write_csv_bytes():
 
 
 def test_read_frame1_round_trips_write_parquet_bytes():
-    # Equal Parquet bytes confirm the read-back table preserves rows, order,
-    # and the whole-number value cell.
     frame = _frame1_source_frame()
     table = read_frame1(write_frame1((frame,)).data)
     assert (
@@ -1235,8 +1161,7 @@ def test_read_frame1_refuses_a_string_cell_holding_a_lone_surrogate(column: str)
 
 
 def test_read_frame1_reads_a_document_with_no_unit_column_as_null_units():
-    """A frame1 document written before the grammar named `unit` reads as the frame whose
-    every unit is null, and writes that frame's frame1 digest."""
+    """A frame1 document written before the grammar named `unit` reads with null units."""
     frame = build_frame(
         role_keys=("recipient",),
         rows=[
@@ -1285,8 +1210,6 @@ def test_frame_entity_columns_refuses_a_table_missing_a_marker_column():
         frame_entity_columns(table.columns)
 
 
-# --- streaming multi-chunk behaviour -----------------------------------------
-
 _TWO_ROW_CHUNKS = (
     _Table(columns=_GOLDEN_TABLE.columns, rows=(_GOLDEN_TABLE.rows[0],)),
     _Table(columns=_GOLDEN_TABLE.columns, rows=(_GOLDEN_TABLE.rows[1],)),
@@ -1315,7 +1238,6 @@ def test_write_parquet_over_multiple_chunks_matches_one_whole_chunk():
 
 
 def test_write_csv_preserves_row_order_across_chunks():
-    # CSV rows must preserve the order of the three input chunks.
     chunks = (
         _Table(columns=("only",), rows=(("first-in-stream",),)),
         _Table(columns=("only",), rows=(("second",),)),
@@ -1327,8 +1249,7 @@ def test_write_csv_preserves_row_order_across_chunks():
 
 
 def test_write_csv_stringifies_a_mixed_type_any_column_before_sanitizing():
-    # The mixed column becomes text. Negative numbers then need formula
-    # sanitisation like any other string.
+    # The mixed column becomes text, so negative numbers need formula sanitisation.
     table = _Table(columns=("mixed",), rows=(("text",), (-5,)))
     artifact = write_csv((table,), rendering=_PLAIN_RENDERING)
     rows = list(csv.reader(io.StringIO(artifact.data.decode("utf-8"))))
@@ -1336,15 +1257,15 @@ def test_write_csv_stringifies_a_mixed_type_any_column_before_sanitizing():
 
 
 def test_write_csv_floats_a_mixed_int_and_float_number_column():
-    # A mixed integer/float number column renders integer 1000 as `1000.0`.
+    # A mixed integer/float column renders 1000 as `1000.0`.
     table = _Table(columns=("value",), rows=((1000,), (2500.5,)))
     artifact = write_csv((table,), rendering=_PLAIN_RENDERING)
     rows = list(csv.reader(io.StringIO(artifact.data.decode("utf-8"))))
     assert rows == [["value"], ["1000.0"], ["2500.5"]]
 
 
-# Groupby and pivot tables have pinned CSV digests, captured from the pre-streaming write_csv,
-# so the streaming writer must stay byte-identical.
+# The pinned CSV digests come from the pre-streaming `write_csv`, so streaming must stay
+# byte-identical.
 
 _GROUPBY_RESULT_TABLE = _Table(
     columns=("stat_var", "recipient", "time_period", "value", "unit"),
@@ -1353,9 +1274,7 @@ _GROUPBY_RESULT_TABLE = _Table(
         ("dcid:MalariaGrantDisbursements", "country/KEN", "2016", 2500.5, "USD"),
     ),
 )
-"""A groupby SUM aggregate's own output shape: an integer-valued group sum
-(`1000`) next to a genuinely fractional one (`2500.5`) in the same `value`
-column, widening it to Table Schema's "number" kind."""
+"""An integer group sum beside a fractional one widens `value` to "number"."""
 
 _PIVOT_RESULT_TABLE = _Table(
     columns=("recipient", "2015", "2016"),
@@ -1364,10 +1283,7 @@ _PIVOT_RESULT_TABLE = _Table(
         ("country/KEN", "n/a", 2500.5),
     ),
 )
-"""A pivot's own output shape: a pivoted-out year column mixing a numeric
-observation with a string placeholder for the recipient/year combination
-the pivot has no observation for, widening that column to Table Schema's
-"any" kind."""
+"""A missing pivot cell's string placeholder widens the column to "any"."""
 
 
 def test_write_csv_groupby_result_matches_the_pre_streaming_golden_digest():
@@ -1427,7 +1343,6 @@ def test_writers_refuse_a_later_chunk_with_columns_unlike_the_first(call):
 def test_write_parquet_coalesces_many_small_chunks_into_row_groups_of_the_target_size(
     monkeypatch,
 ):
-    # Twenty-five rows with a 10-row target form groups of 10, 10, and 5.
     monkeypatch.setattr(materialise_formats, "PARQUET_ROW_GROUP_ROWS", 10)
     chunks = tuple(_Table(columns=("value",), rows=((f"row-{i}",),)) for i in range(25))
     artifact = write_parquet(chunks, rendering=_PLAIN_RENDERING, size_bound=10_000_000)
@@ -1436,15 +1351,13 @@ def test_write_parquet_coalesces_many_small_chunks_into_row_groups_of_the_target
     assert metadata.num_rows == 25
     assert metadata.num_row_groups == 3
     assert [metadata.row_group(i).num_rows for i in range(3)] == [10, 10, 5]
-    # Row order is preserved across row groups.
     assert parquet_file.read().column("value").to_pylist() == [f"row-{i}" for i in range(25)]
 
 
 def test_write_excel_refuses_over_row_cap_when_the_breach_falls_in_a_later_chunk(
     monkeypatch,
 ):
-    # The header and the first chunk fill the cap, and the second chunk's one row
-    # crosses it, so only a count that runs across chunks refuses.
+    # The second chunk's one row crosses the cap, so only a count across chunks refuses.
     row_cap = 2
     monkeypatch.setattr(materialise_formats, "EXCEL_MAX_ROWS", row_cap)
     first_chunk = _Table(columns=("only",), rows=tuple((None,) for _ in range(row_cap - 1)))

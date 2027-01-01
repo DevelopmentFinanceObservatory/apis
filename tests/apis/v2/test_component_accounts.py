@@ -1,5 +1,3 @@
-"""Only the verified website workload can transfer or withdraw an account."""
-
 from types import SimpleNamespace
 from unittest.mock import Mock
 

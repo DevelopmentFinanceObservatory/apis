@@ -1,6 +1,3 @@
-"""A stored definition as the engine's describe entry and as its public base definition,
-over the spec definitions the recorded client exchanges hold."""
-
 import json
 from collections.abc import Iterator
 from pathlib import Path
@@ -30,8 +27,6 @@ def _spec_definitions(value: object) -> Iterator[dict]:
 
 
 def _recorded() -> dict[str, StoredDefinition]:
-    """Every recorded definition whose identity hashes to its spec id, as the registry
-    stores it. Definitions with placeholder ids are left out."""
     stored = {}
     for path in sorted(EXCHANGES.glob("*.json")):
         for definition in _spec_definitions(json.loads(path.read_text())):
@@ -82,10 +77,6 @@ def test_a_stored_definition_is_described_as_stored_under_its_id(stored):
 
 
 def test_a_spec1_base_definition_is_its_import_under_the_cutover_taxonomy():
-    """The definition an edit of a spec1 dataset applies to is the identity version 2
-    definition the importer gives it, the one route 5's import form stores, and none for a
-    definition the importer holds: here one pinned to a provenance no family publishes or
-    anchors. The importer places every recorded definition."""
     rules = runtime_rules()
     imported = held = 0
     unpublished = recompute_identity(

@@ -1,5 +1,3 @@
-"""`ExactTotal` rounds a total as `summed_total` does, for any addends in any order and split."""
-
 from __future__ import annotations
 
 import math
@@ -58,7 +56,6 @@ def test_an_exact_total_equals_summed_total_bit_for_bit(seed: int) -> None:
         whole = ExactTotal()
         for value in values:
             whole.add(value)
-        # The same addends in two parts, merged.
         cut = rng.randint(0, len(values))
         first, second = ExactTotal(), ExactTotal()
         for value in values[:cut]:

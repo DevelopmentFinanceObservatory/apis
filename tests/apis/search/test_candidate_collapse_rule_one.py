@@ -1,8 +1,4 @@
-"""Status rule 1 in the candidate collapse: what answers when the elected shape has no data.
-
-Each test builds the grounded state `assemble_candidates` settles, beside an elected
-shape with no data whose StatVar the equivalent-series registry pairs with the UN
-electricity series, and reads which specs reach definite assembly."""
+"""Status rule 1 in the candidate collapse: what answers when the elected shape has no data."""
 
 from __future__ import annotations
 
@@ -51,7 +47,6 @@ def _shape(shape_id: str) -> ShapeDraft:
 def _entry(
     spec: Spec, sv: str, shape: ShapeDraft, basis: CandidateBasis | None
 ) -> _GroundedCandidate:
-    """A kept candidate reading StatVar `sv` on `shape`, offered on `basis`."""
     mat = Materialised(sv_dcids=[sv], has_data=True, coverage=CoverageBare(has_data=True))
     return _GroundedCandidate(
         spec=spec,
@@ -92,7 +87,6 @@ def _entry(
 def grounded_candidates(
     *rows: tuple[Spec, str, ShapeDraft, CandidateBasis | None],
 ) -> _GroundedCandidates:
-    """Grounded candidates from (spec, StatVar, shape, basis) rows, in order."""
     return _GroundedCandidates(
         entries={row[0].spec_id: _entry(*row) for row in rows}, answer_t0=0, failed=None
     )
@@ -101,7 +95,6 @@ def grounded_candidates(
 def settle(
     monkeypatch: pytest.MonkeyPatch, state: ResolveState, grounded: _GroundedCandidates
 ) -> tuple[list[Spec], ResolveState]:
-    """The specs `assemble_candidates` hands definite assembly for `grounded`."""
     monkeypatch.setattr(candidate_collapse, "ground_candidates", lambda _state, _c: grounded)
 
     async def _definite(_state, specs, _grounded, _rate_cache, **_kwargs):
@@ -122,10 +115,6 @@ def _no_data_state() -> ResolveState:
 
 
 def test_a_twin_that_misses_the_named_quantity_is_not_served(monkeypatch) -> None:
-    """ "External debt to GDP, Kenya": the elected debt-to-GNI shape has no data, and its
-    registry twin has data but misses the named base, as the elected shape does. The quantity
-    filter drops the twin before the twin diversion, so the stand-in that serves the base
-    answers, with no twin among its equivalent readings."""
     twin_shape, stand_in_shape = _shape("twin"), _shape("stand_in")
     twin = make_spec(TWIN_SV, "twin", "country/KEN")
     stand_in = make_spec(_STAND_IN_SV, "stand_in", "country/KEN")
@@ -150,10 +139,6 @@ def test_a_twin_that_misses_the_named_quantity_is_not_served(monkeypatch) -> Non
 
 
 def test_an_unconfirmed_twin_is_no_stand_in(monkeypatch) -> None:
-    """A registry twin flagged without data at the place is not diverted
-    (`_apply_twin_diversion`) and keeps its `twin` basis. Rule 1 installs only the
-    structural sibling, so it answers alone with the sibling warning, and the twin is not a
-    second stand-in."""
     twin_shape, stand_in_shape = _shape("twin"), _shape("stand_in")
     twin = make_spec(TWIN_SV, "twin", "country/KEN")
     twin = twin.model_copy(
@@ -180,8 +165,6 @@ def test_an_unconfirmed_twin_is_no_stand_in(monkeypatch) -> None:
     ids=["left-out", "lone"],
 )
 def test_a_lone_breakdown_beside_one_left_out_warns(monkeypatch, left_out, codes) -> None:
-    """The breakdown answers for the elected one, which has no data. Where another breakdown
-    with data fell in no dataset family, the answer warns that it stands in."""
     breakdown = make_spec(_STAND_IN_SV, "breakdown", "country/KEN")
     grounded = grounded_candidates((breakdown, _STAND_IN_SV, _shape("breakdown"), "breakdown"))
 
@@ -209,10 +192,6 @@ def test_a_lone_breakdown_beside_one_left_out_warns(monkeypatch, left_out, codes
 def test_the_reading_about_donors_answers_for_every_donor_alone(
     monkeypatch, givers_alone, place, basis, answers
 ) -> None:
-    """ "GNI of every donor" matches DAC1's series, whose places are the donors, and another
-    source's, whose places are not. The first answers alone, as a definite answer, where it reads
-    the elected measure. One nominated for another measure answers beside the other. A part that
-    asks for no givers, for creditors, or for a named place keeps both."""
     named = [] if place is None else None
     rows = [
         (make_spec(name, name, "country/KEN", identity_entities=named), name, _shape(name), offered)

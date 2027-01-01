@@ -1,6 +1,4 @@
-"""Graph facet-probe deadline breaches classify as retryable 504 timeouts on mint and
-retrieval routes. The fixture uses the default `observationAbout` role to reach the graph probe.
-"""
+"""The default `observationAbout` role reaches the graph probe."""
 
 from __future__ import annotations
 

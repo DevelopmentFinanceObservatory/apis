@@ -1,8 +1,3 @@
-"""The per-series preview reads its read plan: materialise receives each series' planned
-candidates and a filter admitting the planned group alone, so it elects nothing the plan did
-not, and a result that dispatched a facet outside its group is never served, whether or not
-a unit request converts it."""
-
 from __future__ import annotations
 
 import logging
@@ -72,9 +67,6 @@ def _facet(facet_id: str, provenance: str, years: range) -> Facet:
 
 
 def test_the_preview_reads_the_plans_candidates_and_probes_nothing() -> None:
-    """Kenya's plan holds `f-long` (2000-2020) and `f-short` (2018-2020) from two sources;
-    the group is `f-long`. Materialise reads the planned candidates, admits `f-long` alone,
-    dispatches it, and the graph serves no facet read."""
     long_fixture = ObsFacetFixture(
         facet_id="f-long",
         points=tuple((str(y), float(y)) for y in range(2000, 2021)),
@@ -119,9 +111,7 @@ def test_the_preview_reads_the_plans_candidates_and_probes_nothing() -> None:
 
 
 def test_a_windowed_discovered_pair_serves_the_planned_facet(search_settings) -> None:
-    """Kenya holds `f-long` 1970-2021 and `f-short` 2020-2022; inside 2020 to 2022 the plan
-    elects `f-short`, which holds more points in those years, as a named pair does, and the
-    preview serves it."""
+    """Inside the window `f-short` has more points than `f-long`."""
     search_settings(obs_preview_max_pairs=120)
     index = build_coverage_index(
         [
@@ -195,9 +185,6 @@ def test_a_windowed_discovered_pair_serves_the_planned_facet(search_settings) ->
 def test_a_result_dispatching_outside_its_planned_group_is_never_served(
     caplog, converting: bool
 ) -> None:
-    """Materialise dispatching `f1`, a facet outside Kenya's planned group, is a plan
-    mismatch: the pair is logged at WARNING, counted as failed, and not served, with or
-    without a unit request converting the read."""
     plan = plan_standard(
         {(_SV, _KEN): [replace(_facet("f-a", "prov1", range(2015, 2021)), unit="CurrencyUSD")]},
         share_latest_year=False,
@@ -271,10 +258,6 @@ _NOR, _FRA = "country/NOR", "country/FRA"
 
 
 def test_an_open_role_read_gives_each_series_its_own_rows_and_conversion_record() -> None:
-    """Kenya is bound and the creditor open, with a series planned for Norway and France.
-    One read serves both: each series takes the rows carrying its creditor and the
-    conversion record materialise kept for it, and rows of a creditor the plan does not
-    serve are dropped."""
     facet = replace(_facet("f1", "prov1", range(2019, 2021)), unit="CurrencyUSD")
     plan = plan_pairs(
         [

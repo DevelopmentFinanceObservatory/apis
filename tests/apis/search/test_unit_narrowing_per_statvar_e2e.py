@@ -1,9 +1,4 @@
-"""End-to-end guard that unit narrowing admits only the units the Spec's one group elects.
-
-Two role-bearing StatVars share FRA and DEU. SV_A holds native USD at FRA and GBP at DEU; SV_B
-holds native GBP at DEU. A USD request serves SV_A's dollars alone, and the 2020 and 2023 dates
-show which facets the narrowed answer admits.
-"""
+"""A USD request serves SV_A's dollars alone; SV_B holds only pounds."""
 
 from __future__ import annotations
 
@@ -59,10 +54,7 @@ _PROV_A = "dc/base/UnitNarrowPerSvSrcA"
 _PROV_B = "dc/base/UnitNarrowPerSvSrcB"
 _RECIPE = "ConversionRecipeDAC"
 
-# An origin-only role-bearing signature (declares only the "creditor" role,
-# no destination at all) -- the same shape retrieval/role_scope.py's
-# discover_role_scope opens for discovery when no entity is named, mirroring
-# test_role_scope_narrowing_e2e.py's own origin-only fixture.
+# Origin-only and role-bearing: discovery opens it when no entity is named.
 _FIVE_TUPLE_ARCS = {
     "populationType": {"nodes": [{"dcid": "EconomicActivity"}]},
     "measuredProperty": {"nodes": [{"dcid": "amount"}]},
@@ -102,8 +94,6 @@ def _facet(*, facet_id: str, unit: str, latest_date: str) -> Facet:
 
 
 class _FixedBindLLM:
-    """Elect shape 0 without narrowing either StatVar."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0), None
@@ -115,7 +105,7 @@ _USD_FIXTURE_A = ObsFacetFixture(
 _GBP_FIXTURE_B = ObsFacetFixture(
     facet_id="pv_b", points=(("2023", 50.0),), provenance_id=_PROV_B, unit="CurrencyGBP"
 )
-# SV_A's GBP facet at DEU, which serves only when a pooled election admits GBP for SV_A.
+# Serves only if a pooled election admits GBP for SV_A.
 _PROV_A_OTHER = "dc/base/UnitNarrowPerSvSrcAOther"
 _GBP_FIXTURE_A = ObsFacetFixture(
     facet_id="a_deu", points=(("2023", 80.0),), provenance_id=_PROV_A_OTHER, unit="CurrencyGBP"
@@ -123,11 +113,7 @@ _GBP_FIXTURE_A = ObsFacetFixture(
 
 
 def _decision_and_fetch_sdmx() -> MaterialiseSdmxClient:
-    """Routes combined currency probes and per-entity fetches through one SDMX transport.
-
-    Single-entity reads return that pair's data; combined probes use the same fixture per StatVar.
-    Exchange-rate reads return the full table, including its `CurrencyUSD` anchor rows.
-    """
+    """Exchange-rate reads return the full table, including its `CurrencyUSD` anchor rows."""
     fetch_bodies = {
         (_SV_A, _FRA): csv_header(["creditor"])
         + csv_row(
@@ -155,10 +141,8 @@ def _decision_and_fetch_sdmx() -> MaterialiseSdmxClient:
             body = decision_bodies.get(sv, csv_header(["creditor"]))
         return httpx.Response(200, text=body, headers={"content-type": _SDMX_CSV_CONTENT_TYPE})
 
-    # load_table (dfo_data_tools.materialise.rates.rate_tables) reads the exchange-rate variable
-    # unfiltered by entity, where the main stat_vars' own fetch makes one
-    # call per pair. Both currencies' own rows always
-    # ship together here.
+    # `load_table` reads the rate variable unfiltered by entity, so both currencies' rows ship
+    # together.
     server = RateTableServer(
         recipe_table_bodies(
             _RECIPE,
@@ -174,9 +158,8 @@ def _decision_and_fetch_sdmx() -> MaterialiseSdmxClient:
 
 def _run(monkeypatch):
     _unbound_recipient = "TESTFIXTURE/UnitNarrowPerSv/UnboundRecipient"
-    # Only SV_A has a USD coverage candidate; SV_B's native GBP candidate is at DEU.
-    # SV_A's USD facet at FRA is its native election. Its GBP facet at DEU holds more years,
-    # so it leads SV_A's one group only when another StatVar's elected unit admits it.
+    # SV_A's GBP facet at DEU has more years, so it leads only when another `StatVar`'s elected unit
+    # admits it.
     rows = [
         (_SV_A, "a_fra", _FRA, _unbound_recipient, [2018, 2019, 2020]),
         (_SV_A, "a_deu", _DEU, _unbound_recipient, [2020, 2021, 2022, 2023]),
@@ -193,7 +176,7 @@ def _run(monkeypatch):
             "b_deu": FacetMetadata(provenance_id=_PROV_B, unit="CurrencyGBP"),
         },
     )
-    # Both StatVars see both currencies at both members, so pooling would retain both places.
+    # Both have both currencies at both members, so pooling would keep both places.
     observations = {
         _SV_A: {
             (("creditor", _FRA),): [
@@ -268,11 +251,6 @@ def _date_range_ends(result) -> dict[str, str | None]:
 
 
 def test_a_dollar_request_serves_the_dollar_member_alone(monkeypatch):
-    """A dollar request elects one group across the two StatVars: SV_A's native dollar
-    facet, which ends in 2020. SV_B holds only pounds, so the group leaves it unserved and
-    it states no date range, and SV_A's pound facet at DEU, which holds later years, is not
-    admitted beside the elected dollars. The part names SV_B as left out of SV_A's source;
-    no slot binds the source or a set of the members, so no binding edit clears it."""
     result = _run(monkeypatch)
     assert result.status == "definite", result
     assert _date_range_ends(result) == {_SV_A: "2020", _SV_B: None}

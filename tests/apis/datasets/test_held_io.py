@@ -1,5 +1,3 @@
-"""A held ledger reservation prevents transactions only in the context that holds it."""
-
 from __future__ import annotations
 
 import asyncio
@@ -37,7 +35,6 @@ def test_no_transaction_runs_while_a_reservation_is_held(
     opened_in: Callable[[Callable[[], None]], None],
     refused: bool,
 ) -> None:
-    """The holding context is refused until its slot ends; any other context is not."""
     settings = DatasetsBuildSettings.from_env()
     ledger = build_ledger(settings)
     store = FakeVersionRecordDatasetStore()

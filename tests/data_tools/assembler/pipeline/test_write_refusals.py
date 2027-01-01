@@ -1,5 +1,4 @@
-"""Pin the schema, binding, unknown-id, frame, and resource refusals of `build_candidate` and
-`write_revision`."""
+"""Refusals of `build_candidate` and `write_revision`."""
 
 from __future__ import annotations
 
@@ -25,10 +24,7 @@ from tests.stored_components import create_component
 
 
 def _release_excluding(release, member):
-    """Remove one served member while preserving the grammar's six-member union.
-
-    This creates a valid release mismatch case for a member the session release serves.
-    """
+    """A release mismatch for a member the session release serves."""
     return dataclasses.replace(
         release,
         component_schemas={k: v for k, v in release.component_schemas.items() if k != member},
@@ -39,9 +35,6 @@ def _release_excluding(release, member):
         minimal_intents={k: v for k, v in release.minimal_intents.items() if k != member},
         encoding_classes={k: v for k, v in release.encoding_classes.items() if k != member},
     )
-
-
-# -- schema / merge refusals --------------------------------------------------
 
 
 def test_patch_with_one_illegal_field_among_three_applies_nothing(
@@ -110,7 +103,6 @@ def test_create_missing_type_is_correct_and_retry_naming_the_legal_types(
             release_registry=release_registry,
         )
     assert excinfo.value.pointer == "/type"
-    # With no member selected, disclosure lists every legal type instead of one minimal intent.
     assert excinfo.value.legal_fields is None
     assert excinfo.value.minimal_intent == {
         "type": ("bar_chart", "line_chart", "note_narration", "source_card", "stat_card", "table")
@@ -120,7 +112,6 @@ def test_create_missing_type_is_correct_and_retry_naming_the_legal_types(
 def test_create_with_a_garbage_type_is_schema_invalid_not_release_mismatch(
     frame_store, revision_store, release_registry
 ):
-    """Unknown types raise `SchemaInvalid`. Unserved known types raise `ReleaseMismatch`."""
     frame, intent = malaria_intent(type="pie_chart")
     frame_store.put(resolved_frame=frame)
 
@@ -140,10 +131,8 @@ def test_create_with_a_garbage_type_is_schema_invalid_not_release_mismatch(
 def test_create_naming_a_grammar_valid_unshipped_type_is_release_mismatch(
     frame_store, revision_store, release
 ):
-    """The grammar includes `source_card`, and the session release serves it.
-
-    A synthetic release removes its per-member entry but keeps grammar membership, so the refusal
-    names deployment support rather than malformed input.
+    """The release keeps `source_card` in the grammar, so the refusal is about deployment support,
+    not malformed input.
     """
     reduced = _release_excluding(release, "source_card")
     release_registry = FakeReleaseRegistry(release=reduced)
@@ -158,9 +147,6 @@ def test_create_naming_a_grammar_valid_unshipped_type_is_release_mismatch(
             release_registry=release_registry,
         )
     assert excinfo.value.catalog_version == reduced.catalog_version
-
-
-# -- select shape refusals -----------------------------------------------------
 
 
 def test_empty_select_refuses_binding_invalid(frame_store, revision_store, release_registry):
@@ -197,9 +183,6 @@ def test_two_arrayed_dimensions_in_line_chart_select_refuses_binding_invalid(
             release_registry=release_registry,
         )
     assert excinfo.value.pointer == "/select/recipient"
-
-
-# -- binding / constraint refusals --------------------------------------------
 
 
 def test_unbound_facet_splitting_one_series_carries_structural_view(
@@ -252,9 +235,6 @@ def test_unbound_facet_splitting_one_series_carries_structural_view(
 def test_comparable_units_required_is_still_reachable_from_the_write_path(
     frame_store, revision_store, release_registry
 ):
-    """`comparable_units_required` uses frame units, so it fires at write time. Bind `unit`,
-    which splits the one series, to reach it without an earlier facet refusal.
-    """
     rf = build_resolved_frame(
         frame_ref=FrameRef(spec_id="spec_" + "8" * 32, content_version="cv_" + "9" * 32),
         role_keys=("recipient",),
@@ -327,10 +307,9 @@ _CONSTANT_NGN = {"currency": "NGN", "prices": "constant", "base_year": 2024}
 def test_a_chart_over_series_with_different_units_refuses_comparable_units(
     member, units, frame_store, revision_store, release_registry
 ):
-    """GDP in USDollar beside population with a null unit resolves as two series. A chart over
-    them refuses on its units, after resolution lets them through. Two composed units that
-    differ in one side refuse the same way, and so do aid deflated by the donor's prices beside
-    debt deflated by the recipient's, in one currency and base year."""
+    """Aid deflated by the donor's prices and debt by the recipient's are different units in one
+    currency and base year.
+    """
     rf = stored_resolved_frame(
         frame_ref=FrameRef(spec_id="spec_" + "6" * 32, content_version="cv_" + "7" * 32),
         role_keys=("recipient",),
@@ -395,8 +374,6 @@ def test_a_chart_over_series_with_different_units_refuses_comparable_units(
 def test_series_units_compare_by_their_frame_cells_not_their_labels(
     units, labels, table_unit, frame_store, revision_store, release_registry
 ):
-    """Two units that differ in the frame differ on a card, whatever their labels read: a
-    line_chart over them refuses and a table reports no shared unit."""
     rf = stored_resolved_frame(
         frame_ref=FrameRef(spec_id="spec_" + "4" * 32, content_version="cv_" + "5" * 32),
         role_keys=("recipient",),
@@ -440,9 +417,6 @@ def test_series_units_compare_by_their_frame_cells_not_their_labels(
         assert write("line_chart").fact_summary["unit"] == table_unit
 
 
-# -- unknown id / frame refusals ------------------------------------------------
-
-
 def test_revising_an_unknown_component_id_raises_draft_not_found(
     frame_store, revision_store, release_registry
 ):
@@ -460,10 +434,6 @@ def test_revising_an_unknown_component_id_raises_draft_not_found(
 def test_ops_ref_resolves_once_the_frame_store_holds_it(
     frame_store, revision_store, release_registry
 ):
-    """An `ops_` spec id resolves through the frame store after registration.
-
-    The `cv_` content version shows that the pipeline gate uses the spec-id prefix.
-    """
     frame_ref = FrameRef(spec_id="ops_" + "a" * 32, content_version="cv_" + "b" * 32)
     frame_store.put(
         resolved_frame=build_resolved_frame(
@@ -496,10 +466,7 @@ def test_ops_ref_resolves_once_the_frame_store_holds_it(
 def test_ops_ref_with_an_ocv_content_version_resolves_once_the_frame_store_holds_it(
     frame_store, revision_store, release_registry
 ):
-    """Derived frame versions use `ocv_`.
-
-    The envelope accepts `cv_` or `ocv_` followed by 6 to 64 hex digits.
-    """
+    """Derived frame versions use `ocv_`."""
     frame_ref = FrameRef(spec_id="ops_" + "a" * 32, content_version="ocv_" + "b" * 32)
     frame_store.put(
         resolved_frame=build_resolved_frame(
@@ -530,10 +497,7 @@ def test_ops_ref_with_an_ocv_content_version_resolves_once_the_frame_store_holds
 
 
 def test_unpublished_ops_ref_still_refuses_with_ops_unsupported(revision_store, release_registry):
-    """An unregistered `ops_` reference propagates `ops_unsupported` from `FrameStore.load`.
-
-    The stub isolates that reason from `FakeFrameStore`'s generic `io` refusal.
-    """
+    """The stub isolates `ops_unsupported` from `FakeFrameStore`'s generic `io` refusal."""
 
     class _UnpublishedOpsFrameStore:
         def load(self, *, frame_ref):
@@ -559,9 +523,6 @@ def test_unpublished_ops_ref_still_refuses_with_ops_unsupported(revision_store, 
     assert excinfo.value.reason == "ops_unsupported"
 
 
-# -- envelope size refusals -----------------------------------------------------
-
-
 def _minted_bytes(payload):
     return len(
         json.dumps(
@@ -575,8 +536,6 @@ def _minted_bytes(payload):
 def test_an_oversized_create_refuses_before_pinning_or_storing(
     frame_store, revision_store, release_registry, monkeypatch
 ):
-    """The cap runs in `_finish_candidate`, ahead of the write transaction, so an
-    oversized create leaves no pin and no revision behind."""
     monkeypatch.setattr(candidate_module, "MAX_ENVELOPE_BYTES", 100)
     frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
@@ -623,10 +582,7 @@ def test_an_oversized_revise_refuses_and_leaves_the_head_revision(
 def test_the_envelope_cap_measures_compact_utf8_json(
     frame_store, release_registry, monkeypatch, slack, admitted
 ):
-    """The accented title distinguishes UTF-8 bytes from `ensure_ascii` output.
-
-    Compact separators set the measured size. The exact size admits; one byte less refuses.
-    """
+    """The accented title tells UTF-8 bytes from `ensure_ascii` output."""
     frame, intent = malaria_intent(title="Paludisme en Éthiopie : décaissements")
     frame_store.put(resolved_frame=frame)
     measuring_store = FakeRevisionStore()

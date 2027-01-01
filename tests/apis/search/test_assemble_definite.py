@@ -1,5 +1,3 @@
-"""Test definite-part sentence rendering."""
-
 from __future__ import annotations
 
 import pytest
@@ -39,8 +37,6 @@ def test_build_definite_part_renders_sentence_when_requested():
 
 
 def test_a_definite_spec_sentence_is_its_heading_and_byline_alone():
-    """The departures belong to the part, so the spec's own plan is the rendered plan with
-    no note after it. The coverage headline stays on `resolved.headline`."""
     spec_health = make_spec(
         sv_dcid="Count_Person",
         purpose_dcid="DAC/Health",

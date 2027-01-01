@@ -1,10 +1,5 @@
 """An index member recorded under two datasets is read from its elected one on every door.
-
-The answer-invariants world's `overlap` rows hold a broad `Ids` source and a narrower `Alt`
-one for one flow variable. `dfo_data_tools.indexes.code_index.views.members.index_family` is replaced where Search calls
-it, so the family elects `Alt` for a row recorded under both and `shape_member_facts` runs
-as written, on the first answer's recall and on a resubmit's posted member alike. Ranking
-alone would serve `Ids`.
+`index_family` is replaced so the family elects `Alt`; ranking alone would serve `Ids`.
 """
 
 from __future__ import annotations
@@ -57,15 +52,12 @@ def _served(spec: Spec) -> set[str | None]:
 
 
 _STALE = "provenance/StaleElected"
-"""A dataset the family elects whose rows the world holds no facet of, while the code index
-records the member under it alone: an index that drifted from coverage."""
+"""Models an index that drifted from coverage."""
 
 
 def _electing(
     monkeypatch, search_settings, route: str, *, provenance: str, recorded: tuple[str, ...]
 ) -> World:
-    """The route's `overlap` world, its one variable an index row under `recorded` whose
-    family elects `provenance`."""
     world_module.carry_logical_clock(monkeypatch)
     world_module.log_unit_decisions(monkeypatch)
     world_module.log_phases(monkeypatch)
@@ -117,15 +109,12 @@ def _electing(
 
     declaring = _DeclaringBoth()
     monkeypatch.setattr(spec_build, "get_index", lambda: declaring)
-    # The answer's source and its bound source slot take the declared label from here.
     monkeypatch.setattr(source_scope, "get_index", lambda: declaring)
     return world
 
 
 @pytest.fixture
 def two_dataset_world(monkeypatch, search_settings, request) -> World:
-    """The route's world, its one variable an index row under `Alt` and `Ids` whose family
-    elects `Alt`."""
     return _electing(
         monkeypatch, search_settings, request.param, provenance=ALT, recorded=(ALT, IDS)
     )
@@ -168,10 +157,7 @@ def _mint(world: World, request: MaterialisationRequest):
 
 @pytest.mark.parametrize("two_dataset_world", _ROLE_ROUTES, indirect=True)
 def test_every_door_serves_the_elected_dataset_the_mint_serves(two_dataset_world: World) -> None:
-    """The first answer, its unchanged resubmit and a mint of the identity serve `Alt`, and
-    the two answers state the same sentence. A resubmit asking years `Alt` holds no point in
-    answers `no_observations` and does not fall back to `Ids`. A resubmit pinning `Ids` is
-    refused `facet_not_available`, as the mint refuses that pin."""
+    """No door falls back to `Ids`."""
     world = two_dataset_world
     with world_module.door_loop():
         first = world.first([ALAND, BLAND], None, preview=True, unit_text=None)
@@ -217,8 +203,6 @@ def test_every_door_serves_the_elected_dataset_the_mint_serves(two_dataset_world
 
 @pytest.mark.parametrize("two_dataset_world", _ROLE_ROUTES, indirect=True)
 def test_every_offered_source_is_one_the_mint_serves(two_dataset_world: World) -> None:
-    """The first answer and its resubmit offer `Alt` as the only source, and a mint pinning
-    each offered source serves it. `Ids`, which the mint refuses, is not offered."""
     world = two_dataset_world
     with world_module.door_loop():
         first = world.first([ALAND, BLAND], None, preview=True, unit_text=None)
@@ -255,11 +239,9 @@ def test_every_offered_source_is_one_the_mint_serves(two_dataset_world: World) -
 def test_a_member_only_unrecorded_datasets_publish_is_refused_as_the_mint_refuses_it(
     monkeypatch, search_settings, route: str
 ) -> None:
-    """The family elects a dataset the world holds no facet of, and the code index records
-    the member under that one alone, so `Alt` and `Ids` publish its observations unrecorded.
-    The mint raises `DatasetDisagreementError`, and so does the first answer. Search refuses
-    it with the platform's catch-all, the status, code and retry advice the mint's door
-    gives it."""
+    """`Alt` and `Ids` publish the observations unrecorded, so both doors refuse as the mint's
+    `DatasetDisagreementError` does.
+    """
     from dfo_apis.datasets.wire.refusals.mint import classify_mint_exception
     from dfo_data_tools.materialise.vocabulary.errors import DatasetDisagreementError
     from dfo_data_tools.platform.web import refusal
@@ -287,11 +269,9 @@ def test_a_member_only_unrecorded_datasets_publish_is_refused_as_the_mint_refuse
 def test_a_window_holding_only_unrecorded_points_is_no_disagreement(
     monkeypatch, search_settings, route: str
 ) -> None:
-    """The family elects `Ids` and the code index records the member under `Ids` alone, so
-    `Alt` is unrecorded. In 2022 to 2023 Aland holds `Alt` points only, but `Ids` publishes
-    the member in other years, so the mint, whose candidates span every year, serves `Ids`.
-    The answer raises no disagreement either, and as `Ids` holds no point in those years it
-    answers `no_observations`."""
+    """`Ids` publishes the member in other years, so the mint, whose candidates span every year,
+    serves it and raises no disagreement.
+    """
     from dfo_apis.search.models.terms.grammar import TimeWindow
     from dfo_apis.search.reading.words.dates import DateRequest
     from dfo_data_tools.materialise.vocabulary.window import RequestedWindow

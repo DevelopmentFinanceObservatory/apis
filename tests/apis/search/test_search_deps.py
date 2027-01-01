@@ -1,5 +1,3 @@
-"""The lifespan publishes and clears `SearchDeps`, then releases acquired resources in order."""
-
 from __future__ import annotations
 
 import asyncio

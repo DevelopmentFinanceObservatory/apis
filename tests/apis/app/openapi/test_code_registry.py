@@ -1,5 +1,3 @@
-"""Tests code catalogue merging, registry lookups, and unknown-code responses."""
-
 from __future__ import annotations
 
 import pytest
@@ -70,7 +68,7 @@ def client(app: FastAPI) -> TestClient:
 
 
 def test_an_answer_refusal_resolves_with_no_title(client: TestClient):
-    """`entity_not_resolved` is in no surface's catalogue, so its title and detail are null."""
+    """`entity_not_resolved` is in no surface's catalogue."""
     resp = client.get("/codes/entity_not_resolved")
     assert resp.status_code == 200
     assert resp.json() == {
@@ -95,7 +93,7 @@ def test_a_code_in_both_sources_resolves_with_every_field(client: TestClient):
 
 @pytest.mark.parametrize("code", ["this_code_exists_nowhere", "unsupported_schema_version"])
 def test_a_code_with_no_registry_entry_is_404_code_not_found(client: TestClient, code: str):
-    """A catalogue's title alone does not make a code resolve."""
+    """A catalogue title alone does not make a code resolve."""
     resp = client.get(f"/codes/{code}")
     assert resp.status_code == 404
     assert resp.json()["code"] == "code_not_found"
@@ -117,8 +115,6 @@ def test_every_registry_code_resolves(client: TestClient, code: str):
 
 
 def test_every_code_the_v2_contract_and_the_platform_answer_has_an_entry():
-    """No answer states a code the registry lacks. `/v2` refuses with `code_rules` and warns with
-    `warning_codes`, and the platform answers every request no `/v2` route takes."""
     platform = {
         *refusal.STATUS_CODE_MAP.values(),
         refusal.CLIENT_ERROR_FALLBACK_CODE,

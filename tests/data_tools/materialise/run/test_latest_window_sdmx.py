@@ -1,8 +1,5 @@
-"""Checks `c[TIME_PERIOD]=LATEST` across single, collection, group, and preview fetch paths,
-and the read of the year a `latest` window elects.
-
-Latest and all-window members use separate chunks. A blank latest value yields no row on every
-covered path.
+"""`LATEST` windows on the single, collection, group and preview fetch paths, and the read of the
+year a `latest` window elects.
 """
 
 from __future__ import annotations
@@ -91,12 +88,10 @@ def _request(*, stat_var: str, recipient: str, window: RequestedWindow) -> Mater
 
 
 def _is_data_fetch(request: httpx.Request) -> bool:
-    """Facet probes omit `c[facetId]`; data fetches include it."""
     return "c[facetId]" in request.url.params
 
 
 def _coverage_for(entries: list[tuple[str, str]], *, facet_id: str = "facet1") -> CoverageIndex:
-    """Builds coverage rows for each variable-recipient pair under `facet_id`."""
     bare_stat_vars = {bare for bare, _ in entries}
     role_names = {bare: RoleNames(donor="donor", recipient="recipient") for bare in bare_stat_vars}
     facet_metadata = {
@@ -123,9 +118,6 @@ def _recording_sdmx(csv_body: str) -> tuple[SdmxClient, list[httpx.Request]]:
         )
 
     return SdmxClient(base_url=_BASE_URL, transport=httpx.MockTransport(handler)), requests
-
-
-# --- Single-member path (`materialise_spec` -> `_generate_member`) ---------
 
 
 def test_single_member_latest_window_sends_time_period_latest():
@@ -179,7 +171,6 @@ def test_single_member_non_latest_window_omits_time_period():
 
 
 def test_single_member_latest_window_blank_value_at_latest_period_serves_no_row():
-    # The reduction selects 2017 before value filtering; the mock returns full history.
     csv_body = (
         _CSV_HEADER
         + _row(stat_var=_BARE_A, recipient="country/TGO", year="2015", value="1000")
@@ -209,7 +200,6 @@ def test_single_member_latest_window_blank_value_at_latest_period_serves_no_row(
 
 
 def test_group_member_time_period_matches_each_members_own_window_kind():
-    # The group uses separate chunks so each member gets its own window filter.
     def handler(request: httpx.Request) -> httpx.Response:
         variables = str(request.url.params.get("c[variableMeasured]"))
         if variables == _BARE_A:
@@ -262,8 +252,6 @@ def test_group_member_time_period_matches_each_members_own_window_kind():
     fetch_requests = [r for r in requests if _is_data_fetch(r)]
     assert len(fetch_requests) == 2
     by_variables = {str(r.url.params.get("c[variableMeasured]")): r for r in fetch_requests}
-    # The group elects the year its `latest` member serves before it dispatches, and reads
-    # that year alone.
     assert by_variables[_BARE_A].url.params.get("c[TIME_PERIOD]") == "2017"
     assert "c[TIME_PERIOD]" not in by_variables[_BARE_B].url.params
 
@@ -302,12 +290,10 @@ def test_preview_time_period_matches_the_requests_own_window_kind():
     assert "c[TIME_PERIOD]" not in fetch_all[0].url.params
 
 
-# --- The year a `latest` window elects, on the member, group and preview paths ---------
-
 _RECIPIENTS = tuple(f"country/R{i}" for i in range(1, 6))
 _TO_2017 = ("2015", "2016", "2017")
 _TO_2018 = (*_TO_2017, "2018")
-# Two of the five series reach 2018, under half of the five holding 2017, which they elect.
+# Two of five series reach 2018, under half of those holding 2017, so 2017 is elected.
 _TWO_REACH_2018 = dict(
     zip(_RECIPIENTS, (_TO_2018, _TO_2018, _TO_2017, _TO_2017, _TO_2017), strict=True)
 )
@@ -316,9 +302,6 @@ _TWO_REACH_2018 = dict(
 def _held_sdmx(
     held: dict[str, dict[str, tuple[str, ...]]],
 ) -> tuple[SdmxClient, list[tuple[str, str | None]]]:
-    """An SDMX double over `held`, each StatVar's periods by recipient. A read returns the
-    rows of the variables and recipients it names, each series' newest alone under `LATEST`
-    and those at the periods it names otherwise. Records each read's variables and period."""
     reads: list[tuple[str, str | None]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -353,16 +336,6 @@ def _served_latest(
 ) -> tuple[
     list[tuple[str, str]], list[tuple[str, str | None]], tuple[int | None, int | None, bool] | None
 ]:
-    """A `latest` read of member A at five recipients the index dates by `indexed` and SDMX
-    holds at `live`, as a mint of A alone (`member`), a mint of A beside member B, which the
-    index and SDMX both hold at the first three periods of `live` and read in one chunk
-    with A (`group`), or a preview of A (`preview`). The index also dates A at every
-    recipient by `undispatched` under a facet of another source, which the request's bound
-    provenance leaves out. `recorded` is the recorded read every member's window repeats.
-    Returns
-    A's `(recipient, period)` rows, the SDMX reads, and the
-    year A elected, the year it served and whether it fell back (`LatestYear`), None for a
-    preview."""
     beside = {r: periods[:3] for r, periods in live.items()} if path == "group" else {}
     members = {_BARE_A: indexed} | ({_BARE_B: beside} if beside else {})
     coverage = build_coverage_index(
@@ -444,14 +417,10 @@ _PATHS = pytest.mark.parametrize("path", ["member", "group", "preview"])
 
 
 def _variables(path: str) -> str:
-    """The variables the first read of `path` names."""
     return f"{_BARE_A},{_BARE_B}" if path == "group" else _BARE_A
 
 
 def _elected_reads(path: str, year: str) -> list[tuple[str, str | None]]:
-    """The reads of a `latest` read of member A electing `year` with a series ending after
-    it: one `LATEST` read and one of A at `year`, or, for a group, which elects before it
-    dispatches, one read of both members at `year`."""
     if path == "group":
         return [(_variables(path), year)]
     return [(_variables(path), "LATEST"), (_BARE_A, year)]
@@ -459,8 +428,6 @@ def _elected_reads(path: str, year: str) -> list[tuple[str, str | None]]:
 
 @_PATHS
 def test_latest_makes_one_read_when_every_series_ends_at_the_elected_year(path: str):
-    """Five series the index and SDMX end in 2017 elect it, and the `LATEST` read holds
-    every row of it, in one request of five rows."""
     held = dict.fromkeys(_RECIPIENTS, _TO_2017)
 
     served, reads, year = _served_latest(path, indexed=held, live=held)
@@ -472,9 +439,6 @@ def test_latest_makes_one_read_when_every_series_ends_at_the_elected_year(path: 
 
 @_PATHS
 def test_latest_reads_the_elected_year_again_for_a_member_ending_after_it(path: str):
-    """Two of five series reach 2018 and the five elect 2017. The `LATEST` read holds the
-    two at 2018, so one more read names member A at 2017 and all five serve it. The newest
-    period alone would serve two rows of 2018."""
     served, reads, year = _served_latest(path, indexed=_TWO_REACH_2018, live=_TWO_REACH_2018)
 
     assert reads == _elected_reads(path, "2017")
@@ -484,10 +448,6 @@ def test_latest_reads_the_elected_year_again_for_a_member_ending_after_it(path: 
 
 @_PATHS
 def test_latest_elects_over_the_facets_the_read_dispatches(path: str):
-    """Another source's facet holds 2018 at all five recipients, and the request binds the
-    provenance whose facet two of five reach 2018 under. The year is counted over the
-    dispatched facet's series, so it is 2017, as with that facet alone. Counted over every
-    facet it would be 2018, served from two."""
     served, reads, year = _served_latest(
         path, indexed=_TWO_REACH_2018, live=_TWO_REACH_2018, undispatched=_TO_2018
     )
@@ -499,12 +459,6 @@ def test_latest_elects_over_the_facets_the_read_dispatches(path: str):
 
 @_PATHS
 def test_latest_serves_the_newest_period_when_no_row_holds_the_elected_year(path: str):
-    """The index dates five series to 2018, which they elect, and SDMX ends them in 2017 or
-    2016. No row holds 2018, so the read serves the newest period SDMX holds, 2017, from the
-    three series holding it, and records that it fell back. A mint of A alone and a preview
-    learn it from their one `LATEST` read. A group elects 2018 for both members before it
-    dispatches, reads 2018, finds no row of it, reads both again at `LATEST` to find the
-    newest period, and reads that period to serve it."""
     indexed = dict.fromkeys(_RECIPIENTS, _TO_2018)
     live = dict(
         zip(_RECIPIENTS, (_TO_2017, _TO_2017, _TO_2017, _TO_2017[:2], _TO_2017[:2]), strict=True)
@@ -523,9 +477,6 @@ def test_latest_serves_the_newest_period_when_no_row_holds_the_elected_year(path
 
 @_PATHS
 def test_latest_serves_the_elected_year_from_the_members_holding_it(path: str):
-    """The index dates all five series at 2017, which they elect. SDMX holds 2017 for three
-    and ends two in 2016. The three serve 2017, the two serve nothing, and the result
-    counts the three rows it holds."""
     live = dict(
         zip(_RECIPIENTS, (_TO_2018, _TO_2018, _TO_2017, _TO_2017[:2], _TO_2017[:2]), strict=True)
     )
@@ -539,8 +490,6 @@ def test_latest_serves_the_elected_year_from_the_members_holding_it(path: str):
 
 @_PATHS
 def test_latest_serves_a_pinned_year_in_place_of_the_year_the_index_elects(path: str):
-    """Every series reaches 2018, which the index elects, and the window pins 2017, the year a
-    recorded version served. The read serves 2017, read again as an elected year is."""
     held = dict.fromkeys(_RECIPIENTS, _TO_2018)
 
     served, reads, year = _served_latest(path, indexed=held, live=held, recorded=RecordedRead(2017))
@@ -555,9 +504,6 @@ _JAN_FEB = ("2017-01", "2017-02")
 
 @_PATHS
 def test_latest_asks_upstream_for_the_pinned_period_alone(path: str):
-    """Every series holds January and February 2017, and the window pins January, the period
-    a recorded version served. Every read names January, so the newest period upstream holds
-    never reaches the build."""
     held = dict.fromkeys(_RECIPIENTS, _JAN_FEB)
 
     served, reads, _year = _served_latest(
@@ -570,8 +516,6 @@ def test_latest_asks_upstream_for_the_pinned_period_alone(path: str):
 
 @pytest.mark.parametrize("path", ["member", "group"])
 def test_a_pinned_period_upstream_no_longer_holds_is_refused_not_replaced(path: str):
-    """Upstream now ends every series in February, and the window pins January. The build
-    refuses where it would serve February."""
     held = dict.fromkeys(_RECIPIENTS, _JAN_FEB[1:])
     indexed = dict.fromkeys(_RECIPIENTS, _JAN_FEB)
 
@@ -580,9 +524,6 @@ def test_a_pinned_period_upstream_no_longer_holds_is_refused_not_replaced(path: 
 
 
 def test_a_pinned_member_the_graph_holds_no_series_of_is_refused():
-    """Neither the graph nor the coverage index holds a facet of the member's series, so its
-    probe finds no candidate and nothing is read. A window that pins a period refuses where an unpinned one serves an
-    empty member."""
     sdmx, _requests = _recording_sdmx(_CSV_HEADER)
     graph = FakeGraphReader(facets={})
     coverage = _coverage_for([(_BARE_B, "country/TGO")])
@@ -604,8 +545,6 @@ def test_a_pinned_member_the_graph_holds_no_series_of_is_refused():
 def test_a_member_the_recorded_version_served_nothing_of_is_refused_rows(
     rows: list[str], refused: bool
 ):
-    """The recorded version served the member no row. Rows now read for it would not
-    reproduce that version; no rows reproduce it."""
     window = RequestedWindow(kind="latest", recorded=RecordedRead(2017, served=False))
     request = _request(stat_var=_STAT_VAR_A, recipient="country/TGO", window=window)
     table = pa.table({"TIME_PERIOD": pa.array(rows, pa.string())})
@@ -618,8 +557,6 @@ def test_a_member_the_recorded_version_served_nothing_of_is_refused_rows(
 
 
 def test_a_pinned_chunk_requests_its_pinned_periods_whatever_period_the_group_found():
-    """A group that found a newest period reads its chunks at it, and a pinned chunk keeps
-    asking for the periods its members pin."""
     window = RequestedWindow(kind="latest", recorded=RecordedRead(2017, ("2017-01",)))
     request = _request(stat_var=_STAT_VAR_A, recipient="country/TGO", window=window)
     chunk = ShapeChunk(
@@ -634,8 +571,6 @@ def test_a_pinned_chunk_requests_its_pinned_periods_whatever_period_the_group_fo
 
 @pytest.mark.parametrize("served", [["2017-02"], ["2017-01", "2017-02"]])
 def test_a_pinned_member_is_refused_a_row_of_any_other_period(served: list[str]):
-    """A row at another period than the pin is refused, whether it stands alone or beside
-    a row at the pin."""
     window = RequestedWindow(kind="latest", recorded=RecordedRead(2017, ("2017-01",)))
     request = _request(stat_var=_STAT_VAR_A, recipient="country/TGO", window=window)
     table = pa.table({"TIME_PERIOD": pa.array(served, pa.string())})
@@ -645,9 +580,9 @@ def test_a_pinned_member_is_refused_a_row_of_any_other_period(served: list[str])
 
 
 def test_a_pinned_group_never_serves_a_member_the_period_another_member_pinned():
-    """A pins January and holds only February. B pins February and holds only January. The
-    read finds no row of either pin, and a newest-period read of the group would find
-    February and serve A's row of it. Both pins stand, so the group refuses."""
+    """Each pin has a row only at the other's period, so a newest-period read of the group would
+    wrongly serve one.
+    """
     live = {
         _BARE_A: dict.fromkeys(_RECIPIENTS, ("2017-02",)),
         _BARE_B: dict.fromkeys(_RECIPIENTS, ("2017-01",)),
@@ -693,8 +628,6 @@ def test_a_pinned_group_never_serves_a_member_the_period_another_member_pinned()
 
 
 def test_a_pinned_group_member_the_graph_holds_no_series_of_is_refused():
-    """Only member B has a facet in the graph and the index, so A dispatches nothing. A pins a period, so
-    the group refuses where it would drop A."""
     held = dict.fromkeys(_RECIPIENTS, _JAN_FEB)
     sdmx, _reads = _held_sdmx({_BARE_A: {}, _BARE_B: held})
     graph = FakeGraphReader(facets={(_BARE_B, r): [_facet("facet1")] for r in _RECIPIENTS})
@@ -736,10 +669,6 @@ def test_a_pinned_group_member_the_graph_holds_no_series_of_is_refused():
 
 @_PATHS
 def test_latest_keeps_the_newest_period_for_a_member_that_elects_no_year(path: str):
-    """Two of five series reach 2018, counts that elect 2017. An index built before every
-    year it holds elects no year, so a `LATEST` read finds the newest period and the two
-    series serve it. A group, which holds no row of another period, reads that period again
-    to serve it."""
     served, reads, year = _served_latest(
         path, indexed=_TWO_REACH_2018, live=_TWO_REACH_2018, build_year=2014
     )
@@ -751,16 +680,10 @@ def test_latest_keeps_the_newest_period_for_a_member_that_elects_no_year(path: s
     assert year in (None, (None, 2018, False))
 
 
-# --- One year for a `latest` group: the family election -------------------------------
-
 type _Held = dict[str, dict[str, dict[str, str]]]
-"""Each bare StatVar's values by recipient, then by period."""
 
 
 def _family_sdmx(held: _Held) -> tuple[SdmxClient, list[tuple[str, str | None]]]:
-    """An SDMX double over `held`. A read returns the rows of the variables and recipients it
-    names, each series' newest alone under `LATEST` and those at the periods it names
-    otherwise. Records each read's variables and period."""
     reads: list[tuple[str, str | None]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -790,8 +713,6 @@ def _family_sdmx(held: _Held) -> tuple[SdmxClient, list[tuple[str, str | None]]]
 def _family_mint(
     held: _Held, *, build_year: int | None = None, member_concurrency: int = 1
 ) -> tuple[MaterialisationResult, list[tuple[str, str | None]]]:
-    """A `latest` mint of every StatVar of `held` as one group, over an index dating each
-    series by the periods SDMX holds of it. Returns the result and the SDMX reads."""
     recipients = sorted({recipient for series in held.values() for recipient in series})
     coverage = build_coverage_index(
         [
@@ -837,7 +758,6 @@ def _family_mint(
 
 
 def _rows(result: MaterialisationResult) -> list[tuple[str, str, str, float]]:
-    """Each served row's `(stat_var, recipient, time_period, value)`, sorted."""
     rows: list[tuple[str, str, str, float]] = []
     for frame in result.frame_chunks():
         stat_var, recipient, period, value = (
@@ -850,16 +770,12 @@ def _rows(result: MaterialisationResult) -> list[tuple[str, str, str, float]]:
     return sorted(rows)
 
 
-# A's five series end in 2017. B's one series reaches 2019, which B alone would elect. Pooled,
-# 2019 and 2018 each hold one of six series and 2017 all six, so the family elects 2017.
+# B alone would elect 2019. Pooled, 2017 has all six series, so the family elects it.
 _A_TO_2017 = {f"country/R{i}": {"2016": "1", "2017": "10" if i == 1 else "1"} for i in range(1, 6)}
 _B_TO_2019 = {"country/R1": {"2017": "20", "2018": "5", "2019": "99"}}
 
 
 def test_a_latest_group_serves_the_one_year_its_family_elects():
-    """B serves 2017 beside A, so R1's two StatVars add to 30 in one period, the figure of a
-    range read of 2017. Each StatVar at its own year would put 99 under 2019 and 10 under
-    2017. One read names both at 2017."""
     result, reads = _family_mint({_BARE_A: _A_TO_2017, _BARE_B: _B_TO_2019})
 
     rows = _rows(result)
@@ -879,8 +795,6 @@ def test_a_latest_group_serves_the_one_year_its_family_elects():
 
 
 def test_a_group_member_with_no_row_in_the_family_year_serves_nothing():
-    """B's one series holds 2018 and 2019 alone, so it serves nothing at the family's 2017 and
-    records the year it was read at with no year served."""
     result, reads = _family_mint(
         {_BARE_A: _A_TO_2017, _BARE_B: {"country/R1": {"2018": "5", "2019": "99"}}}
     )
@@ -893,9 +807,6 @@ def test_a_group_member_with_no_row_in_the_family_year_serves_nothing():
 
 
 def test_a_latest_group_the_index_elects_no_year_for_serves_the_newest_period_of_the_read():
-    """An index built before every year it holds elects none, so the group serves the newest
-    period any series holds, 2019, from B alone. A's rows of 2017 serve nothing. A `LATEST`
-    read finds the period and a read of 2019 serves it."""
     result, reads = _family_mint({_BARE_A: _A_TO_2017, _BARE_B: _B_TO_2019}, build_year=2014)
 
     assert _rows(result) == [(_STAT_VAR_B, "country/R1", "2019", 99.0)]
@@ -908,9 +819,6 @@ def test_a_latest_group_the_index_elects_no_year_for_serves_the_newest_period_of
 
 
 def test_a_latest_group_reads_once_per_chunk_whatever_its_members_end_at():
-    """Six members each hold one series reaching 2018 beside four ending in 2017, so the
-    family elects 2017 and every member ends after it. Two lanes read the six in two chunks,
-    each one request at 2017, and no member is read again on its own."""
     members = {
         f"LatestWindowMember{name}": {
             f"country/R{i}": {"2016": "1", "2017": "1", **({"2018": "7"} if i == 1 else {})}
@@ -928,12 +836,9 @@ def test_a_latest_group_reads_once_per_chunk_whatever_its_members_end_at():
 
 
 def test_a_latest_fallback_reads_the_latest_chunks_alone_under_a_budget_of_its_own():
-    """C reads every year of R1 in a chunk of its own: 60 raw rows, four of its bound facet.
-    The index dates A's one series to 2018, so the group elects 2018, which SDMX holds no
-    row of, and the group reads A's chunk again at `LATEST` to find 2017, then at 2017 to
-    serve it: 51 raw rows each, one of its bound facet. Ceiling 5 allows 100 raw rows a
-    pass. Each pass stays under it, any two together pass it, and so would a pass reading C
-    again."""
+    """Each pass reads 51 or 60 raw rows under a budget of 100, so the fallback must read only the
+    `LATEST` chunks, each pass with its budget.
+    """
     bare_c = "LatestWindowMemberC"
     a_held = {"country/R1": {"2016": "1", "2017": "2"}}
     reads: list[tuple[str, str | None]] = []
@@ -1029,12 +934,6 @@ def _open_group_mint(
     on_record: Callable[[], None] | None = None,
     before_mint: Callable[[], None] | None = None,
 ) -> tuple[MaterialisationResult, list[tuple[str, str | None]]]:
-    """A `latest` mint of every StatVar of `held`, its recipient role open, over an SDMX
-    double serving a read's exact periods alone (`LATEST` each series' newest) and an index
-    dating each series by its periods' years under a facet of `observation_period`. Calls
-    `before_mint` once the index is built and `on_record` whenever the mint records a served
-    member. Returns the result and the SDMX
-    reads, each its variables and period."""
     reads: list[tuple[str, str | None]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -1112,10 +1011,6 @@ def _open_group_mint(
 def _held_bytes_while_serving(
     older: int,
 ) -> tuple[int, list[tuple[str, str | None]], list[tuple[str, str, str, float]]]:
-    """A `latest` group the index elects no year for: A holds `older` series ending in 2016
-    and B one series of 2019, the period the group serves. Returns the most Arrow memory the
-    mint held at any point it recorded a served member (`pyarrow.total_allocated_bytes`, less
-    what it held before the mint), its SDMX reads and its rows."""
     peak = 0
     baseline = 0
 
@@ -1139,10 +1034,9 @@ def _held_bytes_while_serving(
 
 
 def test_a_latest_fallback_holds_only_the_served_period_while_it_serves():
-    """With no year elected, the group serves the newest period across its read, B's 2019.
-    While it records what it serves, it holds no row of A's series of 2016: four times as
-    many of them leave what it holds unchanged. It reads `LATEST` to find the period, then
-    reads that period alone."""
+    """The fallback reads `LATEST` then that period alone, so four times as many older series use no
+    more memory.
+    """
     small, small_reads, small_rows = _held_bytes_while_serving(2_000)
     large, large_reads, large_rows = _held_bytes_while_serving(8_000)
 
@@ -1165,10 +1059,9 @@ def test_a_latest_fallback_holds_only_the_served_period_while_it_serves():
 def test_a_latest_group_finer_than_a_year_rereads_the_exact_period_it_found(
     observation_period: str, older: tuple[str, str], newest: tuple[str, str]
 ):
-    """A group the index elects no year for, its facet finer than a year, serves the newest
-    period across its read: B's `newest[1]`. Its second read asks SDMX for that exact period, which
-    a provider serving only the periods asked for answers with B's row; A, ending a period
-    earlier, serves nothing."""
+    """A finer-than-year facet needs the second read at the exact period, which B answers and A does
+    not.
+    """
     result, reads = _open_group_mint(
         {
             _BARE_A: {"country/R1": dict.fromkeys(older, "1")},
@@ -1183,7 +1076,7 @@ def test_a_latest_group_finer_than_a_year_rereads_the_exact_period_it_found(
     )
 
 
-# --- A rebuild of a recorded group: every member, served or not, reads its recorded periods ---
+# Rebuilding a recorded group: every member, served or not, reads its recorded periods.
 
 _UN_A = "undata/RecordedMemberA"
 _UN_B = "undata/RecordedMemberB"
@@ -1192,8 +1085,6 @@ _PLACES = ("country/KEN", "country/GHA")
 
 
 class _UnReader:
-    """A UN reader over `held`, each variable's periods by place, every one valued 1."""
-
     def __init__(self, held: dict[str, dict[str, tuple[str, ...]]]) -> None:
         self.held = held
 
@@ -1243,7 +1134,6 @@ class _UnGraph(FakeGraphReader):
 _RECORDED_A = RecordedRead(2017, ("2017-01",))
 _UNSERVED_B = RecordedRead(2017, ("2017-01",), served=False)
 
-# member A served January 2017 at every place; B served nothing, and holds only 2016.
 _CHANGES = {
     "none": ({"2017-01"}, set()),
     "b_at_the_recorded_period": ({"2017-01"}, {"2017-01"}),
@@ -1251,7 +1141,6 @@ _CHANGES = {
     "a_at_a_later_period": ({"2017-01", "2017-02"}, set()),
     "recorded_period_removed": ({"2017-02"}, set()),
 }
-# The member each refused change refuses for.
 _REFUSED = {"b_at_the_recorded_period": "B", "recorded_period_removed": "A"}
 
 
@@ -1262,11 +1151,9 @@ def _rebuild_group(
     filters: list[str | None],
     monkeypatch: pytest.MonkeyPatch,
 ) -> MaterialisationResult:
-    """A group of A and B over `_PLACES` under `windows`, read from `source` (`sdmx` or `un`)
-    holding each member at 2016-12 and the periods `_CHANGES[change]` adds. Returns the
-    result with its frame chunks drawn. Adds to `filters` each read's period filter, whether
-    or not the read refuses: SDMX's `TIME_PERIOD`, or the UN read's exact periods joined
-    by commas, `LATEST`, or None."""
+    """Rebuilds A and B from `sdmx` or `un` with `_CHANGES[change]` applied, appending each read's
+    period filter to `filters`.
+    """
     un_read = observation_rows.un_observation_batches
 
     def recorded_un_read(*args, **kwargs):
@@ -1333,10 +1220,9 @@ def _rebuild_group(
 @pytest.mark.parametrize("change", list(_CHANGES))
 @pytest.mark.parametrize("source", ["sdmx", "un"])
 def test_rebuild_period_matrix(source: str, change: str, monkeypatch: pytest.MonkeyPatch):
-    """A rebuild of a group whose version served A at January 2017 and B nothing. Both
-    members read January alone, B at the period its sibling served. A row of B there, or A
-    losing January, refuses the rebuild (`version_replaced`) for that member; a row of
-    either at February is never read, so the rebuild returns the recorded rows."""
+    """Both members read January alone. A B row there, or A losing January, refuses with
+    `version_replaced`; February is never read.
+    """
     windows = (
         RequestedWindow(kind="latest", recorded=_RECORDED_A),
         RequestedWindow(kind="latest", recorded=_UNSERVED_B),
@@ -1363,9 +1249,6 @@ def test_rebuild_period_matrix(source: str, change: str, monkeypatch: pytest.Mon
 def test_a_year_read_with_no_recorded_window_serves_the_newest_period(
     source: str, monkeypatch: pytest.MonkeyPatch
 ):
-    """With no recorded read, the group reads its elected year, finds no row of it at the
-    year's four digits, and serves the newest period, February, from A; B holds 2016 alone
-    and serves nothing."""
     windows = (RequestedWindow(kind="latest"), RequestedWindow(kind="latest"))
     filters: list[str | None] = []
 

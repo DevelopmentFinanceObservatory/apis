@@ -1,6 +1,5 @@
-"""Live smoke test for `GraphClient.currency_units`. Skipped unless `SEARCH_GRAPH_BASE` is set.
-Set `SEARCH_GRAPH_TOKEN` when the deployment uses a WAF. Run with:
-    uv run --env-file .env pytest -m live tests/data_tools/datacommons/graph/test_client_currency_units_live.py
+"""Live smoke test for `GraphClient.currency_units`. Needs `SEARCH_GRAPH_BASE`, and
+`SEARCH_GRAPH_TOKEN` behind a WAF.
 """
 
 from __future__ import annotations

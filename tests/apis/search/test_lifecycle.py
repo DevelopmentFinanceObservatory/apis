@@ -1,5 +1,3 @@
-"""Tests client ownership, app lifespan cleanup, offline guards, and generation wiring."""
-
 from __future__ import annotations
 
 import asyncio
@@ -54,7 +52,6 @@ _FAKE_LLM = FakeLLM()
 _REAL_WARM = llm_module.warm
 
 
-# These queries need the dev-finance fixtures to exercise the data path.
 _DEFAULT_SDMX = FakeSdmxClient()
 
 
@@ -93,8 +90,6 @@ class TestLiveGraphClientClose:
 
 
 class _TrackingGraph(FakeGraph):
-    """FakeGraph that records close() calls."""
-
     def __init__(self):
         super().__init__()
         self.close_count = 0
@@ -112,8 +107,6 @@ def _run(query: str, graph=None, sdmx=_DEFAULT_SDMX):
 
 
 class _TrackingSdmx(FakeSdmxClient):
-    """FakeSdmxClient that records close() calls."""
-
     def __init__(self):
         super().__init__(observations={}, availability={})
         self.close_count = 0
@@ -170,10 +163,9 @@ class TestResolveAsyncLifecycle:
 
     @pytest.mark.parametrize("raising", ["pipeline", "coverage_snapshot"])
     def test_both_self_built_clients_close_once_when_pipeline_raises(self, monkeypatch, raising):
-        """Cleanup when both clients are self-built and the pipeline, or the coverage
-        snapshot read before it, raises: the branch a reordering of the two close() calls,
-        or an early return or read added ahead of them, would silently break. The shared
-        resolvekit is released once too."""
+        """Guards the order of the two close() calls against an early return or a read added ahead
+        of them.
+        """
         graph_closes: list[bool] = []
         sdmx_closes: list[bool] = []
 
@@ -288,8 +280,6 @@ class TestResolveAsyncLifecycle:
 
 
 def _stand_in_resolution() -> Resolution:
-    """A one-part resolution standing in for `resolve_async`'s, for tests of what runs
-    before it."""
     echo = make_query_echo("x", extract_skipped=True)
     diag = make_diagnostics("test-build", [], {}, 0)
     shape = {"kind": "statvar_schema", "population_type": "sh1"}
@@ -313,8 +303,6 @@ def _stand_in_resolution() -> Resolution:
     ids=lambda name: name,
 )
 def test_lifespan_leaves_the_search_logger_to_propagate_to_root(root_logger: str):
-    """Records from both Search trees (`search.*` and `dfo_apis.search.*`) reach the root
-    JSON handler that `log-config.json` installs; the config sets a level on both roots."""
     app = _shared_app(graph=FakeGraph(), llm=FakeLLM(), sdmx=EMPTY_SDMX)
     with TestClient(app):
         pass
@@ -341,13 +329,8 @@ def test_startup_warns_once_when_the_fallback_reads_every_query(
 
 
 class TestLifespanWarm:
-    """Lifespan calls llm.warm() when no LLM is injected; re-raises on failure."""
-
     def test_warm_called_when_no_llm_injected(self):
         app = _shared_app(graph=FakeGraph(), sdmx=EMPTY_SDMX)  # llm=None triggers warm
-        # The lifespan builds the process's own LLM(memo=...) right after
-        # warm(); this test asserts on warm, so the constructor is stubbed
-        # as well.
         with (
             patch("dfo_apis.search.runtime.clients.llm.warm", new_callable=AsyncMock) as mock_warm,
             patch("search.engine.app.LLM") as mock_llm,
@@ -388,7 +371,6 @@ class TestLifespanWarm:
     def test_the_key_check_beside_startup_fails_only_a_rejected_key(
         self, monkeypatch: pytest.MonkeyPatch, outcome: Exception, starts: bool
     ):
-        """The real check, run as a task beside startup, against a scripted Gemini."""
         monkeypatch.setattr(llm_module, "warm", _REAL_WARM)
         models = install_scripted_models(monkeypatch, outcome)
         app = _shared_app(graph=FakeGraph(), sdmx=EMPTY_SDMX)  # llm=None triggers warm
@@ -405,8 +387,6 @@ class TestLifespanWarm:
 
 
 class TestLifespanClientOwnership:
-    """The lifespan builds and closes only clients the caller does not inject."""
-
     def test_self_built_sdmx_is_built_once_and_closed_once(self):
         built: list[bool] = []
         closed: list[bool] = []
@@ -454,10 +434,9 @@ class TestLifespanClientOwnership:
                 pass
 
         class _FakeLiveGraphClientClass:
-            """Stands in for the real `LiveGraphClient` name, exposing only
-            the one classmethod `search.engine.app`'s lifespan calls, so a
-            `patch(..., side_effect=...)` on the bare constructor (never
-            called directly) cannot intercept it."""
+            """The lifespan calls only this classmethod, so patching the constructor cannot
+            intercept it.
+            """
 
             @staticmethod
             def from_search_settings(*_args, **_kwargs):
@@ -522,10 +501,6 @@ class TestLifespanClientOwnership:
     "_isolated_singleton",
 )
 class TestSkillsIndexLifespanOwnership:
-    """The lifespan releases its shared skills index and refresh task; injected indexes stay caller-owned.
-
-    Each test resets the process-wide singleton to isolate its reference count."""
-
     @pytest.fixture
     def _isolated_singleton(self):
         skills_shared_module.singleton.force_reset()
@@ -549,19 +524,10 @@ class TestSkillsIndexLifespanOwnership:
         ):
             assert "shared" in captured
 
-        # release_shared_index (the lifespan's own `finally`) cancelled and
-        # awaited the background refresh task before this block exits -- it
-        # must not be left pending after shutdown.
+        # The background refresh task must not be left pending after shutdown.
         assert captured["shared"]._task.done()
 
     def test_warm_failure_still_releases_the_skills_index(self):
-        """A lifespan whose warm() raises still runs the `finally` that
-        releases every resource acquired before the failure, the skills
-        index included. Asserts on the released state directly (the
-        singleton back at refcount 0, its background task done) rather than
-        on a call count, since a release call that raced the task teardown
-        would still leave a pending task undetected.
-        """
         import search.engine.app as app_module
         from dfo_data_tools.indexes.skills_index.shared import (
             acquire_shared_index as real_acquire_shared_index,
@@ -618,8 +584,6 @@ class TestSkillsIndexLifespanOwnership:
 
 
 class TestOfflineContractGuardFires:
-    """Control tests prove the offline guard raises when a live client is missing."""
-
     def test_missing_sdmx_injection_raises_offline_contract_violation(self):
         req = ResolveRequest(input=RawTextInput(query="health ODA grants from USA to Ethiopia"))
         with pytest.raises(OfflineContractViolation, match="LiveSdmxClient"):
@@ -634,8 +598,6 @@ class TestOfflineContractGuardFires:
 
 
 class TestGenerationLifespanWiring:
-    """The lifespan passes one generation provider to eight caches and unregisters them."""
-
     _EXPECTED_REGISTERED_NAMES = (
         "search.admission",
         "search.conversion_catalogue",
@@ -652,10 +614,6 @@ class TestGenerationLifespanWiring:
     def test_injected_generation_reaches_every_lifespan_built_cache_and_registers_it(
         self, monkeypatch
     ):
-        """Seven caches, the response cache and the process's facet profile
-        cache share the injected generation provider, and the default place scope's process-wide memo and the conversion
-        catalogue's reload register on it. All ten registrations clear when the lifespan
-        exits."""
         fake = FakeGeneration(token="gen-a")
         captured: dict[str, object] = {}
 
@@ -672,9 +630,8 @@ class TestGenerationLifespanWiring:
         monkeypatch.setattr(
             app_module, "LiveGraphClient", _spy("graph_client", graph_module.LiveGraphClient)
         )
-        # CachingSdmxClient wraps LiveSdmxClient, so this overrides it from
-        # the offline-guard's raiser back to the real class, letting the
-        # wrapper it feeds actually construct.
+        # `CachingSdmxClient` wraps `LiveSdmxClient`, so restore the real class over the offline
+        # guard's raiser.
         monkeypatch.setattr(app_module, "LiveSdmxClient", LiveSdmxClient)
         monkeypatch.setattr(
             app_module, "CachingSdmxClient", _spy("sdmx", app_module.CachingSdmxClient)
@@ -737,26 +694,16 @@ class TestGenerationLifespanWiring:
                 }
                 for name, built in captured.items():
                     if name == "sdmx":
-                        # CachingSdmxClient itself holds no `_generation`.
-                        # It threads the provider into its own inner
-                        # `SingleFlightCache` store instead (sdmx_cache.py's
-                        # own docstring).
                         assert built._series_cache._generation is fake, name
                         continue
                     if name in ("options_response_cache", "options_population_memo"):
-                        # Same shape as sdmx above: the provider lives on
-                        # the inner `SingleFlightCache` store.
                         assert built._cache._generation is fake, name
                         continue
                     if name == "profiles":
-                        # The process's shared profile cache, acquired under this generation.
                         assert built.generation is fake, name
                         continue
                     assert built._generation is fake, name
                 assert fake.registered_names() == self._EXPECTED_REGISTERED_NAMES
-            # Every registration is closed on lifespan exit. A forgotten
-            # unregister would leave a later, unrelated lifespan colliding
-            # on these same stable names against this same shared fake.
             assert fake.registered_names() == ()
             assert released == [captured["profiles"]]
 

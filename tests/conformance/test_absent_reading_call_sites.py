@@ -1,6 +1,6 @@
-"""Check that production member-enumeration calls use a `readings` builder matching the live registry.
-An empty map treats absent constraints as aggregate and can drop distinct CRS rows under
-`not_declared`. The AST sweep rejects missing, empty, or unsupported readings expressions.
+"""Every production member-enumeration call must pass a `readings` builder that matches the live
+registry. An empty map treats absent constraints as aggregate and can drop distinct CRS rows
+under `not_declared`.
 """
 
 from __future__ import annotations
@@ -17,7 +17,6 @@ from dfo_data_tools.indexes.statvar_members.types import AbsentReading
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
-# Scan both production roots because callers can live beside the main `src/` tree.
 _SWEEP_ROOTS: tuple[pathlib.Path, ...] = (
     _REPO_ROOT / "src",
     _REPO_ROOT / "packages" / "dfo-data-tools" / "src",
@@ -34,14 +33,12 @@ _EXCLUDED_DIR = (
     / "statvar_members"
 )
 
-# Import targets tracked by `_import_bindings` and resolved by `_resolve_dotted`.
 _PACKAGE = "dfo_data_tools.indexes.statvar_members"
 _ENUMERATE_MEMBERS = f"{_PACKAGE}.enumerate_members"
 _MEMBER_ENUMERATOR = f"{_PACKAGE}.MemberEnumerator"
 
 
 def _module_name(path: pathlib.Path, root: pathlib.Path) -> str:
-    """Return the dotted import name for `path` beneath `root`."""
     parts = list(path.relative_to(root).with_suffix("").parts)
     if parts[-1] == "__init__":
         parts = parts[:-1]
@@ -49,10 +46,7 @@ def _module_name(path: pathlib.Path, root: pathlib.Path) -> str:
 
 
 def _import_bindings(tree: ast.Module) -> dict[str, str] | None:
-    """Map direct or aliased imports to the tracked member-enumeration targets.
-
-    Return None for wildcard imports, which the sweep cannot resolve.
-    """
+    """Returns None for wildcard imports, which the sweep cannot resolve."""
     bindings: dict[str, str] = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and (
@@ -77,7 +71,6 @@ def _import_bindings(tree: ast.Module) -> dict[str, str] | None:
 
 
 def _resolve_dotted(expr: ast.expr, bindings: dict[str, str]) -> str | None:
-    """Resolve a dotted AST name through import bindings. Return None for other shapes."""
     parts: list[str] = []
     node = expr
     while isinstance(node, ast.Attribute):
@@ -90,10 +83,6 @@ def _resolve_dotted(expr: ast.expr, bindings: dict[str, str]) -> str | None:
 
 
 def _member_enumerator_names(tree: ast.Module, bindings: dict[str, str]) -> set[str]:
-    """Return names annotated or assigned as `MemberEnumerator` instances.
-
-    The sweep matches `.enumerate(...)` calls on these names, including receiver attributes.
-    """
     names: set[str] = set()
     for node in ast.walk(tree):
         annotation: ast.expr | None = None
@@ -120,7 +109,6 @@ def _member_enumerator_names(tree: ast.Module, bindings: dict[str, str]) -> set[
 
 
 def _call_targets(tree: ast.Module, bindings: dict[str, str]) -> list[ast.Call]:
-    """Find direct `enumerate_members` calls and `.enumerate` calls on tracked instances."""
     enumerator_names = _member_enumerator_names(tree, bindings)
     calls: list[ast.Call] = []
     for node in ast.walk(tree):
@@ -141,7 +129,6 @@ def _call_targets(tree: ast.Module, bindings: dict[str, str]) -> list[ast.Call]:
 
 
 def _registry_readings() -> Mapping[str, AbsentReading]:
-    """Return code-system absence readings from the live registry."""
     return {
         code_system: declaration.absent_reading
         for code_system, declaration in get_index().declarations.items()
@@ -161,7 +148,6 @@ class _CallSite:
 
 
 def _collect_call_sites() -> tuple[list[_CallSite], list[str]]:
-    """Find production call sites and report wildcard imports the sweep cannot resolve."""
     sites: list[_CallSite] = []
     unresolved_modules: list[str] = []
     for root in _SWEEP_ROOTS:
@@ -188,7 +174,6 @@ def _collect_call_sites() -> tuple[list[_CallSite], list[str]]:
 
 
 def _readings_value(site: _CallSite) -> Mapping[str, AbsentReading] | str:
-    """Resolve the call's `readings` expression or return why the sweep cannot verify it."""
     readings_kwarg = next((kw for kw in site.call.keywords if kw.arg == "readings"), None)
     if readings_kwarg is None:
         return (
@@ -209,8 +194,7 @@ def _readings_value(site: _CallSite) -> Mapping[str, AbsentReading] | str:
         if not value.args:
             return builder()
         if len(value.args) == 1 and isinstance(value.args[0], ast.Name):
-            # Some callers pass their resolved index to the builder. The live singleton checks
-            # that the builder produces registry readings.
+            # Some callers pass their resolved index to the builder.
             return builder(get_index())
     return (
         f"{site.label}: readings={ast.unparse(value)!r} is neither an empty dict literal nor a "
@@ -224,14 +208,12 @@ _SITES, _UNRESOLVED_MODULES = _collect_call_sites()
 
 
 def test_sweep_traced_every_statvar_members_import():
-    """Fail when a wildcard import prevents the sweep from tracing member-enumeration calls."""
     assert not _UNRESOLVED_MODULES, "unresolvable statvar_members import(s):\n" + "\n".join(
         _UNRESOLVED_MODULES
     )
 
 
 def test_sweep_found_the_known_production_call_sites():
-    """Require the AST sweep to find the known production call site, preventing a vacuous pass."""
     found = {site.rel_path for site in _SITES}
     assert "src/dfo_apis/datasets/identities/adapter.py" in found
 

@@ -1,4 +1,4 @@
-"""Pins that a part's currency is one its question names (`currency_words`)."""
+"""A part's currency is one its question names (`currency_words`)."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from search.engine.entry.currency_names import CURRENCY_NAMES_BY_CODE
 from search.engine.entry.interpreted import ReaderContext
 from search.engine.entry.parser_read import _request
 
-# A code no question here names, as a reader's wrong one.
+# A reader's wrong code.
 _WRONG = "SRD"
 
 
@@ -32,7 +32,6 @@ def _gdp(place: str, unit: dict | None) -> dict:
 
 
 def _read(query: str, *parts: dict) -> tuple[list[tuple[str | None, str | None]], list[str]]:
-    """Each part's currency and unit text, and the messages of the reading's warnings."""
     target = Target.model_validate({"kind": "resolution", "parts": list(parts)})
     request, warnings = _request(target, query=query, routing=False, route_record=None)
     units = [
@@ -102,7 +101,7 @@ def test_a_word_with_a_usual_reading_is_that_or_the_named_country_s(code, read) 
 
 
 def test_a_country_s_word_is_its_national_currency() -> None:
-    """Senegal's franc has no noun of its own, so only the conversion tables say which it is."""
+    """Only the conversion tables say which franc is Senegal's."""
     catalogue = ConversionCatalogue(
         recipes=MappingProxyType({}),
         tables=MappingProxyType({}),
@@ -118,7 +117,7 @@ def test_a_country_s_word_is_its_national_currency() -> None:
 def test_a_currency_the_question_does_not_name_is_left_out() -> None:
     wrong = {"currency": _WRONG, "prices": "current"}
     assert _read("GDP of Kenya", _gdp("Kenya", wrong)) == ([(None, None)], [])
-    # Words that no currency has, which may have meant one, are stated.
+    # Words that no currency has are stated.
     units, (warning,) = _read("GDP of Kenya in Saudi ryials", _gdp("Kenya", wrong))
     assert units == [(None, None)]
     assert "Saudi ryials" in warning
@@ -170,7 +169,7 @@ def test_a_currency_that_is_no_unit_asks_for_none(query) -> None:
 def test_the_unit_of_the_answer_is_no_qualifier_of_its_measure(
     place, words, code, qualifiers
 ) -> None:
-    """Saudi Arabia holds "Saudi", so the words that no field claims are no unit phrase alone."""
+    """Saudi Arabia accounts for "Saudi", so the unclaimed words are no unit phrase alone."""
     query = f"Debt of {place} {words}"
     target = Target.model_validate(
         {
@@ -249,7 +248,7 @@ _AT_2015 = {"prices": "constant", "base_year": 2015}
 @pytest.mark.parametrize(
     ("words", "unit", "start", "read"),
     [
-        # A year of the data that a reader wrote as the base year of the currency beside it.
+        # A data year that a reader wrote as the currency's base year.
         ("in 2022 in US dollars", _2022_AS_BASE, None, (None, None, "2022")),
         ("en 2022 en dollars américains", _2022_AS_BASE, None, (None, None, "2022")),
         ("en 2022 en dólares", _2022_AS_BASE, None, (None, None, "2022")),
@@ -259,7 +258,7 @@ _AT_2015 = {"prices": "constant", "base_year": 2015}
         ("in 2022 constant dollars", _2022_AS_BASE, None, ("constant", 2022, None)),
         ("in 2022 constant prices", _2022_AS_BASE, None, ("constant", 2022, None)),
         ("2022 (2015 constant US$)", _AT_2015, None, ("constant", 2015, "2022")),
-        # Two years that a reader wrote for each other, or of which it lost one.
+        # Two years that a reader swapped, or lost one of.
         ("in 2022 at 2015 prices", _2022_AS_BASE, 2015, ("constant", 2015, "2022")),
         ("in 2022 in 2015 prices", _2022_AS_BASE, None, ("constant", 2015, "2022")),
         ("in 2022 in 2015 prices", _AT_2015, None, ("constant", 2015, "2022")),
@@ -269,7 +268,7 @@ _AT_2015 = {"prices": "constant", "base_year": 2015}
             2015,
             ("constant", 2015, "2022"),
         ),
-        # A base year is no year of the data, and a reading that is right stays.
+        # A base year is no data year.
         ("in constant prices of 2015", _AT_2015, 2015, ("constant", 2015, None)),
         ("2022 a precios constantes de 2015", _AT_2015, 2022, ("constant", 2015, "2022")),
         ("2022 in konstanten Preisen von 2015", _AT_2015, 2022, ("constant", 2015, "2022")),
@@ -301,7 +300,7 @@ _USD_2015 = {"currency": "USD", **_AT_2015}
         ("Kenya 2022 terms of trade", None, [2022]),
         ("In 2022 price of rice in Kenya", None, [2022]),
         ("Price of rice of 2022 in Kenya", None, [2022]),
-        # Constant prices beside the year of the data.
+        # Constant prices beside the data year.
         ("aid to Kenya in 2022 inflation adjusted", _CONSTANT, [2022]),
         ("aid to Kenya in 2022 adjusted for inflation", _CONSTANT, [2022]),
         ("aid to Kenya in 2022 real terms", _CONSTANT, [2022]),

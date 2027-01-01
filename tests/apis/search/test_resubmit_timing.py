@@ -1,8 +1,3 @@
-"""Resubmit timing includes each phase that ran, including phases that return
-no_data. Tests assert timing fields and use an increasing fake clock for
-phase-by-phase checks; wall-clock magnitudes remain unpinned.
-"""
-
 from __future__ import annotations
 
 import itertools
@@ -62,8 +57,7 @@ def _standard_promote_input() -> DefinitionPayload:
     return DefinitionPayload(
         identity=make_identity(
             GDP_SHAPE,
-            # activitySource is this SV's only shape-declared what/how slot
-            # key; required present (unbound is fine).
+            # `activitySource` must be present among the posted slots, unbound or not.
             [_unbound_slot("how", "activitySource", "activity source")],
             entities=entities,
         ),
@@ -82,8 +76,7 @@ _COVERAGE_PROBES = pytest.mark.parametrize(
 
 
 def _uncounted_menu_identity() -> BaseIdentity:
-    """The identity `fertility rate in Kenya` mints. The offline answer serves no rows, so its
-    gender menu stays uncounted and only a coverage probe can count it."""
+    """The offline answer serves no rows, so the gender menu stays uncounted until a coverage probe."""
     part = offline_resolve(
         ResolveRequest(input=RawTextInput(query="fertility rate in Kenya")), sdmx=FakeSdmxClient()
     ).parts[0]
@@ -92,17 +85,11 @@ def _uncounted_menu_identity() -> BaseIdentity:
 
 
 def _assert_coverage_probes(graph: FakeMintGraphReader, sdmx: FakeSdmxClient, probes: int) -> None:
-    """`graph`, the materialise graph, got `probes` option-coverage reads: with no observations
-    requested, nothing else reads facets from it. `sdmx` got no request."""
     assert graph.calls["observation_facets_batch_many"] == probes
     assert sdmx.series_calls == sdmx.availability_calls == sdmx.subject_observations_calls == []
 
 
-# Every module holding a promote-path phase that stamps its own
-# state.timing entry (region/definition_phases.py's own module docstring
-# names each phase's home module). now_ms is patched in all of them so a
-# single strictly increasing tick counter reads as every phase's own
-# deterministic elapsed time, regardless of which module now owns the phase.
+# `now_ms` is patched in every promote-phase module so one increasing clock times them all.
 _PROMOTE_PHASE_MODULES = (
     definition_validate,
     definition_reread,
@@ -119,14 +106,8 @@ _PROMOTE_PHASE_MODULES = (
 
 
 def _patch_promote_now_ms(monkeypatch, tick: itertools.count) -> None:
-    """Use one increasing fake clock across the promote-phase modules."""
     for module in _PROMOTE_PHASE_MODULES:
         monkeypatch.setattr(module, "now_ms", lambda: next(tick))
-
-
-# ---------------------------------------------------------------------------
-# Standard-promote resubmit
-# ---------------------------------------------------------------------------
 
 
 def test_standard_promote_resubmit_with_coverage_populates_materialise_answer_options():
@@ -167,7 +148,6 @@ def test_standard_promote_resubmit_probes_option_coverage_only_when_asked(
 
 
 def test_standard_promote_resubmit_times_every_phase(monkeypatch):
-    """Every phase records a nonzero timing entry under the increasing fake clock."""
     tick = itertools.count(1_000)
     _patch_promote_now_ms(monkeypatch, tick)
 
@@ -207,10 +187,7 @@ def test_standard_promote_resubmit_times_every_phase(monkeypatch):
 
 
 def test_standard_promote_resubmit_books_its_whole_wall_time(monkeypatch):
-    """Each phase's time its own steps leave out is booked under `phase_<name>`, so the
-    steps sum to the pass's wall time, grounding and finalisation included."""
-    # Every step's clock read moves the clock on; the pass's own reads do not, so the
-    # pass's wall time is the ticks its phases took.
+    # Only step clock reads advance the clock, so wall time is the ticks the phases took.
     clock = [1_000]
 
     def tick() -> int:
@@ -239,8 +216,6 @@ def test_standard_promote_resubmit_books_its_whole_wall_time(monkeypatch):
 
 
 def test_standard_promote_early_no_data_exit_times_ran_phases(monkeypatch):
-    """An identity electing no member preserves timings through the phase that returns
-    no_data."""
     tick = itertools.count(1_000)
     _patch_promote_now_ms(monkeypatch, tick)
 
@@ -268,11 +243,6 @@ def test_standard_promote_early_no_data_exit_times_ran_phases(monkeypatch):
 
 
 def test_window_no_observations_answer_times_every_ran_phase(monkeypatch):
-    """A requested window holding no observation answers `no_observations` in
-    `_phase_ground_build`, before a Spec is grounded. Every phase that ran reaches the
-    returned RegionResult, as on the definite path, and the answer step, which did not run,
-    is absent.
-    """
     tick = itertools.count(1_000)
     _patch_promote_now_ms(monkeypatch, tick)
 
@@ -307,11 +277,6 @@ def test_window_no_observations_answer_times_every_ran_phase(monkeypatch):
     assert "answer" not in by_step
 
 
-# ---------------------------------------------------------------------------
-# raw_text buffered: the options bucket for the inline coverage pass
-# ---------------------------------------------------------------------------
-
-
 def test_raw_text_buffered_with_coverage_populates_options_bucket():
     req = ResolveRequest(
         input=RawTextInput(query="fertility rate in Kenya"),
@@ -324,7 +289,6 @@ def test_raw_text_buffered_with_coverage_populates_options_bucket():
     assert timing.by_step is not None
     assert "options" in timing.by_step
     _assert_nonneg_int(timing.by_step["options"])
-    # The named steps stay populated too -- "options" is additive, not a replacement.
     for key in ("recall", "shape", "bind", "materialise", "answer"):
         assert key in timing.by_step
 

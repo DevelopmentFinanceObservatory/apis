@@ -1,5 +1,3 @@
-"""Checks cleanup when live frame-store construction fails."""
-
 from __future__ import annotations
 
 import pytest
@@ -22,8 +20,6 @@ def _settings() -> PresentationSettings:
 
 
 class _ArtifactStore:
-    """The artefact store calls the keeping deps make at construction."""
-
     def named_copies(self, **_kwargs: object) -> object:
         return object()
 

@@ -1,8 +1,6 @@
-"""Facet selection ranks DFO's facet first for a variable in the origin catalogue's overlap set
-when it covers at least as many requested places as the best base facet, and a broader base
-facet serves every place it holds, DFO's included (#1271). A fetched row serves only where the
-probe admitted its facet at its place, even when a binding selects it. Outside the overlap set
-ranking is unchanged."""
+"""DFO's facet ranks first for a variable in the overlap set when it covers at least as many
+requested places as the best base facet (#1271).
+"""
 
 from __future__ import annotations
 
@@ -55,8 +53,7 @@ _P1, _P2 = "country/P1", "country/P2"
 _DFO_PROVENANCE = "provenance/DfoImport"
 _BASE_PROVENANCE = "dc/base/WorldDevelopmentIndicators"
 
-# The graph holds DFO's facet alone at P1 and the base facet alone at P2, so each covers one
-# place and DFO's leads.
+# Each facet covers one place, so DFO's leads.
 _DFO_FACET = Facet(
     facet_id="fD",
     provenance_id=_DFO_PROVENANCE,
@@ -84,7 +81,6 @@ _SDMX_HEADER = (
 
 @pytest.fixture
 def overlap(bind_catalogue: Callable[[Catalogue], None]) -> None:
-    """`_VARIABLE` is held by DFO and by an admitted base provenance; `_OTHER` by base alone."""
     bind_catalogue(
         restrictive_catalogue(
             provenances=[
@@ -139,7 +135,6 @@ def test_a_dfo_facet_as_broad_as_the_base_selects_dfo_over_more_base_observation
     assert provenance.ref == _DFO_PROVENANCE
     assert provenance.dispatch_facet_id == "fD"
     assert provenance.selection_reason == "dfo_precedence"
-    # Both candidates share the unit, so its axis reason stays the count ranking's.
     assert selections["unit"].selection_reason == "most_observations"
 
 
@@ -165,8 +160,7 @@ _BASE_SERIES = replace(_dated("fB", _BASE_PROVENANCE, None, 2020, 2030), obs_cou
     "held",
     [
         pytest.param({p: [_REPORTED] for p in ("P1", "P2", "P3")}, id="control-reported-alone"),
-        # DFO's reported series holds P1 and P2 and its estimates P2 and P3: together they
-        # serve the three places the base series holds.
+        # DFO's reported and estimate series together serve the three places the base series has.
         pytest.param(
             {"P1": [_REPORTED], "P2": [_REPORTED, _ESTIMATES], "P3": [_ESTIMATES]},
             id="reported-and-estimates-together",
@@ -212,8 +206,6 @@ def test_a_variable_outside_the_overlap_set_keeps_the_count_ranking():
 
 
 def test_the_permissive_test_catalogue_leaves_ranking_unchanged():
-    # The suite-wide `FakeCatalogue` lists every variable under one origin, so no fixture's
-    # selection, and so no content version, moves.
     assert select_member_facets(
         _request(_VARIABLE), _candidates(_VARIABLE), graph=_graph(_VARIABLE)
     ).selections["provenance"].ref == (_BASE_PROVENANCE)
@@ -231,8 +223,8 @@ def test_an_empty_precedence_is_the_count_ranking():
 
 @pytest.mark.usefixtures("overlap")
 def test_a_window_only_the_base_facet_reaches_serves_the_base_facet():
-    # Narrowing runs before precedence: DFO's facet starts in 2019, so a 1970s window leaves
-    # only the base facet, where precedence first would serve an empty DFO series.
+    # Narrowing runs before precedence: precedence first would serve an empty DFO series for a 1970s
+    # window.
     selection = select_facet(
         "provenance",
         FacetBinding(state="unbound"),
@@ -290,13 +282,12 @@ def test_a_group_with_an_overlap_member_shares_dfo_facet():
 @pytest.mark.parametrize(
     ("window", "provenance", "reason"),
     [
-        # Both facets reach 2020-2023, so precedence elects DFO's over the base's larger count.
+        # Both facets reach 2020-2023, so DFO's wins over the base's larger count.
         (
             RequestedWindow(kind="range", start_year=2020, end_year=2023),
             _DFO_PROVENANCE,
             "dfo_precedence",
         ),
-        # DFO's facet starts in 2019, so a 1970s window leaves the base facet alone.
         (
             RequestedWindow(kind="range", start_year=1970, end_year=1979),
             _BASE_PROVENANCE,
@@ -341,8 +332,7 @@ def test_a_preview_fetches_only_dfo_facet_and_serves_nothing_at_base_only_places
     assert outcome.coverage.entity_refs["observationAbout"] == frozenset({_P1})
 
 
-# The SDMX service knows nothing of admission: it holds the base facet at both places for every
-# variable it is asked for, and DFO's facet at P1.
+# The SDMX service knows nothing of admission.
 def _admission_blind_sdmx(fetched: list[str] | None = None) -> SdmxClient:
     def handler(request: httpx.Request) -> httpx.Response:
         if fetched is not None:
@@ -374,8 +364,7 @@ def _admission_blind_sdmx(fetched: list[str] | None = None) -> SdmxClient:
 _BOUND_BASE = FacetBinding(state="bound", ref=_BASE_PROVENANCE)
 
 
-# DFO's facet at P1 beside the base facet, which also holds P2: the population case of #1271,
-# where OECD DAC1 holds 50 countries and World Development Indicators 169.
+# The population case of #1271: OECD DAC1 has 50 countries and World Development Indicators 169.
 def _narrow_dfo_graph() -> FakeGraphReader:
     return FakeGraphReader(
         facets={(_VARIABLE, _P1): [_DFO_FACET, _BASE_FACET], (_VARIABLE, _P2): [_BASE_FACET]}
@@ -422,7 +411,7 @@ def test_a_bound_base_provenance_serves_no_row_where_admission_withheld_its_face
     )
 
     assert outcome.selections["provenance"].ref == _BASE_PROVENANCE
-    # The probe admitted fB at P2 alone, so the row the service returns at P1 does not serve.
+    # fB was admitted at P2 alone, so the row returned at P1 does not serve.
     assert outcome.coverage.entity_refs["observationAbout"] == frozenset({_P2})
 
 
@@ -500,8 +489,6 @@ def _base_row(place: str, year: str, *, variable: str = _VARIABLE, facet_id: str
 
 @pytest.mark.usefixtures("overlap")
 def test_a_withheld_row_does_not_set_the_latest_period():
-    # The probe admitted fB at P2 alone; the service also returns it at P1, with the newest
-    # period.
     outcome = materialise_preview(
         replace(_request(_VARIABLE, provenance=_BOUND_BASE), window=RequestedWindow(kind="latest")),
         sdmx=_sdmx_serving(_base_row(_P1, "2024"), _base_row(_P2, "2023")),
@@ -528,7 +515,6 @@ def test_a_subject_row_without_a_place_fails_instead_of_being_dropped(place: str
 
 
 def _two_variable_graph() -> FakeGraphReader:
-    """`_VARIABLE` as in `_graph`; `_OTHER` holds the base facet, admitted at both places."""
     return FakeGraphReader(
         facets={
             (_VARIABLE, _P1): [_DFO_FACET],
@@ -580,8 +566,6 @@ def _latest(request: MaterialisationRequest) -> MaterialisationRequest:
     return replace(request, window=RequestedWindow(kind="latest"))
 
 
-# Both variables hold fB at P1 for 2024 and at P2 for 2023. The probe admitted fB at P1 for
-# `_OTHER` alone.
 _NEWEST_AT_P1 = tuple(
     _base_row(place, year, variable=variable)
     for variable in (_VARIABLE, _OTHER)
@@ -615,13 +599,11 @@ def test_a_withheld_row_does_not_set_a_group_member_latest_period():
             strict=True,
         )
     )
-    # The index holds no place-keyed StatVar, so the group elects no year and serves the
-    # newest period its admitted rows hold, 2024. `_VARIABLE`'s withheld row at P1 sets no
-    # period, and its admitted rows end in 2023, so it serves nothing.
+    # The group serves its newest admitted period, 2024. `_VARIABLE`'s withheld row sets no period,
+    # so it serves nothing.
     assert served == {(f"dcid:{_OTHER}", _P1, "2024")}
 
 
-# A row that names no place, or no facet, after rows that serve.
 _MALFORMED_AFTER_GOOD = {
     "observationAbout": _base_row("NotApplicable", "2023", variable=_OTHER),
     "facetId": _base_row(_P2, "2023", variable=_OTHER, facet_id=""),
@@ -648,9 +630,9 @@ def test_a_malformed_row_mid_stream_fails_a_group_fetch(missing: str):
 
 @pytest.mark.usefixtures("overlap")
 def test_rows_for_a_member_whose_probe_admitted_nothing_serve_nothing():
-    """The graph holds no facet of `_VARIABLE` at either place, so its probe is empty and it
-    dispatches nothing. The shared fetch still filters on fB for `_OTHER`, and the service
-    returns `_VARIABLE`'s fB rows under that same filter; they do not serve."""
+    """The shared fetch filters on fB for `_OTHER`, so the service returns `_VARIABLE`'s fB rows
+    too; they must not serve.
+    """
     graph = FakeGraphReader(facets={(_OTHER, _P1): [_BASE_FACET], (_OTHER, _P2): [_BASE_FACET]})
 
     result = materialise_group(
@@ -675,8 +657,6 @@ def test_rows_for_a_member_whose_probe_admitted_nothing_serve_nothing():
 def test_a_member_whose_probe_admitted_nothing_is_never_requested_and_its_rows_drop(
     missing: str,
 ):
-    """`_VARIABLE`'s probe admits nothing, so no request names it. A malformed row the service
-    returns for it anyway reaches no member: it raises nothing and serves nothing."""
     graph = FakeGraphReader(facets={(_OTHER, _P1): [_BASE_FACET], (_OTHER, _P2): [_BASE_FACET]})
     malformed = _MALFORMED_AFTER_GOOD[missing].replace(f",{_OTHER},", f",{_VARIABLE},")
     sent: list[httpx.Request] = []

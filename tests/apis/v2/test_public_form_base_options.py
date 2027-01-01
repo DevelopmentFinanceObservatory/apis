@@ -1,6 +1,3 @@
-"""Route 7 over an identity version 2 base stored in its public form, which has no engine
-projection: a null provenance facet or an open role beyond provider and recipient."""
-
 from __future__ import annotations
 
 import hashlib
@@ -15,7 +12,6 @@ from dfo_apis.v2.answer.identity_entry import base_definition
 from tests.apis.search import test_v2_dataset_options as options_tests
 from tests.apis.search.test_v2_dataset_options import _GTM, _NO_FAMILY_RULES, Rig
 
-# The route 7 rig and its fixtures, shared with the route's own tests.
 rig = options_tests.rig
 no_families = options_tests.no_families
 _no_kept_parts = options_tests._no_kept_parts

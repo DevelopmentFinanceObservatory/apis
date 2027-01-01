@@ -1,5 +1,3 @@
-"""`_BatchRouter` routes runs of SDMX batches with the result routing each batch gives."""
-
 from __future__ import annotations
 
 from collections.abc import Iterator
@@ -15,7 +13,6 @@ _CEILING = 250
 
 
 def _batches(*sizes: int, refusing: int | None = None) -> list[pa.RecordBatch]:
-    """Batches of `sizes` rows. Batch `refusing` holds one row its route refuses."""
     batches = []
     start = 0
     for position, size in enumerate(sizes):
@@ -70,8 +67,6 @@ def _route(batches, *, route_rows: int, monkeypatch, draw=lambda _batch: None):
 
 
 def test_a_run_of_batches_is_routed_as_one(monkeypatch):
-    """Batches whose rows stay under the run size and the ceiling are routed together, with
-    the rows routing each alone gives."""
     batches = _batches(60, 60, 60, 60)
     joined, _ = _route(batches, route_rows=100_000, monkeypatch=monkeypatch)
     alone, _ = _route(batches, route_rows=0, monkeypatch=monkeypatch)
@@ -92,9 +87,9 @@ def test_a_run_of_batches_is_routed_as_one(monkeypatch):
 def test_a_run_meets_the_ceiling_or_refusal_routing_each_batch_meets(
     monkeypatch, sizes, refusing, draw_fails_at, draws
 ):
-    """A ceiling trips at the batch and count it trips at batch by batch. A refusal names the
-    refusing batch's rows, and comes before a later batch's draw error. No batch after the one
-    that trips or refuses draws on the shared budget."""
+    """Joined runs must trip the ceiling or refuse exactly where routing batch by batch does,
+    drawing nothing further on the shared budget.
+    """
     drawn: list[int] = []
 
     def draw(batch: pa.RecordBatch) -> None:
@@ -122,7 +117,6 @@ def test_a_run_meets_the_ceiling_or_refusal_routing_each_batch_meets(
 
 
 def test_a_run_of_empty_batches_routes_each_alone(monkeypatch):
-    """A run holding no row is routed batch by batch, so it is drawn and admits nothing."""
     drawn: list[int] = []
     member, error = _route(
         _batches(0, 0),
@@ -145,8 +139,6 @@ def test_a_run_of_empty_batches_routes_each_alone(monkeypatch):
     ],
 )
 def test_a_joined_run_replays_only_a_refusal(monkeypatch, error_type, expected):
-    """A joined run whose survivors raise a refusal is routed again batch by batch, which
-    stands when no batch refuses alone. Any other error is raised from the joined run."""
     member = _Member()
 
     def survivors(batch: pa.RecordBatch) -> Iterator[tuple[int, list[pa.RecordBatch]]]:

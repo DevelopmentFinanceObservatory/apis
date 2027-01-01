@@ -1,5 +1,4 @@
-"""The layout a share's saved arrangement gives its `/v2` page. The expected layouts are the ones
-the website's `pageLayoutOf` gives."""
+"""The expected layouts are the ones the website's `pageLayoutOf` gives."""
 
 import pytest
 
@@ -21,7 +20,6 @@ def _card(place, width, height, **members):
     return {"place": place, "width": width, "height": height, **members}
 
 
-# A chart, a table that wrapped under it, and two key numbers stacked beside the table.
 _BOARD = {
     "widgets": _WIDGETS,
     "layout": {

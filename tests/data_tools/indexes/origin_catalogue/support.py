@@ -1,5 +1,3 @@
-"""A small catalogue over the three origins, and a helper that publishes it."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -49,7 +47,6 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalog
 
 
 def named_labels(*tables: Mapping[str, tuple[UnArc, ...]]) -> dict[str, str | None]:
-    """Each node an arc of `tables` names, labelled with the name its arc carries."""
     labels: dict[str, str | None] = {}
     for table in tables:
         for rows in table.values():
@@ -62,8 +59,6 @@ def named_labels(*tables: Mapping[str, tuple[UnArc, ...]]) -> dict[str, str | No
 def build_labelled(
     builder: ArcTablesBuilder, *, labels: Mapping[str, str | None] | None = None
 ) -> ArcTables:
-    """`builder`'s tables, each target labelled from `labels` or else with the name its arc
-    carries."""
     named = named_labels(*(builder.table(name) for name in ("dfo", "base", "schema", "walk")))
     return builder.build(labels={**named, **(labels or {})})
 
@@ -76,8 +71,6 @@ def build_arc_tables(
     walk: Mapping[str, WireArcs | None] | None = None,
     labels: Mapping[str, str | None] | None = None,
 ) -> ArcTables:
-    """The arc tables of `->*` answers keyed by node, through `ArcTablesBuilder`, labelled
-    as `build_labelled` labels them."""
     builder = ArcTablesBuilder()
     tables: tuple[tuple[ArcTableName, Mapping[str, WireArcs | None]], ...] = (
         ("dfo", dfo),
@@ -94,19 +87,18 @@ def build_arc_tables(
 def listing_base_variables(
     base: Mapping[str, WireArcs], *, provenances: Mapping[str, ProvenanceRow] | None = None
 ) -> FakeCatalogue:
-    """A `FakeCatalogue` listing `provenances` whose base arc table lists each variable of
-    `base` with its `->*` arcs, as a catalogue build lists every base variable. A family the
-    bound release holds as DFO that also holds one of them is then walked on the graph whole
-    (`dfo_data_tools.release.serving.origin.ReleaseOrigin.holds_family`)."""
+    """A family the bound release has as DFO that also has one of these is walked on the graph
+    whole.
+    """
     return FakeCatalogue(
         provenances=provenances or {}, arcs=build_arc_tables(dfo={}, base=base, schema={})
     )
 
 
 class JobTables:
-    """`snapshot` answering each node's arcs and each family from its own tables, its DFO
-    table included, as the catalogue job wrote them, in place of the bound release's DFO
-    half, and everything else as it does. For a test whose subject is the job's DFO half."""
+    """Answers arcs and families from the job's tables, its DFO table included, in place of the
+    bound release's DFO half.
+    """
 
     def __init__(self, snapshot: CatalogueSnapshot) -> None:
         self._snapshot = snapshot
@@ -118,7 +110,6 @@ class JobTables:
         return self._snapshot.arcs.arcs(dcid)
 
     def held_family(self, key: FamilyKey) -> FamilySummary | None:
-        # The build's own joined DFO and base summaries stand in for the release's part.
         families = self._snapshot.families
         return families.family(
             key,
@@ -128,7 +119,6 @@ class JobTables:
 
 
 def held_wire_arcs(tables: ArcTables, dcid: str) -> dict | None:
-    """`dcid`'s held arcs as the origin client serves them, `None` for a node no table holds."""
     arcs = tables.arcs(dcid)
     return None if arcs is None else served_arcs(arcs)
 
@@ -150,18 +140,13 @@ SCAN_PLACES = ("Earth", "country/KEN", "country/USA", "geoId/06", "nuts/DE11")
 BUILT_AT = datetime(2026, 9, 28, 6, 0, tzinfo=UTC)
 
 FIXTURE_DIR = Path(__file__).resolve().parents[3] / "fixtures" / "origin_catalogue"
-"""The sample build, published under `FIXTURE_BUILD_ID`, for a surface started outside
-the suite, such as the docker job's read-only container. It holds a format root's
-contents, which `scripts.stage_origin_catalogue_fixture.stage_fixture` presents as a
-catalogue root. `scripts/record_origin_catalogue_fixture.py` rewrites it."""
+"""For a surface started outside the suite, such as the docker job's read-only container.
+`scripts/record_origin_catalogue_fixture.py` rewrites it.
+"""
 FIXTURE_BUILD_ID = "sample"
 
 
 def sample_tables() -> CatalogueTables:
-    """DFO's CRS, two base provenances under two sources (WDI under its
-    Dataset) that share a variable at different places, a variable only a non-admitted provenance holds, WHO on the
-    UN, whose front door refuses two places, the licences of CRS and WDI, and the
-    card facts and documentation facts of the three non-UN entries."""
     return CatalogueTables(
         provenances={
             row.id: row
@@ -195,8 +180,8 @@ def sample_tables() -> CatalogueTables:
             POPULATION: BaseVariable(provenances=(WDI,), places=0b00111),
             GDP: BaseVariable(provenances=(WDI, EUROSTAT_GDP), places=0b10110),
         },
-        # WDI holds both variables at Earth, Kenya and the USA; Eurostat holds
-        # GDP at its NUTS region only.
+        # WDI has both variables at Earth, Kenya and the USA; Eurostat has GDP at its NUTS region
+        # only.
         provenance_places={WDI: 0b00111, EUROSTAT_GDP: 0b10000},
         withheld_variables=frozenset({CENSUS_POVERTY}),
         topics={"dc/topic/Demographics": (POPULATION, "Count_Person_Female")},
@@ -255,9 +240,6 @@ UN_TOPIC = "undata/topic/who/MORT_U5_RATE"
 
 
 def sample_un_mirror() -> UnMirror:
-    """WHO's under-five mortality series with a by-sex variable, one excluded
-    aid series and one topic. The two variables share their series, type and
-    measure arcs."""
     series = UnArc(
         property="populationType",
         dcid=UN_SERIES,
@@ -307,11 +289,6 @@ RECIPIENT = "financingRecipient"
 
 
 def sample_arc_tables() -> ArcTables:
-    """The CRS variable's arcs as the graph answers them, two provenances
-    repeating its `typeOf`, with an import-added constraint property and a
-    denominator no variable list holds; GDP's name; the population variable
-    held empty; and the schema: the denominator, the recipient role with its
-    range and the range's superclass chain."""
     statvar = {"dcid": "StatisticalVariable", "name": "StatisticalVariable", "types": ["Class"]}
     return build_arc_tables(
         dfo={
@@ -353,8 +330,6 @@ def sample_arc_tables() -> ArcTables:
 
 
 def encode_sample(*, build_id: str = "build-a", **overrides: object) -> EncodedBuild:
-    """The sample tables encoded as a build, holding `sample_arc_tables` unless `overrides`
-    names its own `arcs`."""
     fields: dict = {
         "build_id": build_id,
         "built_at": BUILT_AT,
@@ -371,7 +346,6 @@ def encode_sample(*, build_id: str = "build-a", **overrides: object) -> EncodedB
 def publish_sample(
     base_uri: str, *, build_id: str = "build-a", **overrides: object
 ) -> EncodedBuild:
-    """Publishes the sample build over whatever `current.json` holds."""
     build = encode_sample(build_id=build_id, **overrides)
     current = read_uri_bytes_and_generation(join_uri(base_uri, FORMAT_ROOT, "current.json"))
     assert publish_build(

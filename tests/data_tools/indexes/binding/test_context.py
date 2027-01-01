@@ -1,5 +1,3 @@
-"""Tests the request-scoped catalogue binding and the suite's fake catalogue."""
-
 from __future__ import annotations
 
 import contextvars
@@ -63,8 +61,7 @@ def _pinned_none_binds_nothing() -> None:
 
 
 def test_pinned_reads_of_no_pins_binds_nothing_with_no_catalogue_bound() -> None:
-    """Clearing the source scope of no catalogue is a no-op, while pinning provenances with
-    none bound refuses."""
+    """Clearing with no catalogue is a no-op, but pinning provenances with none refuses."""
     contextvars.Context().run(_pinned_none_binds_nothing)
     with pytest.raises(CatalogueNotBound):
         contextvars.Context().run(pinned_reads, frozenset({_WDI}))

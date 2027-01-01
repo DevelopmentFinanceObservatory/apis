@@ -1,8 +1,5 @@
-"""Check that every workflow's setup-uv step installs the uv the Dockerfile copies in.
-
-CI resolves and tests with the uv that `astral-sh/setup-uv` installs, and the image builds
-with the uv binary the Dockerfile takes from the uv image. One version on both sides means
-a lock that CI accepts is a lock the image build accepts.
+"""Every workflow must install the uv the Dockerfile uses, so a lock CI accepts is one the image
+build accepts.
 """
 
 import re

@@ -1,5 +1,3 @@
-"""Shared test data and doubles for Dataset readers."""
-
 from __future__ import annotations
 
 import httpx
@@ -80,7 +78,6 @@ def _graph(*, generation: FakeGeneration | None = None) -> FakeMintGraphReader:
     }
     return FakeMintGraphReader(
         arcs={_STAT_VAR: arcs},
-        # The graph facet probe keys on the bare dcid.
         facets={(_STAT_VAR, _RECIPIENT): [_FACET]},
         labels={"OECD_DAC2A": "OECD DAC2a", _RECIPIENT: "Kenya"},
         generation=generation,
@@ -100,7 +97,6 @@ def _coverage_service(
     unit: str = "USD",
     years: tuple[int, ...] = (2020,),
 ) -> FakeCoverageService:
-    """Builds a coverage facet per StatVar, matching the fixture's metadata and year range."""
     coverage_donor = "country/USA" if donor is None and donor_role is not None else donor
     coverage_donor = ABSENT_ENTITY if coverage_donor is None else coverage_donor
     index = build_coverage_index(
@@ -119,7 +115,7 @@ def _coverage_service(
 
 
 class _MutableCoverageService:
-    """Allows tests to replace coverage between facet probes."""
+    """So that a test can replace coverage between facet probes."""
 
     def __init__(self, index: CoverageIndex, *, stamp: str = "test-coverage-stamp") -> None:
         self._index = index
@@ -155,8 +151,6 @@ def _sdmx_transport() -> httpx.MockTransport:
 
 
 class _MutableSdmxTransport:
-    """Returns a mutable SDMX response body so tests can vary later fetch results."""
-
     def __init__(self, body: str = _CSV_BODY) -> None:
         self.body = body
 
@@ -171,8 +165,7 @@ class _MutableSdmxTransport:
 def _multi_stat_var_sdmx_transport(
     csv_by_ref: dict[str, str], *, probe_only_rows_by_ref: dict[str, str] | None = None
 ) -> httpx.MockTransport:
-    """Returns rows for each bare StatVar named in the combined request. Optional
-    probe-only rows let tests model a StatVar with a facet but no observations."""
+    """`probe_only_rows_by_ref` models a StatVar with a facet but no observations."""
     probe_only_rows_by_ref = probe_only_rows_by_ref or {}
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -207,11 +200,7 @@ def _currency_facet(unit: str) -> Facet:
 
 
 def _currency_graph(*, unit: str, extra_arcs: dict | None = None) -> FakeMintGraphReader:
-    """Mirrors `test_mint_error_classification.TestConversionRefusalsMapTo
-    422ThroughTheRealMintDoor`'s own currency-graph fixture: the shape arcs
-    a request-form unit binding needs, plus whatever `extra_arcs` names the
-    native unit's own `CurrencyUnit` facts.
-    """
+    """The shape arcs a request-form unit binding needs, plus `extra_arcs` for the native unit."""
     arcs: dict[str, tuple[str, ...]] = {
         "typeOf": ("StatisticalVariable",),
         "observationProperties": ("recipient",),
@@ -227,8 +216,6 @@ def _currency_graph(*, unit: str, extra_arcs: dict | None = None) -> FakeMintGra
 def _currency_sdmx_transport(
     unit: str, *, rates: dict[str, dict[int, float]] | None = None
 ) -> httpx.MockTransport:
-    """Serves one observation row in `unit`. `rates` adds the DAC exchange-rate table a
-    converting request loads."""
     row = (
         f"dataflow,DC:DF_OBS(1.0.0),I,{_STAT_VAR},{_RECIPIENT},{unit},GrantEquivalent,"
         "NotApplicable,OECD_DAC2A,2020,1000,,facet1\r\n"

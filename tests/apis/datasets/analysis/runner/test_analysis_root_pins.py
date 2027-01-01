@@ -1,8 +1,3 @@
-"""A dataset root that pins a file (`DatasetRoot.artifact_digest`): the frame-layout file its
-version links for the rendering it names. It reads while that link holds the pinned file,
-whatever file the run then reads, and refuses `artifact_expired` once the link names another
-file or none that is served. An unpinned root states no pin."""
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -68,7 +63,8 @@ def test_a_pinned_refusal_says_what_its_fix_advises(refusal: Any, advice: str) -
     ids=["dataset", "spec"],
 )
 def test_an_unpinned_root_states_no_artifact_digest(root: DatasetRoot | SpecRoot) -> None:
-    """A root's JSON form tells request roots apart, so an unpinned root's form holds no
-    `artifact_digest` member."""
+    """A root's JSON form tells request roots apart, so an unpinned root's form omits
+    `artifact_digest`.
+    """
     assert "artifact_digest" not in root.model_dump()
     assert "artifact_digest" not in root.model_dump_json()

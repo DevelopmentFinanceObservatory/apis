@@ -1,5 +1,3 @@
-"""`ResolveState.fork`: a copy of a part that a phase can run on without reaching the part."""
-
 from __future__ import annotations
 
 from concurrent.futures import Future
@@ -30,8 +28,6 @@ pytestmark = pytest.mark.usefixtures(
 
 
 def _answered_state(monkeypatch: pytest.MonkeyPatch) -> ResolveState:
-    """The state of "aid to Kenya" once it answers: the CRS disbursements elected with
-    imputed aid nominated beside them."""
     run, _response = observed(
         monkeypatch,
         lambda: aid.resolve_scripted(
@@ -62,10 +58,7 @@ def _mutable(value: object) -> bool:
 
 
 def _write_through(fork: object, original: object, path: str, written: list) -> None:
-    """Walk `fork` beside `original`, which it copies, and write `_Mark` into every list,
-    dict, set, mutable model and mutable dataclass of the fork, recording where in
-    `written`. Each mutable value the fork holds must be another object than the
-    original's."""
+    """Every mutable value of the fork must be another object than the original's."""
     if not _mutable(fork):
         return
     assert fork is not original, f"the fork shares {path}"
@@ -90,10 +83,6 @@ def _write_through(fork: object, original: object, path: str, written: list) -> 
 
 
 def test_a_fork_shares_nothing_a_stage_mutates(monkeypatch: pytest.MonkeyPatch):
-    """Writing into every list, dict, set and mutable model a fork of an answered part
-    holds leaves the part as it was, while the request's clients and caches stay one
-    object (`_SHARED_ON_FORK`) and the memos closing over the part start empty
-    (`_EMPTIED_ON_FORK`). The part kept its pre-election snapshot."""
     state = _answered_state(monkeypatch)
     assert state.pre_election is not None and state.pre_election.elected_index == -1
     names = {item.name for item in fields(ResolveState)}
@@ -137,8 +126,6 @@ class _Opaque:
 def test_a_fork_refuses_a_value_of_a_type_it_has_no_rule_for(
     monkeypatch: pytest.MonkeyPatch, field_name: str, value: object
 ):
-    """A field holding a mutable type the fork does not know, or a list holding one, makes
-    the fork raise rather than share it."""
     state = _answered_state(monkeypatch)
     setattr(state, field_name, value)
     with pytest.raises(TypeError, match=field_name):
@@ -148,9 +135,6 @@ def test_a_fork_refuses_a_value_of_a_type_it_has_no_rule_for(
 def test_an_adopted_fork_s_reads_replace_the_part_s_and_the_rest_are_cancelled(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A part that adopts a fork's reading takes the reads the fork started, and cancels
-    each read of its own the adopted reading holds none of: a member walk, the alternates'
-    presence read and listing, and a listing of Earth's countries."""
     state = _answered_state(monkeypatch)
     fork = state.fork()
     shared = Future()
@@ -171,8 +155,9 @@ def test_an_adopted_fork_s_reads_replace_the_part_s_and_the_rest_are_cancelled(
 
 
 def test_an_adopting_part_keeps_its_own_election_unpinned(monkeypatch: pytest.MonkeyPatch):
-    """The fork's `replayed_index` pins the fork's own election to the stand-in; the part
-    that adopts its reading keeps its own, so a later election of the part ranks its menu."""
+    """The fork's `replayed_index` pins its election to the stand-in; the adopting part keeps its
+    own.
+    """
     state = _answered_state(monkeypatch)
     fork = state.fork()
     fork.replayed_index = 1

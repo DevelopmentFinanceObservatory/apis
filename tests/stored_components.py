@@ -1,9 +1,4 @@
-"""Store a v1 component for a test to read, render or revise.
-
-No route creates one, and stored ones are still read and revised. `create_component` mints
-revision 1 of a component from an intent, through `build_candidate`, and stores it.
-`store_component` stores a revision as given.
-"""
+"""Stores v1 components for tests: no route creates one, yet stored ones are still read and revised."""
 
 from __future__ import annotations
 
@@ -39,7 +34,6 @@ def mint_composition_id() -> str:
 def add_component(
     revision_store: RevisionStore, *, component_id: str, composition_id: str | None = None
 ) -> None:
-    """Insert a component with no revision, and its composition when it is not stored yet."""
     if isinstance(revision_store, FakeRevisionStore):
         revision_store.add_component(component_id=component_id, composition_id=composition_id)
         return
@@ -60,8 +54,7 @@ def add_component(
 def store_component(
     revision_store: RevisionStore, *, record: RevisionRecord, composition_id: str | None = None
 ) -> int | None:
-    """Store `record` as its component's first revision. Returns the revision this writes of
-    `composition_id`, or `None` without one."""
+    """Returns the composition revision this writes, or None without a composition."""
     add_component(revision_store, component_id=record.component_id, composition_id=composition_id)
     with revision_store.begin_write(component_id=record.component_id) as ctx:
         return ctx.append(
@@ -84,7 +77,6 @@ def create_component(
     vocabulary_source: VocabularySource | None = None,
     clock: Callable[[], datetime.datetime] = utc_now,
 ) -> WriteReply:
-    """Mint `intent` as revision 1 of a new component and store it."""
     release = release_registry.pinned()
     component_id = mint_component_id()
     candidate = build_candidate(

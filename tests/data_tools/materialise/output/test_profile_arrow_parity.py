@@ -1,8 +1,5 @@
-"""Differential test: the Arrow profile against the row-loop oracle.
-
-Seeded random frames cover null keys, the `unit` struct, single-chunk and multi-chunk input, and
-`columns` values that collide only once stringified. `Frame` chunks take the Arrow coding path;
-`Table` chunks, which can mix `int` and `str` cells, take the Python-row coding path.
+"""The Arrow profile against the row-loop oracle. `Frame` chunks take the Arrow coding path; `Table`
+chunks, which can mix `int` and `str` cells, the Python-row one.
 """
 
 from __future__ import annotations
@@ -37,7 +34,7 @@ _COLUMNS = (
 )
 _ROLES = ("r1", "r2")
 
-# "None" collides with a null cell once stringified, and "r1" with the role column's own name.
+# "None" collides with a null cell once stringified, and "r1" with the role column's name.
 _FRAME_ALPHABETS: dict[str, list[str | None]] = {
     "stat_var": ["sv1", "sv2", "sv3"],
     "r1": ["a", "b", "c", "None", None],
@@ -71,8 +68,8 @@ _ARCS = {
 
 
 def _pick[T](rng: random.Random, choices: Sequence[T]) -> T:
-    # A random alphabet prefix per column makes constant columns, functional
-    # dependencies and duplicate keys all occur.
+    # A random alphabet prefix makes constant columns, functional dependencies and duplicate keys
+    # occur.
     return rng.choice(choices[: rng.randint(1, len(choices))])
 
 
@@ -112,8 +109,6 @@ def _random_table(rng: random.Random, rows: int) -> Table:
 
 
 def _split(rng: random.Random, whole: TableLike, *, multi: bool) -> list[TableLike]:
-    """`whole` as one chunk, or cut at random row boundaries into several,
-    some of them empty."""
     count = whole.table.num_rows if isinstance(whole, Frame) else len(whole.rows)
     if not multi:
         return [whole]

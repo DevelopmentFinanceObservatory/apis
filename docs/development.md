@@ -1,245 +1,140 @@
 # Maintainer notes
 
-Internal detail for the ONE Data maintainers of this repository: how the code is laid out, what CI runs, and how a release reaches production. Outside contributors need only [CONTRIBUTING.md](../CONTRIBUTING.md). Deployment wiring (Cloud Run, Workload Identity, migrations, scheduled jobs) is in [deploy/README.md](../deploy/README.md).
+For the ONE Data maintainers of this repository. Contributors need only [CONTRIBUTING.md](../CONTRIBUTING.md), and [deploy/README.md](../deploy/README.md) covers deployment.
 
 ## Code layout
 
-The repo is one Python service built into one container image. `src/dfo_apis/` has the `/v2` routes, the surfaces behind them, and `app.py`, which composes both onto the shared platform app. The container runs its zero-argument `create_v2_app` factory. The platform is `packages/dfo-data-tools/src/dfo_data_tools/platform/`: the problem-details envelope, the common code registry, the per-request trace id, and the `Surface` and `create_app` composition root. It depends on no API, so any API can depend on it without pulling in another. The repo has no vendored code and no submodules. A sibling repository, `infra`, deploys the image to Cloud Run.
-
-```text
-dfo-apis/
-├── contract/                      # The /v2 contract, schemas, and vectors
-├── packages/                      # uv workspace distributions
-│   ├── client-contract/           # What the API's clients read
-│   ├── descriptions/              # Calculation step records and their descriptions
-│   ├── dfo-analysis-engine/       # Calculation engine
-│   ├── dfo-data-tools/            # SDMX client, indexes, materialisation, and the HTTP platform
-│   ├── dfo-spec-kit-components/   # Component catalogue schemas
-│   ├── frame-grammar/             # Frame grammar
-│   ├── provenance-docs/           # Provenance documents
-│   └── spec-kit/                  # Dataset definitions, identity, and the code registry
-└── src/
-    ├── dfo_apis/
-    │   ├── app.py                 # Composition and the application factories
-    │   ├── v2/                    # The /v2, /v, and /internal routes
-    │   ├── datasets/              # Datasets surface: definitions, builds, and versions
-    │   ├── graph/                 # Graph surface: node reads, name resolution, and the schema
-    │   ├── presentation/          # Presentation surface: components and shares
-    │   ├── search/                # Search models, retrieval, and settings
-    │   ├── citations/             # Citation links
-    │   ├── maintenance/           # Maintenance and admin commands
-    │   └── stores/                # PostgreSQL and artifact storage
-    └── search/                    # Question resolution engine, example catalogue, and eval harness
-```
+The repository is one Python service in one container image. `src/dfo_apis/` has the `/v2` routes, the surfaces behind them and `app.py`, which composes both ([README](../src/dfo_apis/README.md)). `src/search/` is the question engine and its evaluation. `contract/` has the API contract, schemas and vectors. `packages/` has the packages other repositories install, and `dfo-data-tools`, whose `platform` is the shared HTTP layer. The platform depends on no API, so any API can use it alone.
 
 ### Registering a new package
 
-A package under `src/` needs its name added to the root `pyproject.toml`'s `[tool.uv.build-backend]` `module-name` list, or it does not reach the synced venv or the built image. An import that works locally under `uv run` from a source checkout can still be absent from the container. A package under `packages/*/` is a uv workspace member instead, with its `pyproject.toml` and its `module-name` list. Register it in the root `pyproject.toml`'s `[tool.uv.workspace]` members and add it to the root's dependencies. A stale venv that predates a layout change fails on the next import, and `uv sync` (or `just setup`) fixes it.
+Add a package under `src/` to `module-name` in `[tool.uv.build-backend]` of the root `pyproject.toml`. Without that an import works in a source checkout and fails in the image. A package under `packages/` joins the workspace by its directory. Give it a `pyproject.toml`, and add it to the root's dependencies and `[tool.uv.sources]`. Then run `uv sync`.
 
 ### Adding a route
 
-A new route goes in `src/dfo_apis/v2/`, in one of the route groups `mount.py` composes, and in the contract, `contract/v2/openapi.yaml`. [contract/v2/README.md](../contract/v2/README.md) has the commands that render the contract's other files and the packaged copy the service serves.
+Put a route in `src/dfo_apis/v2/`, in one of the groups `mount.py` composes, and in `contract/v2/openapi.yaml`. [contract/v2/README.md](../contract/v2/README.md) has the commands that render the contract's other files and the copy the service serves.
 
-### Surfaces
+### Adding a surface
 
-Search, Datasets, Graph, and Presentation are surfaces. A surface loads the stores, clients, and caches the `/v2` routes read, and declares no route. Its `prefix` must be under `/api/`. `create_app` refuses any other prefix, and a request under it answers `404` in the shared envelope. Give `Surface.codes` the surface's codes only, since a view that already includes `dfo_data_tools.platform.wire.codes.PLATFORM_CODE_CATALOGUE` makes `create_app` raise `CodeCollision` on every platform code at once. Where the surface's code needs the full registry (building its `Envelope`, for instance), merge the platform's catalogue into the surface's view with `merge_catalogues` and keep that merged view out of `Surface.codes`. Add a surface to `_GATED_SURFACES` in `src/dfo_apis/app.py`, with the setting that turns it on. `deployed_surfaces` and the platform conformance suite both read that list.
+Add it to `_GATED_SURFACES` in `src/dfo_apis/app.py` with the setting that turns it on. Its `prefix` must be under `/api/`. Put only the surface's codes in `Surface.codes`, since a view that includes the platform's codes makes `create_app` raise `CodeCollision`. Where the code needs the full registry, build a separate view with `merge_catalogues`.
 
-A surface's `capability_version` is stamped on the 404s under its `prefix`, since those go through the same envelope. The platform stamps its `PLATFORM_CAPABILITY_VERSION` on everything it owns: the `/codes/{code}` refusal for an unknown code, and any request matching no mounted surface's `prefix`. A successful `/codes/{code}` lookup returns a bare `CodeRegistryEntry` body with `code`, `classification`, `definition`, `mappings`, `title`, and `detail`, and has no `capability_version` field. It resolves the codes in `dfo_spec_kit.registry.REGISTRY`, and `title` and `detail` are null when the merged refusal catalogue has no entry. Only the refusal goes through the envelope. A surface never sets or reads that token itself.
+### Changing what the clients read
+
+`packages/client-contract/src/dfo_client_contract/` is the only copy of what the DFO clients read beside the API: the next step for each refusal code, the client codes, the file formats and the client rules. Edit it there and run `just contract-test`. The clients read the wire format from `contract/v2/openapi.strict.json`.
 
 ## Local checks
 
-```bash
-just lint           # ruff check and format check
-just format         # apply lint fixes and format
-just typecheck      # ty
-just test           # tests affected by your changes, offline against recorded fixtures
-just contract-test  # registry, vectors, validators and six contract packages
-just test-all       # the whole suite, offline
-just smoke          # install dfo-data-tools alone from HEAD and check its imports
-just workflow-lint  # actionlint and zizmor over .github, at ci.yml's versions
-just check          # lint, type check, workflow lint, the full suite, and the smoke check
-```
+`just` lists the recipes, and `just check` runs what CI runs. Some behave in ways the list does not say:
 
-`just smoke` runs `scripts/smoke_package_install.sh`, the script `ci.yml`'s `package-install` job runs. It installs the commit at HEAD, so it warns when the tree has uncommitted changes. `just workflow-lint` needs Docker for the pinned actionlint image and uv for `uvx zizmor`.
-
-`just test` uses [pytest-testmon](https://testmon.org) to run only the tests that execute changed Python code. It runs the whole suite when a non-Python file in the repo has changed since the last run, since testmon does not see those. The first run takes about 50% longer than `just test-all` while it records coverage, and a run with nothing changed takes a few seconds.
-
-### Contract checks
-
-`just test-all`, `just check`, and CI include the contract checks. The incremental `just test` loop leaves them to `just contract-test`. The identity, unit and version id vectors live in `contract/vectors/`. The frame, rolling, description and provenance document vectors live in the packages that distribute them.
+- `just test` runs only the tests that your Python changes reach. It runs everything after a change to any other file, and leaves out the contract checks (`just contract-test`).
+- `just smoke` installs the commit at HEAD, so uncommitted changes are not tested.
 
 ### Invariant grids
 
-`tests/apis/search/test_answer_invariants.py` and `tests/apis/search/test_read_plan_grid.py` check the invariants of an answer and of its read plan on every cell of a grid of factors. `just check` and CI run a strength-4 covering array of the cells (`tests/apis/search/support/_grid_cells.py`). `.github/workflows/full-grids.yml` runs every cell (`DFO_FULL_GRIDS=1`, about 8,700 tests) against `dev` each night, and a failed nightly opens the issue "Nightly full grids: failing", or comments on it when it is open. The nightly checks every invariant on every cell except I9, which checks each door against the requests recorded for it in `tests/fixtures/answer_invariants_requests_c669cc874.json` and `tests/fixtures/answer_invariants_requests_uncompared.json`. I9 runs on the covering array's cells alone, and the second file contains those cells' doors alone. A pull request that changes a door's answer on purpose fails I9 with `has no door to be held to`, and re-records the bound in that pull request:
+Two test modules check the invariants of an answer on every cell of a grid of factors. CI runs a sample of the cells, and `.github/workflows/full-grids.yml` runs all of them each night and opens the issue "Nightly full grids: failing".
+
+Invariant I9 compares each answer's requests with a recorded bound. A pull request that changes an answer on purpose fails it with `has no door to be held to`, and records the bound again:
 
 ```bash
 uv run python -m tests.apis.search.support._answer_invariants_record measure <file>.jsonl
 uv run python -m tests.apis.search.support._answer_invariants_record write --branch <file>.jsonl --grow "<the answer that changed>"
 ```
 
-`measure` runs the covering array, and the preview-off cells I9 runs to bound its preview-on cells. `write` rebuilds `answer_invariants_requests_uncompared.json`. It keeps each record whose door still passes I9 and drops the doors the base record now covers. Use `--grow` with a reason to add a door, omit a recorded door from the measurement, change a door's answer, or exceed the recorded request count or depth. On an unchanged tree, `write` runs without `--grow` and rewrites no record.
-
-### Changing what the clients read
-
-The clients read `packages/client-contract/src/dfo_client_contract/`: the caller's next step for
-each refusal code, the codes a client raises itself, the ref, saved-file and provenance formats
-with their examples, and the client rules with their vectors. Edit the files there, which are the
-only copy. `contract/tools/validate_client_contract.py`, which `just contract-test` runs, checks
-them against their schemas, the code registry and the `/v2` document. The clients read the wire
-format of `/v2` from `contract/v2/openapi.strict.json`.
-
 ### Reading the dev graph locally
 
-`just dev`, `just sdmx-live`, and the scripts read the dev Data Commons service on Cloud Run (`SEARCH_GRAPH_BASE`), which admits callers with the `roles/run.invoker` role. `dfo_data_tools.platform.cloud_run_auth` sends an ID token to every `*.run.app` host and raises `CloudRunAuthError` when it has none. Your user credentials cannot mint one, so sign in as a service account you may impersonate, which mints and refreshes tokens:
+`just dev`, `just sdmx-live` and the scripts read the dev Data Commons service, which needs a Google ID token. User credentials cannot mint one, so sign in as a service account:
 
 ```bash
 gcloud auth application-default login --impersonate-service-account=<service account>
 ```
 
-You need `roles/iam.serviceAccountTokenCreator` on the service account, and the account needs `roles/run.invoker` on the service.
+You need `roles/iam.serviceAccountTokenCreator` on the account, and the account needs `roles/run.invoker` on the service.
+
+`just sdmx-live` also needs `SEARCH_GRAPH_TOKEN`. An empty result means the service has an empty graph. An `SdmxUnexpectedResponseShapeError` means that the token is missing or wrong.
 
 ### First-party calls to a local app
 
-A caller holds a grant on a local app as it does on a deployed one: it sends a Google ID token of a service account in `x-dfo-service-token`. Name an audience and an account you may impersonate in `.env`, then start `just dev`:
+A caller proves itself to a local app as to a deployed one, with a Google ID token in `x-dfo-service-token`. Name an audience and an account you may impersonate in `.env`, then start `just dev`:
 
 ```bash
 DATASETS_SERVICE_TOKEN_AUDIENCE=http://localhost:8083
 DATASETS_PRINCIPAL_ACCOUNTS={"publish": ["<service account>"], "refresh": ["<service account>"]}
 ```
 
-Mint the token the website or assistant on your machine sends, which lasts an hour:
+Mint the token, which lasts an hour:
 
 ```bash
 gcloud auth print-identity-token --impersonate-service-account=<service account> \
   --audiences=http://localhost:8083 --include-email
 ```
 
-You need `roles/iam.serviceAccountTokenCreator` on the account. Without one, start `just dev-test-accounts` in place of `just dev`. It takes the unsigned tokens of `tests/service_accounts.py`, one test account per grant, and refuses to start on Cloud Run:
+Without an account to impersonate, start `just dev-test-accounts` instead. It accepts the unsigned tokens of one test account per grant:
 
 ```bash
 uv run python -c 'from tests.service_accounts import service_headers; print(service_headers("refresh"))'
 ```
 
-The evaluation reads a deployed service's first-party routes through `gcloud run services proxy` when `DFO_APIS_AUDIENCE` names that service's own URL. It then sends the token of your Application Default Credentials, or the one in `DFO_APIS_ID_TOKEN`, to `http://localhost`.
+## Evaluation
 
-### SDMX live tests
-
-`tests/data_tools/datacommons/sdmx/` runs offline against recorded wire fixtures. `test_live.py` calls a real Data Commons deployment and is skipped unless `DFO_SDMX_LIVE_BASE` is set.
+The evaluation asks a running app the questions in `corpus/` and checks each answer. [corpus/README.md](../corpus/README.md) describes a case, and the docstring of `scripts/eval_paired.py` explains the verdicts. To score a local build:
 
 ```bash
-export SEARCH_GRAPH_TOKEN=<the x-graph-token shared secret>
-just sdmx-live
+just corpus-check                                  # validate the cases
+just eval-app 8100                                 # serve an app without response cache or model memo
+just eval-run http://127.0.0.1:8100 --test-accounts --file crs     # or --case <id>, repeatable
+just eval-paired http://127.0.0.1:8100 http://127.0.0.1:8101 <base-sha> --test-accounts
 ```
 
-The service needs an ID token, as in [Reading the dev graph locally](#reading-the-dev-graph-locally). The recipe points at the same graph as `just dev` (`SEARCH_GRAPH_BASE`) and appends the Data Commons service's `/core/api` prefix, because `SdmxClient` appends its `/sdmx/v3/...` paths to the API root. It sets `DFO_SDMX_LIVE_REQUIRED=1`, so a missing base fails the run instead of skipping it. Two tests pass when the deployment serves the SDMX routes and returns observations for `Count_Person` in `country/USA`. A failure on an empty result means the deployment authenticated but served an empty graph. An `SdmxUnexpectedResponseShapeError` means the request was challenged before it reached the mixer, so the token is missing or wrong.
+To score a deployed service, run it behind `gcloud run services proxy` and set `DFO_APIS_AUDIENCE` to its URL.
 
-`.github/workflows/sdmx-live.yml` runs the same suite on pull requests touching `packages/dfo-data-tools/src/dfo_data_tools/datacommons/sdmx/`, `packages/dfo-data-tools/src/dfo_data_tools/platform/cloud_run_auth.py`, or `tests/data_tools/datacommons/sdmx/` once they are out of draft, and on a weekday schedule.
+### The gate on a pull request
 
-### Database migrations
+`.github/workflows/eval-gate.yml` compares the pull request's build with its base. It runs by itself on a pull request into `main` that is out of draft. On any other, add a label:
 
-Apply pending forward migrations against local or Cloud SQL PostgreSQL databases (see [deploy/postgres.md](../deploy/postgres.md)):
+- `run-eval` runs the `core` cases and every case the pull request adds or changes.
+- `run-eval-full` runs every eligible case.
+
+The label is removed when the run starts, so add it again for another run. Pull requests from forks get none, since the run needs secrets.
+
+The gate is advisory. It posts one comment with the findings, and the reviewer decides whether a regression is acceptable. The `Eval gate` check fails only when the run could not judge the pull request, and no label overrides it. A later run for the same head and base reuses the result for 30 days. To run it anyway:
 
 ```bash
-just migrate                # dataset_store migrations (datasets database)
-just migrate-presentation   # presentation_store migrations (presentation database)
-just dataset-store-smoke    # smoke test dataset_store connectivity
+gh workflow run eval-gate.yml --ref <head branch> -f pr=<number> -f force=true   # add -f scope=full for every case
 ```
 
-## Evaluation harness
+When a case exposes a fault of the engine, leave its correct expectation in place and give it a `known_failure` with the issue that tracks the fault.
 
-The Search API evaluation scores the engine's answers to a set of cases. Each case is a query, the door it enters by, and the answer it must get, written as one YAML entry. A check reads a running app's response for one aspect of that answer.
+### The nightly
 
-- `corpus/*.yaml` contains the cases, one file per source, each with the status the answer may return and what it must include.
-- `corpus/families/` contains the measure families the cases name.
-- `src/search/eval/checks/` contains the checks, such as `disposition`, `measure`, `entities`, `structural`, and `groundedness`.
-- `scripts/eval_paired.py` posts each case to `/v2/search/resolve` over HTTP and scores the responses.
-- `src/search/eval/corpus_dataset.py` contains the eligible cases as one Pydantic Evals dataset, which single mode and the nightly run, and `src/search/eval/run_record.py` turns a run into a [`dfo-evals`](https://github.com/DevelopmentFinanceObservatory/evals) run record.
+`.github/workflows/eval-nightly.yml` scores the deployed dev service at 04:17 UTC. On Sunday it runs every eligible case. On the other days it runs the core cases, and only when dev serves a new graph release or origin catalogue. A core day takes the full run when no full run has judged for seven days. A change of code, model or threshold alone waits for Sunday. Dispatch the workflow to run a tier at once, since a dispatched run never skips.
 
-`corpus/README.md` describes the case format. Scoring needs a running app and live credentials (see `.env.example`).
+Results go to Langfuse and to the eval runs bucket, where [dfo-evals](https://github.com/DevelopmentFinanceObservatory/evals) reads them. If the upload fails, dispatch the nightly again from `dev`. A failure opens an issue only while the repository variable `EVAL_NIGHTLY_ALERT` is `true`.
 
-A run record contains one trial per case, its modal sample, with every check's verdict, scored by the derived `answer` check and tagged with its case file, the case's tags as `axis:value`, its `intent:` and a derived `answerability:`, as `corpus/README.md` documents. A case whose modal sample failed on infrastructure, or whose `answer` is not a definite failure and lost a read of the graph or coverage, records an infra fault, which the results page leaves out of its scores; a definite `answer` failure stays a finding. Langfuse still scores every case the nightly pushes, so a run that failed on infrastructure shows there as a failed `task_outcome` and `answer`.
+## CI
 
-```bash
-just corpus-check                                  # validate cases, list those that cannot gate
-just eval-app 8100                                 # serve an app with the eval profile (no response cache, no LLM memo)
-just eval-run http://127.0.0.1:8100 --test-accounts --file crs     # score eligible cases; or --case <id>, repeatable
-just eval-run http://127.0.0.1:8100 --test-accounts --records runs  # also write a dfo-evals run record under runs/apis-search/
-just eval-paired http://127.0.0.1:8100 http://127.0.0.1:8101 <base-sha> --test-accounts   # head against base
-```
+Each workflow's header comment says what it does and why. Three things are easy to miss:
 
-### The paired gate
+- `ci` is the one check to require in branch rules. It passes when every other job passed, or was skipped because the same tree passed in the last seven days.
+- A push to `main` runs no tests, since `main` takes only commits that were tested.
+- A draft pull request runs the prose check alone.
 
-A change under `src/search/` is scored by the eval gate. The gate runs the `core` cases in `corpus/*.yaml`, plus every case the pull request adds, changes, or makes eligible, including a case whose `known_failure` it drops a check from, on two running apps, head (the pull request's merge commit) and base (its first parent), and compares them check by check. Each case takes one sample at head, and the rest of its `--samples` (three in all by default) when a check outside its `known_failure` did not pass, other than one lost to infrastructure, or passed only because no sample reached it, or when a check in its `known_failure` passed, which is reported fixed only if it passes on every sample. A case the verdict needs base for takes `--samples` there, and a candidate regression one more sample on each side in a confirm round. A case that sets `repeat` takes at least `repeat` samples in each of those batches, so with the default `--samples` a `repeat: 5` case takes five at head, ten when it needs a second batch, five at base and five on each side of the confirm round. A check that passes on any head sample passes. A check that passes on no head sample is a finding to review when:
+Dependabot updates the actions, the lock file and the base images. Update these by hand:
 
-- the case is new, its expectation changed, or it was ineligible at base.
-- the case's `known_failure` dropped the check.
-- the check passes on every base sample and again in a confirm round (a regression).
-- the check is `structural`.
+- The PostgreSQL service images, from `docker buildx imagetools inspect postgres:18`.
+- The actionlint image and zizmor release, in both `ci.yml` and the `justfile`, and the actionlint release in `.pre-commit-config.yaml`.
 
-A check that fails at base too is reported as pre-existing and is no finding. A base sample that stayed degraded after its retries (the app reported a degraded leg or a timeout) is a partial answer. Its failure still shows the base fails, but its pass is no baseline: a check whose base samples all pass, or whose confirm base sample passes, with one of those passes degraded, is reported as `base_inconclusive`, which counts as an infrastructure failure. A base sample that passes `disposition` or `answer` while the same sample fails `measure`, `entities` or `provenance` answered the right status on the wrong indicator or places. When every base sample that reached the check is such a pass, wrong on each part the head failed, a head that stops giving that answer is reported as `wrong_answer_at_base`. One base sample right in content keeps the verdict a regression. `wrong_answer_at_base` is no finding, and the summary lists each one beside the base sample's content failure. The sample's content verdicts decide, including a content check in the case's `known_failure`. A check named in a case's `known_failure` is reported and is no finding, and the report marks it fixed when every head sample passes it. `known_failure` includes the issue that tracks the fault, so a case that exposes an engine fault stays in the corpus with its correct expectation. The summary lists every case the pull request deleted, made ineligible, gave a new `known_failure` or moved out of the core tier, so a reviewer sees each silenced check.
+uv ignores releases younger than seven days, so a Dependabot security update to one fails to lock. The comment beside `exclude-newer` in `pyproject.toml` says how to let one package through. Each package under `packages/` and each script under `contract/tools/` has the same setting in its metadata.
 
-`.github/workflows/eval-gate.yml` evaluates pull requests that touch `src/`, `packages/`, `corpus/`, the eval scripts, `uv.lock`, or `pyproject.toml`. It runs by itself on a non-draft pull request into `main` when it is opened, reopened, marked ready for review, or pushed to, so a change merged into `dev` after a release pull request opens is judged before it reaches `main`. A pull request into `dev` runs it only when asked. To evaluate a pull request into `dev` or a draft, add the `run-eval` label: `.github/workflows/eval-request.yml` removes the label and dispatches the eval on the pull request's head branch, and adding the label again asks for another run. A pull request's run covers the `core` cases plus every case the pull request adds, changes or makes eligible, and the scheduled run in `eval-nightly.yml` covers every case. The `run-eval-full` label runs every eligible case on the pull request. The workflow stages the deployed coverage and catalogue artefacts with `scripts/stage_eval_data.py`, serves both apps with the eval profile (`just eval-app`), runs `scripts/eval_paired.py`, uploads the report and every response as an artefact, and posts the summary. The driver exits 0 with nothing to review, 1 with findings to review, and 3 on infrastructure failure. The gate is advisory: the comment job posts one sticky comment with the findings and the paired change in the `answer` rate, and the reviewer decides whether a regression is acceptable. The `Eval gate` verdict passes when the eval judged the pull request, exit 0 or 1, and fails only when it could not judge it: an exit 3, a missing code, a failed shard, or no eval when one was expected. No label overrides the verdict. A run that judges the pull request (0 or 1) uploads an `eval-judged-<scope>-<head sha>-<base sha>` artefact, kept 30 days. A later run for the same head and base finds it and skips the eval: a `core` run accepts a `core` or `full` record, and a `full` run accepts only a `full` one. The `Eval gate` check passes with a notice naming the earlier run, and the comment stays as it was. To run the eval anyway, dispatch it with `force`: `gh workflow run eval-gate.yml --ref <head branch> -f pr=<number> -f force=true`, adding `-f scope=full` for every case. Making the job a required status check is a branch-protection setting, configured per branch in the repository settings.
+## Releases
 
-The eval jobs need repository secrets, so they skip on pull requests from forks and on drafts.
-
-A push to `dev` that touches `corpus/` syncs the cases to Langfuse, one dataset per case file, and writes only the items Langfuse lacks or contains differently. The sync and the nightly need `LANGFUSE_PROJECT_ID`, the project the keys must name. `.github/workflows/eval-nightly.yml` scores one sample per case against the deployed `dfo-dev` service (`repeat` samples for a case that sets it), writes a `dfo-evals` run record, pushes it to Langfuse as one experiment per case file, and copies it to the eval runs bucket under `apis-search/<run id>/`. On Sunday at 04:17 UTC it runs every eligible case, the full run, and never skips. Monday to Saturday at 04:17 UTC it runs the core cases, and only when the data `dfo-dev` serves has changed since the last run that judged (exit 0 or 1), of either tier. It reads the commit `dfo-dev` serves (its `x-dfo-commit` header), the graph release id and origin catalogue build id their pointers name, the graph release `dfo-dev` serves (`release` on `GET /v2`, which does not name the served catalogue), and the commit of the eval code, through `scripts/eval_nightly_fingerprint.py`. The served ids, not the pointers, are the release and catalogue the run compares and saves: each instance swaps to a new pointer only after a request reaches it, so a build counts as judged once `dfo-dev` serves it. A served id it cannot pin to one value, when no read reports an id or instances disagree, keeps the last judged id with a warning, or, with none saved, takes the pointer's; while that lasts the core run skips and the full run judges. The core run goes ahead when the release or catalogue id differs from the saved one, when nothing names one, or when no fingerprint was saved. A scheduled core day runs every eligible case instead when the saved fingerprint records no full run judged in the last 7 UTC days, so a Sunday run that failed, timed out or never fired is made up the next day. A full run counts as judged when it exits 0 or 1, even with checks lost to infrastructure. A rerun picks its tier again, so a rerun of a made-up full run is a core run, which may skip: to repeat a run, dispatch it. A code change alone does not start it: nearly every day changes code the service imports, so the Sunday full run judges code, and the eval gate judges a pull request. Nor do changes the service cannot report: a model or threshold that Terraform sets, or data in the base and UN Data Commons, wait for the Sunday run. A dispatched run takes the tier it names, `full` by default, and never skips; a skipped run's summary names the earlier run. Each run's summary and run record give its tier and the posts of every sample that returned an answer, a lower bound: a sample lost to infrastructure does not keep a count. The tokens each request spent are on the service's `resolve` log lines, as `llm_usage`. A run that ends without a run record judged no case and fails the job, whatever `EVAL_NIGHTLY_ALERT` says. With `EVAL_NIGHTLY_ALERT` on, each tier opens a separate issue. Each tier keeps a separate pass-rate trend, which restarts whenever a case in the tier changes, so at the corpus's weekly churn it rarely fills its 14-run window. The dfo-evals results page headlines the latest run, whichever tier ran, so its rates move with the tier.
-
-The bucket contains the raw nightly records. If the upload exhausts its retries, dispatch the nightly again from `dev`.
-
-## CI workflows
-
-GitHub Actions validate pull requests and pushes to `dev` and `v2`. The main CI runs when a draft pull request is marked ready for review. The Prose workflow checks draft pull requests too. A push to `main` runs no CI, since `main` only moves to a commit `dev` has already tested. The jobs that need repository secrets skip on pull requests from forks.
-
-- `.github/workflows/ci.yml` runs `lint` (`ruff check`, `ruff format --check`, `ty check`), `pytest` with identity vectors in twelve `test-shard` jobs, the suites and checks the shards leave out in `test-extras` (the answer bank replay when a bank is configured, the identity version 2 tests, the analysis engine and contract package suites, the contract validators, and the check of the served schema, its mirror, and the v2 preview), the tests of the contract validators in `contract-tools`, the install checks, `docker` (builds the image and starts it read-only), and `workflow-lint` (actionlint and zizmor, offline, at the versions pinned in `ci.yml`, over `.github`). `live-stores` calls `migrations.yml`. `test` is the fan-in of `test-shard`, `test-extras`, `contract-tools`, `live-stores`, and `package-install`, and fails unless all five passed or the tree has a record. A push to `dev` or `v2` skips the suite when a pull request into that branch, or an earlier push to it, passed on the same tree within seven days, on its first attempt. Every run whose suites passed uploads the test durations that later runs split the shards by. The `ci` job passes only when every job it needs passed, or skipped on a record that the tree already passed. It needs every job except `record-passed-tree`, so it is the one check the branch rulesets need to require.
-- `.github/workflows/full-grids.yml` runs the invariant grids over every cell each night and opens an issue when they fail. See [Invariant grids](#invariant-grids).
-- `.github/workflows/eval-gate.yml` scores the eval cases on the head and base builds of a pull request, split by case id across parallel shard jobs, and posts the regressions, failing new cases and structural failures as a PR comment. It fails only when the eval could not judge the pull request.
-- `.github/workflows/sdmx-live.yml` validates `dfo_data_tools.datacommons.sdmx` client operations against active Data Commons Cloud Run endpoints.
-- `.github/workflows/migrations.yml` runs database migrations, the live store tests in ten shards, and, on a pull request, the rollback rehearsal, against PostgreSQL service containers. `ci.yml` calls it on every run, and it has no trigger of its own.
-- `.github/workflows/bundle-round-trip.yml` validates Frictionless data package export and R consumption.
-- `.github/workflows/deploy-dev.yml` deploys to dev after each successful CI run on `dev`.
-- `.github/workflows/deploy-prod.yml` deploys to production on a push to `main`.
-- `.github/workflows/deploy.yml` contains the build, migrate, and deploy steps both callers share. See [deploy/README.md](../deploy/README.md).
-
-Every third-party action is pinned by commit SHA with its release in a trailing comment, every `setup-uv` step installs the uv version the Dockerfile copies in (`tests/ci/test_uv_version.py` checks this), and the PostgreSQL service images are pinned by multi-arch index digest. `.github/dependabot.yml` opens weekly updates, after a seven-day cooldown, for the actions, the uv lock, and the Dockerfile's base images. It leaves the service image digests alone, so refresh those by hand from `docker buildx imagetools inspect postgres:18`. The actionlint image digest and zizmor release that `workflow-lint` runs, written in both `ci.yml` and the justfile (`tests/ci/test_ci_workflow.py` checks that the two copies match), and the actionlint release in `.pre-commit-config.yaml` are refreshed by hand too. A Dependabot security update to a release younger than seven days fails to lock under pyproject.toml's `exclude-newer` gate until the package gets the `exclude-newer-package` entry the comment beside the gate describes.
-
-## Container build
-
-The application builds as a multi-stage Docker image with a uv-managed Python runtime.
-
-```bash
-just build   # linux/amd64 image from the justfile
-just run     # run the container locally with .env configuration
-```
-
-Or build directly with Docker:
-
-```bash
-docker build -t dfo-apis .
-docker run -p 8080:8080 -e GEMINI_API_KEY=<key> dfo-apis
-```
-
-The search binder defaults to Jev, so the app refuses to start without `TYPESAFE_API_KEY`. Pass `-e TYPESAFE_API_KEY=<key>`, or `-e SEARCH_BINDER=gemini` to bind on Gemini alone.
-
-## Branches and releases
-
-Two branches map to two environments, and work flows up from `dev` to `main`.
-
-- `dev` is the default branch. Feature branches merge here, and it deploys to `dfo-dev`.
-- `main` is production. It is protected, tagged, and moved only by a pull request from `dev`. Every commit on `main` is deployable.
-
-After a pull request merges, `dev` deploys to `dfo-dev`. Validate the change against the live graph there.
+`dev` is the default branch and deploys to `dfo-dev` after each green CI run. `main` is production, and only a pull request from `dev` moves it. `v2` deploys to the v2 environment.
 
 To release to production:
 
-1. Confirm the `dev` commit you want is deployed and validated on `dfo-dev`.
-1. Open a pull request from `dev` into `main`. CI runs on it, and one approval is required.
-1. Merge it. The push to `main` runs `.github/workflows/deploy-prod.yml`, which deploys to the `production` environment through the same steps as dev. The job waits for approval from a member of the `release` team in that environment.
+1. Check the commit on `dfo-dev` against the live graph.
+1. Open a pull request from `dev` into `main`. It needs CI and one approval.
+1. Merge it. `.github/workflows/deploy-prod.yml` then waits for a member of the `release` team to approve the `production` environment.
 
-## Building and deploying images by hand
+Publishing a GitHub release also copies the contract and its packages to the `spec-kit` repository, once that is switched on ([contract/tools/README.md](../contract/tools/README.md)). `contract/SOURCE` names the spec-kit commit the contract came from. Merge commits imported from spec-kit without squashing, since CI checks that they are in this repository's history.
 
-```bash
-just deploy                    # dev image:  dfo-dev-<sha>
-just DEPLOY_ENV=prod deploy    # prod image: dfo-prod-<sha>
-```
-
-`deploy` builds an immutable `dfo-<tier>-<sha>` image. A prod cut refuses a dirty tree, so the image is always reproducible from a committed sha. `deploy` does not push, so the image stays local. `.github/workflows/deploy-dev.yml` runs after each `dev` CI run succeeds, then resolves `dev`'s current tip, checks that tip's CI status when it differs from the triggering commit, and builds, pushes, and updates Cloud Run only when the tip's commit differs from the commit the service is already running. [deploy/README.md](../deploy/README.md) lists the variables and secrets it needs.
+`just build` and `just run` build and run the image locally, and `just deploy` tags it. None of them pushes an image, since only the workflows deploy.

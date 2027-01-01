@@ -1,10 +1,3 @@
-"""Test the availability floor's facet scope against the standard probe.
-
-Dated queries within the candidate bound can share one POST. Undated queries,
-large candidate sets, and observation previews use distinct cache keys. The fake
-records call arguments and cache-miss POSTs separately.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -51,7 +44,6 @@ _NODES: dict = {
     _PLACE: {"label": "Kenya", "type": "Country"},
 }
 _DETECT: dict = {_QUERY: {"svs": [_SV]}}
-# Unconfirmable members push raw candidates past the bound but leave one shape.
 _DETECT_MANY_CANDIDATES: dict = {
     _QUERY: {
         "svs": [_SV]
@@ -61,7 +53,6 @@ _DETECT_MANY_CANDIDATES: dict = {
 _RESOLVE: dict = {"Kenya": _PLACE}
 _OBS: dict = {f"{_SV}|{_PLACE}": [{"earliestDate": "2020", "latestDate": "2022", "obsCount": 5}]}
 
-# One Topic expands to 37 confirmed leaves, exceeding the floor-probe bound.
 _TOPIC = "dc/topic/BigDomain"
 _TOPIC_LEAF_COUNT = 37
 
@@ -79,7 +70,6 @@ def _topic_expansion_nodes() -> dict:
         _PLACE: {"label": "Kenya", "type": "Country"},
     }
     for leaf in leaves:
-        # Matching five-tuples place every leaf in one ShapeDraft.
         nodes[leaf] = {
             "type": "StatisticalVariable",
             "arcs": {
@@ -95,9 +85,8 @@ _DETECT_TOPIC_EXPANDS_PAST_BOUND: dict = {_QUERY: {"svs": [_TOPIC], "types": {_T
 
 
 class _PostCountingGraph(FakeGraph):
-    """Model the live per-(SV, entity, needs_dates) cache.
-
-    `calls` records invocations before lookup. `posts` records cache misses.
+    """Models the live per-(StatVar, entity, needs_dates) cache: `calls` before lookup, `posts` on a
+    miss.
     """
 
     def __init__(self, *args, **kwargs):
@@ -183,14 +172,12 @@ def _run(
 
 
 def test_dated_query_shares_one_post_between_floor_and_standard_probes():
-    """A dated query shares the floor and standard probes' cache entry."""
     graph = _run(date_request=DateRequest(window=None, latest=True), include_observations=False)
 
     assert graph.post_count == 1
 
 
 def test_dated_query_over_candidate_bound_issues_two_posts():
-    """A dated query above the candidate bound uses two cache entries."""
     graph = _run(
         date_request=DateRequest(window=None, latest=True),
         include_observations=False,
@@ -201,18 +188,12 @@ def test_dated_query_over_candidate_bound_issues_two_posts():
 
 
 def test_undated_observation_bearing_query_issues_two_posts():
-    """An undated query with an observations preview uses two cache entries."""
     graph = _run(date_request=None, include_observations=True)
 
     assert graph.post_count == 2
 
 
 def test_dated_query_topic_expansion_past_bound_keeps_floor_probe_narrow_single_group():
-    """One Topic expands to 37 members after the initial candidate check.
-
-    The floor probe stays narrow for all members. The standard probe requests
-    full facets for the same group, so two cache-miss POSTs are expected.
-    """
     graph = _run(
         date_request=DateRequest(window=None, latest=True),
         include_observations=False,
@@ -220,13 +201,11 @@ def test_dated_query_topic_expansion_past_bound_keeps_floor_probe_narrow_single_
         nodes=_topic_expansion_nodes(),
     )
 
-    # Both probes cover the same 37 members with different needs_dates keys.
     assert graph.post_count == 2
     assert (_TOPIC_LEAF_COUNT, False, (_PLACE,)) in graph.posts
     assert (_TOPIC_LEAF_COUNT, True, (_PLACE,)) in graph.posts
 
 
-# Two shape groups expand to 37 members. Binding elects the first group.
 _TOPIC_MULTI_GROUP = "dc/topic/MultiGroupDomain"
 _TOPIC_MULTI_GROUP_A_COUNT = 15
 _TOPIC_MULTI_GROUP_B_COUNT = 22
@@ -257,7 +236,6 @@ def _topic_multi_group_nodes() -> dict:
             },
         }
     for leaf in group_b:
-        # PopulationType alone distinguishes this group from group_a.
         nodes[leaf] = {
             "type": "StatisticalVariable",
             "arcs": {
@@ -275,10 +253,6 @@ _DETECT_TOPIC_MULTI_GROUP: dict = {
 
 
 def test_dated_query_topic_expansion_multi_group_past_bound_avoids_full_history_waste():
-    """The 15- and 22-member groups exceed the bound.
-
-    Only the first group reaches the standard probe.
-    """
     graph = _run(
         date_request=DateRequest(window=None, latest=True),
         include_observations=False,
@@ -286,10 +260,8 @@ def test_dated_query_topic_expansion_multi_group_past_bound_avoids_full_history_
         nodes=_topic_multi_group_nodes(),
     )
 
-    # The floor probe covers all 37 members. The standard probe covers the elected group.
     assert graph.post_count == 2
     assert (_TOPIC_MULTI_GROUP_TOTAL, False, (_PLACE,)) in graph.posts
-    # Full-history reads cover only the elected group's members.
     wide_posts = [(count, entities) for count, needs_dates, entities in graph.posts if needs_dates]
     assert wide_posts
     assert all(count < _TOPIC_MULTI_GROUP_TOTAL for count, _entities in wide_posts)

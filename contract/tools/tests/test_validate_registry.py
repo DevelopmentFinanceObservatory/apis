@@ -1,11 +1,3 @@
-"""Tests for tools/validate_registry.py and the schema it applies.
-
-Run with: uv run --with jsonschema --with pyarrow --with pytest pytest contract/tools/tests -q
-(importing tools/validate_registry.py imports jsonschema at module scope,
-so a plain interpreter needs it on the path; `--with` provisions it for the
-one invocation without a project-level dependency).
-"""
-
 from __future__ import annotations
 
 import json

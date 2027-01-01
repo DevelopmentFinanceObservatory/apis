@@ -1,7 +1,4 @@
-"""Regression for #698. Identical provenance arcs collapse. Distinct values remain multivalued.
-
-Raw wire arcs pass through `dfo_data_tools.datacommons.graph.wire.arcs.parse_arcs` before the echo-style reader returns them.
-"""
+"""Regression for #698: identical provenance arcs collapse, distinct values remain multivalued."""
 
 from __future__ import annotations
 
@@ -37,7 +34,6 @@ _LIFE_EXPECTANCY_FEMALE_VALUES: dict[str, tuple[str, ...]] = {
 
 
 def test_dual_provenance_described_arm_resolves_rather_than_refusing_at_filter_covered():
-    # The parser collapses each property duplicated across two provenances before matching.
     parsed = parse_arcs(
         doubled_wire_arcs(_LIFE_EXPECTANCY_FEMALE_VALUES), tuple(_LIFE_EXPECTANCY_FEMALE_VALUES)
     )
@@ -54,7 +50,6 @@ def test_dual_provenance_described_arm_resolves_rather_than_refusing_at_filter_c
 
 
 def test_dual_provenance_genuinely_conflicting_constraint_values_still_raise():
-    # Distinct constraint values survive parsing and raise `MultiValuedConstraint`.
     arcs = {
         "gender": {
             "nodes": [
@@ -79,7 +74,6 @@ def test_dual_provenance_genuinely_conflicting_constraint_values_still_raise():
 
 def test_two_unresolvable_provenances_on_an_unbound_slot_are_excluded_not_raised():
     # Duplicate unresolved targets collapse to one marker, avoiding a false multi-value error.
-    # An unbound slot then excludes the candidate without raising.
     raw = {
         "nodes": [
             {"provenanceId": "dc/base/India_LifeExpectancy"},
@@ -104,7 +98,7 @@ def test_two_unresolvable_provenances_on_an_unbound_slot_are_excluded_not_raised
 
 
 def test_a_resolved_value_and_a_distinct_unresolvable_marker_still_raise():
-    # A resolved value and an unresolved marker remain distinct and raise on a value-bound ask.
+    # A resolved value and an unresolved marker remain distinct.
     raw = {
         "nodes": [
             {"dcid": "Male", "provenanceId": "dc/base/India_LifeExpectancy"},
@@ -127,9 +121,9 @@ def test_a_resolved_value_and_a_distinct_unresolvable_marker_still_raise():
 
 
 def test_a_member_unresolved_before_a_multivalued_constraint_is_excluded_not_raised():
-    """The walk checks a member's constraints in their listed order and excludes it at the
-    first value that does not resolve, so a later multi-valued constraint never raises and
-    the rest of the family still resolves."""
+    """The walk excludes a member at its first unresolved constraint, so a later multi-valued one
+    never raises.
+    """
     arcs = {
         "LifeExpectancy_Person_Female": _LIFE_EXPECTANCY_FEMALE_VALUES,
         "LifeExpectancy_Person_Malformed": {

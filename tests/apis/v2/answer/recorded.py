@@ -1,8 +1,5 @@
-"""The recorded engine answers the tests read, in the form `/api/search/resolve` answered them.
-
-`tests/fixtures/recorded_answers` holds the answers, re-asks and definitions of 121 recorded
-client exchanges, one file for each recording and each request or response at its place in it. Its `v2` folder holds the answer `/v2` gives each of them
-(`test_recorded_answers.py`).
+"""The recorded engine answers of `tests/fixtures/recorded_answers`, in the form
+`/api/search/resolve` answered them.
 """
 
 from __future__ import annotations
@@ -32,22 +29,17 @@ RECORDED_DIR = FIXTURES / "recorded_answers"
 
 
 def exchange_answers(path: Path) -> list[tuple[int, dict[str, Any]]]:
-    """Each answer the recording at `path` holds, with the number of its exchange."""
     exchanges = json.loads(path.read_text(encoding="utf-8")).get("exchanges", [])
     bodies = ((exchange.get("response") or {}).get("json") for exchange in exchanges)
     return [(number, body) for number, body in enumerate(bodies) if is_envelope(body)]
 
 
 def is_envelope(value: Any) -> bool:
-    """Whether `value` is the body of an answer."""
     kinds = ("resolution", "declined", "catalogue")
     return isinstance(value, dict) and value.get("kind") in kinds and "query_echo" in value
 
 
 def restore_base_years(response: ResolveResponse) -> None:
-    """Restore the engine's list of base years in each currency of a recorded answer: every
-    year from `base_year_min` to `base_year_max`, a run without gaps
-    (`ConversionCurrency.base_years`)."""
     if not isinstance(response, Resolution):
         return
     for part in response.parts:
@@ -59,15 +51,12 @@ def restore_base_years(response: ResolveResponse) -> None:
 
 
 _RESUBMIT_MEMBERS = ("entry", "origin", "reading_entries")
-"""The members of a recorded v1 part that only a client posted back, which the engine's parts
-lack."""
 
 
 def engine_answer(envelope: Mapping[str, Any]) -> dict[str, Any]:
-    """The recorded answer `envelope` as the engine answers it. A part's `entry`, `origin`
-    and `reading_entries` go, a refused part's form moves off its entry to `form`, what its
-    question asked keeps the members the engine records (`PartAsked`), and each source row
-    states the identity its recorded request posts for the part."""
+    """Drops what only a client posted back and gives each source row the identity its recorded
+    request posts.
+    """
     answer = copy.deepcopy(dict(envelope))
     for index, part in enumerate(answer.get("parts") or []):
         if part.get("status") == "no_data" and (form := (part.get("entry") or {}).get("form")):
@@ -86,10 +75,6 @@ def engine_answer(envelope: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def projection_coverage() -> CoverageSnapshot:
-    """The coverage in `tests/fixtures/projection_coverage`: the `series`, `edges` and `facets`
-    rows of one published release for the variables the recordings read, indexed as that
-    release's coverage view indexes them and stamped with its id, the `coverage_stamp` a part
-    recorded on it carries."""
     folder = FIXTURES / "projection_coverage"
     meta = json.loads((folder / "snapshot.json").read_text(encoding="utf-8"))
     index = coverage_index(

@@ -1,6 +1,6 @@
-"""The `query_qualifier_dropped` warning an open role the answer binds raises
-(`region.result.with_dropped_open_roles`), and the refusal of a part that asks for donors or
-creditors alone of a series that marks none."""
+"""The `query_qualifier_dropped` warning an open role the answer binds raises, and the refusal of a
+part asking for donors or creditors alone of a series that marks none.
+"""
 
 from __future__ import annotations
 
@@ -39,7 +39,6 @@ _DAC_MEMBERS = ["country/FRA", "country/USA"]
 
 
 def _donor_region(donors: list[str], group: EntityGroup | None) -> RegionResult:
-    """A definite region whose one Spec binds `donors` on the origin, read as `group`."""
     spec = make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH")
     identity = spec.definition.identity.model_copy(update={"entities": {"origin": donors}})
     groups = None if group is None else {"origin": group}
@@ -81,16 +80,13 @@ def _donor_region(donors: list[str], group: EntityGroup | None) -> RegionResult:
 def test_an_open_donor_the_answer_binds_warns_unless_a_group_reads_each_member(
     donors, group, warns
 ):
-    """The DAC's members beside an open donor role answer one series per member, so nothing
-    the open role asked for is dropped. A single donor, or a group read as its published
-    total, answers one series, so the breakdown over every donor is dropped."""
+    """One series per member drops nothing; one series over a total drops the breakdown by donor."""
     region = with_dropped_open_roles(_donor_region(donors, group), {"origin"})
 
     assert [w.code for w in region.warnings] == ([QUERY_QUALIFIER_DROPPED] if warns else [])
 
 
 def _country_region(places: dict[str, list[str]]) -> RegionResult:
-    """A definite answer over `places`, or every place, on a series that declares no role."""
     region = _donor_region(["country/USA"], None)
     (spec,) = region.specs
     identity = spec.definition.identity.model_copy(update={"entities": places})
@@ -105,8 +101,6 @@ def _country_region(places: dict[str, list[str]]) -> RegionResult:
     [(["country/KEN"], "one"), (["country/KEN", "country/UGA"], "many")],
 )
 def test_a_giving_role_a_series_does_not_record_warns_and_departs_once(places, count):
-    """ "Government debt of Kenya by creditor" keeps its answer. No edit clears the note, since
-    the place is the request's own."""
     region = _country_region({"observationAbout": places})
     region = with_dropped_open_roles(region, {"origin"}, giving_role="creditor")
     assert region.status == "definite"
@@ -123,7 +117,6 @@ def test_a_giving_role_a_series_does_not_record_warns_and_departs_once(places, c
 
 @pytest.mark.parametrize("word", ["donor", "creditor"])
 def test_a_part_that_asks_for_givers_alone_refuses_where_none_are_marked(word):
-    """ "Every donor's GDP" names no place, so the answer would cover every place."""
     region = with_dropped_open_roles(
         _country_region({}), {"origin"}, giving_role=word, each_giver=True
     )
@@ -136,7 +129,7 @@ def test_a_part_that_asks_for_givers_alone_refuses_where_none_are_marked(word):
 
 
 def test_an_index_that_declares_no_subjects_refuses_no_givers(monkeypatch):
-    """An older export cannot say that DAC1's places give, so the answer stands with its note."""
+    """An older export cannot say that DAC1's places give."""
     datasets = get_index().datasets
     for dataset, row in list(datasets.items()):
         monkeypatch.setitem(
@@ -159,8 +152,7 @@ _UNFINISHED = Warning(
 
 
 def test_a_refusal_for_givers_keeps_the_facts_of_a_read_that_did_not_finish():
-    """The withdrawn answer's own warnings leave with it, and so do the words of a kept one
-    that speak of that answer."""
+    """The withdrawn answer's warnings leave with it."""
     membership = membership_unverified_warning()
     region = dataclasses.replace(
         _country_region({}),
@@ -188,12 +180,11 @@ def test_a_refusal_for_givers_keeps_the_facts_of_a_read_that_did_not_finish():
     [
         # DAC1's GNI is about each provider.
         ("origin", None, "definite"),
-        # IDS's GNI is about each debtor, and an undeclared table says nothing.
+        # IDS's GNI is about each debtor; an undeclared table says nothing.
         ("destination", None, "no_data"),
         (None, None, "no_data"),
-        # The DAC's total is a provider of the aid tables, so its members give. Africa's receives.
+        # The DAC's total is a provider of the aid tables; Africa's receives.
         (None, "groups/OECD.DAC", "definite"),
-        # Its published total is one figure for them all.
         (None, "DACCountriesTotal", "one total"),
         (None, "africa", "noted"),
     ],
@@ -229,8 +220,7 @@ def test_places_that_are_the_givers_answer_with_no_note(monkeypatch, subject_axi
 @pytest.mark.parametrize(
     ("series", "query", "status"),
     [
-        # The registry declares the places of the first the providers, of the second the
-        # recipients.
+        # The registry declares the places of the first the providers, of the second the recipients.
         ("DC_FIN_CLIMT", "climate finance provided by donor", "definite"),
         ("DC_OSSD_MPF", "mobilised private finance by donor", "no_data"),
         ("DC_FIN_CLIMT", "climate finance by creditor", "no_data"),
@@ -258,8 +248,7 @@ def test_a_un_series_whose_places_provide_answers_for_donors(series, query, stat
     ids=["by-giver", "total-asked", "several-places"],
 )
 def test_one_figure_for_the_world_departs_where_it_was_asked_by_giver(members, by_giver, departs):
-    """ "Climate finance from every donor": the series' places provide, and it answers with the
-    World alone."""
+    """The series' places provide, and it answers with the World alone."""
     (spec,) = _country_region({}).specs
     shape = spec.definition.identity.shape.model_copy(
         update={"population_type": "undata/sdg/SERIES-DC_FIN_CLIMT"}
@@ -295,7 +284,7 @@ _PROVIDED, _RECEIVED = "DC_FIN_CLIMT", "DC_OSSD_MPF"
         (_PROVIDED, "World", "country", {"destination"}, [None]),
         (_RECEIVED, "World", "country", set(), [None]),
         (_PROVIDED, "World", "country", set(), []),
-        # The total of a group of recipients has them to name, and one of providers has not.
+        # A total of recipients has them to name; one of providers does not.
         (_RECEIVED, "total", "recipient", set(), ["where:"]),
         (_PROVIDED, "total", "recipient", set(), [None]),
         # The places are the recipients asked for, or a total was.
@@ -306,8 +295,6 @@ _PROVIDED, _RECEIVED = "DC_FIN_CLIMT", "DC_OSSD_MPF"
 def test_one_total_departs_where_it_was_asked_receiver_by_receiver(
     series, places, asked, opened, clears
 ):
-    """ "Climate finance by recipient" is answered with the World alone. The departure offers a
-    named recipient only where the series has one."""
     region = _country_region({} if places == "World" else {"observationAbout": _DAC_MEMBERS})
     (spec,) = region.specs
     identity = spec.definition.identity
@@ -341,7 +328,6 @@ def test_one_total_departs_where_it_was_asked_receiver_by_receiver(
 @pytest.mark.parametrize("role", ["donor", "provider", "origin"])
 @pytest.mark.parametrize(("series", "marked"), [(_PROVIDED, True), (_RECEIVED, False)])
 def test_each_word_for_the_giving_side_reads_the_places_of_a_series_alike(series, marked, role):
-    """`/v2` posts a side opened for providers as "origin"."""
     region = _country_region({})
     (spec,) = region.specs
     identity = spec.definition.identity
@@ -361,7 +347,7 @@ def test_each_word_for_the_giving_side_reads_the_places_of_a_series_alike(series
     [
         ([{DAC1}], "GNI of every donor", "definite", False),
         ([{DAC1}], "GNI of every creditor", "no_data", False),
-        # One reading served from both tables, and one reading beside another.
+        # One reading served from both tables, and one beside another.
         ([{DAC1, _OTHER}], "GNI of every donor", "definite", True),
         ([{DAC1}, {_OTHER}], "GNI of every donor", "definite", True),
         ([{_OTHER}, {_OTHER}], "GNI of every donor", "no_data", False),
@@ -390,7 +376,7 @@ def test_a_part_refuses_only_where_no_reading_is_about_the_givers(
     ],
 )
 def test_a_question_for_givers_a_series_marks_keeps_its_answer(query):
-    """The corpus questions that name donors or creditors, each answered by data with sides."""
+    """Corpus questions naming donors or creditors, each answered by data with sides."""
     word = giver_word(query)
     assert word is not None
     sides = ("recipient", "creditor" if word == "creditor" else "financingProvider")
@@ -401,7 +387,7 @@ def test_a_question_for_givers_a_series_marks_keeps_its_answer(query):
 @pytest.mark.parametrize(
     ("candidates", "axis", "giving_role"),
     [
-        # "Which countries receive the most remittances" asks for the places the series covers.
+        # This asks for the places the series covers.
         (None, "destination", None),
         # One candidate records the role, so the note would be false of it.
         ((("observationAbout",), ("financingProvider",)), "origin", "donor"),

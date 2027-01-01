@@ -1,5 +1,3 @@
-"""Reconciliation reports missing objects, storage orphans, and unreferenced pinned digests."""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
@@ -118,9 +116,7 @@ def test_a_pinned_object_with_no_reference_row_at_all_is_flagged_unreferenced():
 
 
 def test_a_pinned_object_with_only_a_soft_deleted_reference_is_not_flagged():
-    """Any reference row, including a soft-deleted one, keeps a pinned object out of the
-    unreferenced set.
-    """
+    """Any reference row, a soft-deleted one included, keeps a pinned object referenced."""
     store = FakeVersionRecordDatasetStore()
     artifact_store = FakeArtifactStore()
     try:
@@ -156,7 +152,6 @@ def test_the_unreferenced_leg_is_always_empty_for_the_working_tier():
     try:
         working = artifact_store.put(b"working-tier-object", tier=Tier.working)
         _seed_location(store, digest=working.digest, tier="working")
-        # Working-tier objects are not checked for references.
 
         report = sweep_tier(store=store, artifact_store=artifact_store, tier=Tier.working, now=_NOW)
 
@@ -166,9 +161,7 @@ def test_the_unreferenced_leg_is_always_empty_for_the_working_tier():
 
 
 def test_an_expired_working_row_counts_as_expired_and_not_missing():
-    """The lifecycle rule deletes an expired working row's object by design, so only an unexpired
-    row whose object is absent is missing. An expired row's object still in the bucket is not
-    orphaned."""
+    """The lifecycle rule deletes an expired working row's object by design."""
     store = FakeVersionRecordDatasetStore()
     artifact_store = FakeArtifactStore()
     expired_at = _NOW - WORKING_TIER_RETENTION - timedelta(seconds=1)

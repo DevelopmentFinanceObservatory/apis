@@ -1,5 +1,3 @@
-"""Native evaluation seeds the corpus's exact resubmit identities into its test store."""
-
 from types import SimpleNamespace
 
 import pytest

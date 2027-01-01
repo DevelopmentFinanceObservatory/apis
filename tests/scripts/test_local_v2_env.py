@@ -1,5 +1,3 @@
-"""The local server recipes start an app that serves `/v2`."""
-
 import re
 import subprocess
 from pathlib import Path
@@ -16,8 +14,7 @@ _SETTINGS = _ROOT / "scripts" / "local_v2_env.sh"
 
 
 def _exported(cwd: Path, **env: str) -> tuple[dict[str, str], str]:
-    """The environment after sourcing the settings in `cwd`, where the script reads `.env`, and
-    what the script printed."""
+    """The script reads `.env` from `cwd`."""
     script = f'set -euo pipefail; source "{_SETTINGS}"; env -0'
     run = subprocess.run(
         ["bash", "-c", script],
@@ -51,7 +48,7 @@ def test_an_app_started_with_the_settings_serves_v2(tmp_path, monkeypatch):
     client = TestClient(create_v2_app())
 
     assert client.get("/v2").status_code == 200
-    # The lifespan reads these two, which the client above does not enter.
+    # The client above does not enter the lifespan, which reads these two.
     settings = DatasetsSettings.from_env()
     for bucket in (settings.artifact_bucket_working, settings.artifact_bucket_pinned):
         assert bucket.endswith(".invalid"), "nobody can register a bucket under this domain"
@@ -67,7 +64,7 @@ def test_settings_already_made_keep_their_values(tmp_path):
 
     assert exported["DFO_PUBLIC_SITE_URL"] == "https://site.test"
     assert exported["DATASETS_GRAPH_BASE_URL"] == "https://graph.test/core/api"
-    # The app reads these two from `.env`, which gives way to an exported name.
+    # `.env` gives way to an exported name.
     assert not exported.keys() & {
         "DFO_WORKER_URL",
         "DATASET_STORE_HOST",

@@ -1,9 +1,4 @@
-"""These tests compare admission's SDMX request estimate with real dispatch across definitions
-and group materialisation.
-
-The shared planner applies lane targets and URL-byte limits. Tests cover four lanes and long dcids.
-Latest-window filters count against the same URL budget.
-"""
+"""Admission's SDMX request estimate must match what dispatch sends."""
 
 from __future__ import annotations
 
@@ -57,8 +52,7 @@ _SETTINGS = DatasetsBuildSettings()
 
 
 def test_estimate_480_variables_near_the_url_budget_packs_one_chunk_without_latest_two_with():
-    """480 variables fit one request without `c[TIME_PERIOD]`. `LATEST` pushes them over the
-    URL budget and requires two requests."""
+    """The 480 variables fit one request without `c[TIME_PERIOD]` and two with it."""
     variables = [f"V{i:012d}" for i in range(480)]
     index = build_coverage_index(
         [
@@ -78,8 +72,6 @@ def test_estimate_480_variables_near_the_url_budget_packs_one_chunk_without_late
 
 
 def _run(stat_vars: list[str]) -> tuple[int, int]:
-    """Materialises the StatVars as one group and returns actual and estimated request
-    counts."""
     bare_stat_vars = [sv.removeprefix("dcid:") for sv in stat_vars]
     requests: list[httpx.Request] = []
     bodies = {sv: _csv_body(stat_var=sv, num_rows=2) for sv in bare_stat_vars}
@@ -125,8 +117,6 @@ def _run(stat_vars: list[str]) -> tuple[int, int]:
     ],
 )
 def test_estimate_requests_equals_sdmx_requests_sent(member_count: int):
-    """Short dcids keep the URL budget loose, so counts follow the lane target. The largest
-    case uses 96 members."""
     stat_vars = [f"dcid:EstimateProofVar{i}" for i in range(member_count)]
     requests_sent, estimate_requests = _run(stat_vars)
     assert requests_sent == estimate_requests
@@ -134,8 +124,7 @@ def test_estimate_requests_equals_sdmx_requests_sent(member_count: int):
 
 
 def test_estimate_requests_equals_sdmx_requests_sent_when_the_byte_budget_binds_first():
-    """Thirty-two 967-character dcids form four groups of eight at the default four lanes.
-    Each group exceeds the 7,800-byte URL budget, so dispatch splits beyond four requests."""
+    """Each group of long dcids exceeds the 7,800-byte URL budget."""
     stat_vars = [f"dcid:EstimateProofVar{'X' * 950}{i}" for i in range(32)]
     requests_sent, estimate_requests = _run(stat_vars)
     assert requests_sent == estimate_requests
@@ -144,14 +133,12 @@ def test_estimate_requests_equals_sdmx_requests_sent_when_the_byte_budget_binds_
 
 
 def _run_group(stat_vars: list[str]) -> tuple[int, int]:
-    """Runs `materialise_group` for one recipient and returns actual and estimated counts."""
     bare_stat_vars = [sv.removeprefix("dcid:") for sv in stat_vars]
     requests: list[httpx.Request] = []
     bodies = {sv: _csv_body(stat_var=sv, num_rows=2) for sv in bare_stat_vars}
     sdmx = SdmxClient(base_url=_BASE_URL, transport=_sdmx_transport(bodies, requests))
     coverage = _coverage_index([(sv, _RECIPIENT) for sv in bare_stat_vars])
     graph = FakeGraphReader(facets={(sv, _RECIPIENT): [_FACET] for sv in bare_stat_vars})
-    # `materialise_group` requires the `dcid:` prefix on each `stat_var`.
     member_requests = [
         _aggregate_ceiling_request(stat_var=sv, recipient=_RECIPIENT) for sv in stat_vars
     ]
@@ -176,8 +163,7 @@ def _run_group(stat_vars: list[str]) -> tuple[int, int]:
 
 
 def test_group_dispatch_requests_equals_admitted_requests_past_the_dispatch_chunk_target():
-    """Sixty-five members exceed four lanes of sixteen, so they split into five chunks.
-    Actual dispatch and admission must report the same request count."""
+    """65 members split into five chunks over four lanes of sixteen."""
     member_count = 4 * 16 + 1
     stat_vars = [f"dcid:LanesProofVar{i}" for i in range(member_count)]
     requests_sent, estimate_requests = _run_group(stat_vars)
@@ -186,11 +172,9 @@ def test_group_dispatch_requests_equals_admitted_requests_past_the_dispatch_chun
 
 
 def test_members_with_no_dispatch_facet_ride_in_no_request_and_leave_the_estimate_equal():
-    """Twenty of forty interleaved members hold coverage only at another recipient, so their
-    probes find no facet under the bound one. They ride in no request: the twenty members that
-    fetch spread over four lanes of five, where packing all forty would put idle StatVars in
-    every request. Admission prices the same four, and each idle member still reports zero
-    observations."""
+    """Twenty of forty members have coverage only at another recipient, so they ride in no request
+    and admission prices the twenty that fetch.
+    """
     fetching = [f"dcid:IdleProofVar{i:02d}" for i in range(0, 40, 2)]
     idle = [f"dcid:IdleProofVar{i:02d}" for i in range(1, 40, 2)]
     bodies = {
@@ -238,9 +222,9 @@ def test_members_with_no_dispatch_facet_ride_in_no_request_and_leave_the_estimat
 
 @pytest.mark.parametrize("member_concurrency", [1, 4, _SETTINGS.mint_member_max_concurrency])
 def test_a_group_never_plans_fewer_requests_for_more_members(member_concurrency: int):
-    """Admission chunks every member with coverage, dispatch only those the election serves,
-    so the request count must not fall as members are added or the estimate could fall short
-    of the requests sent."""
+    """Admission chunks every covered member and dispatch only those served, so the count must not
+    fall as members are added.
+    """
     counts = [
         len(
             stat_var_chunk_positions(
@@ -254,8 +238,6 @@ def test_a_group_never_plans_fewer_requests_for_more_members(member_concurrency:
 
 
 def test_five_covered_members_with_one_the_election_idles_are_not_estimated_short():
-    """Admission prices five covered members; the election serves four, and dispatch fetches
-    those four alone. The estimate must cover every request dispatch sends."""
     stat_vars = [f"dcid:IdledByElectionVar{i}" for i in range(5)]
     requests = [_aggregate_ceiling_request(stat_var=sv, recipient=_RECIPIENT) for sv in stat_vars]
     coverage = _coverage_index([(sv, _RECIPIENT) for sv in stat_vars])
@@ -299,9 +281,9 @@ _UNBOUND_HEADER = (
 
 
 def test_a_fully_unbound_role_bearing_group_fetches_every_donor_and_matches_its_estimate():
-    """Two members bind neither role, as an "every donor to every recipient" spec does. The
-    probe reads coverage across every entity, each fetch lists every covered donor (the smaller
-    axis) and leaves recipients open, and admission prices the rows and requests sent."""
+    """The probe reads coverage across every entity, and each fetch lists the covered donors, the
+    smaller axis.
+    """
     bare_stat_vars = ["EstimateProofUnboundGrants", "EstimateProofUnboundLoans"]
     coverage = build_coverage_index(
         [
@@ -376,10 +358,9 @@ def test_a_fully_unbound_role_bearing_group_fetches_every_donor_and_matches_its_
 
 
 def test_an_unbound_role_bearing_group_with_a_range_window_matches_its_estimate():
-    """In the 2020 window one donor reaches two recipients. Across all years 250 donors reach
-    251 recipients, so each fetch lists the 250 donors, which leaves room for one StatVar a
-    request. Admission prices that same list: eight requests where a filter clipped to the
-    window would predict four."""
+    """The window reaches two recipients but all years reach 251, so each fetch lists 250 donors,
+    leaving room for one StatVar a request: eight requests, not four.
+    """
     bare_stat_vars = [f"EstimateProofRangeWindow{i}{'x' * 800}" for i in range(8)]
     donors = [f"country/RANGEDONOR{i:03d}" for i in range(249)]
     recipients = [f"country/RANGERECIPIENT{i:03d}" for i in range(249)]
@@ -476,11 +457,8 @@ def _run_windowed_role_bearing_group(
     pairs: list[tuple[str, str]],
     covered_in_window: int,
 ) -> tuple[list[httpx.Request], int, int, int]:
-    """Runs a role-bearing group over a 2020 range window and returns the requests sent,
-    the estimate's requests and rows, and the rows served.
-
-    Every StatVar covers every pair in `pairs` in 2010. The first `covered_in_window` StatVars
-    also cover the first pair in 2020, and the SDMX double serves that one row for each.
+    """Every StatVar covers every pair in 2010, and the first `covered_in_window` also the first
+    pair in 2020.
     """
     in_window = set(bare_stat_vars[:covered_in_window])
     first_donor, first_recipient = pairs[0]
@@ -557,10 +535,9 @@ def _run_windowed_role_bearing_group(
 def test_an_unbound_group_prices_every_request_its_fetch_sends_outside_the_window(
     covered_in_window: int,
 ):
-    """Ninety-six StatVars cover 250 donors in 2010 and the window asks for 2020. The fetch
-    still names every StatVar beside the 250-donor list, which leaves room for three
-    288-character dcids a request, so each of its six chunks of sixteen sends six. Admission
-    prices all 36 while its row count follows the window."""
+    """The fetch names every StatVar beside the 250 donors, so each of six chunks sends six
+    requests, while the row count follows the window.
+    """
     bare_stat_vars = [f"EstimateProofOutsideWindow{i:02d}{'x' * 260}" for i in range(96)]
     sent, estimate_requests, estimate_rows, served = _run_windowed_role_bearing_group(
         bare_stat_vars,
@@ -580,8 +557,6 @@ def test_an_unbound_group_prices_every_request_its_fetch_sends_outside_the_windo
 def test_a_bound_role_group_prices_every_request_its_fetch_sends_outside_the_window(
     covered_in_window: int,
 ):
-    """Sixteen StatVars bind one recipient that they cover in 2010 and the window asks for
-    2020. The fetch sends each of its four chunks, and admission prices all four."""
     bare_stat_vars = [f"EstimateProofBoundOutsideWindow{i:02d}" for i in range(16)]
     sent, estimate_requests, estimate_rows, served = _run_windowed_role_bearing_group(
         bare_stat_vars,
@@ -602,9 +577,7 @@ def test_a_bound_role_group_prices_every_request_its_fetch_sends_outside_the_win
 def test_a_latest_group_whose_members_end_in_different_years_matches_its_estimate(
     build_year: int, sent_per_chunk: int
 ):
-    """Forty members each hold a series ending after the year the group elects. The build reads
-    them by the chunk, never one by one, and reads each chunk again only when the index elects
-    no year."""
+    """The build reads again by the chunk, and only when the index elects no year."""
     years = {"country/R1": [2017, 2018], **{f"country/R{i}": [2016, 2017] for i in range(2, 6)}}
     members = [f"EstimateProofLatest{i:02d}" for i in range(40)]
     held = {

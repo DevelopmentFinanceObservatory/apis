@@ -1,6 +1,6 @@
-"""How much of a partial year an opted-in frame records as reported
-(`IncompleteAfter.reported_share`, `dfo_data_tools.materialise.frames.reported_share`), and the projected and
-partial entries a composite keeps (`SeriesStatisticsSink`'s `component_of`)."""
+"""How much of a partial year an opted-in frame records as reported, and the projected and partial
+entries a composite keeps.
+"""
 
 from __future__ import annotations
 
@@ -82,8 +82,6 @@ def _row(
 
 
 def _minted(rows: list[dict[str, object]], *, components: tuple[object, ...] = ()) -> object:
-    """The record a mint over `rows`, read whole before any window cut, stores under a
-    catalogue marking DAC2A's 2025 partial."""
     frame = build_frame(role_keys=("recipient",), rows=rows)
     component_of = {
         ref.removeprefix("dcid:"): cast(str, component["provenance"])
@@ -206,8 +204,7 @@ def test_a_value_share_states_only_a_meaningful_ratio(
 
 
 def test_a_year_total_that_is_nan_states_no_share() -> None:
-    """A raw observation can carry NaN past `build_frame`'s check (`fold_observations`), and
-    its year's total is NaN, which no share states."""
+    """A raw observation can have NaN past `build_frame`'s check (`fold_observations`)."""
     totals = YearTotals(series={2024: 1, 2025: 1})
     totals.value[2024] = ExactTotal()
     totals.value[2024].add(100.0)
@@ -258,8 +255,9 @@ def test_a_partial_entry_with_no_prior_year_states_no_share() -> None:
 
 
 def test_an_opted_in_composite_records_its_ids_component_s_projections() -> None:
-    """Every row of a composite carries the composite's provenance, so its projected rows are
-    judged by the component serving their variable."""
+    """Every row of a composite has the composite's provenance, so projected rows are judged by the
+    component serving their variable.
+    """
     rows = [_row(_DEBT, "MWI", year, 10.0, provenance=_COMPOSITE) for year in (2024, 2025)] + [
         _row(_DEBT, "MWI", year, 12.0, provenance=_COMPOSITE, method="Estimated")
         for year in (2026, 2027)
@@ -301,9 +299,9 @@ def test_a_mint_of_the_partial_year_counts_it_against_the_year_before(
     window: RequestedWindow,
     indexed: Held,
 ) -> None:
-    """Two of the eight donors reporting 2024 have reported 2025, each a value of 1, so a
-    quarter of 2024's value is in. A `latest` read counts its 2024 rows from a read of that
-    year alone, in one currency, so by value too. The frame still holds 2025 alone."""
+    """Two of the eight donors reporting 2024 have reported 2025, each a value of 1, so a quarter of
+    2024's value is in.
+    """
     rig = _Rig(version_store, indexed={_ELECTED_AID: indexed}, live={_ELECTED_AID: _MALAWI})
 
     with bound_catalogue(_source_as(_DAC2A_NODE)):
@@ -323,8 +321,6 @@ def test_a_mint_of_the_partial_year_counts_it_against_the_year_before(
 def test_a_latest_mint_opting_in_records_the_partial_year_it_serves_as_elected(
     version_store: FakeVersionRecordDatasetStore,
 ) -> None:
-    """The year coverage a latest mint stores counts the years its read serves, so a read
-    opting in to 2025 states 2025 as its elected year and newest recent year."""
     rig = _Rig(version_store, indexed={_ELECTED_AID: _ALL_REPORT_2025})
 
     with bound_catalogue(_source_as(_DAC2A_NODE)):
@@ -346,8 +342,7 @@ def test_a_latest_mint_opting_in_records_the_partial_year_it_serves_as_elected(
 def test_the_entities_a_latest_election_counts_follow_its_opt_in(
     include: frozenset[str], donors: int
 ) -> None:
-    """A ninth donor holds 2025 alone, the partial year, so only a read opting in to it
-    counts that donor's series."""
+    """A ninth donor has 2025 alone, the partial year."""
     held: Held = {**_donors(8, years=range(2021, 2025)), **_donors(1, years=(2025,), first=9)}
     rig = _Rig(FakeVersionRecordDatasetStore(), indexed={_ELECTED_AID: held})
     request = replace(
@@ -362,8 +357,8 @@ def test_the_entities_a_latest_election_counts_follow_its_opt_in(
     assert len(counted) == donors
 
 
-# Three addends whose correctly rounded sum differs from a running sum's, and three whose
-# running sum leaves the float range though their sum does not.
+# Three addends whose correctly rounded sum differs from a running sum's, and three whose running
+# sum leaves the float range though their sum does not.
 _ROUNDING = (5.926880003233989e17, 1.4414813738793696e17, -3.6632918424475025e-20)
 _OVERFLOWING = (1e308, 1e308, -1e308)
 
@@ -391,8 +386,6 @@ def _drawn(rng: random.Random) -> float:
 def test_a_value_share_totals_each_year_by_the_one_sum_rule(
     values_2025: tuple[float, ...],
 ) -> None:
-    """A year's value folds over several tables and two variables of one provenance, and
-    its total is `summed_total` of every value, rounded once, whatever the split."""
     recipients = [f"R{index}" for index in range(len(values_2025))]
     rows_2025 = [
         _row(_AID if index % 2 else _DEBT, recipient, 2025, value)
@@ -417,8 +410,6 @@ def test_a_value_share_totals_each_year_by_the_one_sum_rule(
 
 
 def test_year_totals_do_not_follow_arrow_group_order(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The pairs enter the fold in first-row order whatever order Arrow's `group_by` gives
-    its groups in, and their year totals are the same."""
     rows = [
         _row(_AID, "MWI", 2024, 0.1, provenance=_IDS),
         _row(_AID, "KEN", 2024, 0.2, provenance=_IDS),

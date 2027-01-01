@@ -1,10 +1,3 @@
-"""Runs `dfo_frame_grammar.rolling` against its recorded vectors, shipped as
-package data at `src/dfo_frame_grammar/vectors/rolling/rolling-vectors.json`
-(see the README beside it for the record format), and checks what a JSON
-vector cannot spell: keys that are not strings, and the package-root
-exports.
-"""
-
 from __future__ import annotations
 
 import importlib.resources
@@ -48,7 +41,6 @@ def _refusal(excinfo: pytest.ExceptionInfo[ValueError]) -> str:
 
 
 def test_suite_meets_its_floor_and_names_each_vector_once() -> None:
-    """A truncated vector file fails the floor."""
     assert len(_ANCHOR_VECTORS) >= _MIN_ANCHOR_VECTORS
     assert len(_SHIFT_VECTORS) >= _MIN_SHIFT_VECTORS
     names = [vector["name"] for vector in (*_ANCHOR_VECTORS, *_SHIFT_VECTORS)]
@@ -58,8 +50,7 @@ def test_suite_meets_its_floor_and_names_each_vector_once() -> None:
 
 
 def test_vectors_were_recorded_under_the_current_anchor_rule() -> None:
-    """The half rule and its name move together, and the recorded vectors
-    state which rule they test."""
+    """The half rule and its name move together."""
     assert _VECTORS["anchor_rule"] == ANCHOR_RULE == "half1"
     assert Fraction(1, 2) == ANCHOR_SHARE
 
@@ -90,13 +81,12 @@ def test_shift_period_vector(vector: dict) -> None:
 
 @pytest.mark.parametrize("offset", [-1.0, "-1", True, None])
 def test_shift_period_takes_an_int_offset_only(offset: object) -> None:
-    """A JSON `integer` may arrive as `-1.0`, and the caller converts it."""
+    """A JSON integer may arrive as `-1.0`, which the caller converts."""
     with pytest.raises(TypeError):
         shift_period("2024", offset)
 
 
 def test_series_keys_may_be_any_hashable_and_come_back_unchanged() -> None:
-    """A tuple of coordinate values identifies a group of rows."""
     eth = ("country/ETH", "dcid:Amount")
     ken = ("country/KEN", "dcid:Amount")
     anchor = latest_anchor(

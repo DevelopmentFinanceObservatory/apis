@@ -1,7 +1,5 @@
-"""Test qualifier admission against candidate shapes, then binding and warnings.
-
-Real CRS cases use the fixture index; a synthetic index checks that admission
-also works for code systems outside the CRS corpus.
+"""Qualifier admission against candidate shapes, then binding and warnings. A synthetic index checks
+code systems outside the CRS corpus.
 """
 
 from __future__ import annotations
@@ -147,8 +145,6 @@ def _admit(
     dropped_qualifier_phrases: list[str] | None = None,
     query_text: str | None = None,
 ) -> tuple[QualifierMatch, ...]:
-    """Match the text against the candidate shapes, as the prune step does, then admit
-    results against them."""
     read = query_qualifiers(
         variable,
         dropped_qualifier_phrases or [],
@@ -162,13 +158,7 @@ _CRS = crs_vocabulary()
 
 
 def _crs_ties(query: str) -> tuple[QualifierTie, ...]:
-    """The ties of `query` read in a CRS shape's vocabulary."""
     return read_text(query, _REAL_INDEX, vocabularies=[_CRS]).by_vocabulary[_CRS].ties
-
-
-# ---------------------------------------------------------------------------
-# Shared ShapeDraft builders
-# ---------------------------------------------------------------------------
 
 
 def _shape(shape_id: str, slot_keys: tuple[SlotKeyDraft, ...]) -> ShapeDraft:
@@ -181,15 +171,12 @@ def _shape(shape_id: str, slot_keys: tuple[SlotKeyDraft, ...]) -> ShapeDraft:
         meas_qual_dcid="Nominal",
         meas_denom_dcid=None,
         slot_keys=slot_keys,
-        # A recall sample, so its members are the rows of the CRS grant-equivalent family,
-        # whose codes tie admission reads (`held_codes`).
+        # A recall sample: the CRS grant-equivalent rows, whose codes tie admission reads
+        # (`held_codes`).
         sv_arc_facts_complete=False,
     )
 
 
-# A shape declaring all four real CRS constraint properties the six-phrase
-# regression below exercises -- mirrors a real CRS StatVar group's own
-# constraint_properties union (retrieval/derive.py).
 _CRS_SLOT_KEYS = (
     SlotKeyDraft(axis="what", property_dcid="crsTypeOfFlow", label="flow type"),
     SlotKeyDraft(axis="what", property_dcid="crsTypeOfFinance", label="finance type"),
@@ -198,17 +185,11 @@ _CRS_SLOT_KEYS = (
 )
 _CRS_SHAPE = _shape("crs_shape", _CRS_SLOT_KEYS)
 
-# A shape from an entirely different family: no CRS property in sight, so no
-# match_qualifiers row for any CRS code system is ever admitted against it,
-# regardless of what the raw text happens to name.
 _DEMOGRAPHIC_SHAPE = _shape(
     "demographic_shape",
     (SlotKeyDraft(axis="how", property_dcid="age", label="age group"),),
 )
 
-# _CRS_SHAPE plus two measure-family constraint properties -- declares
-# nettingBasis and financialObligationType so a measure match on either is
-# admissible, unlike _CRS_SHAPE alone.
 _CRS_SHAPE_WITH_MEASURE = _shape(
     "crs_shape_with_measure",
     (
@@ -221,12 +202,6 @@ _CRS_SHAPE_WITH_MEASURE = _shape(
 
 def _by_system(matches: tuple[QualifierMatch, ...]) -> dict[str, QualifierMatch]:
     return {m.code_system: m for m in matches}
-
-
-# ---------------------------------------------------------------------------
-# Pre-bind admission: the six-phrase raw-text-door regression, at
-# _admit_qualifier_matches, against the real fixture index.
-# ---------------------------------------------------------------------------
 
 
 def test_plain_health_query_admits_the_purpose_qualifier():
@@ -278,11 +253,6 @@ def test_entities_only_query_admits_only_the_flow_qualifier():
     assert by_system["crsTypeOfFlow"].code_dcid == "CRSTypeOfFlow10"
 
 
-# ---------------------------------------------------------------------------
-# These ordinary query terms match CRS rows but are not admitted by a
-# demographic shape with no CRS constraint properties.
-# ---------------------------------------------------------------------------
-
 _COLLISION_QUERIES = (
     "welfare spending trends",
     "insurance coverage by district",
@@ -298,11 +268,9 @@ _COLLISION_QUERIES = (
 
 
 def test_collision_words_raw_match_a_real_crs_row():
-    """Fixture cross-check, not the behaviour under test: each collision
-    query really does resolve a code row by qualifier_match.py's own rule
-    (a genuinely unambiguous text) -- if a corpus refresh ever breaks one of
-    these, the admission test below would otherwise pass for the wrong
-    reason (nothing to refuse)."""
+    """A fixture cross-check: if a corpus refresh makes a collision query stop matching a code row,
+    the admission test below would pass for the wrong reason.
+    """
     for query in _COLLISION_QUERIES:
         assert read_text(query, _REAL_INDEX, vocabularies=[_CRS]).by_vocabulary[_CRS].matches, query
 
@@ -314,11 +282,6 @@ def test_collision_words_are_never_admitted_against_a_non_crs_shape():
 
 def test_no_capped_shape_at_all_admits_nothing():
     assert _admit("ODA standard grants for health", []) == ()
-
-
-# ---------------------------------------------------------------------------
-# A code no index row holds claims no word in a shape's own reading.
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -340,13 +303,12 @@ def test_no_capped_shape_at_all_admits_nothing():
     ids=["population", "goods-donations", "gross-national-income", "held-code"],
 )
 def test_a_code_no_row_holds_claims_no_word_on_a_shape(variable, everywhere, own):
-    """`CRSTypeOfFinance4` ("population"), the in-kind modalities and `CRSTypeOfFinance1`
-    ("gross national income") are codes no index row holds, itself or through a
-    descendant, so a CRS shape's own reading neither matches nor ties them, and
-    "population" is free for a purpose reading. The reading in every code system keeps
-    them, and with them its measure values. "gross" in "gross national income" is no
-    netting basis on any shape. A shape's own reading matches the CRS flow type ODA, which
-    rows hold."""
+    """These codes (population, in-kind modalities, gross national income) are on no index row,
+    itself or through a descendant, so a CRS shape's reading of itself neither matches nor ties
+    them.
+
+    The reading in every code system keeps them.
+    """
     reading = read_text(variable, _REAL_INDEX, get_measure_index(), vocabularies=[_CRS])
 
     bindable = bindable_codes(_REAL_INDEX)
@@ -372,8 +334,6 @@ def test_a_code_no_row_holds_claims_no_word_on_a_shape(variable, everywhere, own
 
 
 def test_a_code_only_another_datasets_rows_hold_claims_no_word_on_a_crs_shape():
-    """Police (`CRSPurposeCode15132`) is a CRS purpose that only IATI rows hold. A CRS
-    shape's own reading of "police ODA" claims no purpose; an IATI shape's reads police."""
     iati = dataset_vocabulary(IATI)
     reading = read_text(
         "police ODA", _REAL_INDEX, vocabularies=[_CRS, iati], datasets=dataset_scopes(CRS, IATI)
@@ -395,16 +355,14 @@ def test_a_code_only_another_datasets_rows_hold_claims_no_word_on_a_crs_shape():
     ("variable", "unavailable"),
     [
         pytest.param("police aid to Kenya", [("police", "unavailable")], id="police"),
-        # "urban development" names 43032, which only IATI rows hold, and 43030, which CRS
-        # rows hold, so the CRS shape reads it.
+        # "urban development" names 43032, which only IATI rows have, and 43030, which CRS rows
+        # have.
         pytest.param("urban development ODA to Kenya", [], id="urban-development"),
     ],
 )
 def test_a_code_only_another_datasets_rows_hold_is_unavailable_on_a_crs_shape(
     variable, unavailable
 ):
-    """Police (`CRSPurposeCode15132`), which only IATI rows hold, is a purpose no CRS shape
-    binds, so the CRS shape records "police" as unavailable."""
     state = _model_choice_state(variable, [])
     records = _unbindable_qualifiers(
         variable,
@@ -418,17 +376,10 @@ def test_a_code_only_another_datasets_rows_hold_is_unavailable_on_a_crs_shape(
     assert [(record.text, record.evidence) for record in records] == unavailable
 
 
-# ---------------------------------------------------------------------------
-# A part naming the CRS refuses only terms no CRS shape reads and holds.
-# ---------------------------------------------------------------------------
-
-
 _FLOW_ROLES = ("financingProvider", "financingRecipient")
 
 
 def _flow_family_shape(slots: Literal["crs", "dac2a"], measured_property: str) -> ShapeDraft:
-    """A financial flow shape of the CRS flow family or of DAC2a's, by its slot keys, with
-    both flow roles and no dataset stamped."""
     flow_row = next(row for row in _REAL_INDEX.statvars if row.population_type == "FinancialFlow")
     slot_keys = (
         crs_flow_slot_keys()
@@ -453,8 +404,6 @@ def _part_state(
     shapes: list[ShapeDraft],
     recipient: Literal["country", "organisation"] | None = None,
 ) -> ResolveState:
-    """The state of a part reading `variable` on `shapes`. With a `recipient` kind it names
-    Kenya as the destination, resolved to an entity of that kind."""
     state = _vet_state(
         variable=variable,
         capped_shapes=shapes,
@@ -482,13 +431,9 @@ def _part_state(
     ],
 )
 def test_a_part_naming_the_crs_refuses_only_terms_its_own_reading_cannot_hold(variable, refused):
-    """Read in every code system, each term names a DAC1 aid type no CRS row holds. The CRS
-    shape holds "OOF budget support" all the same, since its own reading holds both "OOF"
-    (flow type 21) and the "budget support" tie, covering every word. "multilateral ODA"
-    and "multilateral ODA loans" each leave a word the CRS reading does not hold, so the
-    part refuses `qualifier_not_bound` on them, as a DAC1 code with no CRS reading of its
-    words does. "bilateral ODA grants" is held: "bilateral" is a word the CRS states of
-    every row, and the CRS reading holds "grants"."""
+    """Read in every code system, each term names a DAC1 aid type no CRS row has; "bilateral" is a
+    word the CRS states of every row.
+    """
     flow_row = next(row for row in _REAL_INDEX.statvars if row.population_type == "FinancialFlow")
     shape = ShapeDraft(
         shape_id="crs-amount",
@@ -517,8 +462,6 @@ def test_a_part_naming_the_crs_refuses_only_terms_its_own_reading_cannot_hold(va
 @pytest.mark.parametrize(
     ("provenance", "slots", "measured_property", "variable", "recipient", "refused"),
     [
-        # Every `amount` row of the CRS is a flow from one provider to one recipient, so a
-        # part naming it reads "bilateral" without a code, whoever the recipient is.
         (_CRS_PROVENANCE, "crs", "amount", "bilateral ODA grants to Kenya", None, []),
         (_CRS_PROVENANCE, "crs", "amount", "bilateral ODA to Kenya", "organisation", []),
         # DAC2a states "bilateral" only where the destination is a country.
@@ -532,8 +475,8 @@ def test_a_part_naming_the_crs_refuses_only_terms_its_own_reading_cannot_hold(va
             "organisation",
             ["bilateral ODA"],
         ),
-        # No table states "multilateral", and DAC2a's attributed amount, imputed
-        # multilateral aid, states no "bilateral".
+        # No table states "multilateral", and DAC2a's imputed multilateral aid states no
+        # "bilateral".
         (_CRS_PROVENANCE, "crs", "amount", "multilateral ODA to Kenya", None, ["multilateral ODA"]),
         (
             _DAC2A_PROVENANCE,
@@ -548,11 +491,6 @@ def test_a_part_naming_the_crs_refuses_only_terms_its_own_reading_cannot_hold(va
 def test_a_part_naming_a_table_that_states_a_word_does_not_refuse_it(
     provenance, slots, measured_property, variable, recipient, refused
 ):
-    """A word every row of the named table states for the measure restricts nothing there,
-    so the part reads it as the table's own reading reads a code. A word the table states
-    only where a party is of one kind (`StatedWord.where`) holds when the part names a
-    recipient of that kind, and the part refuses it where the recipient is left open or is
-    another kind."""
     candidates = _dataset_candidates(
         [_flow_family_shape(slots, measured_property)], part_scope(provenance)
     )
@@ -580,8 +518,6 @@ def test_a_part_naming_a_table_that_states_a_word_does_not_refuse_it(
 def test_a_shape_no_candidacy_stamped_states_what_the_tables_of_its_family_state(
     slots, recipient, stated
 ):
-    """The family election reads each shape before candidacy stamps its datasets, so a
-    shape with none reads the tables publishing its family."""
     shape = _flow_family_shape(slots, "amount")
     assert shape.datasets is None
 
@@ -596,11 +532,7 @@ def test_a_shape_no_candidacy_stamped_states_what_the_tables_of_its_family_state
     [("multilateral ODA to Kenya", ["multilateral ODA"]), ("ODA to Kenya", [])],
 )
 def test_a_term_the_elected_crs_shape_reads_in_part_is_unavailable(named_at, variable, refused):
-    """A part naming the CRS, by its ref or by words a raw-text query's extraction carries,
-    records a term the elected shape's own reading leaves a word of as unbound with
-    evidence "unavailable", after the model binds ODA (`CRSTypeOfFlow10`), a code the CRS
-    holds, so the part refuses `qualifier_not_bound` with the ODA answer as its near match.
-    Otherwise "multilateral" would only warn and the part answer all CRS ODA to Kenya."""
+    """Otherwise "multilateral" would only warn and the part would answer all CRS ODA to Kenya."""
     crs = "provenance/OECDCreditorReportingSystem"
     flow_row = next(row for row in _REAL_INDEX.statvars if row.population_type == "FinancialFlow")
     derived = ShapeDraft(
@@ -647,20 +579,10 @@ def test_a_term_the_elected_crs_shape_reads_in_part_is_unavailable(named_at, var
     assert [(q.text, q.evidence) for q in unbound] == [(text, "unavailable") for text in refused]
 
 
-# ---------------------------------------------------------------------------
-# Post-bind admission: a match admitted against ANY capped_shapes candidate
-# does not survive election onto a shape that does not itself declare it.
-# ---------------------------------------------------------------------------
-
-
 def test_match_admitted_against_a_non_elected_candidate_does_not_survive_election():
     pre_bind = _admit("ODA standard grants for health", [_CRS_SHAPE])
     assert {m.code_system for m in pre_bind} == {"crsTypeOfFlow", "crsTypeOfFinance", "crsPurpose"}
 
-    # The elected shape belongs to an entirely different family and
-    # declares none of the three -- e.g. bind_universal chose a
-    # demographic sibling that also scored well, not the CRS shape that
-    # made these matches admissible pre-bind.
     survivors = _admit_qualifier_matches_against_elected_shape(pre_bind, _DEMOGRAPHIC_SHAPE)
     assert survivors == ()
 
@@ -672,8 +594,6 @@ def test_match_admitted_against_the_elected_shape_survives_election():
 
 
 def test_election_drop_is_per_property_not_all_or_nothing():
-    """A shape can declare SOME of the pre-bind admitted properties and not
-    others -- election drops only what it does not itself declare."""
     partial_shape = _shape(
         "partial_crs_shape",
         (SlotKeyDraft(axis="how", property_dcid="crsPurpose", label="purpose"),),
@@ -683,17 +603,7 @@ def test_election_drop_is_per_property_not_all_or_nothing():
     assert {m.code_system for m in survivors} == {"crsPurpose"}
 
 
-# ---------------------------------------------------------------------------
-# Ties are dropped, promoted when one row survives, or passed to the binder.
-# ---------------------------------------------------------------------------
-
-
 def test_admit_qualifier_ties_promotes_when_exactly_one_row_survives_narrowing():
-    # "budget support" ties CRSCooperationModalityA (crsCooperationModality)
-    # against CRSPurposeCode510 (crsPurpose). A shape declaring only
-    # crsPurpose narrows the tie to a single surviving row -- the
-    # declared-property tie-break -- promoted straight into
-    # admitted_qualifiers, with no tie left for the model to see.
     ties = _crs_ties("budget support")
     assert len(ties) == 1
     purpose_only_shape = _shape(
@@ -710,8 +620,6 @@ def test_admit_qualifier_ties_promotes_when_exactly_one_row_survives_narrowing()
 
 
 def test_admit_qualifier_ties_passes_through_when_two_or_more_rows_survive():
-    # _CRS_SHAPE declares both crsCooperationModality and crsPurpose --
-    # nothing to promote, the tie is still genuinely live.
     ties = _crs_ties("budget support")
     promoted, admitted_ties, _unheld = _admit_qualifier_ties(
         [_CRS_SHAPE], {shape_vocabulary(_CRS_SHAPE): ties}, holds=held_codes
@@ -726,8 +634,6 @@ def test_admit_qualifier_ties_passes_through_when_two_or_more_rows_survive():
 
 
 def test_admit_qualifier_ties_promotes_the_row_every_other_row_nests_under():
-    """ "Grants" ties the grants finance type and the standard grant under it. Nested rows
-    are one reading, so the grants code promotes and the model is shown no tie."""
     ties = _crs_ties("grants")
     assert {row.code_dcid for tie in ties for row in tie.rows} == {
         "CRSTypeOfFinance100",
@@ -750,9 +656,6 @@ def test_admit_qualifier_ties_promotes_the_row_every_other_row_nests_under():
 def test_admit_qualifier_ties_keeps_a_tie_the_variable_and_the_query_text_both_carry_once(
     query_text: str,
 ):
-    """ "Germany budget support to low income countries" reads the "budget support" tie from
-    the variable and from the query text, in whatever case each spells it. It is one
-    question, so the bind model is asked it once."""
     ties = _crs_ties("budget support")
     _promoted, admitted_ties, _unheld = _admit_qualifier_ties(
         [_CRS_SHAPE],
@@ -789,10 +692,9 @@ def test_admit_qualifier_ties_narrows_a_four_row_tie_per_declaring_shape():
 
 
 def test_admit_qualifier_ties_keeps_only_the_codes_the_shapes_rows_hold():
-    """ "ODA" ties CRS's flow type and DAC2a's ODA code in the code systems of ONE's imputed
-    sectors table, which declares both. Its rows hold the flow type alone, so its own
-    reading, within its rows, matches the flow type, and a tie read over every row promotes
-    to it: bind is never offered DAC2a's ODA code."""
+    """ "ODA" ties CRS's flow type and DAC2a's ODA code on ONE's imputed sectors table, whose rows
+    have the flow type alone.
+    """
     sectors_sv = (
         "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_"
         "CRSPurposeCode11220_Nominal"
@@ -825,7 +727,6 @@ def test_admit_qualifier_ties_keeps_only_the_codes_the_shapes_rows_hold():
     assert [match.code_dcid for match in promoted] == ["CRSTypeOfFlow10"]
 
 
-# DAC2a's net members, as graph nodes built from their index rows.
 _DAC2A_NET_NODES = {
     row.dcid: index_row_node(row.dcid)
     for row in _REAL_INDEX.statvars
@@ -856,10 +757,6 @@ _DAC2A_NET_NODES = {
 def test_attributed_as_a_plain_verb_names_no_measure(
     query, entities, variable, recalled, monkeypatch: pytest.MonkeyPatch
 ):
-    """The attributed-amount measure reads on phrases that name it ("attributed to donors",
-    "attributed aid"). The verb alone names none, so the answer warns of no dropped
-    qualifier. The graph holds DAC2a's net members beside its gross one, as DAC2a publishes
-    both, so a recipient part counted on DAC2a's net receipts finds them."""
     monkeypatch.setattr(two_ended_menu, "NODES", {**two_ended_menu.NODES, **_DAC2A_NET_NODES})
     result, _menu = _resolve_two_ended(query, entities, variable=variable, recalled=(recalled,))
 
@@ -875,13 +772,6 @@ _WOULD_REFUSE = "qualifier_coverage would_refuse "
 
 @pytest.mark.parametrize("mode", ["log", "refuse"])
 def test_a_term_naming_codes_no_row_holds_follows_the_coverage_mode(search_settings, caplog, mode):
-    """ "Goods donations" names two CRS cooperation modalities, and no index row holds
-    either, so bind is never offered them. The part names no dataset, so the record
-    follows the coverage mode. In refuse mode the part refuses `qualifier_not_bound` on
-    the phrase, with evidence "unavailable", and offers the CRS ODA answer as its near
-    match. In log mode the part answers, warns once that the phrase was not applied, and
-    logs the would-refuse line once. No decision model is set, so the part takes no move
-    to DAC2a, the house rule's dataset (`phase_rank_bind._move_verdict`)."""
     search_settings(qualifier_coverage=mode, move_decision_model="")
     with caplog.at_level(logging.INFO, logger="search.engine.region.phase_election"):
         result, menu = _resolve_two_ended(
@@ -921,11 +811,6 @@ def test_a_term_naming_codes_no_row_holds_follows_the_coverage_mode(search_setti
     assert would_refuse == []
 
 
-# ---------------------------------------------------------------------------
-# `_phase_settle` verifies the binder's choice for admitted ties.
-# ---------------------------------------------------------------------------
-
-
 def _vet_state(
     *,
     variable: str,
@@ -936,7 +821,6 @@ def _vet_state(
     variable_matched_qualifier_phrases: frozenset[str] = frozenset(),
     query_qualifier_readings: tuple[QualifierReadings, ...] = (),
 ) -> ResolveState:
-    """Build election state with a fixed score so margin checks stay inactive."""
     return ResolveState(
         identity_version="spec1",
         variable=variable,
@@ -998,7 +882,6 @@ def test_vet_election_keeps_a_single_model_elected_tie_row():
     _run_vet(state)
     assert state.elected_tie_phrases == {"budget support"}
     assert state.warnings == []
-    # Provenance stays "binder": the model's own draft is untouched.
     by_property = {b.property_dcid: b for b in state.bind_result.bindings}
     assert by_property["crsPurpose"].kind == "value"
     assert by_property["crsPurpose"].value_dcids == ["CRSPurposeCode510"]
@@ -1018,7 +901,6 @@ def test_vet_election_drops_a_tie_the_model_never_bound():
     assert len(state.warnings) == 1
     assert state.warnings[0].code == QUERY_QUALIFIER_DROPPED
     assert "budget support" in state.warnings[0].message
-    # The tie spans two code systems, so no one slot edit clears it.
     assert state.departure_facts == {
         warning_key(state.warnings[0]): DepartureFact(
             code="measure_not_applied", binding_ref=None, asked="budget support"
@@ -1027,10 +909,8 @@ def test_vet_election_drops_a_tie_the_model_never_bound():
 
 
 def test_vet_election_zero_count_stays_silent_when_the_tie_is_owned_elsewhere():
-    # variable_matched_qualifier_phrases empty here mirrors a tie found only
-    # in a dropped_qualifier_phrase -- the entry door already warns on
-    # that phrase unconditionally, so `_phase_settle` must not warn a
-    # second time.
+    # An empty `variable_matched_qualifier_phrases` mirrors a tie found only in a dropped phrase,
+    # which the entry door already warns on.
     state = _vet_state(
         variable="ODA to Kenya",
         capped_shapes=[_CRS_SHAPE],
@@ -1045,8 +925,6 @@ def test_vet_election_zero_count_stays_silent_when_the_tie_is_owned_elsewhere():
 
 
 def test_vet_election_resets_an_over_narrow_conjunction_to_unbound():
-    # The model bound BOTH readings of a query that named only one
-    # alternative -- narrower than the query asked for.
     bindings = [
         SlotBindingDraft(
             axis="how",
@@ -1080,8 +958,7 @@ def test_vet_election_resets_an_over_narrow_conjunction_to_unbound():
     assert by_property["crsPurpose"].value_dcids == []
 
 
-# IMF WEO's GDP PPP series: measurementQualifier `Nominal`, with the PPP reading on a
-# constraint that no index carries.
+# The PPP reading is on a constraint that is in no index.
 _IMF_GDP_PPP_SHAPE = dataclasses.replace(
     _shape(
         "imf_gdp_ppp",
@@ -1127,13 +1004,6 @@ def test_vet_election_counts_ppp_read_by_a_bound_constraint_value(kind, value_dc
     assert ("ppp" in state.satisfied_measure_phrases) is not dropped
 
 
-# ---------------------------------------------------------------------------
-# Forcing: an admitted match becomes a kind="value" SlotBindingDraft, fixed
-# to its own graph-sourced code_dcid, overriding whatever the bind call's
-# own LLM output drafted for the same axis.
-# ---------------------------------------------------------------------------
-
-
 def test_forced_binding_overrides_an_existing_llm_drafted_binding():
     existing = [
         SlotBindingDraft(
@@ -1152,7 +1022,6 @@ def test_forced_binding_overrides_an_existing_llm_drafted_binding():
     assert by_property["crsPurpose"].kind == "value"
     assert by_property["crsPurpose"].value_dcids == ["CRSPurposeCode120"]
     assert by_property["crsTypeOfFlow"].value_dcids == ["CRSTypeOfFlow10"]
-    # No duplicate entries for a property that was both drafted and forced.
     assert len(forced) == len(by_property)
 
 
@@ -1181,9 +1050,6 @@ def test_private_development_finance_forces_its_flow_value():
     ["refugee costs in donor countries ODA", "ODA refugee costs in donor countries"],
 )
 def test_two_nested_matches_on_one_property_force_the_descendant(variable: str):
-    """ "ODA" and "refugee costs in donor countries" both name DAC1 aid types, and in-donor
-    refugee costs (1820) lies under ODA (1010). The narrower code binds in either word
-    order."""
     dac1_sv = "Amount_FinancialFlow_Gross_Disbursement_DAC1AidType1010_Nominal"
     graph = FakeGraph(nodes={dac1_sv: index_row_node(dac1_sv)}, obs={}, detect={}, resolve={})
     (dac1,) = derive_shapes(confirmed_svs=[dac1_sv], graph=graph)
@@ -1201,7 +1067,6 @@ def test_two_nested_matches_on_one_property_force_the_descendant(variable: str):
 
 
 def _crs_amount_shape() -> ShapeDraft:
-    """The shape the fixture index derives for nominal CRS financial-flow amounts."""
     flow_row = next(row for row in _REAL_INDEX.statvars if row.population_type == "FinancialFlow")
     return ShapeDraft(
         shape_id="crs-amount",
@@ -1369,20 +1234,6 @@ _AFTER_EXCLUSION = ("refinement", ["CRSPurposeCode120", "CRSPurposeCode12250"])
 def test_two_matches_on_one_code_system_bind_by_the_connective_between_them(
     search_settings, mode, query_text, variable, purpose, records, gated
 ):
-    """Admitted matches on one code system bind by the connective between them. A union
-    connective keeps the ancestor of two codes that nest, so a "HIV" or "AIDS" record is
-    bound through the union once 130 binds, and binds two codes that do not nest as a set.
-    Any other joiner refines to the narrower code. An exclusion binds the code before it
-    and leaves the excluded code's record unbound. An exclusion or comparison phrase is
-    unsupported. A comparison of two codes that do not nest refuses in either coverage
-    mode, since a union binding would sum the two. Every other unsupported phrase refuses
-    only under `refuse`, and under `log` the would-refuse line names the phrase
-    (`_coverage_records`). Codes a comparison sets side by side bind no union, and the
-    model's empty draft leaves them unbound. An exclusion of a system's only code forces
-    nothing on it. A comparison after an exclusion compares the code the exclusion kept.
-    Repeating the variable's codes in the query text changes nothing, because the copies
-    do not combine. "health" names CRS 120, and wherever 120 binds as its code it binds as
-    the declared health grouping, 120 and 130 (`scope.sector.read_sector`)."""
     search_settings(qualifier_coverage=mode)
     shape = _crs_amount_shape()
     vocabulary = shape_vocabulary(shape)
@@ -1439,8 +1290,6 @@ def test_two_matches_on_one_code_system_bind_by_the_connective_between_them(
     ],
 )
 def test_an_exclusion_or_comparison_connective_governs_the_match_after_it(variable, phrases):
-    """A connective governs the first match after it across function words alone. A
-    comparing verb governs it at any distance."""
     matches = read_text(variable, _REAL_INDEX, vocabularies=[_CRS]).by_vocabulary[_CRS].matches
     assert [variable[c.start : c.end] for c in governing_connectives(variable, matches)] == phrases
 
@@ -1452,11 +1301,6 @@ def test_no_admitted_matches_leaves_bindings_untouched():
     forced, properties = _force_qualifier_bindings(existing, (), _CRS_SHAPE, variable="health")
     assert forced == existing
     assert properties == frozenset()
-
-
-# ---------------------------------------------------------------------------
-# Measure values use the same admission path when a shape declares their axis.
-# ---------------------------------------------------------------------------
 
 
 def test_net_oda_forces_netting_basis_through_admission_and_forcing():
@@ -1474,23 +1318,11 @@ def test_net_oda_forces_netting_basis_through_admission_and_forcing():
 
 
 def test_netting_basis_match_is_not_admitted_without_a_declaring_shape():
-    # _CRS_SHAPE (unlike _CRS_SHAPE_WITH_MEASURE) declares none of the
-    # measure family -- the raw text still names "net", but nothing admits
-    # it, same as any other undeclared code_system.
     by_system = _by_system(_admit("net ODA to Kenya", [_CRS_SHAPE]))
     assert "nettingBasis" not in by_system
 
 
-# ---------------------------------------------------------------------------
-# dropped_qualifier_phrases: text the extractor set aside from the variable,
-# matched on its own alongside it.
-# ---------------------------------------------------------------------------
-
-
 def test_dropped_phrase_naming_a_measure_is_admitted_and_forced():
-    # "net" names nothing in "ODA to Kenya" itself -- only a dropped phrase
-    # carrying it lets this admit, unlike test_net_oda_forces_netting_basis_
-    # through_admission_and_forcing above, where "net" is in the variable.
     assert "nettingBasis" not in _by_system(_admit("ODA to Kenya", [_CRS_SHAPE_WITH_MEASURE]))
     matches = _admit("ODA to Kenya", [_CRS_SHAPE_WITH_MEASURE], ["net"])
     by_system = _by_system(matches)
@@ -1504,7 +1336,6 @@ def test_dropped_phrase_naming_a_measure_is_admitted_and_forced():
     assert by_property["nettingBasis"].value_dcids == ["Net"]
     assert properties == {"crsTypeOfFlow", "nettingBasis"}
 
-    # A rival dropped phrase leaves the two unresolved, so the text forces no basis.
     rivals = _admit("ODA to Kenya", [_CRS_SHAPE_WITH_MEASURE], ["net", "gross"])
     assert {m.code_dcid for m in rivals if m.code_system == "nettingBasis"} == {"Net", "Gross"}
     forced, properties = _force_qualifier_bindings(
@@ -1515,10 +1346,6 @@ def test_dropped_phrase_naming_a_measure_is_admitted_and_forced():
 
 
 def test_dropped_phrase_naming_a_code_system_value_is_admitted_the_same_way():
-    # Proves the plumbing is not measure-specific: an ordinary CRS code-row
-    # match works identically whether "for health" sits in the variable
-    # (test_plain_health_query_admits_the_purpose_qualifier) or is carried
-    # in separately as a dropped phrase.
     in_variable = _by_system(_admit("ODA grants for health", [_CRS_SHAPE]))
     dropped = _by_system(_admit("ODA grants", [_CRS_SHAPE], ["for health"]))
     assert dropped["crsPurpose"].code_dcid == in_variable["crsPurpose"].code_dcid
@@ -1536,9 +1363,6 @@ def test_dropped_phrase_matching_nothing_leaves_admission_unchanged():
 
 
 def test_measure_word_already_in_the_variable_is_untouched_by_a_dropped_phrase():
-    # A query whose measure word is already part of the variable text
-    # behaves exactly as it does with no dropped phrase at all -- an
-    # unrelated, unmatched dropped phrase changes nothing.
     baseline = _admit("net ODA to Kenya", [_CRS_SHAPE_WITH_MEASURE])
     with_unmatched_phrase = _admit(
         "net ODA to Kenya",
@@ -1548,15 +1372,7 @@ def test_measure_word_already_in_the_variable_is_untouched_by_a_dropped_phrase()
     assert with_unmatched_phrase == baseline
 
 
-# ---------------------------------------------------------------------------
-# Match the original query as well as the extracted variable phrase.
-# ---------------------------------------------------------------------------
-
-
 def test_query_text_admits_a_purpose_code_the_paraphrase_dropped():
-    # "agricultural funding" (the paraphrase) matches nothing by itself --
-    # this module allows only an exact or plural match, and "agricultural"
-    # is neither of "agriculture". query_text carries the user's own word.
     matches = query_qualifiers(
         "agricultural funding",
         (),
@@ -1583,9 +1399,6 @@ def test_query_text_match_is_admitted_and_forced_the_same_way_a_variable_match_i
 
 
 def test_query_text_match_is_additive_to_a_variable_match_not_a_replacement():
-    # "agricultural funding" alone admits nothing; query_text alone (a
-    # different phrasing that also names "ODA") admits crsTypeOfFlow too --
-    # both survive together, from two different sources.
     matches = _admit(
         "agricultural funding",
         [_CRS_SHAPE],
@@ -1596,18 +1409,12 @@ def test_query_text_match_is_additive_to_a_variable_match_not_a_replacement():
 
 
 def test_query_text_none_matches_nothing_the_same_as_before_this_fix():
-    # The default (no caller passes query_text) is byte-identical to every
-    # existing test above that never mentions it.
     baseline = _admit("ODA standard grants for health", [_CRS_SHAPE])
     explicit_none = _admit("ODA standard grants for health", [_CRS_SHAPE], query_text=None)
     assert explicit_none == baseline
 
 
 def test_query_text_ownership_set_credits_a_query_text_only_match():
-    # The second return value -- the set QUERY_QUALIFIER_DROPPED restricts
-    # itself to -- must carry a query_text-only match too: nothing else ever
-    # warns on query_text's own phrases the way the entry door already
-    # warns on dropped_qualifier_phrases.
     owned = query_qualifiers(
         "agricultural funding",
         (),
@@ -1618,8 +1425,6 @@ def test_query_text_ownership_set_credits_a_query_text_only_match():
 
 
 def test_n2_fanout_broadcasts_query_text_none_to_every_leg():
-    """A reader's request of two parts carries no query text, so every leg's bind reads
-    its own part alone."""
     seen_query_text: list[object] = []
 
     async def _stub_resolve_variable(variable: str, **kwargs: object) -> RegionResult:
@@ -1667,12 +1472,6 @@ def test_n2_fanout_broadcasts_query_text_none_to_every_leg():
     assert seen_query_text == [None, None]
 
 
-# ---------------------------------------------------------------------------
-# The bind prompt: byte-identical to the no-admission prompt when nothing is
-# admitted, and renders only graph-sourced fields (never matched_text) when
-# something is.
-# ---------------------------------------------------------------------------
-
 _PROMPT_SHAPE = ShapeDraft(
     shape_id="prompt_test_shape",
     label="test shape",
@@ -1696,8 +1495,6 @@ def test_prompt_is_byte_identical_to_the_no_admission_form_when_nothing_is_admit
     assert with_default == with_explicit_empty == with_no_menu
     assert "FIXED CONTEXT" not in with_default
     assert "QUERY-NAMED ALTERNATIVES" not in with_default
-    # This shape carries no score of its own, so no retrieval_score line is
-    # rendered at all.
     assert with_default == (
         "Variable phrase: test variable\n\n"
         "CANDIDATE SHAPES (1 total):\n\n"
@@ -1713,12 +1510,8 @@ def test_prompt_is_byte_identical_to_the_no_admission_form_when_nothing_is_admit
 
 
 def test_prompt_renders_admitted_ties_as_query_named_alternatives_without_matched_text():
-    # "grants" (plural) is registered on both CRSTypeOfFinance100 ("grant")
-    # and CRSTypeOfFinance110 ("standard grant") -- matched_text differs
-    # from both labels by the plural allowance's trailing "s", so its
-    # absence from the rendered block below cannot be explained by
-    # coincidental overlap with a safe field the way "budget support"
-    # (a tie whose matched_text equals both rows' own labels) could.
+    # "grants" differs from both rows' labels by the plural "s", so its absence from the block
+    # cannot be explained by overlap with a safe field.
     tie = next(t for t in _crs_ties("debt relief grants") if t.matched_text == "grants")
     prompt = _build_universal_bind_prompt(
         "debt relief grants to Kenya", [_CRS_SHAPE], admitted_ties=[(tie,)]
@@ -1776,13 +1569,8 @@ def test_prompt_renders_admitted_matches_as_fixed_context_without_matched_text()
         "property_dcid=crsTypeOfFinance, value_dcid=CRSTypeOfFinance110 (standard grant)" in prompt
     )
     assert "property_dcid=crsPurpose, value_dcid=CRSPurposeCode120" in prompt
-    # matched_text is raw user text and must never reach the FIXED CONTEXT
-    # section -- only code_dcid and label do. The finance match's own
-    # matched_text ("standard grants", the query's plural span) differs from
-    # its label ("standard grant", singular) by exactly the trailing "s"
-    # the plural allowance strips (qualifier_match.py's own module
-    # docstring), so its absence here cannot be explained by coincidental
-    # overlap with a safe field the way a same-spelled label could.
+    # `matched_text` is raw user text and must never reach FIXED CONTEXT. Its plural differs from
+    # the label, so overlap with a safe field cannot explain its absence.
     finance_match = next(m for m in matches if m.code_system == "crsTypeOfFinance")
     assert finance_match.matched_text == "standard grants"
     fixed_context = prompt.split("  fixed_context:")[1]
@@ -1790,10 +1578,6 @@ def test_prompt_renders_admitted_matches_as_fixed_context_without_matched_text()
 
 
 def test_prompt_lists_a_candidate_menu_under_its_phrase_in_place_of_its_terms():
-    """A candidate menu lists every code it holds under its phrase, past the 20-value
-    taxonomy cap. The term inside the phrase leaves the fixed context on the code system
-    the menu names, and a term outside it stays. The menu's code system gets no labels
-    line."""
     variable = "global health ODA"
     matches = _admit(variable, [_CRS_SHAPE])
     health = next(m for m in matches if m.code_system == "crsPurpose")
@@ -1833,8 +1617,6 @@ def test_prompt_lists_a_candidate_menu_under_its_phrase_in_place_of_its_terms():
 
 
 def test_prompt_shows_each_shape_only_its_own_reading_of_a_word():
-    """ "multilateral ODA" reads the CRS flow type on a CRS shape and the DAC1 aid type 2000
-    on a DAC1 shape. Each shape's block lists its own fixed value and not the other's."""
     dac1_shape = _shape(
         "dac1_shape", (SlotKeyDraft(axis="what", property_dcid="dac1AidType", label="aid type"),)
     )
@@ -1861,10 +1643,8 @@ def test_prompt_shows_each_shape_only_its_own_reading_of_a_word():
 def test_prompt_renders_an_admitted_measure_match_as_fixed_context_too():
     query = "ODA commitments to Kenya"
     matches = _admit(query, [_CRS_SHAPE_WITH_MEASURE])
-    # matched_text ("commitments", the query's own plural span) differs from
-    # the rendered label ("commitment", singular) by exactly the trailing
-    # "s" the plural allowance strips -- so its absence from FIXED CONTEXT
-    # below cannot be explained by coincidental overlap with a safe field.
+    # "commitments" differs from the label by the plural "s", so overlap with a safe field cannot
+    # explain its absence.
     obligation_match = next(m for m in matches if m.code_system == "financialObligationType")
     assert obligation_match.matched_text == "commitments"
 
@@ -1876,12 +1656,8 @@ def test_prompt_renders_an_admitted_measure_match_as_fixed_context_too():
     fixed_context = prompt.split("  fixed_context:")[1]
     assert obligation_match.matched_text not in fixed_context
 
-    # financialObligationType is one of this deployment's kind="constraint"
-    # measure axes (region/phase_rank_bind.py's _phase_bind withholds it). A withheld
-    # axis is excluded from an index-sourced shape's constraint_slots menu, so an
-    # admitted match on it is also excluded from FIXED CONTEXT (which lists only slots
-    # the menu offers). Another admitted match (crsTypeOfFlow, from "ODA") still
-    # renders, so FIXED CONTEXT itself survives.
+    # `financialObligationType` is a constraint measure axis `_phase_bind` withholds, so a match on
+    # it leaves FIXED CONTEXT too.
     withheld_prompt = _build_universal_bind_prompt(
         query,
         [dataclasses.replace(_CRS_SHAPE_WITH_MEASURE, slot_taxonomy_index_sourced=True)],
@@ -1891,11 +1667,6 @@ def test_prompt_renders_an_admitted_measure_match_as_fixed_context_too():
     assert "FIXED CONTEXT" in withheld_prompt
     assert "financialObligationType" not in withheld_prompt
     assert "property_dcid=crsTypeOfFlow" in withheld_prompt
-
-
-# ---------------------------------------------------------------------------
-# The trace: matched_text is safe in a log line (never a prompt).
-# ---------------------------------------------------------------------------
 
 
 def test_trace_names_each_admitted_match_and_its_source(caplog):
@@ -1908,11 +1679,6 @@ def test_trace_names_each_admitted_match_and_its_source(caplog):
         assert match.code_dcid in logged
         assert match.source in logged
         assert match.matched_text in logged
-
-
-# ---------------------------------------------------------------------------
-# Synthetic code systems follow the same admission rules
-# ---------------------------------------------------------------------------
 
 
 def _synthetic_index(*rows: CodeRow, code_system: str = "syntheticAxis") -> CodeIndex:
@@ -1970,7 +1736,6 @@ def test_synthetic_code_system_admits_the_same_way_a_real_one_does():
         if prop is not None
     }
     assert _filter_admitted_matches(matches, declared) == ()
-    # And the declaring shape's own declared set does admit it.
     declared_ok = {
         prop
         for slot in declaring_shape.slot_keys
@@ -1979,10 +1744,6 @@ def test_synthetic_code_system_admits_the_same_way_a_real_one_does():
     }
     assert _filter_admitted_matches(matches, declared_ok) == matches
 
-
-# ---------------------------------------------------------------------------
-# End-to-end admission forces CRS values through binding and confirmation
-# ---------------------------------------------------------------------------
 
 _E2E_QUERY = "ODA standard grants to Kenya"
 _E2E_SV_DCID = (
@@ -1993,7 +1754,6 @@ _E2E_KEN_DCID = "country/KEN"
 
 
 def test_e2e_fixture_matches_the_real_fixture_index():
-    """Confirm the fixture StatVar declares the matched flow and finance values."""
     row = next(r for r in _REAL_INDEX.statvars if r.dcid == _E2E_SV_DCID)
     assert row.constraint_properties["crsTypeOfFlow"] == "CRSTypeOfFlow10"
     assert row.constraint_properties["crsTypeOfFinance"] == "CRSTypeOfFinance110"
@@ -2003,7 +1763,6 @@ def test_e2e_fixture_matches_the_real_fixture_index():
     assert matches["crsTypeOfFlow"].code_dcid == "CRSTypeOfFlow10"
     assert matches["crsTypeOfFinance"].code_dcid == "CRSTypeOfFinance110"
 
-    # The fixture keeps the real row's observation-role signature.
     synthetic_arcs = _e2e_sv_arcs()
     synthetic_roles = tuple(n["dcid"] for n in synthetic_arcs["observationProperties"]["nodes"])
     assert synthetic_roles == row.observation_properties
@@ -2036,14 +1795,9 @@ _E2E_NODES = {
 }
 _E2E_DETECT = {_E2E_QUERY: {"svs": [_E2E_SV_DCID], "cosine_scores": [0.9]}}
 
-# The destination-end role every fixture CRS row declares; _E2E_QUERY's own
-# "to Kenya" places Kenya onto it.
 _E2E_ROLE_RECIPIENT = "financingRecipient"
 
 
-# The origin-end role every fixture CRS row declares alongside
-# _E2E_ROLE_RECIPIENT -- unbound by _E2E_QUERY, but still required to key the
-# coverage row the destination-bound confirmation reads.
 _E2E_ROLE_PROVIDER = "financingProvider"
 
 _E2E_COVERAGE_ROWS = [(_E2E_SV_DCID, "f1", "country/FRA", _E2E_KEN_DCID, [2020])]
@@ -2051,11 +1805,9 @@ _E2E_ROLE_NAMES = {_E2E_SV_DCID: RoleNames(donor=_E2E_ROLE_PROVIDER, recipient=_
 
 
 class _NoBindingLLM:
-    """Elect the shape with no bindings, so admitted values come from forcing."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
-        # The raw phrase appears only in the echoed variable line, not fixed context.
+        # The raw phrase appears only in the echoed variable line.
         fixed_context = prompt.split("FIXED CONTEXT")[1].split("CANDIDATE")[0]
         assert "standard grants" not in fixed_context
         return elected_reply(0, also_plausible=[]), None
@@ -2110,8 +1862,7 @@ def test_e2e_admitted_matches_reach_the_wire_as_forced_value_slots(caplog, monke
             if s.key.property is not None and s.key.property.ref == prop
         )
 
-    # The shape measures grant equivalents, which count ODA as flows 10 and 60
-    # (`BASIS_MEASURES`), so the admitted ODA flow binds both.
+    # The shape measures grant equivalents, which count ODA as flows 10 and 60 (`BASIS_MEASURES`).
     flow_slot = _slot("crsTypeOfFlow")
     assert flow_slot.binding.kind == "set"
     assert [v.ref.ref for v in flow_slot.binding.values] == ["CRSTypeOfFlow10", "CRSTypeOfFlow60"]
@@ -2120,21 +1871,12 @@ def test_e2e_admitted_matches_reach_the_wire_as_forced_value_slots(caplog, monke
     assert finance_slot.binding.kind == "value"
     assert finance_slot.binding.value.ref.ref == "CRSTypeOfFinance110"
 
-    # financialFlowType is one of this deployment's kind="constraint" measure
-    # axes. The query does not name it, and admission does not touch it. Once
-    # crsTypeOfFlow and crsTypeOfFinance are pinned to the admitted values
-    # above, the real fixture index carries no FinancialFlow row without
-    # financialFlowType=Disbursement, so the constraint measure axis election
-    # in `settle_shape` forces it. This binding is engine-authored,
-    # not an admitted match.
+    # The query does not name `financialFlowType`. No FinancialFlow row with the admitted values
+    # lacks Disbursement, so `settle_shape` forces it: an engine binding, not an admitted match.
     flow_type_slot = _slot("financialFlowType")
     assert flow_type_slot.binding.kind == "value"
     assert flow_type_slot.binding.value.ref.ref == "Disbursement"
 
-    # Every other constraint slot the shape declares was neither matched,
-    # forced by admission, nor elected. It grounds as unbound, same as the
-    # LLM stub's own empty draft, proving both forcings are scoped to their
-    # own axes alone.
     for prop in ("crsPurpose", "crsCooperationModality"):
         assert _slot(prop).binding.kind == "unbound"
 
@@ -2146,10 +1888,6 @@ def test_e2e_admitted_matches_reach_the_wire_as_forced_value_slots(caplog, monke
 
 
 def test_e2e_query_text_admits_a_finance_type_qualifier_the_paraphrase_dropped(caplog, monkeypatch):
-    """`query_text` supplies "standard grants" omitted from the variable paraphrase.
-
-    The finance slot is forced, while query qualifiers contain no finance entry.
-    """
     result = _run_e2e(caplog, monkeypatch, variable="ODA funding", query_text=_E2E_QUERY)
     assert result.status == "definite"
     spec = result.specs[0]
@@ -2161,8 +1899,7 @@ def test_e2e_query_text_admits_a_finance_type_qualifier_the_paraphrase_dropped(c
             if s.key.property is not None and s.key.property.ref == prop
         )
 
-    # The shape measures grant equivalents, which count ODA as flows 10 and 60
-    # (`BASIS_MEASURES`), so the admitted ODA flow binds both.
+    # The shape measures grant equivalents, which count ODA as flows 10 and 60 (`BASIS_MEASURES`).
     flow_slot = _slot("crsTypeOfFlow")
     assert flow_slot.binding.kind == "set"
     assert [v.ref.ref for v in flow_slot.binding.values] == ["CRSTypeOfFlow10", "CRSTypeOfFlow60"]
@@ -2174,14 +1911,7 @@ def test_e2e_query_text_admits_a_finance_type_qualifier_the_paraphrase_dropped(c
     assert not any(q.slot == "crsTypeOfFinance" for q in spec.resolved.trace.query_qualifiers)
 
 
-# ---------------------------------------------------------------------------
-# End-to-end: the guard refuses an unbound two-row tie
-# ---------------------------------------------------------------------------
-
-
 class _PermissiveNoBindingLLM:
-    """Elect the shape without bindings, accepting a prompt with tie alternatives."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return (
@@ -2203,14 +1933,7 @@ def test_e2e_qualifier_not_bound_refuses_while_a_bound_control_still_answers(cap
     assert result.unbound_qualifiers[0].disposition == "unbound"
 
 
-# ---------------------------------------------------------------------------
-# A query-text-only tie of nested codes binds the broadest
-# ---------------------------------------------------------------------------
-
-
 class _StandardGrantLLM:
-    """Elect the shape and bind the finance type to the standard grant, row 110."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return (
@@ -2238,9 +1961,6 @@ class _StandardGrantLLM:
     ],
 )
 def test_e2e_query_text_only_nested_tie_binds_the_broadest_row(caplog, monkeypatch, llm):
-    """ "Grants" in the query text alone names the grants finance type and the standard
-    grant under it. Nested rows are one reading, so the grants code binds as an ordinary
-    match whatever the reply bound, and the part answers."""
     result = _run_e2e(
         caplog,
         monkeypatch,
@@ -2269,10 +1989,6 @@ _CRS_GROSS_SV = (
 def _model_choice_state(
     variable: str, chosen: list[str], others: Sequence[str] = ()
 ) -> ResolveState:
-    """Election state for `variable` on the CRS gross disbursements shape, whose bind model
-    chose the purposes `chosen` (none when empty), as a set for several. The part also
-    recalled the shapes of the index rows `others`, which it may elect after the CRS
-    shape."""
     svs = [_CRS_GROSS_SV, *others]
     graph = FakeGraph(nodes={sv: index_row_node(sv) for sv in svs}, obs={}, detect={}, resolve={})
     shape, *elsewhere = [
@@ -2483,28 +2199,14 @@ _P130_13030 = ("union", ["CRSPurposeCode13030", "CRSPurposeCode130"])
 def test_a_code_chosen_from_a_phrases_menu_reads_the_phrase(
     search_settings, mode, variable, chosen, purpose, records, gated
 ):
-    """A code the bind model chooses from a phrase's candidate menu binds. It reads the
-    phrase when it is a lexical hit of the menu or a descendant of one. The phrase then
-    records it with evidence "model", combines with the other terms by the connective
-    between them, and leaves no uncovered word or unavailable term inside it. 13030 chosen
-    for "contraceptive services" unions with 130 into 130. 13010 chosen for "population
-    policies" reads as 130, the hit above it that shares "population" too
-    (`_broadest_reading`). 13020, a child of the hit 130, reads "population". With no
-    choice the terms force as they would with no menu, and "population" and "policies"
-    refuse under `refuse`. The term's own code (120 for "infant health", whose menu's hit
-    is 12240), its child (121) and a hit's ancestor (100 for "population") read nothing
-    and force nothing, so the terms force as with no menu. 121 gives way to the 120
-    "health" names, which binds as the health grouping with 130, and 100, which no term contests, stays the model's binding. A code on
-    two phrases' menus (130, an ancestor of 13030 and a hit for "population policies") is
-    no choice. The model's binding stays and reads neither phrase. No term names 130, so
-    its name reads "policies" (`_unnamed_bound_code_words`), and the part refuses on the
-    rest. A chosen phrase is a code span to the words beside it, so "maternal" joined to
-    "infant health" read as 12240 refuses. A choice outside the code of a term inside the
-    phrase reads nothing unless its label or a synonym holds the term's words. 15180
-    chosen for "girls education" leaves "education" its 110 and "girls" unread, while
-    41081 "environmental education and training", 14081 "education and training in water
-    supply and sanitation" and 12261 "health education" read their phrases in place of
-    110. 14031, which "basic drinking water supply" names, does not read "sanitation" too."""
+    """A chosen code reads the phrase when it is a lexical hit of the menu or a descendant of one
+    (`_broadest_reading` widens it to a hit above sharing its words).
+
+    A code on two phrases' menus is no choice. A code outside a term's menu hits (the term code, its
+    child, a hit's ancestor) reads nothing unless its label or a synonym has the term's words.
+
+    "health" names CRS 120, which binds as the health grouping with 130.
+    """
     search_settings(qualifier_coverage=mode)
     state = _model_choice_state(variable, chosen)
 
@@ -2526,8 +2228,6 @@ def test_a_code_chosen_from_a_phrases_menu_reads_the_phrase(
 def test_a_chosen_code_reads_its_phrase_beside_the_question_s_own_copy_of_a_term(
     search_settings,
 ) -> None:
-    """The question's terms have no place in the variable, so "elections" of the question is
-    not outside the phrase "government elections" that 15151 is chosen for."""
     search_settings(qualifier_coverage="refuse")
     state = _model_choice_state("government elections ODA", ["CRSPurposeCode15151"])
     state.query_qualifier_matches = {
@@ -2554,46 +2254,35 @@ _IATI_CULTURE_SV = (
 @pytest.mark.parametrize(
     ("variable", "others", "menus"),
     [
-        # The words of a code term that another shape the part recalled binds are read, so
-        # the CRS shape offers no menu for them. "imputed" is DAC2a aid type 106 on the
-        # imputed sectors shape (dataset-imputed-education-and-health-aid-kenya), and
-        # "multilateral ODA" is DAC1 aid type 2000 on the DAC1 multilateral shape
-        # (sb-multilateral-oda-kenya).
+        # "imputed" is DAC2a aid type 106 on the imputed sectors shape and "multilateral ODA" DAC1
+        # aid type 2000, both read by another recalled shape.
         ("imputed education aid", [_IMPUTED_SECTORS_SV], []),
         ("multilateral ODA", [_DAC1_MULTILATERAL_SV], []),
-        # With no such shape the words keep their menu. "ODA loans" is DAC2a aid type 218,
-        # and "loans" is offered type of finance 420.
+        # "ODA loans" is DAC2a aid type 218, and "loans" is offered type of finance 420.
         ("imputed education aid", [], ["imputed education"]),
         ("ODA loans for education", [], ["loans"]),
         ("ODA loans for education", [_IMPUTED_SECTORS_SV], ["loans"]),
-        # "culture" is purpose 16066, which only IATI rows hold. An unnamed part has no
-        # need of the opt-in IATI shape, so it binds nothing elsewhere and "culture" keeps
-        # its menu.
+        # "culture" is purpose 16066, which only IATI rows have; an unnamed part does not need the
+        # opt-in IATI shape.
         ("culture ODA", [], ["culture"]),
         ("culture ODA", [_IATI_CULTURE_SV], ["culture"]),
         ("equity investment ODA", [], ["equity investment"]),
         ("technical cooperation ODA", [], ["technical cooperation"]),
-        # A word naming data itself is read (subj-health-data), and a run reaches past an
-        # amount word to the code span ("water" beside "ODA").
+        # A word naming data itself is read, and a run reaches past an amount word to the code span.
         ("health data", [], []),
         ("water spending ODA", [], ["water"]),
-        # "population" is type of finance 4, which binds on no shape, so it keeps its menu.
+        # "population" is type of finance 4, which binds on no shape.
         ("population ODA", [], ["population"]),
         ("contraceptive services ODA", [], ["contraceptive services"]),
     ],
 )
 def test_a_candidate_menu_is_offered_for_words_no_code_reads(variable, others, menus):
-    """A CRS shape is offered a candidate menu only for a phrase whose words no other
-    recalled shape reads as a code it binds."""
     state = _model_choice_state(variable, [], others)
     assert [menu.text for menu in _candidate_menus(state, state.capped_shapes[0])] == menus
 
 
 @pytest.mark.parametrize(("bound", "menus"), [(False, ["EU"]), (True, [])])
 def test_a_bound_partys_abbreviation_is_offered_no_menu(bound, menus):
-    """ "EU" in "EU ODA" shares a word with CRS purpose 33130's label, so the CRS shape offers
-    it a menu, unless the part binds the European Union, which intake reads the word as
-    (`ResolveState.party_alias_spans`)."""
     state = _model_choice_state("EU ODA", [])
     if bound:
         union = Entity(dcid="EuropeanUnion", name="European Union", kind="group", graph_types=())
@@ -2605,16 +2294,11 @@ def test_a_bound_partys_abbreviation_is_offered_no_menu(bound, menus):
     ("places", "menus"),
     [
         ({}, ["domestic general government health"]),
-        # Two places with no direction take no role on a flow shape (`bind_place_roles`
-        # refuses role_not_resolved), as "African countries" in "how much do African
-        # countries spend on their own health care?" takes none on the CRS flow shape
-        # (health-spending-african-countries).
+        # Two places with no direction take no role on a flow shape (`role_not_resolved`).
         ({"Kenya": "country/KEN", "Ghana": "country/GHA"}, []),
     ],
 )
 def test_a_shape_the_places_do_not_bind_to_is_offered_no_menu(places, menus):
-    """A CRS shape the query's places do not bind to is offered no candidate menu, so no
-    menu lifts it in the bind model's election over a shape that answers."""
     state = _model_choice_state("domestic general government health expenditure", [])
     state.entities = list(places)
     state.place_sets = place_sets(places)
@@ -2624,28 +2308,23 @@ def test_a_shape_the_places_do_not_bind_to_is_offered_no_menu(places, menus):
 @pytest.mark.parametrize(
     ("variable", "code_system", "chosen", "read"),
     [
-        # 420's synonym "loan instrument" shares "loans" as its child 421 "standard loan"
-        # does, so 421 chosen reads as 420 (crs-education-loans-france).
+        # 420's synonym "loan instrument" shares "loans" with its child 421.
         ("education loans", "crsTypeOfFinance", "CRSTypeOfFinance421", "CRSTypeOfFinance420"),
-        # "ODA loans" is DAC2a aid type 218, which no shape of the part binds, so "loans"
-        # keeps its menu and 420 chosen reads it.
+        # "ODA loans" is DAC2a aid type 218, which no shape of the part binds.
         (
             "ODA loans for education",
             "crsTypeOfFinance",
             "CRSTypeOfFinance420",
             "CRSTypeOfFinance420",
         ),
-        # 130 shares "population" as its child 13010 does (sb-population-oda).
         ("population ODA", "crsPurpose", "CRSPurposeCode13010", "CRSPurposeCode130"),
-        # 13030 shares "contraceptive", which none of its ancestors holds.
+        # 13030 shares "contraceptive", which none of its ancestors has.
         ("contraceptive services ODA", "crsPurpose", "CRSPurposeCode13030", "CRSPurposeCode13030"),
     ],
 )
 def test_a_chosen_hit_reads_as_its_broadest_ancestor_sharing_its_words(
     variable, code_system, chosen, read
 ):
-    """A code chosen from a phrase's menu reads the phrase as the furthest ancestor among
-    the menu's hits whose label or synonyms share every word of the phrase its own share."""
     state = _model_choice_state(variable, [])
     binding = SlotBindingDraft(
         axis="how", property_dcid=code_system, kind="value", value_dcids=[chosen]
@@ -2655,9 +2334,6 @@ def test_a_chosen_hit_reads_as_its_broadest_ancestor_sharing_its_words(
 
 
 class _MenuChoosingLLM:
-    """Elect the shape and bind the purpose the "school governance" menu offers as
-    education policy and administrative management, 11110, which the fixture row holds."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         menu = prompt.split('    phrase "school governance":\n')[1].split("\n\n")[0]
@@ -2677,10 +2353,6 @@ class _MenuChoosingLLM:
 def test_e2e_a_menu_choice_binds_and_the_confirmation_sentence_names_it(
     caplog, monkeypatch, search_settings
 ):
-    """No code reads "school governance". Its menu offers 11110 through the synonym
-    "education governance", the model chooses it, and the part answers definite with 11110
-    bound and named in its sentence, the phrase recorded with evidence "model". The model
-    chose the code, so the slot's provenance is the binder's."""
     search_settings(qualifier_coverage="refuse")
     result = _run_e2e(
         caplog, monkeypatch, variable="school governance ODA to Kenya", llm=_MenuChoosingLLM()
@@ -2749,8 +2421,6 @@ def _named_members_shape(
     denominator: str | None,
     names: Sequence[str | None],
 ) -> ShapeDraft:
-    """A shape the index does not carry and that declares no slot. It stands for one member
-    per entry of `names`, each named by its entry, or unnamed where the entry is None."""
     return ShapeDraft(
         shape_id=f"{pop_type}_{measured_property}".casefold(),
         label=next(name for name in names if name),
@@ -2811,19 +2481,12 @@ _HALF_NAMED_SHAPE = _named_members_shape(
 def test_a_term_naming_the_elected_measure_is_no_unread_qualifier(
     variable, shape, denominators, refused
 ):
-    """ "GNI" names `CRSTypeOfFinance1` and `CRSTypeOfFlow40`, which no gross national income
-    row holds, yet it names the declared measure the shape holds or divides by
-    (`measure_verdict.measure_verdicts`). A term holding other words stays a qualifier the
-    part refuses on, and so does "GNI" on a disbursement shape whose label alone names
-    gross national income: its pairs hold a declared measure, so its label names none. Once
-    the denominator read names the StatVar it divides by gross national income, "GNI" is
-    its base and read.
+    """ "GNI" names finance and flow codes no GNI row has, yet it names the declared measure the
+    shape measures or divides by (`measure_verdict.measure_verdicts`).
 
-    On a shape the index does not carry, the words every member's name holds are the
-    measure. "population" names `CRSTypeOfFinance4` and "energy" `CRSPurposeCode230`, but
-    every member's name holds the word, so the term is the measure. "police" names a
-    purpose no member's name holds, so it stays refused. "energy" is refused too where one
-    member of the shape has no name, since that member may lack the word."""
+    On a shape the index does not carry, words every member's name has are the measure; one unnamed
+    member may lack the word.
+    """
     spans = read_text(variable, _REAL_INDEX, get_measure_index()).everywhere.spans
     state = _part_state(variable, [shape])
     state.denominator_reads = denominators
@@ -2876,12 +2539,7 @@ def test_a_term_naming_the_elected_measure_is_no_unread_qualifier(
 def test_a_code_of_the_query_naming_some_of_a_places_words_is_the_places(
     query: str, places: list[str], providers: list[str], codes: set[str]
 ) -> None:
-    """ "Unspecified" names CRS purpose 998, but in "developing countries unspecified" it is
-    a word of the place, and the query reads no code there. DAC2a's "regional aid to least
-    developed countries" runs past the place it holds, and DAC1's "EU institutions" names
-    the whole place, a recipient of Germany's contributions, so both keep their readings,
-    as the query read on its own does. Named as the provider, "aid from EU institutions",
-    the EU institutions give the aid, and their name reads no DAC1 contribution code."""
+    """ "Unspecified" names CRS purpose 998, but here it is a word of the place."""
     sources = _read_sources(
         "aid", query_text=query, places=places, providers=providers, vocabularies=()
     )
@@ -2901,11 +2559,6 @@ def test_a_code_of_the_query_naming_some_of_a_places_words_is_the_places(
 def test_a_provider_named_in_the_request_s_own_words_reads_no_code(
     words: dict[str, str], codes: set[str]
 ) -> None:
-    """ "ODA from the European Union" names the EU institutions as the provider in the
-    request's own words (`ResolveState.entity_words`), so "European Union" is the place's
-    word and reads no DAC1 contribution to the EU institutions (`place_spans.provider_texts`).
-    Without those words the query's "European Union" stands outside every place and reads
-    aid type 2102."""
     state = SimpleNamespace(
         frame=SimpleNamespace(places=[SimpleNamespace(name="EU institutions", direction="origin")]),
         entity_words=words,

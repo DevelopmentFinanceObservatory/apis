@@ -1,16 +1,7 @@
-"""The fixture world of the answer-invariant grid (`test_answer_invariants`).
-
-One row set is a table of `(place, facet, years)` holdings. A role route serves it as debt
-flows from one creditor to the places, through the coverage index, the bulk SDMX double and
-the materialise doubles; the standard route serves it as an amount at the places, through
-the graph's observation facets and the same materialise doubles. Every double is built from
-the row set alone, so a check can compare what an answer states with what the world holds.
-
-Each door runs under a recorder that logs every request a double serves, with a logical
-tick: a request ends one tick after the control flow that made it last waited, and a flow
-that waits for work it handed to a thread or a task resumes at the latest tick that work
-reached. The largest tick of an answer is its serial depth, with no wall-clock time. The
-recorder also logs how many requests preceded each phase of the door.
+"""The fixture world of `test_answer_invariants`: one table of `(place, facet, years)` rows, served
+by a role route or the standard route. Every double is built from it alone. A recorder ticks once
+per request after the control flow that made it last waited, so the largest tick is an answer's
+serial depth without wall-clock time.
 """
 
 from __future__ import annotations
@@ -94,8 +85,7 @@ SOURCE_LABELS = {IDS: "IDS", ALT: "Alternative", PROJ: "Projections"}
 USD, EUR = "CurrencyUSD", "CurrencyEUR"
 _RECIPE = RECIPE_BODIES["ConversionRecipeDAC"]
 _RATES, _RATE_TABLE = _RECIPE.exchange_rate_variable, _RECIPE.table_provenance
-# The catalogue lists every provenance the world serves, as production's lists every
-# provenance it admits, so naming one reads no node. The rate table carries its recorded name.
+# The catalogue lists every provenance the world serves, so naming one reads no node.
 CATALOGUE = FakeCatalogue(
     provenances={
         **{
@@ -106,9 +96,8 @@ CATALOGUE = FakeCatalogue(
     }
 )
 _ROLE_NAMES = RoleNames(donor="creditor", recipient="debtor")
-# The world's variables are financial flows, a population type the DAC recipe converts. The
-# code index holds real flow families measured as `amount`, so the world's variables carry a
-# measured property of their own and resolve to themselves alone.
+# The code index has real flow families measured as `amount`, so the world's variables have a
+# measured property to themselves and resolve to themselves alone.
 _AMOUNT = "answerInvariantsAmount"
 PURPOSE, _PURPOSE_ASKED, _PURPOSE_HELD = (
     "answerInvariantsPurpose",
@@ -116,8 +105,6 @@ PURPOSE, _PURPOSE_ASKED, _PURPOSE_HELD = (
     "AnswerInvariantsPurposeHeld",
 )
 
-# Each facet's provenance and unit. `f-none` carries no provenance, and `f-eur` is the
-# alternative source reporting euros.
 FACETS: dict[str, tuple[str | None, str]] = {
     "f-ids": (IDS, USD),
     "f-alt": (ALT, USD),
@@ -133,9 +120,8 @@ def _years(*spans: tuple[int, int]) -> tuple[int, ...]:
 
 type Holdings = Mapping[str, tuple[tuple[str, tuple[int, ...]], ...]]
 
-# The pinned clock reads 2026. In `overlap` the long series holds more points over its life
-# and the short one more from 2019 on; in `gap` the long series' span covers years it holds
-# no point in.
+# The pinned clock reads 2026. In `overlap` the long series has more points over its life and the
+# short one more from 2019 on; in `gap` the long series' span covers years it has no point in.
 ROW_SETS: dict[str, Holdings] = {
     "overlap": {
         ALAND: (("f-ids", _years((2000, 2021))), ("f-alt", _years((2019, 2023)))),
@@ -160,11 +146,9 @@ ROW_SETS: dict[str, Holdings] = {
     "one_empty": {ALAND: (("f-ids", _years((2010, 2020))),), BLAND: ()},
 }
 
-# The row set whose worlds' member walk fails, so every door of their cells answers from the
-# members it holds and warns `membership_unverified`.
+# This row set's member walk fails, so its doors warn `membership_unverified`.
 UNSETTLED_ROW_SET = "one_empty"
 
-# `dateless` is a query naming no date.
 DATES: dict[str, DateRequest | None] = {
     "dateless": None,
     "latest": DateRequest(window=None, latest=True),
@@ -181,29 +165,20 @@ KINDS = ("definite", "candidates", "collapse", "nearest_real")
 UNIT_TEXT = {"none": None, "native": "USD", "converting": "EUR"}
 
 
-# ---------------------------------------------------------------------------
-# The recorder and its logical clock.
-# ---------------------------------------------------------------------------
-
 _CLOCK: contextvars.ContextVar[int] = contextvars.ContextVar("answer_invariants_clock", default=0)
-# Set while a nearest-real relaxation's member walk runs (`log_relaxation_walks`).
 _RELAXATION_WALK: contextvars.ContextVar[bool] = contextvars.ContextVar(
     "answer_invariants_relaxation_walk", default=False
 )
-# Set while an alternate's or a re-election sibling's member walk runs
-# (`log_alternate_walks`).
 _ALTERNATE_WALK: contextvars.ContextVar[bool] = contextvars.ContextVar(
     "answer_invariants_alternate_walk", default=False
 )
-# Set while a Spec's facet options are built (`log_facet_options`).
 _FACET_OPTIONS: contextvars.ContextVar[bool] = contextvars.ContextVar(
     "answer_invariants_facet_options", default=False
 )
 RATE_TABLE_READ = " of the rate table"
-# A candidate cap above the two candidates a world holds, so a part keeps every Spec.
+# Above the two candidates a world has, so a part keeps every Spec.
 _MAX_CANDIDATES = 10
-# The reads a client answers with no wire call (`dfo_data_tools.datacommons.graph.client.GraphClient`): `un_availability`
-# hands back the UN deployment's availability client, whose reads are the wire calls.
+# `GraphClient` answers these with no wire call.
 _NO_WIRE = frozenset(
     {
         "default_facet_policies",
@@ -220,13 +195,6 @@ _NO_WIRE = frozenset(
 
 @dataclass
 class Recorder:
-    """What one answer did: each request as `(client, method, tick)`, each
-    phase as the number of requests logged before it, and each unit decision the engine
-    made. The requests a nearest-real relaxation's member walk made are also logged apart,
-    with each walk's first and last tick, and so are the requests the member walks of the
-    alternates and re-election siblings made, and so are the requests each Spec's facet
-    options made (`log_facet_options`), with each build's first and last tick."""
-
     requests: list[tuple[str, str, int]] = field(default_factory=list)
     phases: list[tuple[str, int]] = field(default_factory=list)
     unit_decisions: list[Mapping[str, tuple[Mapping[str, Any], ...]]] = field(default_factory=list)
@@ -250,8 +218,6 @@ class Recorder:
                 self.facet_requests.append(f"{client}.{method}")
 
     def relaxation_walk(self) -> dict[str, Any] | None:
-        """The requests the relaxations' member walks made, and the serial steps of the
-        deepest walk; None when no relaxation walked."""
         if not self.relaxation_walks:
             return None
         return {
@@ -260,15 +226,11 @@ class Recorder:
         }
 
     def alternate_walk(self) -> dict[str, Any] | None:
-        """The requests the member walks of the alternates and re-election siblings made;
-        None when none walked."""
         if not self.alternate_requests:
             return None
         return {"requests": dict(sorted(Counter(self.alternate_requests).items()))}
 
     def facet_options(self) -> dict[str, Any] | None:
-        """The requests the facet-option builds made, and the serial steps of the deepest
-        build; None when no build made a request."""
         if not self.facet_requests:
             return None
         return {
@@ -277,9 +239,9 @@ class Recorder:
         }
 
     def counts(self) -> Counter[str]:
-        """Requests by client and method. Reads of the rate table count once: previews that
-        convert in parallel each load it when they reach the request's rate cache together,
-        so their number varies from run to run."""
+        """Reads of the rate table count once: parallel previews can each load it before the rate
+        cache has it, so their number varies between runs.
+        """
         counts = Counter(f"{client}.{method}" for client, method, _tick in self.requests)
         for request in counts:
             if request.endswith(RATE_TABLE_READ):
@@ -290,7 +252,6 @@ class Recorder:
         return max((tick for _client, _method, tick in self.requests), default=0)
 
     def requests_from(self, phase: str) -> list[str]:
-        """The requests logged once `phase` began, none when it never ran."""
         began = next((n for name, n in self.phases if name == phase), len(self.requests))
         return [f"{client}.{method}" for client, method, _tick in self.requests[began:]]
 
@@ -307,9 +268,6 @@ _INSIDE = threading.local()
 
 
 class _Recording:
-    """A double that logs each public wire read made from outside it under `_client`. A read
-    the double serves through another of its own methods counts once."""
-
     _client: str
 
     def __getattribute__(self, name: str):
@@ -340,9 +298,6 @@ class _Sdmx(_Recording, FakeSdmxClient):
 
 
 class MaterialiseGraph(_Recording, FakeGraphReader):
-    """A materialise graph whose facet reads return dates only when asked, and whose reverse
-    query keeps the subjects its filters match, as the graph's do."""
-
     _client = "materialise_graph"
 
     def node_subjects(
@@ -364,9 +319,6 @@ class MaterialiseGraph(_Recording, FakeGraphReader):
 
 
 class UnwalkableGraph(MaterialiseGraph):
-    """A materialise graph whose member walk fails: the reverse query that starts it raises,
-    as a graph read past its bound or a failed one does."""
-
     def node_subjects(self, dcid: str, **kwargs) -> SubjectPage:
         raise GraphReadError(f"the reverse query on {dcid!r} failed")
 
@@ -377,8 +329,6 @@ def _join(end: int) -> None:
 
 
 class _ClockTask(asyncio.Task):
-    """A task whose awaiter resumes at the tick the task reached."""
-
     def __await__(self):
         try:
             return (yield from super().__await__())
@@ -390,14 +340,11 @@ class _ClockTask(asyncio.Task):
 
 
 def carry_logical_clock(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Carry the recorder's tick across each hand-off the engine makes: a pool thread and a
-    task start at their submitter's tick, and whoever waits for one resumes at the later of
-    its own tick and the tick that work reached.
+    """Carry the recorder's tick across each hand-off to a pool thread or task.
 
-    `submit_with_context` runs its job inside a second copy of the submitter's context, where
-    a tick is out of the submitting pool's sight. The pool's `submit` here already runs each
-    job under a copy of the submitter's context, so every module's `submit_with_context`
-    submits to it directly."""
+    `submit_with_context` runs its job in a second copy of the context, where a tick is out of the
+    pool's sight, so every module submits to the pool's `submit` directly.
+    """
     real_submit, real_result = ThreadPoolExecutor.submit, Future.result
     real_to_thread, real_gather = asyncio.to_thread, asyncio.gather
     ends: weakref.WeakKeyDictionary[Future, list[int]] = weakref.WeakKeyDictionary()
@@ -459,8 +406,6 @@ def carry_logical_clock(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 class _ClassExecutor(ThreadPoolExecutor):
-    """The door loop's thread pool, which can wait until every job it was given has ended."""
-
     def __init__(self) -> None:
         super().__init__()
         self._jobs: set[Future] = set()
@@ -488,8 +433,9 @@ _DOOR_LOOP: list[tuple[asyncio.AbstractEventLoop, _ClassExecutor]] = []
 
 @contextmanager
 def door_loop() -> Iterator[None]:
-    """One event loop and thread pool for every first door of a module, as a server keeps
-    one, so no answer pays to start and join its threads."""
+    """One loop and pool for every first door, as a server keeps, so no answer pays to start
+    threads.
+    """
     loop, executor = asyncio.new_event_loop(), _ClassExecutor()
     loop.set_default_executor(executor)
     loop.set_task_factory(lambda loop, coro, **kwargs: _ClockTask(coro, loop=loop, **kwargs))
@@ -503,8 +449,6 @@ def door_loop() -> Iterator[None]:
 
 
 def run_to_completion[T](main: Coroutine[Any, Any, T]) -> T:
-    """Run `main` on the door loop and return, as `asyncio.run` does, only once it has left
-    no task and no thread job behind."""
     loop, executor = _DOOR_LOOP[-1]
     try:
         return loop.run_until_complete(main)
@@ -518,8 +462,6 @@ def run_to_completion[T](main: Coroutine[Any, Any, T]) -> T:
 
 
 def log_unit_decisions(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Log every unit decision either door makes (`convertibility.decide_spec_unit`) on the
-    answer's recorder."""
     for module in (phase_answer, definition_ground):
         real = module.decide_spec_unit
 
@@ -533,8 +475,6 @@ def log_unit_decisions(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def log_relaxation_walks(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Log the requests each nearest-real relaxation's member walk makes
-    (`grounding._walked_relaxations`), and the ticks it starts and ends at."""
     walk = getattr(grounding, "elected_role_class_shape", None)
     if walk is None:
         # A base tree for the I9 fixture, whose relaxations walk no members.
@@ -554,8 +494,6 @@ def log_relaxation_walks(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def log_alternate_walks(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Log the requests the member walk of each alternate and re-election sibling makes
-    (`phase_place_materialise.walk_alternate`)."""
     walk = getattr(phase_place_materialise, "walk_alternate", None)
     if walk is None:
         # A base tree for the I9 fixture, whose alternates walk no members ahead.
@@ -572,9 +510,6 @@ def log_alternate_walks(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def log_facet_options(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Log the requests each build of a Spec's facet options makes
-    (`option_coverage._maybe_build_facet_options`), and the ticks it starts and ends at."""
-
     def logged(build):
         def run(*args, **kwargs):
             token, start = _FACET_OPTIONS.set(True), _CLOCK.get()
@@ -592,10 +527,6 @@ def log_facet_options(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def log_phases(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Log, as each phase of either door begins, how many requests the answer has made
-    (`Recorder.phases`), and as the first door's grounding of its elected shape begins
-    (`phase_answer._ground_elected_answer`), a step of its outcome stage."""
-
     def logged(phase):
         def begin() -> None:
             if _ACTIVE:
@@ -628,8 +559,7 @@ def log_phases(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @contextmanager
 def recorded() -> Iterator[Recorder]:
-    # Each answer walks members cold, so the reads it records are its own and two answers
-    # the grid compares make the same walk.
+    # Each answer walks members cold, so two answers the grid compares make the same walk.
     shared_enumerator().clear()
     recorder = Recorder()
     token = _CLOCK.set(0)
@@ -641,18 +571,11 @@ def recorded() -> Iterator[Recorder]:
         _CLOCK.reset(token)
 
 
-# ---------------------------------------------------------------------------
-# The world.
-# ---------------------------------------------------------------------------
-
-
 @dataclass(frozen=True)
 class Row:
-    """A series of `stat_var` under `facet_id` at `place`, from `creditor` on a role route.
-
-    `years` are the years the coverage index and the graph state. `sdmx_years`, when given,
-    are the years SDMX returns instead, for an index ahead of or behind SDMX. SDMX returns
-    the rows of `blank_years` with an empty value."""
+    """`years` are what the index and graph state; `sdmx_years`, when given, are what SDMX returns,
+    for an index ahead of or behind it. SDMX returns `blank_years` with an empty value.
+    """
 
     stat_var: str
     facet_id: str
@@ -664,15 +587,11 @@ class Row:
 
     @property
     def read_years(self) -> tuple[int, ...]:
-        """The years an SDMX read of this series returns."""
         return self.years if self.sdmx_years is None else self.sdmx_years
 
 
 @dataclass(frozen=True)
 class Answer:
-    """One door's outcome: the region result, the code of the input refusal it raised or
-    any other error it raised, and what the recorder logged while it ran."""
-
     result: RegionResult | None
     refusal: str | None
     recorder: Recorder
@@ -680,8 +599,6 @@ class Answer:
 
     @cached_property
     def part(self) -> Part | None:
-        """The answer as the wire states it: the one response part either door assembles
-        from its region with sentences on (`conjoin.assemble_region`). None for a refusal."""
         if self.result is None:
             return None
         response = assemble_region(
@@ -695,9 +612,6 @@ class Answer:
 
     @cached_property
     def specs(self) -> tuple[Spec, ...]:
-        """The Specs the wire part states, each carrying its `rendered_sentence`: the
-        answer's own, or its nearest-real suggestions. Candidates keep the region's order,
-        the elected Spec first, where the part lists the broadest first."""
         part = self.part
         if isinstance(part, DefinitePart):
             return (part.spec,)
@@ -710,9 +624,6 @@ class Answer:
 
 
 class _Bind:
-    """Elects the first shape, binds `bindings` and keeps `also_plausible` shapes as
-    candidates."""
-
     def __init__(self, also_plausible: Sequence[int], bindings: Sequence[SlotBindingDraft]):
         self._also_plausible, self._bindings = list(also_plausible), list(bindings)
 
@@ -729,12 +640,10 @@ def _fixture(facet_id: str) -> ObsFacetFixture:
 
 
 _YEARS = range(1990, 2031)
-# Exchange rates for every year a row set holds, keyed by currency.
 RATE_BODY = recipe_table_bodies(
     _RECIPE.recipe_id,
     rates={USD: dict.fromkeys(_YEARS, 1.0), EUR: dict.fromkeys(_YEARS, 0.9)},
 )[_RATES]
-# The rate table's `/availability` listing: the currencies its rows sit at.
 _RATE_AVAILABILITY = json.dumps(
     {
         "data": {
@@ -748,14 +657,6 @@ _RATE_AVAILABILITY = json.dumps(
 
 @dataclass(frozen=True, eq=False)
 class World:
-    """One route over one set of rows: the doubles each door reads, built from `rows`.
-
-    `stat_vars` maps each variable the query detects to its measured property and, for a
-    nearest-real world, the purpose it is constrained to. `asked_purpose` is the purpose the
-    query binds. The mint's member walk over the materialise graph settles each variable's
-    family when `walk_settles`, and fails otherwise. The coverage index is built in
-    `build_year`, no year by default."""
-
     route: str
     rows: tuple[Row, ...]
     stat_vars: Mapping[str, tuple[str, str | None]]
@@ -773,10 +674,9 @@ class World:
         return self.route.startswith("discovered")
 
     def lacks_total(self, stat_var: str) -> bool:
-        """Whether the family an answer naming `stat_var` elects from holds no total: the
-        query binds no purpose, and the variables of `stat_var`'s measured property each
-        assert a purpose and do not all assert the same one, so none narrows the family on
-        nothing. Only the standard route elects a family by its total."""
+        """Whether the family has no total: every variable of the property asserts a purpose and
+        they differ, so none narrows the family on nothing.
+        """
         if self.role:
             return False
         measured = self.stat_vars[stat_var][0]
@@ -785,7 +685,6 @@ class World:
 
     @property
     def label(self) -> str:
-        """Every variable's label."""
         return "Test flow" if self.role else "Test amount"
 
     @property
@@ -815,9 +714,6 @@ class World:
         return FakeCoverageService(self.index).snapshot()
 
     def _stat_var_arcs(self, stat_var: str) -> dict[str, tuple[str, ...]]:
-        """`stat_var`'s arcs, which the graph and the materialise graph both serve: a nominal
-        financial flow, its roles on a role route, and its purpose if it has
-        one."""
         measured_property, purpose = self.stat_vars[stat_var]
         return {
             "typeOf": ("StatisticalVariable",),
@@ -860,8 +756,6 @@ class World:
 
     @cached_property
     def _resolved_places(self) -> dict:
-        """Each place name's resolution, made once as a request resolves its entities before
-        it resolves any variable (`resolve_variable`'s `pre_resolved`)."""
         names = list(PLACE_NAMES.values())
         places = {name: dcid for dcid, name in PLACE_NAMES.items()}
         resolver = make_resolver(FakeGraph(nodes=self._nodes, resolve=places))
@@ -869,7 +763,6 @@ class World:
 
     @cached_property
     def _graph_obs(self) -> dict[str, list[dict]]:
-        """The graph's observation facets, which the standard route alone reads."""
         obs: dict[str, list[dict]] = {}
         for row in self.rows if not self.role else ():
             provenance, unit = FACETS[row.facet_id]
@@ -892,8 +785,6 @@ class World:
         return {}
 
     def graph(self, query: str | None = None) -> FakeGraph:
-        """The graph a door reads, detecting the world's variables for `query`. One graph
-        serves every answer to the same query."""
         if query not in self._graphs:
             scores = [0.9 - 0.05 * i for i in range(len(self.stat_vars))]
             detect = {query: {"svs": list(self.stat_vars), "cosine_scores": scores}}
@@ -907,8 +798,6 @@ class World:
 
     @cached_property
     def sdmx(self) -> FakeSdmxClient:
-        """The bulk role read's rows, which a role route above the pair cap reads, and the
-        default place scope's availability, every place the world's graph holds data at."""
         observations: dict = {}
         for row in self.rows if self.role else ():
             provenance, unit = FACETS[row.facet_id]
@@ -936,9 +825,6 @@ class World:
         )
 
     def _materialise_rows(self, request: httpx.Request) -> httpx.Response:
-        """Serve the rows a materialise read names: its variable, bound roles and facet
-        ids, each series' latest row alone under `LATEST` and its rows at the periods the
-        read names."""
         params = request.url.params
         stat_var = params.get("c[variableMeasured]", "").removeprefix("dcid:")
         _record("materialise_sdmx", "GET" + RATE_TABLE_READ if stat_var == _RATES else "GET")
@@ -973,11 +859,6 @@ class World:
 
     @cached_property
     def materialise_graph(self) -> FakeGraphReader:
-        """What materialise reads: a standard pair's facets, which a facet read returns with
-        their dates only when it asks for them (`FakeGraphReader`), each variable's arcs and
-        the variables of each measured property, which the mint's member walk reads, and the
-        arcs that decide a unit request (each source declaring the conversion recipe, each
-        currency naming the entity its rates sit at)."""
         facets: dict[tuple[str, str], list[MaterialiseFacet]] = {}
         for row in self.rows if not self.role else ():
             provenance, unit = FACETS[row.facet_id]
@@ -1041,8 +922,6 @@ class World:
         unit_text: str | None,
         source_scope: SourceScope | None = None,
     ) -> Answer:
-        """The first door: a query naming `places` in that order, or none when the route
-        discovers its destinations, its part scoped to `source_scope` when one is given."""
         names = [] if self.discovered else [PLACE_NAMES[p] for p in places]
         if self.role:
             query = "debt flows" + (f" to {' and '.join(names)}" if names else "")
@@ -1101,8 +980,6 @@ class World:
         facets: Mapping[str, object] | None = None,
         window: Mapping[str, object] | None = None,
     ) -> Answer:
-        """The second door: `spec`'s identity posted back, unchanged or with `facets` added
-        to its facet bindings or `window` replacing its requested window."""
         identity = spec.definition.identity
         if facets is not None or window is not None:
             payload = identity.model_dump(mode="python")
@@ -1130,7 +1007,6 @@ class World:
             return Answer(result, None, recorder)
 
     def held(self, stat_var: str, place: str) -> dict[str, tuple[int, ...]]:
-        """Each facet's years for `stat_var` at `place`."""
         return {
             row.facet_id: row.years
             for row in self.rows
@@ -1143,14 +1019,6 @@ def _stat_var(route: str, name: str) -> str:
 
 
 def world(route: str, row_set: str, kind: str, *, relaxed: bool = False) -> World:
-    """`route` over `row_set`.
-
-    A `definite` world holds every row on one variable. A `candidates` world keeps a second
-    variable as also plausible: the first holds Aland's rows alone and the second every row,
-    so the two serve different places. A `collapse` world's second variable holds no row. A
-    `nearest_real` world's query binds a purpose whose variable holds no row, while a
-    variable of the other purpose holds every row; `relaxed` is the same world asked with
-    no purpose bound. The member walk fails in an `UNSETTLED_ROW_SET` world."""
     held = [
         (place, facet_id, years)
         for place, facets in ROW_SETS[row_set].items()

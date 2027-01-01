@@ -1,5 +1,3 @@
-"""Test lexical candidate retrieval: the ranked, bounded menu of a phrase no code reads."""
-
 from __future__ import annotations
 
 import pytest
@@ -17,7 +15,6 @@ from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_inde
 
 @pytest.fixture(scope="module")
 def committed() -> CodeIndex:
-    """The committed index, whose CRS labels and synonyms these menus read."""
     return load_index(INDEX_FIXTURE)
 
 
@@ -25,8 +22,7 @@ _CRS = frozenset({"crsPurpose", "crsTypeOfFlow", "crsTypeOfFinance", "crsCoopera
 
 
 def test_a_hit_sharing_more_words_ranks_first_and_brings_its_relatives(committed: CodeIndex):
-    """13030 leads for "contraceptive services", whose two words its synonyms share, and its
-    ancestors 130 and 100 join the menu."""
+    """13030's synonyms share both words, and its ancestors 130 and 100 join."""
     menu = committed.candidate_codes(
         ["contraceptive", "services"], code_systems=_CRS, context=["ODA"]
     )
@@ -36,8 +32,7 @@ def test_a_hit_sharing_more_words_ranks_first_and_brings_its_relatives(committed
 
 
 def test_context_words_rank_hits_and_seeds_follow_them(committed: CodeIndex):
-    """The words of the term beside the phrase rank the hits that share them first, and the
-    seed and its children join the menu after the hits."""
+    """Context words rank hits; the seed and its children follow them."""
     menu = committed.candidate_codes(
         ["reproductive"], code_systems=_CRS, context=["health"], seeds=["CRSPurposeCode120"]
     )
@@ -58,16 +53,14 @@ def test_context_words_rank_hits_and_seeds_follow_them(committed: CodeIndex):
     ids=["no-shared-word", "other-code-system"],
 )
 def test_no_shared_word_in_the_systems_asked_gives_no_menu(committed, words, systems):
-    """A context word or seed alone makes no menu: "maternal" shares no CRS text, and
-    "contraceptive" shares none of a flow type's."""
+    """A context word or seed alone makes no menu."""
     assert committed.candidate_codes(
         words, code_systems=systems, context=["health"], seeds=["CRSPurposeCode120"]
     ) == CandidateCodes(hits=(), codes=())
 
 
 def test_the_menu_is_bounded(committed: CodeIndex):
-    """Over twenty codes share "support", and with their relatives they pass the bound. The
-    menu holds `CANDIDATE_LIMIT` of them, each once."""
+    """Over twenty codes share "support"."""
     menu = committed.candidate_codes(["support"], code_systems=_CRS)
     assert len(menu.codes) == CANDIDATE_LIMIT
     assert len(set(menu.codes)) == len(menu.codes)

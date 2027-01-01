@@ -1,6 +1,6 @@
-"""A constant-price question that names no base year takes the declared one, or, on route 4
-of `/v2`, the nearest its currency has a rate for (`phase_shared.own_base_year`). A base
-year the words name is refused with the nearest that work."""
+"""A constant-price question naming no base year takes the declared one, or on route 4 of `/v2` the
+nearest its currency has a rate for (`phase_shared.own_base_year`).
+"""
 
 from __future__ import annotations
 
@@ -103,9 +103,6 @@ def _ask(
     deflator_years: tuple[int, ...] = _YEARS,
     settles: bool = True,
 ):
-    """The answer to Kenya's output in `unit_text`, where the tables hold the riyal's rate in
-    `riyal_years`, Kenya's deflator in `deflator_years` and dollars from 2020 to 2025, and
-    declare 2024."""
     rows = csv_header(["observationAbout"]) + "".join(
         csv_row(stat_var=_OUTPUT, role_dcids=[_KEN], fixture=_FACET, date_str=date, value=value)
         for date, value in _FACET.points
@@ -213,7 +210,6 @@ def _ask(
     ids=["middle", "start", "end", "none"],
 )
 def test_an_unnamed_base_year_is_one_the_currency_has_a_rate_for(riyal_years, taken) -> None:
-    """The answer states the year it took and why, unless it is the declared one."""
     result = _ask("constant SAR", riyal_years=riyal_years)
 
     assert result.status == "definite", result
@@ -260,7 +256,6 @@ def test_a_currency_no_base_year_converts_refuses_and_says_so() -> None:
 
 
 def _flow_state(tables: RecipeTables) -> tuple[ResolveState, ConversionCatalogue]:
-    """A part that asks for constant quetzales and names no base year, under `tables`."""
     catalogue = ConversionCatalogue(
         recipes=MappingProxyType({_CRS: _RECIPE}),
         tables=MappingProxyType({_RECIPE: tables}),
@@ -298,7 +293,6 @@ def _flow(plan: PairPlan) -> Materialised:
 
 
 def _given_by(plan: PairPlan, donor: str) -> PairPlan:
-    """`plan` with `donor` for the German provider."""
     (series,) = plan.series
     roles = tuple(
         (role, donor if role == "financingProvider" else dcid) for role, dcid in series.role_tuple
@@ -316,8 +310,9 @@ def _german_deflators_to(last: int) -> RecipeTables:
 
 
 def test_the_base_year_of_a_flow_is_settled_on_its_donors_deflators() -> None:
-    """German aid to Guatemala deflates by Germany's prices, which end in 2022 here, so the
-    request takes 2022 although quetzales have a rate in every year."""
+    """German aid deflates by Germany's prices, which end in 2022 here, though quetzales have a rate
+    in every year.
+    """
     state, catalogue = _flow_state(_german_deflators_to(2022))
     mat = _flow(_plan(2015, 2020))
     with bound_conversion_catalogue(catalogue), answering(AnswerProfile(base_years_settled=True)):
@@ -328,8 +323,6 @@ def test_the_base_year_of_a_flow_is_settled_on_its_donors_deflators() -> None:
 
 
 def test_each_candidate_takes_its_own_base_year(monkeypatch: pytest.MonkeyPatch) -> None:
-    """French prices reach the declared year and German ones end in 2022. The French reading
-    stays at 2024 whichever is elected, and only the German one moves."""
     state, catalogue = _flow_state(_german_deflators_to(2022))
     state.materialise_graph = state.materialise_sdmx = cast(Any, object())
     german = _plan(2015, 2020)
@@ -381,9 +374,9 @@ def test_each_candidate_takes_its_own_base_year(monkeypatch: pytest.MonkeyPatch)
 def test_a_stored_dataset_over_years_without_a_rate_names_the_window(
     asked: int, window_base_year: int | None
 ) -> None:
-    """Dollars have a rate from 1980 and none in 1990, and the dataset runs from 1960. No base
-    year adds a rate to those years, so the refusal lists none and names the years that
-    convert. The same request on a fresh question reads those years alone."""
+    """Dollars have no rate in 1990 and the dataset runs from 1960, so no base year helps and the
+    refusal names the years that convert.
+    """
     dollars = frozenset(range(1980, 2032)) - {1990}
     tables = _tables()
     rates = {**tables.rate_years, "USD": dollars, "GTQ": frozenset(range(1980, 2032)) - {2024}}

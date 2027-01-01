@@ -1,6 +1,3 @@
-"""The service with a public address (`DFO_PUBLIC_EDGE`): who it says called, and which paths
-it answers without a service account."""
-
 from __future__ import annotations
 
 import base64
@@ -38,7 +35,6 @@ _PROBES = ("/readyz", "/readyz/v2/schema")
 _CLAIMED = "someone@project.iam.gserviceaccount.com"
 _CLAIMS = base64.urlsafe_b64encode(json.dumps({"email": _CLAIMED, "aud": "x"}).encode()).decode()
 _ID_TOKEN = {"x-serverless-authorization": f"Bearer h.{_CLAIMS}.s"}
-"""An ID token nothing has checked, as a stranger can write one."""
 
 
 @pytest.fixture
@@ -60,8 +56,6 @@ def composed(monkeypatch: pytest.MonkeyPatch, verify_accounts) -> None:
 
 
 def _serve(monkeypatch: pytest.MonkeyPatch, grant: str) -> TestClient:
-    """The composed service, its one account granted `grant`, with routes that say who it takes
-    each request to be from."""
     monkeypatch.setenv("DATASETS_PRINCIPAL_ACCOUNTS", json.dumps({grant: [identities._ACCOUNT]}))
     app = service.create_app()
 
@@ -142,7 +136,6 @@ def test_a_service_account_without_a_grant_is_refused_on_every_path(edge, path) 
     assert (refused.status_code, refused.json()["code"]) == (401, "unauthenticated")
 
 
-# `share_import` opens nothing, so its account has no grant.
 @pytest.mark.parametrize("grant", [grant for grant in Grant if grant is not Grant.share_import])
 def test_any_grant_admits_an_account_and_records_makes_it_nobody_on_v2(
     composed, monkeypatch, grant

@@ -1,11 +1,5 @@
-"""End-to-end tests for requested-all qualifier bindings.
-
-A verbatim claim suppresses the matching default and warning. An unapplied or invalid claim keeps
-its warning. Invalid claims leave the default active. A two-variable query checks that extraction
-broadcasts dropped phrases to both bind prompts.
-
-The fixture uses the fixture CRS index and the query "standard grants", which leaves
-crsTypeOfFlow open for the binder.
+"""End-to-end tests for requested-all qualifier bindings, on the fixture CRS index with the query
+"standard grants", which leaves `crsTypeOfFlow` open for the binder.
 """
 
 from __future__ import annotations
@@ -58,8 +52,6 @@ _PRICE_BASIS_PHRASE = "constant 2022 dollars and euros"
 
 
 class _FlowRequestedAllLLM:
-    """Elect the CRS shape and claim that the dropped breadth phrase applies to its flow slot."""
-
     def __init__(
         self, requested_all_phrase: str | None, property_dcid: str = "crsTypeOfFlow"
     ) -> None:
@@ -85,8 +77,6 @@ class _FlowRequestedAllLLM:
 
 
 class _ExtractAndFlowRequestedAllLLM(_FlowRequestedAllLLM):
-    """Add a scripted extraction carrying dropped qualifiers."""
-
     def __init__(
         self,
         dropped_qualifiers: list[str],
@@ -108,7 +98,6 @@ class _ExtractAndFlowRequestedAllLLM(_FlowRequestedAllLLM):
 
 
 def test_requested_all_on_the_flow_slot_suppresses_the_declared_default_end_to_end():
-    """A validated breadth claim leaves the fixture index's crsTypeOfFlow default unbound (issue #968)."""
     graph = e2e_graph_for(_QUERY)
 
     result = asyncio.run(
@@ -136,7 +125,6 @@ def test_requested_all_on_the_flow_slot_suppresses_the_declared_default_end_to_e
     assert flow_filter.binding_kind == "unbound"
     assert flow_filter.provenance != "declared_default"
 
-    # Text recognition binds crsTypeOfFinance independently of the breadth phrase.
     finance_filter = filter_for(spec, "crsTypeOfFinance")
     assert finance_filter.provenance == "text_recognized"
 
@@ -146,14 +134,10 @@ def test_requested_all_on_the_flow_slot_suppresses_the_declared_default_end_to_e
 @pytest.mark.parametrize(
     ("phrase", "purposes", "met"),
     [
-        # `crsPurpose`, whose plain name in the index is "sector".
         ("by purpose", 2, True),
         ("per purpose", 2, True),
-        # One purpose is no breakdown.
         ("by purpose", 1, False),
-        # The answer binds the type of finance.
         ("by finance", 2, False),
-        # Two properties have the word in their names.
         ("by flow", 2, False),
         ("by private purpose", 2, False),
         ("by colour", 2, False),
@@ -161,8 +145,6 @@ def test_requested_all_on_the_flow_slot_suppresses_the_declared_default_end_to_e
     ],
 )
 def test_a_breakdown_the_answer_leaves_open_is_met(phrase, purposes, met) -> None:
-    """The model claims no slot for `phrase`, so the answer alone meets it, by the
-    values its series have."""
     series = [E2E_SV_DCID, E2E_SV_DCID.replace("11110", "11120")][:purposes]
     graph = FakeGraph(
         nodes=E2E_NODES
@@ -194,8 +176,6 @@ def test_a_breakdown_the_answer_leaves_open_is_met(phrase, purposes, met) -> Non
 
 
 def test_applied_dropped_qualifier_suppresses_its_warning_unapplied_one_keeps_its_own():
-    """Applying one of two dropped qualifiers suppresses only its warning, and only the
-    unapplied one reaches the part as a departure."""
     response = offline_resolve(
         make_request(_QUERY),
         graph=e2e_graph_for(_QUERY),
@@ -238,10 +218,9 @@ def test_applied_dropped_qualifier_suppresses_its_warning_unapplied_one_keeps_it
 
 @pytest.mark.parametrize(("unit", "shown"), [("USDollar", "current US dollars"), (None, None)])
 def test_a_dropped_price_basis_phrase_points_its_departure_at_the_unit_token(unit, shown):
-    """crs-038: extraction drops "constant 2022 dollars and euros", which names no single unit request. The unit token clears it, and the
-    departure shows the dollars the byline states. An answer whose byline states no
-    dollars (weo-002) has no prices to show, so the phrase departs not at all. The
-    unrelated phrase departs on no slot either way."""
+    """crs-038: "constant 2022 dollars and euros" names no single unit request. The unit token
+    clears it; an answer whose byline states no dollars (weo-002) departs it not at all.
+    """
     obs = {key: [{**entry, "unit": unit} for entry in entries] for key, entries in E2E_OBS.items()}
     graph = FakeGraph(
         nodes=E2E_NODES,
@@ -270,7 +249,6 @@ def test_a_dropped_price_basis_phrase_points_its_departure_at_the_unit_token(uni
 
 
 def test_a_hallucinated_requested_all_phrase_not_in_the_input_list_is_discarded():
-    """A phrase absent from the extraction is rejected, leaving its warning and default active."""
     response = offline_resolve(
         make_request(_QUERY),
         graph=e2e_graph_for(_QUERY),
@@ -296,12 +274,7 @@ def test_a_hallucinated_requested_all_phrase_not_in_the_input_list_is_discarded(
     assert flow_filter.provenance == "declared_default"
 
 
-# A multi-variable request sends dropped qualifiers to every bind prompt.
-
-
 class _TwoLegLLM:
-    """Record each variable's bind prompt and claim the breadth phrase on the CRS shape."""
-
     def __init__(
         self,
         dropped_qualifiers: tuple[str, ...] = (_BREADTH_PHRASE,),
@@ -313,8 +286,6 @@ class _TwoLegLLM:
 
     async def generate_structured(self, *, prompt, system, schema):
         if schema is Target:
-            # A reader posts a narrowing word on the part whose measure holds it, and a
-            # request-wide phrase on every part.
             first = [phrase for phrase in self._dropped if phrase not in self._second.split()]
             return Target.model_validate(
                 target(
@@ -347,7 +318,6 @@ class _TwoLegLLM:
                 ],
                 also_plausible=[],
             ), None
-        # Count_Person has no constraint slots to bind.
         return elected_reply(0, bindings=[], also_plausible=[]), None
 
 
@@ -364,9 +334,6 @@ def _two_leg_graph(second: str = RESOLVE_DETECT_QUERY) -> FakeGraph:
 
 
 def test_two_variable_query_broadcasts_dropped_qualifiers_to_every_leg():
-    """Both bind prompts receive the phrase.
-    Only the CRS leg applies it, suppressing the warning.
-    """
     llm = _TwoLegLLM()
     response = offline_resolve(
         make_request("standard grants and population"),
@@ -375,9 +342,6 @@ def test_two_variable_query_broadcasts_dropped_qualifiers_to_every_leg():
         sdmx=FakeSdmxClient(observations={}, availability={}),
     )
 
-    # Both legs' own bind prompt carried the block -- the broadcast reaches
-    # a leg whose shape has no matching slot exactly the same as it reaches
-    # the CRS leg.
     assert set(llm.prompts_by_variable) == {_QUERY, RESOLVE_DETECT_QUERY}
     for prompt in llm.prompts_by_variable.values():
         assert "DROPPED QUALIFIERS" in prompt
@@ -407,16 +371,10 @@ def test_two_variable_query_broadcasts_dropped_qualifiers_to_every_leg():
 @pytest.mark.parametrize(
     ("dropped", "in_bind", "warned", "departed"),
     [
-        # Dropped, and held by the second variable alone: that leg's bind reads it and its
-        # part warns, though the part has no answer.
         (("multilateral",), True, ["multilateral"], [[], ["multilateral"]]),
-        # Held by the variable only: the bind reads it in the variable already, and a part
-        # with no answer leaves it unjudged, since its refusal states why nothing is shown.
+        # Held by the variable only: a part with no answer leaves it unjudged, since its refusal
+        # states why.
         ((), False, [], [[], []]),
-        # Beside a request-wide phrase the reader posts on both parts: each part answers for
-        # what it was posted, so the first part, which applies it, does not warn, and the
-        # second, which does not apply it, warns for it beside "multilateral" and departs for
-        # both.
         (
             ("multilateral", _BREADTH_PHRASE),
             True,
@@ -428,8 +386,6 @@ def test_two_variable_query_broadcasts_dropped_qualifiers_to_every_leg():
 def test_a_narrowing_word_is_judged_on_the_part_whose_variable_holds_it(
     dropped, in_bind, warned, departed
 ):
-    """A narrowing word the second variable holds reaches that part alone: the first part
-    and the envelope never warn for it."""
     second = "multilateral population"
     llm = _TwoLegLLM(dropped_qualifiers=dropped, second=second)
     response = offline_resolve(
@@ -454,7 +410,6 @@ def test_a_narrowing_word_is_judged_on_the_part_whose_variable_holds_it(
 
 
 def test_a_requested_all_claim_on_a_property_the_elected_shape_lacks_keeps_its_warning():
-    """A claim on a property absent from the elected shape leaves the warning intact."""
     response = offline_resolve(
         make_request(_QUERY),
         graph=e2e_graph_for(_QUERY),

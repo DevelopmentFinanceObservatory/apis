@@ -1,5 +1,3 @@
-"""`search.eval.sync` against an in-memory Langfuse: the dataset mirror and the nightly."""
-
 from __future__ import annotations
 
 import asyncio
@@ -87,8 +85,6 @@ PROJECT_ID = "project-1"
 
 
 class FakeLangfuse:
-    """Datasets and items in memory, with the SDK calls `sync` makes."""
-
     def __init__(self) -> None:
         self.datasets: dict[str, dict[str, Any]] = {}
         self.items: dict[str, dict[str, SimpleNamespace]] = {}
@@ -115,7 +111,6 @@ class FakeLangfuse:
     def get_dataset(self, name: str) -> SimpleNamespace:
         if name not in self.items:
             raise NotFoundError(body=name)
-        # Langfuse's get_dataset lists active items only.
         active = [i for i in self.items[name].values() if i.status == DatasetStatus.ACTIVE]
         return SimpleNamespace(id=f"id-{name}", items=active)
 
@@ -161,7 +156,6 @@ def test_sync_keeps_one_dataset_per_file_and_archives_what_is_gone(tmp_path):
     assert item.metadata["id"] == "eth"
     assert len(_active(fake, "search-ken")) == 3
 
-    # A dropped case and a deleted file are archived; a dataset sync did not create is left.
     fake.create_dataset(name="search-goldens-v1", description="", metadata={})
     fake.create_dataset_item(dataset_name="search-goldens-v1", id="old", status="ACTIVE")
     archived = m.sync(
@@ -197,8 +191,7 @@ def test_a_sync_writes_only_the_items_that_changed(tmp_path):
 
 
 def test_a_restored_case_file_brings_its_archived_item_back(tmp_path):
-    """Langfuse returns active items only, so an archived item reads as missing and the
-    next sync writes it again as active."""
+    """Archived items read as missing, so the next sync writes them again as active."""
     fake = FakeLangfuse()
     corpus = tmp_path / "corpus"
     item = "search-eth:search-case-eth"
@@ -244,12 +237,10 @@ _FIRST_PARTY_RATE = tier_limits()["first-party"]["answer"]["minute"]
 
 
 def _answered(body, *, rate_limit: int | None = _FIRST_PARTY_RATE) -> Sample:
-    """An answer the app counted at `rate_limit` a minute."""
     return Sample(body, 200, False, False, 1, 0.1, rate_limit=rate_limit)
 
 
 async def _ethiopia_run_cases(cases, **_):
-    """The app answers Ethiopia to everything."""
     (case,) = cases
     sample = _answered(ethiopia(current_release().release_id))
     return {case.id: CaseRun(case.id, {}, (sample,), sample, 1, None)}
@@ -274,7 +265,6 @@ def _record(run: m.NightlyRun):
 
 
 def test_nightly_lists_only_unmarked_failures_of_eligible_cases(tmp_path, monkeypatch, ctx):
-    """The app answers Ethiopia to everything, so `ken` fails `entities` unmarked."""
     by_file = _write(tmp_path / "corpus", {"eth": ETHIOPIA, "ken": KENYA})
     posted: list[str] = []
 
@@ -318,7 +308,7 @@ def test_the_record_holds_one_trial_per_eligible_case(tmp_path, monkeypatch, ctx
 
 
 def test_a_synced_item_holds_the_input_its_trial_ran_on(tmp_path, monkeypatch, ctx):
-    """The sink pushes a trial only onto an item whose input digests as the trial's."""
+    """The sink pushes a trial only onto an item with the same input digest."""
     by_file = _write(tmp_path / "corpus", {"eth": ETHIOPIA, "ken": KENYA})
     fake = FakeLangfuse()
     m.sync(by_file, langfuse=fake)
@@ -412,15 +402,12 @@ def test_a_known_task_failure_excuses_only_a_failed_run(tmp_path, monkeypatch, r
     nightly_run = m.nightly(by_file, url="https://app", ctx=score_context(graph))
 
     assert m.nightly_exit_code(nightly_run.states) == code
-    # Either way the sample measures the environment, so the record marks it infra.
     (result,) = _record(nightly_run).results
     assert result.fault == FaultClass.INFRA
 
 
 @pytest.fixture
 def fresh_release_service(monkeypatch) -> None:
-    """A release service singleton of the test's own, so `main` opens the release
-    `GRAPH_RELEASE_URI` names rather than reading the session's service."""
     monkeypatch.setattr(
         release_service,
         "singleton",
@@ -429,8 +416,9 @@ def fresh_release_service(monkeypatch) -> None:
 
 
 def _set_release_uri(monkeypatch, tmp_path: Path, uri: str) -> None:
-    """``session`` keeps the session release's URI, ``unset`` drops it and ``empty`` names a
-    root with no release published."""
+    """`session` keeps the session release's URI, `unset` drops it and `empty` names a root with no
+    release.
+    """
     if uri == "unset":
         monkeypatch.delenv(URI_ENV_VAR)
     elif uri == "empty":
@@ -444,8 +432,6 @@ def _no_release_service():
 @pytest.mark.unbound_release
 @pytest.mark.parametrize("corpus_text", [RESUBMIT, ETHIOPIA], ids=["resubmit", "raw_text"])
 def test_a_plain_sync_opens_no_release(tmp_path, monkeypatch, corpus_text):
-    """An item's input is the authored request, which reads no release, so a sync runs
-    with no ``GRAPH_RELEASE_URI``."""
     corpus = tmp_path / "corpus"
     by_file = _write(corpus, {"main": corpus_text})
     fake = FakeLangfuse()
@@ -484,8 +470,6 @@ def _schema_response(
 
 
 def _app_reply(url: str, *, release: str, headers: dict[str, str] | None = None) -> httpx.Response:
-    """What the app answers the nightly's two reads before it posts: its OpenAPI document and
-    the graph release it serves."""
     body = {"release": release} if url.endswith("/v2") else OPENAPI
     return httpx.Response(200, json=body, headers=headers, request=httpx.Request("GET", url))
 
@@ -518,8 +502,9 @@ def test_the_schema_read_names_the_apps_commit(monkeypatch, headers, revision):
     ids=["connection refused", "503"],
 )
 def test_a_schema_that_does_not_load_exits_3(tmp_path, monkeypatch, get):
-    """The schema loads before the release opens, so an app outage exits 3 whatever the
-    release does."""
+    """The schema loads before the release opens, so an app outage exits 3 whatever the release
+    does.
+    """
     corpus = tmp_path / "corpus"
     _write(corpus, {"main": RESUBMIT})
     monkeypatch.setenv("LANGFUSE_PROJECT_ID", PROJECT_ID)
@@ -546,9 +531,9 @@ def _empty_run() -> m.NightlyRun:
 def test_the_nightly_runs_under_the_release_main_opened(
     tmp_path, monkeypatch, fresh_release_service, uri, code
 ):
-    """`_run_nightly` binds the release `main` opened from `GRAPH_RELEASE_URI` around the
-    run, where a `dataset_resubmit` request reads it. A release that does not open exits 3,
-    an unset URI 2."""
+    """`dataset_resubmit` reads the release `main` opened. One that does not open exits 3, an unset
+    URI 2.
+    """
     corpus = tmp_path / "corpus"
     _write(corpus, {"main": ETHIOPIA})
     monkeypatch.setenv("LANGFUSE_PROJECT_ID", PROJECT_ID)
@@ -556,7 +541,6 @@ def test_the_nightly_runs_under_the_release_main_opened(
     monkeypatch.setattr(m, "push_run", lambda **_: "exp")
 
     def served(url: str, **_: object) -> httpx.Response:
-        # The release is open once the nightly asks the app which one it serves.
         release = release_service.get_release_service().snapshot() if url.endswith("/v2") else None
         return _app_reply(url, release=release.release_id if release else "")
 
@@ -590,8 +574,6 @@ async def _raising_run_cases(cases, **_):
 
 
 def _stub_nightly(monkeypatch, *, run_cases, graph, push_run) -> FakeLangfuse:
-    """Stub everything the nightly reads beyond the corpus: the app's schema and commit
-    (``abc``), the posts, the live clients, and both Langfuse clients, one fake."""
     fake = FakeLangfuse()
     monkeypatch.setenv("LANGFUSE_PROJECT_ID", PROJECT_ID)
     monkeypatch.setattr(m, "_connect", lambda project_id: fake)
@@ -627,7 +609,6 @@ def test_a_task_or_check_that_raises_exits_2(
 
     assert m.main([f"--corpus-dir={corpus}", "--nightly=https://app"]) == 2
     err = capsys.readouterr().err
-    # The first crash stops the run and is raised with its own traceback, once.
     assert err.count("Traceback (most recent call last)") == 1
     assert "a bug in the" in err.rstrip().splitlines()[-1]
 
@@ -713,7 +694,6 @@ def test_a_core_run_scores_the_core_cases_and_syncs_every_case(tmp_path, monkeyp
     assert [result.case_id for result in record.results] == ["eth"]
     assert record.manifest.environment["tier"] == "core"
     assert set(pushed["outputs"]) == {("eth", 1)}
-    # The sync archives an item whose case it is not given, so it still takes every case.
     kenya = load_case_files(corpus)["ken"]
     assert _active(fake, "search-ken") == {f"search-ken:search-case-{c.id}" for c in kenya}
 
@@ -731,7 +711,6 @@ def test_the_nightly_counts_every_post_of_a_sample_that_answered(tmp_path):
     _write(corpus, {"eth": ETHIOPIA, "ken": KENYA})
     cases = [case for cases in load_case_files(corpus).values() for case in cases]
     first, second, lost = (Sample({}, 200, False, False, attempts, 0.1) for attempts in (1, 2, 1))
-    # The other cases' tasks raised, so they have no run.
     states = [m.NightlyCase(case, "f") for case in cases]
     states[0].run = CaseRun("a", {}, (first, second), first, 1, None)
     states[1].run = CaseRun("b", {}, (lost,), None, 0, None)
@@ -777,7 +756,6 @@ def _transport_error(message: str) -> Exception:
 def test_a_push_langfuse_did_not_show_is_infrastructure(
     tmp_path, monkeypatch, error, corpus_text, code
 ):
-    """An unmarked failure outranks the lost push, which otherwise exits 3."""
     corpus = tmp_path / "corpus"
     _write(corpus, {"main": corpus_text})
     records, summary = tmp_path / "records", tmp_path / "nightly.md"
@@ -881,7 +859,6 @@ def _refused(**_):
 def test_a_langfuse_down_at_the_start_still_runs_and_records_the_nightly(
     tmp_path, monkeypatch, connect, corpus_text, code
 ):
-    """The record outlives Langfuse, so an outage skips only the sync and the push."""
     corpus = tmp_path / "corpus"
     _write(corpus, {"main": corpus_text})
     records, summary = tmp_path / "records", tmp_path / "nightly.md"
@@ -913,8 +890,6 @@ def test_a_langfuse_down_at_the_start_still_runs_and_records_the_nightly(
 def test_a_langfuse_failure_during_the_sync_still_records_the_nightly(
     tmp_path, monkeypatch, status, code
 ):
-    """A sync Langfuse fails part-way is infrastructure, like a failed start. A request
-    fault in the sync is a crash, raised once the record and summary are written."""
     corpus = tmp_path / "corpus"
     _write(corpus, {"main": ETHIOPIA})
     records, summary = tmp_path / "records", tmp_path / "nightly.md"
@@ -936,7 +911,6 @@ def test_a_langfuse_failure_during_the_sync_still_records_the_nightly(
     ]
 
     assert m.main([*argv, f"--summary={summary}"]) == code
-    # Whoever is at fault, the cases run and the record and summary are written.
     expected = "Langfuse failed during the dataset sync" if code == 3 else "the dataset sync failed"
     assert expected in summary.read_text()
     (written,) = (records / SUITE).iterdir()
@@ -947,7 +921,7 @@ def test_a_langfuse_failure_during_the_sync_still_records_the_nightly(
 def test_a_push_that_did_not_complete_raises_its_own_annotation(
     tmp_path, monkeypatch, capsys, actions
 ):
-    """The nightly usually exits 1, so a failed push needs a sign of its own in Actions."""
+    """The nightly usually exits 1, so a failed push needs a separate sign in Actions."""
     corpus = tmp_path / "corpus"
     _write(corpus, {"main": KENYA})
 
@@ -968,9 +942,6 @@ def test_a_push_that_did_not_complete_raises_its_own_annotation(
 def test_a_nightly_case_that_fails_its_answer_stays_scored_beside_a_lost_read(
     tmp_path, monkeypatch
 ):
-    """``ken`` answers Ethiopia and fails ``entities`` while the graph is down, so its
-    ``answer`` is a definite failure and stays a finding. ``ken-known`` lists
-    ``entities`` as known, so its ``answer`` rests on the lost read and is infra."""
     corpus = tmp_path / "corpus"
     _write(corpus, {"ken": KENYA})
     records = tmp_path / "records"
@@ -1007,7 +978,7 @@ def test_keys_langfuse_refuses_stop_the_nightly_before_it_starts(tmp_path, monke
 def test_a_push_error_is_infrastructure_only_when_langfuse_is_at_fault(
     tmp_path, monkeypatch, status, code
 ):
-    """A 404 from an endpoint Langfuse removed repeats every night, so it is a crash."""
+    """A 404 from a removed Langfuse endpoint repeats every night, so it is a crash."""
     corpus = tmp_path / "corpus"
     _write(corpus, {"main": ETHIOPIA})
     summary = tmp_path / "nightly.md"
@@ -1066,7 +1037,6 @@ def test_a_native_sample_from_an_unknown_or_different_release_is_not_scored(rele
 def test_each_case_is_checked_at_the_first_party_rate_of_what_it_posts(
     tmp_path, text, tier, metered, stops
 ):
-    """The app states the rate of the class it meters the posted body in."""
     ((case,),) = _write(tmp_path / "corpus", {"main": text}).values()
     release = current_release().release_id
     limit = str(tier_limits()[tier][metered]["minute"])
@@ -1090,7 +1060,6 @@ def test_each_case_is_checked_at_the_first_party_rate_of_what_it_posts(
 def test_the_nightly_stops_at_an_answer_not_counted_as_first_party(
     tmp_path, monkeypatch, capsys, rate_limit
 ):
-    """`eth` passes and `ken` fails unmarked, so a run judged on them would exit 1."""
     corpus, records = tmp_path / "corpus", tmp_path / "records"
     _write(corpus, {"eth": ETHIOPIA, "ken": KENYA})
 
@@ -1122,7 +1091,7 @@ def test_the_native_nightly_checks_the_served_release_and_required_operations(mo
         check("https://app", schema, "r2")
     with pytest.raises(m._InfraError, match="POST /v2/search/resolve"):
         check("https://app", {"paths": {}}, "r1")
-    # The app's https URL proves the run's account. A local URL shows nothing by itself.
+    # The app's https URL proves the run's account, while a local URL shows nothing.
     with pytest.raises(m.ApisAuthError):
         check("http://localhost:8080", schema, "r1")
     assert seen == ["https://app/v2", "https://app/v2"]

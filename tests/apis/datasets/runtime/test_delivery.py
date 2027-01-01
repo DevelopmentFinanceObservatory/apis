@@ -1,5 +1,3 @@
-"""The `datasets.delivery` line: its fields, its measure cap, and when it logs nothing."""
-
 from __future__ import annotations
 
 import logging
@@ -46,7 +44,6 @@ _FIELDS = {
 
 
 def _lines(caplog: pytest.LogCaptureFixture) -> list[dict[str, Any]]:
-    """The structured fields of every delivery line, each holding exactly `_FIELDS`."""
     lines = [
         fields
         for record in caplog.records

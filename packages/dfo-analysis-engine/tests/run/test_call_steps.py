@@ -1,7 +1,3 @@
-"""`call_step`: the unit a growth step names. `shed_coverage`: which coverage members a step
-list over its byte bound sheds, and in what order. `Step`: where a rank's counts of the
-members its left-out totals contain may sit."""
-
 from __future__ import annotations
 
 import pytest
@@ -25,7 +21,6 @@ from dfo_analysis_engine.verbs.growth import GrowthChange, run_growth
     ],
 )
 def test_a_growth_step_names_its_output_unit(change: GrowthChange, unit: str, ref: str) -> None:
-    """A relative change is in `RelativeChange`, an absolute one in its input's unit."""
     frame = Frame.build(
         role_keys=["reporter"],
         rows=[
@@ -147,9 +142,6 @@ _COUNTED_TOTAL = {
 def test_a_rank_counts_its_left_out_totals_both_counts_on_a_role_it_ranks(
     op: str, rank_by: list[str], counts: dict[str, int], valid: bool
 ) -> None:
-    """A step states `unranked_members` and `undeclared_totals` together, and only on a rank's
-    `party_total` entry for a role in its `rank_by`, so a producer fault fails where the step
-    is built."""
     step = {
         "id": "s1",
         "op": op,

@@ -1,6 +1,4 @@
-"""`conversation_export.read_conversation_export`: the export `ai`'s harness job writes, read
-and verified before the cited-frame backfill or its gate uses it. The bytes are those
-`harness.cited_frames_export.encode` writes."""
+"""The bytes are those `harness.cited_frames_export.encode` in `ai` writes."""
 
 from __future__ import annotations
 
@@ -63,7 +61,6 @@ def _denied(object_name: str) -> bytes:
 
 
 def _bucket(tmp_path: Path, data: bytes | None) -> DirectoryObjects:
-    """`ai`'s frame bucket holding `data` under `_NAME`, or no object with `None`."""
     path = tmp_path / "ai" / _NAME
     path.parent.mkdir(parents=True)
     if data is not None:

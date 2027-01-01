@@ -1,5 +1,3 @@
-"""Tests the artifact round trip, the manifest the writer computes, and the loader's refusals."""
-
 from __future__ import annotations
 
 import hashlib
@@ -94,8 +92,7 @@ def _build_dir(tmp_path: Path, build_id: str = "build-a") -> Path:
 
 
 def _rehash(tmp_path: Path) -> CatalogueManifest:
-    """Records in the build's manifest the SHA-256 of each file as it now stands, so a
-    test that rewrites a table reaches the decoder's own checks. Returns the manifest."""
+    """So a test that rewrites a table reaches the decoder's checks."""
     path = _build_dir(tmp_path) / "manifest.json"
     payload = json.loads(path.read_text())
     payload["file_sha256"] = {
@@ -121,8 +118,7 @@ def test_round_trip_reproduces_the_tables(tmp_path: Path) -> None:
 
 
 def test_load_reads_every_table_file_side_by_side(tmp_path: Path, monkeypatch) -> None:
-    """Every file waits at one barrier, so the load finishes only if it reads them all at
-    once. The snapshot matches the one the round trip above checks."""
+    """Every file waits at one barrier, so the load finishes only if it reads them all at once."""
     uri = _uri(tmp_path)
     build = publish_sample(uri, un_mirror=sample_un_mirror())
     names = {build.manifest.files[logical] for logical in artifact_tables.ALL_FILES}
@@ -146,9 +142,7 @@ def test_load_reads_every_table_file_side_by_side(tmp_path: Path, monkeypatch) -
 def test_load_refuses_with_the_first_bad_file_in_reading_order(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A table file fails its hash and a later UN file fails to read. The table file, which
-    the loader read first when it read one file at a time, names the error, and each file
-    read that ran logs its failure."""
+    """The table file, first in reading order, names the error though a later file also fails."""
     uri = _uri(tmp_path)
     publish_sample(uri, un_mirror=sample_un_mirror())
     path = _build_dir(tmp_path) / "provenances.json"
@@ -359,7 +353,7 @@ def test_load_refuses_a_variable_place_none_of_its_provenances_holds(
 ) -> None:
     uri = _uri(tmp_path)
     publish_sample(uri)
-    # WDI holds GDP at Kenya and the USA; the NUTS region is Eurostat's alone.
+    # WDI has GDP at Kenya and the USA; the NUTS region is Eurostat's alone.
     _rewrite_provenance_places(
         tmp_path,
         pa.table({"provenance": [EUROSTAT_GDP, WDI], "places": [b"\x10", b"\x07"]}),
@@ -517,9 +511,6 @@ def test_manifest_records_a_un_carry_forward(tmp_path: Path) -> None:
     assert load_catalogue(uri).manifest.un_carried_forward == carried
 
 
-# --- UN tables ---------------------------------------------------------------
-
-
 def _publish_with_un_tables(tmp_path: Path) -> tuple[str, CatalogueManifest]:
     uri = _uri(tmp_path)
     build = publish_sample(uri, un_mirror=sample_un_mirror())
@@ -610,7 +601,7 @@ def test_a_build_without_un_agencies_writes_empty_un_tables(tmp_path: Path) -> N
 
 def test_load_refuses_un_tables_the_manifest_disagrees_with(tmp_path: Path) -> None:
     uri, _manifest = _publish_with_un_tables(tmp_path)
-    # A well-formed topic table of another build: it decodes, and holds no topic.
+    # A well-formed topic table of another build: it decodes, and has no topic.
     (_build_dir(tmp_path) / UN_TOPICS_FILE).write_bytes(encode_sample().files[UN_TOPICS_FILE])
     _rehash(tmp_path)
 
@@ -711,9 +702,6 @@ def test_reading_un_tables_requires_the_excluded_series_names(tmp_path: Path) ->
         read_un_mirror(uri, manifest)
 
 
-# --- Arc tables --------------------------------------------------------------
-
-
 def test_the_arc_tables_round_trip_and_the_manifest_counts_and_measures_them(
     tmp_path: Path,
 ) -> None:
@@ -746,9 +734,6 @@ WALK_REQUEST = WalkRequest.of(
 
 
 def _walked() -> tuple[ArcTables, WalkPages]:
-    """The sample arc tables with a `walk` table holding a variable that asserts two values
-    of `race` and names a denominator the walk table holds, and the page listing it beside a
-    listed variable and a UN dcid."""
     arcs = sample_arc_tables()
     race = [
         {"dcid": "HispanicOrLatino__AsianAlone", "name": "Hispanic or Latino, Asian alone"},
@@ -788,7 +773,6 @@ def test_the_walk_table_and_pages_round_trip_apart_from_the_tables_serving_reads
     snapshot = load_catalogue(uri)
 
     assert snapshot.arcs == arcs
-    # Both values of the one constraint survive, in the order the graph gave them.
     assert [
         arc.dcid for arc in snapshot.arcs.walk_arcs(TWO_RACES) or () if arc.property == "race"
     ] == [
@@ -832,8 +816,6 @@ def test_walk_pages_naming_a_subject_no_arc_table_holds_are_refused() -> None:
 
 
 def _arcs_moving_gdp_to_dfo(*, empty: bool) -> ArcTables:
-    """The sample arc tables with GDP, a variable listed as base alone, left out of the
-    `base` table, and held empty in the `dfo` table when `empty`."""
     arcs = sample_arc_tables()
     return build_arc_tables(
         dfo={
@@ -847,7 +829,7 @@ def _arcs_moving_gdp_to_dfo(*, empty: bool) -> ArcTables:
 
 
 def test_a_build_without_arcs_for_its_listed_variables_is_refused() -> None:
-    """A listed variable no arc table holds would read live, so encoding refuses it."""
+    """A listed variable no arc table has would read live."""
     with pytest.raises(CatalogueArtifactError, match="hold none of 3 listed") as refused:
         encode_sample(arcs=EMPTY_ARC_TABLES)
     assert all(node in str(refused.value) for node in (CRS_VARIABLE, GDP, POPULATION))
@@ -946,9 +928,7 @@ def test_loading_refuses_arc_tables_holding_a_node_outside_their_scope(tmp_path:
 def test_a_dfo_variable_whose_node_is_base_data_commons_loads_from_the_base_table(
     tmp_path: Path,
 ) -> None:
-    """A DFO variable Spanner declares no node for, as it declares none for
-    `Count_Person`, holds its arcs in the `base` table though the base list does not
-    name it."""
+    """Spanner declares no node for `Count_Person`, as for any such DFO variable."""
     uri = _uri(tmp_path)
     arcs = sample_arc_tables()
     moved = build_arc_tables(
@@ -970,9 +950,9 @@ def test_a_dfo_variable_whose_node_is_base_data_commons_loads_from_the_base_tabl
 def test_loading_refuses_a_listed_base_variable_held_empty_in_place_of_its_base_row(
     tmp_path: Path,
 ) -> None:
-    """A partial `base` table that leaves out a listed base variable, held empty in the `dfo`
-    table with counts and hashes to match, would route the variable as absent. The loader
-    refuses it."""
+    """Held empty in the `dfo` table with matching counts and hashes, the variable would route as
+    absent.
+    """
     uri = _uri(tmp_path)
     publish_sample(uri, arcs=sample_arc_tables())
     build = _build_dir(tmp_path)
@@ -994,9 +974,6 @@ def test_loading_refuses_a_listed_base_variable_held_empty_in_place_of_its_base_
 def test_the_arc_tables_hold_resolver_index_nodes_beyond_the_listed_variables(
     tmp_path: Path,
 ) -> None:
-    """Our index's subject the graph dropped is held empty in the `dfo` table, and a base
-    node the base index names is held in the `base` table, though neither is a listed
-    variable."""
     uri = _uri(tmp_path)
     dropped, indexed = "Amount_FinancialFlow_CRSPurposeCode43010", "Count_Person_Urban"
     arcs = sample_arc_tables()
@@ -1066,15 +1043,9 @@ def test_reading_arc_tables_refuses_a_node_twice_in_one_table(tmp_path: Path) ->
         read_arc_tables(uri, manifest)
 
 
-# --- Family tables -----------------------------------------------------------
-
-
 def test_the_family_tables_round_trip_and_the_manifest_counts_and_measures_them(
     tmp_path: Path,
 ) -> None:
-    """The build holds one summary per family of its arc tables' and UN tables' variables,
-    computed when it is encoded, and the loaded snapshot serves them. Loading also summarises
-    the base variables alone, which the snapshot joins to the bound release's."""
     uri = _uri(tmp_path)
     arcs, mirror = sample_arc_tables(), sample_un_mirror()
     manifest = publish_sample(uri, un_mirror=mirror, arcs=arcs).manifest
@@ -1094,7 +1065,6 @@ def test_the_family_tables_round_trip_and_the_manifest_counts_and_measures_them(
 
 
 def _rewrite_families(path: Path, column: str, value: object) -> None:
-    """Sets `column` of the family table at `path` to `value` in every row."""
     table = pq.read_table(path)
     at = table.schema.get_field_index(column)
     values = pa.array([value] * table.num_rows, table.schema.field(at).type)
@@ -1144,8 +1114,7 @@ def test_loading_refuses_malformed_family_rows(tmp_path: Path, corrupt, match: s
 
 
 def test_loading_refuses_a_family_table_of_another_build(tmp_path: Path) -> None:
-    """A family file another build wrote, with the same row counts, decodes and passes every
-    row check, so the manifest's SHA-256 of the file is what refuses it."""
+    """Such a file decodes and passes every row check, so only the manifest's SHA-256 refuses it."""
     uri = _uri(tmp_path)
     publish_sample(uri, un_mirror=sample_un_mirror(), arcs=sample_arc_tables())
     arcs = sample_arc_tables()
@@ -1204,9 +1173,7 @@ _DEV_PROVENANCE_NODES = (
 def test_documentation_states_the_partial_period_the_dev_graph_marks(
     provenance: str, partial: str | None
 ) -> None:
-    """The documentation of each recorded dev Provenance node states its
-    `partialObservationDate` as the pipeline wrote it, and DAC1, which the pipeline leaves
-    unmarked, states none."""
+    """DAC1, which the pipeline leaves unmarked, states none."""
     arcs = dev_provenance_nodes()[provenance]
 
     documentation = source_documentation_of({provenance: arcs}, publisher=None)
@@ -1225,7 +1192,6 @@ def test_documentation_states_the_partial_period_the_dev_graph_marks(
 def test_a_node_stating_several_partial_periods_is_partial_from_the_earliest(
     marks: tuple[str, ...], earliest: str
 ) -> None:
-    """Whatever order the graph returns the arcs in."""
     provenance = "provenance/OECDCreditorReportingSystem"
     for order in (marks, marks[::-1]):
         arcs = {**dev_provenance_nodes()[provenance], "partialObservationDate": order}

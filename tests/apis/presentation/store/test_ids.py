@@ -1,5 +1,3 @@
-"""Checks ULID shape, ordering, uniqueness, ID prefixes, and share ids."""
-
 from __future__ import annotations
 
 from dfo_apis.presentation.store.ids import (

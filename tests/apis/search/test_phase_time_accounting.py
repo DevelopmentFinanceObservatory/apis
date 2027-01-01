@@ -1,5 +1,3 @@
-"""A part's booked steps account for the wall time its resolve took."""
-
 from __future__ import annotations
 
 import functools
@@ -25,13 +23,10 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# Every public call on a fake client takes this long on the fake clock.
 _CALL_MS = 5
 
 
 def _install_fixed_latency(monkeypatch: pytest.MonkeyPatch) -> list[int]:
-    """Run `envelope.now_ms` on a clock that moves `_CALL_MS` per fake-client call and
-    return that clock, in ms, as a one-cell list."""
     clock = [0]
     monkeypatch.setattr(envelope, "time", SimpleNamespace(monotonic=lambda: clock[0] / 1000))
 
@@ -66,8 +61,7 @@ def test_booked_steps_sum_to_the_wall_time_of_the_resolve(monkeypatch):
 
 
 def test_a_step_that_began_in_an_earlier_phase_takes_that_phase_s_time_back():
-    """`shape` begins in the derive phase and ends in the rank phase, so the derive
-    phase's unbooked time falls out of `phase_derive_shapes`."""
+    """`shape` begins in the derive phase and ends in the rank phase."""
     state = SimpleNamespace(timing={"shape": 0})
     unbooked: dict[str, int] = {}
 
@@ -80,8 +74,6 @@ def test_a_step_that_began_in_an_earlier_phase_takes_that_phase_s_time_back():
 
 
 def test_the_stages_inside_shape_book_no_phase_time():
-    """`shape_arcs` and the other stages inside `shape` run within the time `shape` books,
-    so a phase's booked time leaves them out and the phases before it keep theirs."""
     state = SimpleNamespace(timing={"phase_recall": 5, "shape": 30, "shape_arcs": 12})
 
     assert phase_timing.booked_ms(state) == 35

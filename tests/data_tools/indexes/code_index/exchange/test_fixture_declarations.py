@@ -1,11 +1,8 @@
-"""The committed fixture index (`INDEX_FIXTURE`) holds the blocks the export writes from the
-declarations (`dfo_data_tools.indexes.code_index.model.declarations`), so a declaration edit fails here until the fixture
-is rewritten with the export's serialisers and `export.index_bytes`.
+"""A declaration edit fails here until the fixture is rewritten with the export's serialisers.
 
-The fixture predates the climate finance tables and holds no row of their code system, so it
-holds the measure partition labels whose `codes` lie in code systems its own `declarations`
-block declares (`_HELD_LABELS`); a label keyed on another system would fail the export's
-guard against the fixture's rows."""
+The fixture predates the climate finance tables, so it has only the measure partition labels keyed
+on its code systems (`_HELD_LABELS`).
+"""
 
 from __future__ import annotations
 

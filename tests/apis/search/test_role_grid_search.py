@@ -1,37 +1,9 @@
-"""Search states the members of a role-bearing answer as the rule in
-`tests.data_tools.indexes.statvar_members.role_grid` elects them and as the members door serves them.
+"""Search states the members of a role-bearing answer as the rule in `role_grid` elects them and as
+the members door serves them.
 
-Three statements are read per cell of the role grid, each asked with the cell's bound axes
-and the open axes the request asks for:
-
-- `admit_population`: the members the answer reads and the role names on each flow axis;
-- `_served_members`: the members the answer lists as served;
-- `stated_members`: the served count and family digest stated for the identity minted
-  from the answer, which carries the open roles the rule admits.
-
-Each is compared with the rule and with what the members door serves for the minted
-identity (`tests.apis.datasets.identities.test_role_grid_members`). The fixture code index decides the
-fixture cells, a synthetic index swapped in for the process index decides one population,
-and the recall path reads a synthetic population from the shape's recalled members, with
-the member walk Search runs for `stated_members`.
-
-Search binds a place on a flow axis of a role-bearing shape, so the cells that bind
-`observationAbout` are left out, as are the populations that hold a subject-only row. An
-index population of more than 1,000 rows is asked naming its dataset only. A
-bound value the fixture index widens to its descendants is left out too: the grid's cell
-holds the rows of the value alone.
-
-Each comparison is made twice: with the identity that carries the open roles the rule
-admits, and with the one built from the open roles `admit_population` itself records.
-The families of `role_grid.SHARED`, each published by two or three datasets, are asked of
-an index holding them, naming each dataset and none. One population is asked through the member
-walk and `graph_confirm_resolve`: its elected member declares a role on an open axis the
-election set aside.
-
-The last tests go through `resolve_variable`. One asks OECD DAC1's net disbursements, with
-the donor bound and with no place and the recipient open, and compares the counts Search
-states with the mint's for the identity it mints. The other asks a family two datasets
-publish with no place and both axes open, and compares the members.
+Cells binding `observationAbout`, populations with a subject-only row, and bound values the index
+widens to descendants are left out. An index population of more than 1,000 rows is asked naming its
+dataset only.
 """
 
 from __future__ import annotations
@@ -152,7 +124,6 @@ if TYPE_CHECKING:
     from dfo_data_tools.materialise.reads.graph import GraphReader
 
 _SAMPLED_SLOTS = 2
-# An index population of more rows than this is asked naming its dataset only.
 _UNNAMED_ROWS = 1_000
 _RECALL = WALK
 _PATH_LABELS = {
@@ -162,7 +133,6 @@ _PATH_LABELS = {
 }
 
 _DOOR: dict[tuple[str, int, bool], tuple] = {}
-"""What the members door serves per path, cell of the cached grid, and dataset naming."""
 
 
 def _role_bearing(population: Population) -> bool:
@@ -184,8 +154,6 @@ def _cells(path: str) -> tuple[Cell, ...]:
 
 @contextlib.contextmanager
 def _process_index(path: str, population: Population) -> Iterator[None]:
-    """The process code index Search reads: a synthetic one holding `population` on the
-    synthetic index path, the fixture index otherwise."""
     if path != SYNTHETIC_INDEX:
         yield
         return
@@ -199,15 +167,12 @@ def _nodes(*dcids: str | None) -> dict:
 
 @functools.cache
 def _shape(path: str, name: str) -> ShapeDraft:
-    """The shape of the population named `name`: a slot key per constraint property and
-    the roles its rows declare. It recalls every row on the recall path and none on the
-    index paths, where the index's family answers."""
+    """Only the recall path recalls rows; on the index paths the index's family answers."""
     population = next(cell.population for cell in _cells(path) if cell.population.name == name)
     return _population_shape(population, population.rows if path == _RECALL else ())
 
 
 def _population_shape(population: Population, recalled: Sequence[Row]) -> ShapeDraft:
-    """The shape of `population` that recalls the role-bearing rows `recalled`."""
     five_tuple = population.five_tuple
     roles = tuple(dict.fromkeys(role for row in population.rows for role in row.roles))
     recall = {
@@ -256,8 +221,6 @@ def _bindings(cell: Cell, *, named: bool) -> list[SlotBindingDraft]:
 
 
 class _RoleGraph:
-    """Serves the declared-role refresh of an index-sourced population from `rows`."""
-
     def __init__(self, rows: Iterable[Row]) -> None:
         self._roles = {row.dcid: () if row.roles == (SUBJECT,) else row.roles for row in rows}
 
@@ -267,8 +230,6 @@ class _RoleGraph:
 
 @dataclasses.dataclass(frozen=True)
 class _Asked:
-    """One cell asked of Search on one path, naming the dataset or not."""
-
     cell: Cell
     path: str
     named: bool
@@ -290,7 +251,6 @@ class _Asked:
         )
 
     def population(self) -> NoDataDraft | AdmittedPopulation:
-        """What `admit_population` returns for the cell."""
         cell = self.cell
         bindings = _bindings(cell, named=self.named)
         with _process_index(self.path, cell.population):
@@ -307,8 +267,6 @@ class _Asked:
             )
 
     def admitted(self):
-        """`admit_population`'s survivors and role names by axis, or its no-data
-        reason."""
         outcome = self.population()
         if isinstance(outcome, NoDataDraft):
             return (outcome.reason,)
@@ -319,9 +277,6 @@ class _Asked:
             return frozenset(_served_members(self.shape, self.query()))
 
     def stated(self, open_roles: Collection[str] | None = None) -> tuple[int, str | None] | None:
-        """`stated_members` for the identity minted from the answer (`minted_identity`):
-        the served count and the family digest, or `None` when Search states nothing. On
-        the recall path it reads the member walk Search runs for the asked query."""
         cell = self.cell
         identity = BaseIdentity.model_validate(
             minted_identity(cell, named=self.named, open_roles=open_roles)
@@ -347,7 +302,6 @@ class _Asked:
         return stated.served_count, stated.family.digest if stated.family else None
 
     def door(self):
-        """What the members door serves for the minted identity."""
         key = (self.path, id(self.cell), self.named)
         if key not in _DOOR:
             _DOOR[key] = served(self.cell, self.path, named=self.named)
@@ -385,10 +339,9 @@ def _elected_roles(cell: Cell) -> tuple[str, ...]:
 
 
 def _expected_admitted(cell: Cell):
-    """What the rule says `admit_population` returns. Search refuses `role_incompatible`
-    when no row places a bound axis, where the rule reads every row, and
-    `role_signature_incompatible` on a tie. Else the rule's members and the roles of the
-    elected role set by flow axis."""
+    """Search refuses `role_incompatible` when no row places a bound axis, where the rule reads
+    every row.
+    """
     if cell.bound and not any(places(row.roles, cell.bound) for row in cell.rows):
         return ("role_incompatible",)
     if cell.expected.tied:
@@ -399,9 +352,6 @@ def _expected_admitted(cell: Cell):
 
 @pytest.mark.parametrize(("path", "label"), _CASES)
 def test_search_admits_the_members_the_rule_elects_and_the_door_serves(path: str, label: str):
-    """`admit_population` reads the rule's members under the role names of the elected
-    role set, and refuses where the rule ties or no row places a bound axis. Where the
-    members door serves the minted identity, it serves those members."""
     found = _asked(path, label)
     differences = []
 
@@ -420,8 +370,6 @@ def test_search_admits_the_members_the_rule_elects_and_the_door_serves(path: str
 def test_search_lists_as_served_the_members_the_rule_elects_and_the_door_serves(
     path: str, label: str
 ):
-    """Where the rule serves the minted identity, `_served_members` lists the rule's
-    members, and where the members door serves it, the door's."""
     found = _asked(path, label)
     differences = []
     checked = 0
@@ -445,10 +393,9 @@ def test_search_lists_as_served_the_members_the_rule_elects_and_the_door_serves(
 
 @pytest.mark.parametrize(("path", "label"), _CASES)
 def test_search_states_the_members_the_rule_elects_and_the_door_serves(path: str, label: str):
-    """`stated_members` states the count of the rule's members and the digest of its
-    family, and nothing where the rule ties. It states the count and digest the members
-    door serves, and nothing where the door refuses a tie. An identity that names a role
-    no member places is left out: the door refuses it after members resolve."""
+    """An identity naming a role no member places is left out: the door refuses it after members
+    resolve.
+    """
     found = _asked(path, label)
     differences = []
     checked = 0
@@ -479,10 +426,9 @@ def test_search_states_the_members_the_rule_elects_and_the_door_serves(path: str
 def test_the_identity_search_records_resolves_at_the_mint_to_the_members_it_admits(
     path: str, label: str
 ):
-    """The identity is built from the open roles `admit_population` itself records, the
-    asked axes its survivors declare, where the tests above take them from the rule. The
-    members door serves that identity with the members Search admits, and `stated_members`
-    states the door's count and digest for it."""
+    """The identity takes its open roles from `admit_population`, where the tests above take them
+    from the rule.
+    """
     found = _asked(path, label)
     differences = []
     checked = 0
@@ -504,11 +450,6 @@ def test_the_identity_search_records_resolves_at_the_mint_to_the_members_it_admi
     assert not differences, _report(differences, checked)
 
 
-# ---------------------------------------------------------------------------
-# A family several datasets publish
-# ---------------------------------------------------------------------------
-
-
 def _one_role_per_axis(family: SharedFamily) -> bool:
     roles = {
         role for population in family.populations for row in population.rows for role in row.roles
@@ -519,8 +460,6 @@ def _one_role_per_axis(family: SharedFamily) -> bool:
 
 @functools.cache
 def _shared_shape(name: str) -> ShapeDraft:
-    """The shape of the family of `SHARED` named `name`, recalling no row: the index
-    holding the family answers."""
     family = next(found for found in SHARED if found.name == name)
     rows = {row.dcid: row for population in family.populations for row in population.rows}
     merged = Population(
@@ -534,9 +473,9 @@ def _shared_shape(name: str) -> ShapeDraft:
 
 
 def _shared_asked() -> list[tuple[SharedCell, str | None]]:
-    """Each cell of a shared family Search can ask, naming no dataset and each dataset
-    that holds a row: the cells that bind no subject, of the families whose rows are all
-    role-bearing and name one role on each flow axis, as one shape's members do."""
+    """Only families whose rows are all role-bearing and name one role per flow axis, as one shape's
+    members do.
+    """
     return [
         (cell, dataset)
         for cell in shared_cells()
@@ -575,12 +514,9 @@ def _shared_admitted(cell: SharedCell, dataset: str | None) -> NoDataDraft | Adm
 
 
 def test_search_admits_from_a_shared_family_what_the_mint_serves_for_its_identity():
-    """Over a family two or three datasets publish, `admit_population` reads the members
-    the rule elects from the dataset it elects. The identity built from the open roles
-    Search records is served by the members door with those members, from one dataset,
-    and `stated_members` states the door's count and digest for it. Among three datasets
-    with both axes open, the elected member declares a role on an axis the election set
-    aside, and the identity names only the axes that joined."""
+    """Among three datasets with both axes open, the elected member declares a role on an axis the
+    election set aside.
+    """
     found = _shared_asked()
     assert {cell.expected.case for cell, _dataset in found} >= {ASKED_AGAIN, TIE_SET_ASIDE}
     differences = []
@@ -625,10 +561,6 @@ def test_search_admits_from_a_shared_family_what_the_mint_serves_for_its_identit
     assert not differences, _report(differences, len(found))
 
 
-# ---------------------------------------------------------------------------
-# A member elected under one open key that declares a role on the other
-# ---------------------------------------------------------------------------
-
 _BOTH_AXES = frozenset({ORIGIN, DESTINATION})
 _PROVIDER = ("financingProvider",)
 _BY_BOTH = row("flow_by_creditor_and_recipient", {}, ("creditor", "financingRecipient"))
@@ -650,19 +582,15 @@ _OPEN_KEY_SET_ASIDE = Population(
     ),
     readings={},
 )
-"""With nothing bound the subject-only total answers, and its by-creditor twin places the
-origin, so the origin joins and the destination, which only rows that are twins of no
-total place, is set aside. Under the origin the unconstrained two-role row dominates the
-twin and is elected, and it declares a recipient too."""
+"""With nothing bound, the origin joins and the destination is set aside, yet the elected two-role
+row declares a recipient too.
+"""
 
 
 def test_a_member_elected_under_one_open_key_states_the_mints_count_for_both_axes():
-    """Both axes are asked with no place. The walk elects the two-role row under the
-    origin alone, and Search records both axes open, since the row declares a role on
-    each. The mint serves that identity with the same member, and `stated_members` states
-    the mint's count and digest for it from Search's own walk. `derive_shapes` keeps the
-    subject-only total in a shape of its own, so the role-bearing shape recalls the other
-    rows."""
+    """`derive_shapes` keeps the subject-only total in its own shape, so the role-bearing shape
+    recalls the other rows.
+    """
     population = _OPEN_KEY_SET_ASIDE
     cell = next(
         cell
@@ -716,23 +644,15 @@ def test_a_member_elected_under_one_open_key_states_the_mints_count_for_both_axe
     assert (stated.served_count, stated.family.digest) == (len(door[0]), door[2])
 
 
-# ---------------------------------------------------------------------------
-# OECD DAC1's net disbursements, asked end to end
-# ---------------------------------------------------------------------------
-
 _DAC1 = "provenance/OECDDAC1"
 _DAC1_NET_TOTAL = "Amount_FinancialFlow_Net_Disbursement_DAC1AidType1010_Nominal"
-# One of the two DAC1 rows that hold a recipient beside the donor.
 _DAC1_NET_FLOW = "Amount_FinancialFlow_Net_Disbursement_DAC1AidType8863_Nominal"
-# DAC1's donor-only ODA rows: the gross and net totals the open netting basis serves,
-# in a family of four.
+# The gross and net donor-only totals, in a family of four.
 _DAC1_ODA_DONOR_TOTALS = 2
 _DAC1_ODA_DONOR_FAMILY = 4
 
 
 class _ElectFirst:
-    """Elects the first shape on the menu with no bindings."""
-
     async def generate_structured(self, *, prompt, system, schema):
         return elected_reply(0), None
 
@@ -761,11 +681,9 @@ def _index_row_node(row: StatVarRow) -> dict:
 def test_a_donor_only_dac1_question_answers_the_donor_totals_the_mint_serves(
     query: str, entities: dict[str, RoleAxis], open_axes: frozenset[RoleAxis]
 ):
-    """Recall holds one of DAC1's two net flows to a named recipient. A question naming
-    the donor alone, and one naming no place that asks for every recipient, both read the
-    donor-only disbursements of ODA, the aid type DAC1 declares as its default, under every
-    netting basis: the identity carries no open role, and the served count and family count
-    Search states are the mint's for that identity."""
+    """Recall has only a flow to a named recipient; both questions read the donor-only totals of
+    ODA, DAC1's default aid type.
+    """
     graph = FakeGraph(
         nodes={
             "country/FRA": {"label": "France", "type": "Country"},
@@ -831,12 +749,7 @@ def test_a_donor_only_dac1_question_answers_the_donor_totals_the_mint_serves(
 
 
 def test_a_question_opening_both_axes_over_two_datasets_mints_what_the_mint_serves():
-    """A question that names no place and asks for every donor and every recipient reaches
-    the role resolver with both axes open. The first dataset holds a provider row and a
-    recipient row, so neither axis joins on its own rows, and the second holds a provider
-    row. Search answers under the origin, and the identity it mints carries that one open
-    role: the mint elects the same dataset and member for it, and Search states the
-    mint's counts."""
+    """Neither axis joins on the first dataset's rows, so Search answers under the origin alone."""
     family = next(
         found
         for found in SHARED
@@ -853,7 +766,6 @@ def test_a_question_opening_both_axes_over_two_datasets_mints_what_the_mint_serv
     providers = [row for row in index.statvars if row.observation_properties == _PROVIDER]
 
     with serving_index(index):
-        # Each provider row's facet takes the dataset the index records the row under.
         coverage = FakeCoverageService(
             build_coverage_index(
                 [

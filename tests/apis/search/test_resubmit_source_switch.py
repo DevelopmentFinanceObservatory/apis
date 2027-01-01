@@ -1,5 +1,3 @@
-"""Test source-filtered previews and full resolved-source provenance in both resubmit paths."""
-
 from __future__ import annotations
 
 import pytest
@@ -50,13 +48,8 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-
 def _source_slot_value(dcid: str) -> Slot:
-    """Build a source slot with an invalid label. Resolution uses the graph label."""
+    """The label is invalid on purpose: resolution uses the graph label."""
     return Slot(
         key=SlotKey(axis="source", property=None, label="source"),
         binding=BindingValue(value=SlotValue(ref=_gref(dcid, "IGNORED"), value_kind="source")),
@@ -76,18 +69,14 @@ def _find_source_slot(slots: list[Slot]) -> Slot:
     return next(s for s in slots if s.key.axis == "source")
 
 
-# Two provenance dcids supply facets for the same StatVar and entity.
 _SOURCE_WDI = "dc/base/WorldDevelopmentIndicators"
 _SOURCE_UNRELATED = "dc/base/India_NationalAccountsStatistics"
-
-# GDP for India.
 
 
 _GDP_SV_DCID = "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
 _GDP_ENTITY_DCID = "country/IND"
 _GDP_PAIR = f"{_GDP_SV_DCID}|{_GDP_ENTITY_DCID}"
-# Unconstrained dispatch picks the unrelated facet (2 observations vs WDI's 1).
-# A posted WDI source binding returns WDI's own point.
+# Unconstrained dispatch picks the unrelated facet, with 2 observations to WDI's 1.
 _GDP_TWO_SOURCE_OBS = {
     _GDP_PAIR: [
         {
@@ -116,8 +105,6 @@ _GDP_TWO_SOURCE_OBS = {
 
 
 class _ScopeRecordingGraph(FakeGraph):
-    """Records the bound catalogue's source scope at each facet read."""
-
     def __init__(self, **kwargs) -> None:
         super().__init__(**kwargs)
         self.scopes: list[frozenset[str] | None] = []
@@ -128,7 +115,7 @@ class _ScopeRecordingGraph(FakeGraph):
 
 
 def _resolve_standard(source_slot: Slot | None, graph: FakeGraph):
-    # The declared activitySource key must be present, even when unbound.
+    # The declared `activitySource` key must be present, even when unbound.
     activity_source_slot = Slot(
         key=SlotKey(
             axis="how",
@@ -165,7 +152,6 @@ def _resolve_standard(source_slot: Slot | None, graph: FakeGraph):
 
 class TestStandardPromoteSourceSwitch:
     def test_posted_source_binds_slot_and_filters_observations(self):
-        """Binding WDI returns its point despite the unrelated facet's higher observation count."""
         graph = FakeGraph(obs=_GDP_TWO_SOURCE_OBS)
         region = _resolve_standard(_source_slot_value(_SOURCE_WDI), graph)
         assert region.status == "definite"
@@ -180,8 +166,6 @@ class TestStandardPromoteSourceSwitch:
         ]
 
     def test_posted_source_dates_and_counts_the_bound_source(self):
-        """Coverage counts the WDI point the preview serves, not the unrelated facet's two,
-        and cites one source."""
         graph = FakeGraph(obs=_GDP_TWO_SOURCE_OBS)
         coverage = _resolve_standard(None, graph).specs[0].resolved.coverage
         assert isinstance(coverage, CoverageExact) and coverage.observation_count == 2
@@ -194,8 +178,6 @@ class TestStandardPromoteSourceSwitch:
         assert {d.label: d.count for d in coverage.dimensions or []}["sources"] == 1
 
     def test_resolved_sources_lists_the_pinned_source_alone(self):
-        """A resubmit pinning WDI serves WDI alone, so `resolved_sources` lists it alone. The
-        same definition with no pin serves and lists the unrelated source."""
         graph = FakeGraph(obs=_GDP_TWO_SOURCE_OBS)
         region = _resolve_standard(_source_slot_value(_SOURCE_WDI), graph)
         sources = [s.ref for s in region.specs[0].resolved.trace.resolved_sources]
@@ -211,8 +193,7 @@ class TestStandardPromoteSourceSwitch:
         ids=["unpinned", "pinned"],
     )
     def test_a_posted_source_scopes_every_facet_read_to_it(self, source_slot, scope):
-        """The pin is a read scope (`definition_request.pinned_provenance_scope`), so admission
-        drops other sources before DFO precedence and a base pin serves at a DFO place."""
+        """A pin is a read scope, so admission drops other sources before DFO precedence."""
         graph = _ScopeRecordingGraph(obs=_GDP_TWO_SOURCE_OBS)
 
         _resolve_standard(source_slot, graph)
@@ -227,7 +208,6 @@ class TestStandardPromoteSourceSwitch:
         spec = region.specs[0]
         source_slot = _find_source_slot(spec.resolved.slots)
         assert isinstance(source_slot.binding, BindingUnbound)
-        # Without a source binding, the 2-observation facet wins over WDI's 1.
         series = spec.resolved.observations.series[0]
         assert [p.date for p in series.points] == ["2018", "2019"]
 
@@ -242,7 +222,6 @@ _GDP_METHOD_OBS = {
 
 
 def _resolve_standard_with_method(source_slot: Slot | None, method: IdentityFacetBinding):
-    """Resubmit India's GDP with a posted source slot and a method pin."""
     activity_source_slot = Slot(
         key=SlotKey(
             axis="how",
@@ -282,10 +261,6 @@ def _resolve_standard_with_method(source_slot: Slot | None, method: IdentityFace
 
 
 class TestStandardPromoteSourceSlotRefusal:
-    """A posted source slot reaches the identity as the provenance facet pin
-    (`spec_id.facets_member`), so the subject path's refusal judges it jointly with the
-    other pins."""
-
     def test_a_pin_served_only_under_another_source_is_refused(self):
         with pytest.raises(EngineInputError) as exc_info:
             _resolve_standard_with_method(

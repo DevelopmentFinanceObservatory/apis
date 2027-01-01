@@ -1,5 +1,3 @@
-"""The stored derive step models carry the bounds the build engine enforces."""
-
 import pytest
 from pydantic import ValidationError
 
@@ -11,7 +9,7 @@ COLUMN_MAX = op_spec.MAX_COLUMN_NAME_CHARS
 CODE_MAX = op_spec.MAX_CATEGORY_VALUE_CHARS
 STRING_MAX = op_spec.MAX_ORDERED_THRESHOLD_STRING_CHARS
 OFFSET_MIN = op_spec.MIN_ROLLING_OFFSET
-# The most periods `last` spans: its first period sits `1 - last` behind the latest.
+# The first period of `last` is `1 - last` behind the latest.
 LAST_MAX = 1 - OFFSET_MIN
 
 
@@ -35,7 +33,7 @@ def _name(n: int) -> str:
     return "x" * n
 
 
-# (builder, limit, maximum): the builder takes an integer or length and returns a step
+# Per (builder, limit, maximum): the builder takes an integer or length and returns a step.
 BOUNDS = {
     "latest": (lambda n: _rank({"latest": n}), OFFSET_MIN, False),
     "last": (lambda n: _rank({"last": n}), LAST_MAX, True),

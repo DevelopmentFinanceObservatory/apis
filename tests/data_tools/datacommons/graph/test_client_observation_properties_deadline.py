@@ -1,8 +1,5 @@
-"""Tests deadline-aware chunk scheduling in `node_observation_properties_batch`.
-
-The shared read stops at its flight deadline, `observation_properties_flight_timeout_s` from when
-it starts. A caller's `declared_role_refresh_deadline` bounds only that caller's wait. Fake
-clocks, barriers, and events control expiry and prove withheld reads are not posted.
+"""The shared read stops at its flight deadline; a caller's `declared_role_refresh_deadline` bounds
+only that caller's wait.
 """
 
 from __future__ import annotations
@@ -35,7 +32,6 @@ _CHUNK_SIZE = graph_module.DEFAULT_NODE_ARC_BATCH_CHUNK_SIZE
 
 
 def _fake_post_body(dcids: list[str]) -> dict:
-    """Return one valid observationProperties arc for each requested dcid."""
     return {
         "data": {
             d: {"arcs": {"observationProperties": {"nodes": [{"dcid": "observationAbout"}]}}}
@@ -45,8 +41,6 @@ def _fake_post_body(dcids: list[str]) -> dict:
 
 
 class _FakeClock:
-    """A monotonic clock advanced directly by the fake POST."""
-
     def __init__(self, start: float = 0.0) -> None:
         self.now = start
 
@@ -55,8 +49,6 @@ class _FakeClock:
 
 
 class _PatchedTime:
-    """Forward real time functions and use the fake clock for `monotonic`."""
-
     def __init__(self, clock: _FakeClock) -> None:
         self._clock = clock
 
@@ -68,7 +60,6 @@ class _PatchedTime:
 
 
 def _use_clock(monkeypatch: pytest.MonkeyPatch, clock: _FakeClock) -> None:
-    """Drive the client's chunk scheduler and the single-flight cache's waits from one clock."""
     patched = _PatchedTime(clock)
     monkeypatch.setattr(graph_module, "time", patched)
     monkeypatch.setattr(node_arcs, "time", patched)
@@ -83,17 +74,13 @@ def _client(
     if flight_timeout_s is not None:
         kwargs["observation_properties_flight_timeout_s"] = flight_timeout_s
     client = GraphClient(base_url="http://fake/core/api", **kwargs)
-    # Keep the process-wide total bound wide open so only the per-call
-    # scheduler (and its deadline check) is under test.
+    # Leave the total bound open so only the per-call scheduler is under test.
     client._nodes._node_arc_semaphore = threading.BoundedSemaphore(100)
     return client
 
 
 def test_chunk_scheduling_stops_issuing_new_posts_once_the_deadline_elapses(monkeypatch) -> None:
-    """A barrier starts both first-wave POSTs across 6 chunks at concurrency 2.
-
-    After the flight deadline, no third chunk is posted and the call raises `TimeoutError`.
-    """
+    """A barrier starts both first-wave POSTs, of 6 chunks at concurrency 2."""
     clock = _FakeClock(start=0.0)
     _use_clock(monkeypatch, clock)
     deadline = 100.0
@@ -108,10 +95,7 @@ def test_chunk_scheduling_stops_issuing_new_posts_once_the_deadline_elapses(monk
         chunk = list(payload["nodes"])
         with lock:
             posted_chunks.append(chunk)
-        # Block until both of the first wave's POSTs have started, so
-        # neither can advance the clock before the scheduler has genuinely
-        # dispatched both -- only the first two calls ever reach this
-        # barrier, since scheduling stops once the clock trips.
+        # Neither POST may advance the clock before both are dispatched.
         barrier.wait(timeout=5.0)
         with lock:
             clock.now = deadline + 1.0
@@ -129,8 +113,7 @@ def test_chunk_scheduling_stops_issuing_new_posts_once_the_deadline_elapses(monk
 
 
 def test_the_flights_own_timeout_reaches_a_caller_inside_a_live_request(monkeypatch) -> None:
-    """A flight that runs out of time raises its `TimeoutError` to a caller whose request
-    deadline is still live, rather than the request's deadline error."""
+    """The caller's request deadline is still live, so it sees the flight's `TimeoutError`."""
     clock = _FakeClock(start=0.0)
     _use_clock(monkeypatch, clock)
     client = _client(call_concurrency=1, flight_timeout_s=100.0)
@@ -146,7 +129,6 @@ def test_the_flights_own_timeout_reaches_a_caller_inside_a_live_request(monkeypa
 
 
 def test_a_deadline_already_elapsed_issues_no_post_at_all(monkeypatch) -> None:
-    """An expired deadline prevents every chunk POST."""
     clock = _FakeClock(start=200.0)
     _use_clock(monkeypatch, clock)
     client = _client()
@@ -167,8 +149,7 @@ def test_a_deadline_already_elapsed_issues_no_post_at_all(monkeypatch) -> None:
 
 
 def test_the_starters_deadline_does_not_stop_the_shared_read(monkeypatch) -> None:
-    """The caller that starts the shared read stops waiting at its own deadline, and the read
-    still posts every chunk, bounded by its flight deadline alone."""
+    """The caller stops waiting at its deadline and the read runs on."""
     clock = _FakeClock(start=0.0)
     _use_clock(monkeypatch, clock)
     client = _client(call_concurrency=2, flight_timeout_s=1_000.0)
@@ -190,7 +171,7 @@ def test_the_starters_deadline_does_not_stop_the_shared_read(monkeypatch) -> Non
 
     monkeypatch.setattr(GraphTransport, "post", fake_post)
 
-    # The starter may stop waiting first. The read runs on.
+    # The starter may stop waiting first.
     with declared_role_refresh_deadline(100.0), contextlib.suppress(TimeoutError):
         client.node_observation_properties_batch(dcids)
 
@@ -200,7 +181,7 @@ def test_the_starters_deadline_does_not_stop_the_shared_read(monkeypatch) -> Non
 
 
 class _AnnouncingSemaphore:
-    """Signals when a worker enters `acquire`, so the test can expire the deadline while it waits."""
+    """Lets the test expire the deadline while a worker waits in `acquire`."""
 
     def __init__(self, value: int, about_to_block: threading.Event) -> None:
         self._sem = threading.Semaphore(value)
@@ -215,10 +196,7 @@ class _AnnouncingSemaphore:
 
 
 def test_chunk_that_clears_the_semaphore_after_the_deadline_is_never_posted(monkeypatch) -> None:
-    """A worker queued on a held semaphore must check its deadline before posting.
-
-    The fake POST records reads; the test expires the clock only after `about_to_block` fires.
-    """
+    """A worker queued on a held semaphore must check its deadline before posting."""
     clock = _FakeClock(start=0.0)
     _use_clock(monkeypatch, clock)
     deadline = 50.0
@@ -230,8 +208,6 @@ def test_chunk_that_clears_the_semaphore_after_the_deadline_is_never_posted(monk
 
     about_to_block = threading.Event()
     semaphore = _AnnouncingSemaphore(1, about_to_block)
-    # Hold the one slot as "other requests' traffic" would, before handing
-    # the semaphore to the client under test.
     semaphore.acquire()
     about_to_block.clear()
     client._nodes._node_arc_semaphore = semaphore
@@ -246,8 +222,6 @@ def test_chunk_that_clears_the_semaphore_after_the_deadline_is_never_posted(monk
 
     monkeypatch.setattr(GraphTransport, "post", fake_post)
 
-    # Two chunks at concurrency 1, so the second is never even reached once
-    # the first is withheld.
     dcids = [f"dcid/{i}" for i in range(2 * _CHUNK_SIZE)]
     outcome: dict[str, object] = {}
 
@@ -279,7 +253,6 @@ def test_chunk_that_clears_the_semaphore_after_the_deadline_is_never_posted(monk
 
 
 def test_multi_chunk_read_completes_unchanged_when_deadline_never_elapses(monkeypatch) -> None:
-    """A live deadline leaves the six-chunk read complete when the fake clock stays within budget."""
     clock = _FakeClock(start=0.0)
     _use_clock(monkeypatch, clock)
     client = _client(call_concurrency=2)
@@ -306,26 +279,9 @@ def test_multi_chunk_read_completes_unchanged_when_deadline_never_elapses(monkey
 
 
 def test_call_returns_without_waiting_for_a_still_running_chunk(monkeypatch) -> None:
-    """The headline mechanism of the finding, not just the post-semaphore
-    recheck above: once the deadline trips, node_observation_properties_batch
-    must return (raising TimeoutError) without blocking on a chunk whose own
-    POST is still running -- proving pool.shutdown's `wait=not
-    budget_exhausted` genuinely skips the wait rather than merely avoiding a
-    second raise while still waiting underneath. Verified by perturbation:
-    reverting that shutdown call to an unconditional wait=True (the exact
-    defect under test) makes this test fail; the fixed code passes.
-
-    Uses a real wall-clock deadline (no _FakeClock/_PatchedTime here -- the
-    thing under test is whether the call blocks in real time, so the
-    deadline must be real too) and an explicit, bounded thread join, not a
-    bare call: this repo has no pytest-timeout and no timeout markers, so a
-    regression to unconditional wait=True would otherwise wedge the whole
-    suite instead of failing this one test. One chunk's fake POST blocks on
-    a threading.Event this test alone controls, held un-set through every
-    assertion below; the call runs on its own thread so this test's own
-    thread can bound the wait with `join(timeout=...)`. The event is
-    released only at the very end, so the worker drains and no thread is
-    left blocked when the test exits."""
+    """The call must not wait on a chunk still running past the deadline. Real time, and a bounded
+    join so a regression fails this test instead of hanging the suite.
+    """
     client = GraphClient(
         base_url="http://fake/core/api",
         node_arc_call_concurrency=2,
@@ -346,9 +302,7 @@ def test_call_returns_without_waiting_for_a_still_running_chunk(monkeypatch) -> 
 
     monkeypatch.setattr(GraphTransport, "post", fake_post)
 
-    # Two chunks so the multi-chunk executor path (not the inline
-    # single-chunk shortcut, which runs on the caller's own thread) is
-    # exercised.
+    # Two chunks take the executor path, not the inline single-chunk one.
     dcids = [f"dcid/{i}" for i in range(2 * _CHUNK_SIZE)]
     outcome: dict[str, object] = {}
 
@@ -362,9 +316,7 @@ def test_call_returns_without_waiting_for_a_still_running_chunk(monkeypatch) -> 
     driver.start()
 
     assert post_started.wait(timeout=5.0), "worker never started its POST"
-    # The deadline (~0.1s away) trips while the worker above is still
-    # blocked on release_worker; the call must return well within this join
-    # timeout rather than waiting on that worker.
+    # The call must return while the worker is still blocked.
     driver.join(timeout=3.0)
     assert not driver.is_alive(), (
         "node_observation_properties_batch blocked on a still-running chunk "
@@ -381,8 +333,7 @@ def test_call_returns_without_waiting_for_a_still_running_chunk(monkeypatch) -> 
 
 
 def test_single_chunk_past_deadline_raises_without_posting(monkeypatch) -> None:
-    """The single-chunk path (no executor, see _fetch_observation_property_chunks'
-    own docstring) checks the deadline before its one inline read too."""
+    """The single-chunk path runs inline and checks the deadline too."""
     clock = _FakeClock(start=500.0)
     _use_clock(monkeypatch, clock)
     client = _client()
@@ -403,10 +354,7 @@ def test_single_chunk_past_deadline_raises_without_posting(monkeypatch) -> None:
 
 
 def test_single_chunk_returns_at_the_deadline_not_after_full_contention(monkeypatch) -> None:
-    """A contended single-chunk read raises at the deadline instead of waiting for the held slot.
-
-    This test uses real wall-clock time, not the fake clock.
-    """
+    """Uses real time."""
     deadline_headroom = 0.3
     client = GraphClient(
         base_url="http://fake/core/api",
@@ -446,8 +394,6 @@ def test_single_chunk_returns_at_the_deadline_not_after_full_contention(monkeypa
 
 
 class _AnnouncingSemaphoreForSingleChunk:
-    """Signals when a single-chunk worker enters `acquire`."""
-
     def __init__(self, value: int, about_to_block: threading.Event) -> None:
         self._sem = threading.Semaphore(value)
         self._about_to_block = about_to_block
@@ -463,7 +409,7 @@ class _AnnouncingSemaphoreForSingleChunk:
 def test_single_chunk_that_clears_the_semaphore_after_the_deadline_raises_timeouterror(
     monkeypatch,
 ) -> None:
-    """The inline single-chunk path translates an expired semaphore wait to `TimeoutError`."""
+    """The inline path turns an expired semaphore wait into `TimeoutError`."""
     clock = _FakeClock(start=0.0)
     _use_clock(monkeypatch, clock)
     deadline = 50.0
@@ -517,19 +463,9 @@ def test_single_chunk_that_clears_the_semaphore_after_the_deadline_raises_timeou
 
 
 def test_exceptional_path_returns_promptly_without_waiting_for_slow_siblings(monkeypatch) -> None:
-    """Finding 2b: once one chunk's own read fails outright (a genuine
-    GraphReadError, unrelated to any deadline), the `except Exception:`
-    handler in _fetch_observation_property_chunks must not block the caller
-    on still-running sibling chunks' own POSTs. Verified by perturbation:
-    reverting pool.shutdown(wait=False, cancel_futures=True) there back to
-    the unconditional wait=True the defect used makes this test fail.
-
-    Uses real threading.Event synchronization and a bounded thread join,
-    matching test_call_returns_without_waiting_for_a_still_running_chunk's
-    own real-threading style, since a regression to wait=True would
-    otherwise wedge the whole suite rather than failing only this test. No
-    declared_role_refresh_deadline scope is opened -- this failure is
-    unrelated to any time budget."""
+    """A failed chunk must not wait on running siblings. A bounded join, so a regression fails this
+    test instead of hanging the suite.
+    """
     client = GraphClient(
         base_url="http://fake/core/api", node_arc_call_concurrency=4, node_arc_batch_chunk_size=1
     )

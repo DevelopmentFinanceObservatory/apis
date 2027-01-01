@@ -714,7 +714,7 @@ jobs:
             --args=-m,dfo_data_tools.indexes.origin_catalogue.build.verify
 
       # The graph release job moves onto the new image on every deploy so its
-      # scheduled ticks (Cloud Scheduler, every 2 minutes) build with the new
+      # scheduled ticks (Cloud Scheduler, every 10 minutes) build with the new
       # code. It moves only once the origin catalogue its builds read is published
       # in the new image's format, so no tick on the new image fails for want of
       # one. It takes the image by its linux/amd64 manifest digest, and the

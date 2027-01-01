@@ -1,5 +1,3 @@
-"""Pins `CoverageIndex` lookups against the shared test rows and the recorded slice."""
-
 from __future__ import annotations
 
 import gc
@@ -82,10 +80,7 @@ def index() -> CoverageIndex:
     return build_test_index()
 
 
-# A minimal CoverageIndex built straight from rows, unchecked, for the
-# windowing tests below, which need row shapes support.py's own shared
-# fixture doesn't carry (a facet with data confined to an arbitrary narrow
-# span; a window that reaches past the horizon's epoch or its last year).
+# Built straight from rows, for row shapes the shared fixture does not have.
 WINDOW_SV = "FixtureStatVar_WindowTestFacet"
 WINDOW_FACET = "window-test-facet"
 _WINDOW_ROLE_NAMES = {
@@ -100,9 +95,7 @@ def _window_index(rows: list[tuple[str, str, str, str, list[int]]]) -> CoverageI
 
 @pytest.mark.parametrize("donors", ["dictionary", "dictionary_with_null", "plain"])
 def test_excluded_rows_read_the_same_from_every_role_column_encoding(donors: str) -> None:
-    """The excluded-row mask reads a one-chunk dictionary role column by its dictionary and
-    any other column row by row, and both give each row whether its variable excludes its
-    donor. A null donor is excluded by nothing, and an unknown variable excludes nothing."""
+    """A one-chunk dictionary column is read by its dictionary, any other row by row."""
     other = "FixtureStatVar_OtherFlow"
     table, horizon = coverage_table(
         [
@@ -142,9 +135,6 @@ def test_excluded_rows_read_the_same_from_every_role_column_encoding(donors: str
 
 
 def test_filter_candidates_windowed_to_a_year_with_no_data_reports_nothing() -> None:
-    # A facet with data only 2020-2024 (no row's year_mask carries a 2015 bit)
-    # must not survive a 2015 window at all: no candidate with a zero count,
-    # no candidate whose dates a caller could later mistake for confirmed data.
     idx = _window_index([(WINDOW_SV, WINDOW_FACET, FRA, KEN, [2020, 2021, 2022, 2023, 2024])])
     result = idx.filter_candidates(
         variables=[WINDOW_SV],
@@ -169,8 +159,7 @@ def test_filter_candidates_windowed_to_a_year_with_data_reports_the_exact_count(
 
 
 def test_filter_candidates_windowed_count_sums_across_rows_sharing_a_facet() -> None:
-    # Two (donor, recipient) rows carry the same facet_id; the windowed count
-    # is their summed per-year observations, not either row's own count alone.
+    # The windowed count sums both rows that share the `facet_id`.
     idx = _window_index(
         [
             (WINDOW_SV, WINDOW_FACET, FRA, KEN, [2020, 2021, 2022]),
@@ -189,10 +178,7 @@ def test_filter_candidates_windowed_count_sums_across_rows_sharing_a_facet() -> 
 
 
 def test_filter_candidates_clamps_a_window_starting_before_epoch_year() -> None:
-    # The horizon's epoch is 1960; a caller's requested window (a query's own year
-    # span) can start well before it. The row's real years (2020-2022) still
-    # overlap the clamped window, so this must not raise and must not lose
-    # the overlapping years.
+    # The window starts before the 1960 epoch and still overlaps the row's years.
     idx = _window_index([(WINDOW_SV, WINDOW_FACET, FRA, KEN, [2020, 2021, 2022])])
     [coverage] = idx.filter_candidates(
         variables=[WINDOW_SV],
@@ -205,8 +191,7 @@ def test_filter_candidates_clamps_a_window_starting_before_epoch_year() -> None:
 
 
 def test_filter_candidates_clamps_a_window_ending_after_the_representable_range() -> None:
-    # A one-word horizon ends at 2023; a requested window can end well past
-    # it without raising, and the overlapping years still survive.
+    # A one-word horizon ends at 2023, before the window does.
     idx = _window_index([(WINDOW_SV, WINDOW_FACET, FRA, KEN, [2020, 2021, 2022])])
     [coverage] = idx.filter_candidates(
         variables=[WINDOW_SV],
@@ -219,8 +204,7 @@ def test_filter_candidates_clamps_a_window_ending_after_the_representable_range(
 
 
 def test_filter_candidates_a_window_entirely_outside_the_representable_range_is_empty() -> None:
-    # first_year/last_year both fall before the epoch: clamping leaves
-    # first_year > last_year, which must report no candidates, never raise.
+    # Both years precede the epoch, so clamping leaves first_year > last_year.
     idx = _window_index([(WINDOW_SV, WINDOW_FACET, FRA, KEN, [2020, 2021, 2022])])
     result = idx.filter_candidates(
         variables=[WINDOW_SV],
@@ -238,9 +222,8 @@ def test_filter_candidates_omits_a_variable_with_no_surviving_rows(index) -> Non
 
 
 def test_filter_candidates_rolls_up_facets_per_variable(index) -> None:
-    # V1/KEN rows: (FRA,KEN,FACET_ACTUALS,2018-22 => 5 obs), (DEU,KEN,FACET_ACTUALS,2020-22 => 3
-    # obs), (FRA,KEN,FACET_PROJECTED,2023 => 1 obs). facet_actuals rolls up to n_obs=8,
-    # first=2018, last=2022; facet_projected is n_obs=1, first=last=2023.
+    # FACET_ACTUALS: FRA 2018-22 (5 obs) and DEU 2020-22 (3 obs), so 8 over 2018-2022.
+    # FACET_PROJECTED: 2023, 1 obs.
     [coverage] = index.filter_candidates(variables=[V1], bound={"recipient": frozenset({KEN})})
     assert coverage.variable == V1
     by_facet = {f.facet_id: f for f in coverage.facets}
@@ -265,13 +248,12 @@ def test_filter_candidates_donor_binding_narrows_rows(index) -> None:
 
 
 def test_filter_candidates_empty_bound_set_matches_nothing(index) -> None:
-    # A role bound to an explicit empty set is not the same as unbound: it matches no row.
     result = index.filter_candidates(variables=[V1], bound={"donor": frozenset()})
     assert result == []
 
 
 def test_filter_candidates_windowed_excludes_variables_with_no_data_in_window(index) -> None:
-    # V2's only KEN-adjacent row (well, V2/FRA/KEN) spans 2018-2022; UNICEF/ZWE spans 2005.
+    # V2/FRA/KEN spans 2018-2022; UNICEF/ZWE spans 2005.
     result = index.filter_candidates(
         variables=[V1, V2], bound={"recipient": frozenset({KEN})}, first_year=2025, last_year=2026
     )
@@ -279,8 +261,7 @@ def test_filter_candidates_windowed_excludes_variables_with_no_data_in_window(in
 
 
 def test_filter_candidates_windowed_n_obs_is_exact(index) -> None:
-    # V1/FRA/KEN/FACET_ACTUALS covers 2018-2022; windowing to 2020-2021 leaves exactly those
-    # two years for that row, plus V1/DEU/KEN/FACET_ACTUALS's 2020-2021 (of its 2020-2022 span).
+    # Windowed to 2020-2021: two years from FRA/KEN and two from DEU/KEN.
     [coverage] = index.filter_candidates(
         variables=[V1], bound={"recipient": frozenset({KEN})}, first_year=2020, last_year=2021
     )
@@ -289,14 +270,10 @@ def test_filter_candidates_windowed_n_obs_is_exact(index) -> None:
     assert by_facet[FACET_ACTUALS].first_year == 2020
     assert by_facet[FACET_ACTUALS].last_year == 2021
     assert FACET_PROJECTED not in by_facet  # its only year, 2023, is outside the window
-    # Both years are carried by both FRA/KEN and DEU/KEN rows: the sum across
-    # this facet's own (donor, recipient) rows, not either row's count alone.
     assert by_facet[FACET_ACTUALS].year_counts == {2020: 2, 2021: 2}
 
 
 def _pair_map(rows: PairRows, **window: int) -> dict[tuple[str, str, str, str], int]:
-    """{(variable, facet_id, donor, recipient): n_obs} for every row, read
-    back through `groups` and `pairs`."""
     return {
         (group.variable, group.facet_id, donor, recipient): n_obs
         for group in rows.groups()
@@ -307,10 +284,7 @@ def _pair_map(rows: PairRows, **window: int) -> dict[tuple[str, str, str, str], 
 
 
 def test_pair_rows_returns_real_donor_recipient_pairs(index) -> None:
-    # Every V1 pair the coverage table actually carries a row for, no
-    # fabricated cross product: (FRA,KEN) carries both facets, (DEU,KEN)
-    # and (FRA,ETH) carry only FACET_ACTUALS. (DEU,ETH) and (FRA,ZWE) never
-    # appear: no row exists for them.
+    # No row exists for (DEU,ETH) or (FRA,ZWE).
     assert _pair_map(index.pair_rows(variables=[V1])) == {
         (V1, FACET_ACTUALS, FRA, KEN): 5,
         (V1, FACET_PROJECTED, FRA, KEN): 1,
@@ -332,10 +306,8 @@ def test_pair_rows_groups_summarise_each_variable_and_facet(index) -> None:
 
 
 def test_pair_rows_windowed_n_obs_is_exact(index) -> None:
-    # Same window as test_filter_candidates_windowed_n_obs_is_exact: (FRA,KEN)'s
-    # FACET_ACTUALS narrows to 2020-2021 (2 of 5 years), its FACET_PROJECTED
-    # (2023 only) drops out entirely; (DEU,KEN) keeps both its years; (FRA,ETH)'s
-    # 2019-2020 span narrows to 2020 alone (1 of its 2 years).
+    # (FRA,KEN) actuals narrow to 2 years and projected (2023) drop out; (DEU,KEN) keeps both;
+    # (FRA,ETH) narrows to 2020 alone.
     rows = index.pair_rows(variables=[V1], first_year=2020, last_year=2021)
     assert _pair_map(rows) == {
         (V1, FACET_ACTUALS, FRA, KEN): 2,
@@ -367,9 +339,6 @@ def test_pair_rows_omits_variables_with_no_rows(index) -> None:
 
 
 def test_pair_rows_bound_keeps_the_open_axis_real_dcids(index) -> None:
-    # Bound to recipient KEN: the V1 rows naming KEN are (FRA,KEN) under both
-    # facets and (DEU,KEN). The open donor axis keeps both real donors.
-    # (FRA,ETH) is dropped by the bound.
     rows = index.pair_rows(variables=[V1], bound={"recipient": frozenset({KEN})})
     assert set(_pair_map(rows)) == {
         (V1, FACET_ACTUALS, FRA, KEN),
@@ -382,17 +351,12 @@ def test_pair_rows_role_bound_to_empty_set_matches_nothing(index) -> None:
     assert index.pair_rows(variables=[V1], bound={"donor": frozenset()}).num_rows == 0
 
 
-# -- bound pushdown parity over the recorded slice --------------------------
-
 _GBR = "country/GBR"
 
 
 def _grouped_then_narrowed(
     table: pa.Table, *, variables: Sequence[str], bound: BoundRoles
 ) -> dict[tuple[str, str, str, str], int]:
-    """A reference read over the plain-string on-disk table: a four-key
-    group_by over every row of `variables`, then narrowed in Python to
-    `bound`'s dcids per axis."""
     filtered = table.filter(
         pc.is_in(table["variable"], value_set=pa.array(variables, type=pa.string()))
     )
@@ -435,9 +399,6 @@ def test_pair_rows_bound_matches_grouped_then_narrowed_read(bound: BoundRoles) -
 def test_series_counts_count_each_facets_pairs_with_data_in_the_window(
     bound: BoundRoles, window: tuple[int | None, int | None]
 ) -> None:
-    """For every variable of the slice, under every bound and window, a facet's series count
-    is the number of its donor and recipient pairs holding an observation in the window, and
-    a facet with none is absent."""
     index = slice_index()
     first, last = window
     counted = 0
@@ -462,8 +423,6 @@ def test_series_counts_count_each_facets_pairs_with_data_in_the_window(
 def test_facet_spans_state_what_filter_candidates_states_over_every_year(
     bound: BoundRoles,
 ) -> None:
-    """For every variable of the slice under every bound, a facet's span is the count and
-    the first and last years `filter_candidates` states for it with no window."""
     index = slice_index()
     variables = sorted(index.role_names)
     expected = {
@@ -499,10 +458,8 @@ def test_pair_rows_windowed_bound_matches_the_narrowed_unbound_read(bound: Bound
     assert actual == expected
 
 
-# -- a horizon past 2023: two mask words ------------------------------------
-
-# FRA->KEN spans the word boundary (2022-2025 plus 2027); DEU->KEN has data
-# only in word 1 (2024); FRA->ETH only in word 0 (2017).
+# FRA->KEN spans the word boundary (2022-2025 plus 2027); DEU->KEN has data only in word 1 (2024);
+# FRA->ETH only in word 0 (2017).
 _BOUNDARY_ROWS = [
     (WINDOW_SV, WINDOW_FACET, FRA, KEN, [2022, 2023, 2024, 2025, 2027]),
     (WINDOW_SV, WINDOW_FACET, DEU, KEN, [2024]),
@@ -540,7 +497,6 @@ def test_pair_rows_windowed_across_the_word_boundary(boundary_index) -> None:
     }
     [group] = rows.groups()
     assert (group.pair_count, group.last_year) == (2, 2024)
-    # A narrower read over the same rows, entirely inside word 1.
     assert rows.n_obs(variable=WINDOW_SV, facet_id=WINDOW_FACET, first_year=2024) == 2
 
 
@@ -561,7 +517,6 @@ def test_open_axis_windowed_to_word_one_only(boundary_index) -> None:
 
 
 def _grouped(table: pa.Table) -> dict[tuple[str, ...], tuple[int, int]]:
-    """A `grouped` table as key tuple -> (first_year, last_year)."""
     *keys, first, last = (table[name].cast(pa.string()).to_pylist() for name in table.column_names)
     return {
         tuple(key): (int(low), int(high))
@@ -626,8 +581,6 @@ def test_headline_counts_the_two_years_before_the_latest_and_keeps_an_empty_one(
 
 
 def test_headline_window_picks_the_latest_year_but_not_the_years_counted(boundary_index) -> None:
-    """2024 holds two series (France and Germany into Kenya). 2023 and 2022 lie outside the
-    window and still count what the rows hold."""
     headline = boundary_index.headline(variables=[WINDOW_SV], first_year=2024, last_year=2024)
     assert headline is not None
     assert headline.year == 2024
@@ -678,8 +631,6 @@ def donor(i: int) -> str:
 def donor_rows(
     variable: str, series_by_year: Mapping[int, int], *, facet_id: str = WINDOW_FACET
 ) -> list[tuple[str, str, str, str, list[int]]]:
-    """One series per donor into Kenya, the first `series_by_year[year]` donors holding
-    `year`."""
     return [
         (variable, facet_id, donor(i), KEN, [y for y, held in series_by_year.items() if i < held])
         for i in range(max(series_by_year.values()))
@@ -692,7 +643,6 @@ def family(
     *,
     served: Sequence[tuple[str, str, str | None, str | None]] | None = None,
 ) -> FamilyLatest | None:
-    """`CoverageIndex.family_latest` of one selection of `variables`."""
     return idx.family_latest(selections=[SeriesSelection(variables=variables, served=served)])
 
 
@@ -706,8 +656,6 @@ def _elected(
     admits: Any = None,
     include: frozenset[str] = frozenset(),
 ) -> dict[str, int]:
-    """The year a `latest` read of each of `variables` alone serves it
-    (`CoverageIndex.elected_family_year`), for each that elects one."""
     elected: dict[str, int] = {}
     for variable in variables:
         selection = SeriesSelection(
@@ -717,7 +665,6 @@ def _elected(
         if year is not None:
             elected[variable] = year
     if not include:
-        # Each variable, and all of them, as reads that share one coverage read.
         pooled = SeriesSelection(
             variables=variables, bound=dict(bound or {}), served=served, excluded=excluded
         )
@@ -745,10 +692,9 @@ def election_index(
 
 
 def test_a_latest_read_serves_and_heads_the_year_elected_over_the_series_it_holds() -> None:
-    """Five donors hold 2025, nine 2024 and eleven 2023, so the variable elects 2024. The
-    read serves the nine holding it and the headline counts them, beside the raw counts of
-    all three years. The nine alone would elect 2025, which five of them hold, so every
-    count takes the year elected over all eleven."""
+    """Five donors hold 2025, nine 2024 and eleven 2023. The nine alone would elect 2025, so counts
+    must take the year elected over all eleven.
+    """
     idx = election_index(donor_rows(WINDOW_SV, {2025: 5, 2024: 9, 2023: 11}))
 
     elected = _elected(idx, variables=[WINDOW_SV])
@@ -788,12 +734,7 @@ def test_a_latest_read_serves_and_heads_the_year_elected_over_the_series_it_hold
 
 
 def test_a_latest_read_elects_no_year_after_the_one_the_index_was_built_in() -> None:
-    """An index built in 2026 holds one variable at three donors in 2024, one in 2025 and
-    2026, and all six in projections for 2027 and 2030, and another in projections alone.
-    The first elects 2024 and the headline's recent years end at 2026. The second elects
-    nothing and serves its own latest year, which heads it alone and sets no year beside
-    the first. A window from 2025 to 2030 heads 2030 with six series. An index
-    stating no build year elects the projected 2030."""
+    """The index is built in 2026, so no later year, such as a projection, is elected."""
     rows = [
         *donor_rows(WINDOW_SV, {2030: 6, 2027: 6, 2026: 1, 2025: 1, 2024: 3}),
         *donor_rows(_SECOND_SV, {2030: 3, 2029: 3}),
@@ -833,9 +774,7 @@ def test_a_latest_read_elects_no_year_after_the_one_the_index_was_built_in() -> 
 
 
 def test_a_latest_election_counts_the_series_the_read_selects() -> None:
-    """Two donors hold 2025 and eight 2024 in one facet, and two more hold 2025 in
-    another. Both facets elect 2025, four of eight, and the first alone 2024, as do both
-    without one of the 2025 donors and both at four donors of whom one holds 2025."""
+    """Two donors hold 2025 and eight 2024 in one facet, and two more hold 2025 in another."""
     idx = election_index(
         [
             *donor_rows(WINDOW_SV, {2025: 2, 2024: 8}),
@@ -871,14 +810,9 @@ _IDS_ESTIMATED = "ids-estimated"
 
 
 def test_a_read_holds_back_partial_and_projected_years_unless_it_opts_in() -> None:
-    """CRS, marked partial for 2025, holds six donors in 2025 and ten in 2024 and 2023, so
-    2025 would elect. An IDS-like variable holds reported values to 2025 and `Estimated`
-    values, a declared projection pair, from 2026 to 2030. A read opting in to nothing
-    elects 2024 and 2025, its headline's recent years end in 2024, a range to 2030 serves
-    neither held-back run, neither run's years are held (`years_held`), bound or not, and
-    facet candidates counted for such a read (`filter_facet_candidates`) hold neither run's
-    points, and route 7's spans by recipient (`axis_years` with `include`) end where the
-    read's years end. Opting in to each kind serves its years again."""
+    """CRS is marked partial for 2025; the IDS-like variable has `Estimated` values from 2026, a
+    declared projection pair.
+    """
     rows = [
         *donor_rows(WINDOW_SV, {2025: 6, 2024: 10, 2023: 10}),
         *donor_rows(_SECOND_SV, {2025: 4, 2024: 4}, facet_id=_IDS_REPORTED),
@@ -984,10 +918,7 @@ def test_a_read_holds_back_partial_and_projected_years_unless_it_opts_in() -> No
 
 
 def test_the_newest_reported_year_counts_a_partial_year_and_no_projection_or_other_source() -> None:
-    """The CRS holds a variable to 2025, marked partial, and another source holds it to 2028. An
-    IDS-like variable holds reported values to 2024 and projections to 2030. No row of a
-    variable under the provenances asked for leaves the year unknown, and a year after the one
-    the coverage was read in is not reported yet."""
+    """A year after the one the coverage was read in is not reported yet."""
     idx = election_index(
         [
             *donor_rows(WINDOW_SV, {2025: 6, 2024: 10}),
@@ -1019,10 +950,9 @@ def test_the_newest_reported_year_counts_a_partial_year_and_no_projection_or_oth
 
 
 def test_a_declared_dataset_holds_back_each_member_from_its_earliest_member_mark() -> None:
-    """`dataset/Ledger` holds one variable under North, which marks 2025 partial, and another
-    under South, which marks none. A mint's rows carry the dataset's id and are cut at its
-    earliest member mark (`dfo_data_tools.indexes.source_facts.member_folds.partial_mark`), so the index holds back
-    South's 2025 too, and both variables hold what the mint serves."""
+    """A mint's rows have the dataset's id and are cut at its earliest member mark, so South's 2025
+    is held back too.
+    """
     from tests.data_tools.materialise._ledger import NORTH, SOUTH, bound_ledger_index
 
     north, south = "ledger-north", "ledger-south"
@@ -1051,8 +981,6 @@ def test_a_declared_dataset_holds_back_each_member_from_its_earliest_member_mark
 def test_a_facet_without_metadata_is_served_whole_and_logged(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """No metadata names the facet's source, so no cut can judge its 2025, and the index
-    says so once."""
     idx = election_index(donor_rows(WINDOW_SV, {2025: 6, 2024: 10}))
     held_cut.warn_unjudged.cache_clear()
     crs = {CRS_PROVENANCE: dev_provenance_nodes()[CRS_PROVENANCE]}
@@ -1066,9 +994,6 @@ def test_a_facet_without_metadata_is_served_whole_and_logged(
 
 
 def test_a_two_variable_headline_names_the_newest_elected_year_and_counts_its_variable() -> None:
-    """One variable holds 2025 at four of five donors and elects it. The other holds 2025
-    at one of six and elects 2024. The headline names 2025 with the four series serving it,
-    where `recent_years` counts all five that hold it."""
     idx = election_index(
         [
             *donor_rows(WINDOW_SV, {2025: 4, 2024: 5}),
@@ -1093,8 +1018,7 @@ def test_a_two_variable_headline_names_the_newest_elected_year_and_counts_its_va
         (2024, 11, {"donor": 6, "recipient": 1}),
     ]
     assert extent == ServedExtent(rows=10, series=10, first_year=2024, last_year=2025)
-    # Pooled, 2024's eleven series outweigh 2025's five, so the read serves 2024 and its
-    # headline, every variable electing it, counts the eleven.
+    # Pooled, 2024's eleven series outweigh 2025's five.
     pooled_headline = idx.headline(variables=variables, elected=dict.fromkeys(variables, 2024))
     assert pooled_headline is not None
     assert family(idx, variables) == FamilyLatest(year=2024, series=pooled_headline.series)
@@ -1103,10 +1027,9 @@ def test_a_two_variable_headline_names_the_newest_elected_year_and_counts_its_va
 
 
 def test_a_latest_headline_states_the_series_without_its_year_and_their_latest_years() -> None:
-    """The variable elects 2024, which nine of eleven donors hold. Two hold 2023 at the
-    latest, a third ends in 2022 and a fourth in 2019, so four series have no value in 2024
-    and end between 2019 and 2023. Donor 0 also holds a series of another facet ending in
-    2020, which counts for nothing: its other facet holds 2024 for the same series."""
+    """Donor 0 also has a series of another facet ending in 2020, which counts for nothing, since
+    its other facet has 2024 for the same series.
+    """
     rows = [
         *donor_rows(WINDOW_SV, {2025: 5, 2024: 9, 2023: 11}),
         (WINDOW_SV, WINDOW_FACET, donor(11), KEN, [2021, 2022]),
@@ -1125,7 +1048,6 @@ def test_a_latest_headline_states_the_series_without_its_year_and_their_latest_y
 
 
 def test_a_latest_headline_states_no_series_without_its_year_when_every_series_holds_it() -> None:
-    """Every series holds 2024, the year the read serves, so none is missing it."""
     idx = election_index(donor_rows(WINDOW_SV, {2024: 3, 2023: 3}))
 
     headline = idx.headline(variables=[WINDOW_SV], elected={WINDOW_SV: 2024})
@@ -1145,11 +1067,9 @@ def test_a_latest_headline_states_no_series_without_its_year_when_every_series_h
 def test_a_latest_headline_counts_a_series_its_read_did_not_serve_as_missing_the_year(
     served: list[int], read: list[int] | None, series: int, missing: tuple[int, int, int]
 ) -> None:
-    """The index dates five donors' series to 2024, which they elect. A series the read
-    read and its cross-section does not hold counts among those missing the year, at its
-    newest indexed year before it, 2023, and is left out of the year's counts. A series the
-    read did not read counts in 2024 as the index dates it. `recent_years` keeps the index's
-    counts of all five."""
+    """A series the read did not read counts in 2024 as the index dates it; one it read and did not
+    serve counts as missing.
+    """
     idx = election_index(donor_rows(WINDOW_SV, {2024: 5, 2023: 5}))
 
     headline = idx.headline(
@@ -1180,14 +1100,10 @@ def test_a_latest_headline_counts_a_series_its_read_did_not_serve_as_missing_the
 def test_missing_year_counts_against_the_read_and_dates_before_the_year(
     held: list[int] | None, read: list[int] | None, missing: tuple[int, int, int] | None
 ) -> None:
-    """Three donors' series: one holding 2023 and 2024, one 2022 and 2025, a gap at 2024,
-    and one 2025 alone, read at 2024. A series the read read and its cross-section does not
-    hold is missing, at its newest indexed year before 2024: the gapped series at 2022,
-    never at 2025. The series holding 2025 alone has no year before 2024 and is not stated.
-    A series the read holds is not missing, though the index does not date it in 2024, and
-    with no read the index's own dating decides, as it does for a series the read did not
-    read (`read`): read at the gapped series alone, the first series, which the index dates
-    in 2024, is not missing."""
+    """A missing series is dated at its newest indexed year before 2024, so the gapped one at 2022,
+    never
+    2025. With no read, the index's dating decides.
+    """
     years = {0: [2023, 2024], 1: [2022, 2025], 2: [2025]}
     idx = election_index(
         [(WINDOW_SV, WINDOW_FACET, donor(i), KEN, held_years) for i, held_years in years.items()]
@@ -1208,8 +1124,6 @@ def test_missing_year_counts_against_the_read_and_dates_before_the_year(
 
 
 def test_a_window_headline_states_no_series_without_its_year() -> None:
-    """A read of a window serves every year in it, so its headline states no series
-    missing its latest year, whatever series end earlier."""
     idx = election_index(donor_rows(WINDOW_SV, {2024: 3, 2023: 5}))
 
     headline = idx.headline(variables=[WINDOW_SV])
@@ -1220,7 +1134,6 @@ def test_a_window_headline_states_no_series_without_its_year() -> None:
 
 @pytest.mark.parametrize("offset", [0, 1])
 def test_headline_recent_years_stop_at_the_horizon(offset) -> None:
-    """The artifact holds no year before its epoch, so `recent_years` lists none."""
     latest = BUILD_EPOCH_YEAR + offset
     idx = _window_index([(WINDOW_SV, WINDOW_FACET, FRA, KEN, [latest])])
     headline = idx.headline(variables=[WINDOW_SV])
@@ -1247,8 +1160,6 @@ def test_a_table_whose_mask_columns_disagree_with_the_horizon_is_refused() -> No
             horizon=YearHorizon(epoch_year=BUILD_EPOCH_YEAR, mask_words=1),
         )
 
-
-# -- dictionary-encoded key columns -----------------------------------------
 
 _KEY_COLUMNS = ("variable", "facet_id", "donor", "recipient")
 
@@ -1324,15 +1235,14 @@ def test_provenance_currencies_give_each_provenance_its_iso_codes() -> None:
             "f-eur": FacetMetadata(provenance_id="provenance/A", unit="CurrencyEUR"),
             "f-usd-again": FacetMetadata(provenance_id="provenance/A", unit="CurrencyUSD"),
             "f-b": FacetMetadata(provenance_id="provenance/B", unit="CurrencyGBP"),
-            # A non-currency unit, a lower-case or over-long code, a missing
-            # unit and a missing provenance each contribute nothing.
+            # A non-currency unit, a lower-case or over-long code, a missing unit and a missing
+            # provenance each contribute nothing.
             "f-people": FacetMetadata(provenance_id="provenance/C", unit="Person"),
             "f-lower": FacetMetadata(provenance_id="provenance/C", unit="Currencyusd"),
             "f-long": FacetMetadata(provenance_id="provenance/C", unit="CurrencyUSDX"),
             "f-no-unit": FacetMetadata(provenance_id="provenance/C"),
             "f-no-provenance": FacetMetadata(unit="CurrencyJPY"),
-            # A variable without role names is outside the population
-            # `provenance_shapes` reads, so its facet contributes nothing.
+            # A variable without role names is outside what `provenance_shapes` reads.
             "f-unnamed": FacetMetadata(provenance_id="provenance/E", unit="CurrencyCHF"),
         },
         horizon=horizon,
@@ -1344,12 +1254,10 @@ def test_provenance_currencies_give_each_provenance_its_iso_codes() -> None:
         "provenance/A": frozenset({"USD", "EUR"}),
         "provenance/B": frozenset({"GBP"}),
     }
-    # Built once when the index loads, so the second read returns the same mapping.
     assert idx.provenance_currencies is currencies
 
 
 def test_provenance_currencies_ignore_facets_without_coverage_rows() -> None:
-    """A currency facet that no coverage row uses adds no code to its provenance."""
     table, horizon = coverage_table([("V-a", "f-people", FRA, KEN, [2020])])
     idx = CoverageIndex(
         table,
@@ -1363,7 +1271,6 @@ def test_provenance_currencies_ignore_facets_without_coverage_rows() -> None:
     )
 
     assert dict(idx.provenance_currencies) == {}
-    # The same pairs give provenance/A a shape, so every currency entry has one too.
     assert set(idx.provenance_shapes) == {"provenance/A"}
 
 
@@ -1392,7 +1299,6 @@ def test_provenance_shapes_join_facet_periods_and_variable_axes_per_provenance()
             "f-monthly": FacetMetadata(provenance_id="provenance/B", observation_period="P1M"),
             "f-other": FacetMetadata(provenance_id="provenance/C"),
             "f-no-provenance": FacetMetadata(observation_period="P1Y"),
-            # Metadata for a facet with no coverage rows contributes nothing.
             "f-unused": FacetMetadata(provenance_id="provenance/D", observation_period="P1Y"),
         },
         horizon=horizon,
@@ -1414,7 +1320,6 @@ def test_provenance_shapes_join_facet_periods_and_variable_axes_per_provenance()
             role_axes=frozenset({frozenset({"origin", None})}),
         ),
     }
-    # Built once when the index loads, so the second read returns the same mapping.
     assert idx.provenance_shapes is shapes
 
 
@@ -1449,7 +1354,6 @@ def test_variable_provenances_maps_each_variable_to_its_sorted_facet_provenances
             "f-a": FacetMetadata(provenance_id="provenance/A"),
             "f-b": FacetMetadata(provenance_id="provenance/B"),
             "f-no-provenance": FacetMetadata(observation_period="P1Y"),
-            # Metadata for a facet with no coverage rows contributes nothing.
             "f-unused": FacetMetadata(provenance_id="provenance/D"),
         },
         horizon=horizon,
@@ -1508,8 +1412,7 @@ def test_open_axis_empty_for_a_variable_with_no_rows(index) -> None:
 
 
 def test_headline_picks_the_latest_year_across_every_surviving_row(index) -> None:
-    # Rows touching V1/V2 under recipient=KEN: V1 rows through 2023 (FACET_PROJECTED), V2/FRA/KEN
-    # through 2022. Latest is 2023, from the single V1/FRA/KEN/FACET_PROJECTED row.
+    # Latest under recipient KEN is 2023, from V1/FRA/KEN/FACET_PROJECTED alone.
     headline = index.headline(variables=[V1, V2], bound={"recipient": frozenset({KEN})})
     assert headline is not None
     assert headline.year == 2023
@@ -1519,8 +1422,7 @@ def test_headline_picks_the_latest_year_across_every_surviving_row(index) -> Non
 
 
 def test_headline_role_counts_at_the_latest_year(index) -> None:
-    # At V1's own latest year across every donor/recipient (2023, only FRA/KEN/PROJECTED), vs.
-    # 2022, which both FRA/KEN and DEU/KEN reach.
+    # 2023 has only FRA/KEN/PROJECTED; 2022 has FRA/KEN and DEU/KEN.
     headline = index.headline(variables=[V1])
     assert headline is not None
     assert headline.year == 2023
@@ -1528,7 +1430,6 @@ def test_headline_role_counts_at_the_latest_year(index) -> None:
 
 
 def test_headline_inside_a_window_stops_at_its_last_year() -> None:
-    """A facet holding 2015 to 2030 heads a 2020 to 2026 window in 2026."""
     idx = _window_index([(WINDOW_SV, WINDOW_FACET, FRA, KEN, list(range(2015, 2031)))])
 
     windowed = idx.headline(variables=[WINDOW_SV], first_year=2020, last_year=2026)
@@ -1539,8 +1440,6 @@ def test_headline_inside_a_window_stops_at_its_last_year() -> None:
 
 
 def test_pair_rows_report_the_largest_row_and_its_members_with_data() -> None:
-    """Kenya's row holds 2020 to 2024 and Ethiopia's 2024 alone: inside 2020 to 2022 the
-    largest row counts three and only Kenya has data."""
     idx = _window_index(
         [
             (WINDOW_SV, WINDOW_FACET, FRA, KEN, list(range(2020, 2025))),
@@ -1589,10 +1488,9 @@ _OTHER_FACET = "window-test-other-facet"
 def test_served_extent_counts_each_series_years_once_across_its_facets(
     read: dict[str, Any], expected: ServedExtent
 ) -> None:
-    """Kenya's series holds 2018 to 2020 in one facet and 2020 to 2022 in another, five
-    distinct years where the facets hold six observations; Ethiopia's holds 2024, past
-    the first mask word. A `latest` read serves the variable's elected year from the
-    series holding it, and with none elected the variable's own latest year."""
+    """Kenya's two facets overlap in 2020: five distinct years, six observations. Ethiopia's 2024
+    sits past the first mask word.
+    """
     idx = _window_index(
         [
             (WINDOW_SV, WINDOW_FACET, FRA, KEN, [2018, 2019, 2020]),
@@ -1616,33 +1514,28 @@ def test_estimate_rows_and_requests(index) -> None:
 
 
 def test_estimate_groups_by_role_names_across_heterogeneous_variables(index) -> None:
-    # V1 (financingProvider/financingRecipient) and V5 (creditor/debtor) share no role-name
-    # pair, so estimate() must build two separate entities filters/chunk plans. Since both
-    # groups fit in one request each, requests is still small and does not raise for
-    # mixing role-name shapes.
+    # V1 and V5 share no role-name pair, so `estimate` builds two filters and must not raise.
     estimate = index.estimate(variables=[V1, V5], bound={"donor": frozenset({FRA})})
     assert estimate.requests >= 1
     assert estimate.rows > 0
 
 
 def test_estimate_fully_unbound_is_admitted_with_an_exact_estimate(index) -> None:
-    # SDMX requires an entity filter, so an unbound request uses the smaller axis. Both
-    # axes have 2 dcids; donor wins the tie. The 4 V1 rows total 11 observations.
+    # SDMX requires an entity filter, so an unbound request uses the smaller axis; donor wins the
+    # tie.
     estimate = index.estimate(variables=[V1], bound={})
     assert estimate.rows == 11
     assert estimate.requests == 1
 
 
 def test_estimate_empty_bound_set_admits_zero_rather_than_raising(index) -> None:
-    # A role explicitly bound to an empty set matches no row: zero surviving rows, not the
-    # fully-unbound case above, and not a refusal either.
+    # A role bound to an empty set matches no row: not the unbound case, and not a refusal.
     estimate = index.estimate(variables=[V1], bound={"donor": frozenset()})
     assert estimate == Estimate(rows=0, requests=0)
 
 
 def test_exhaustive_single_axis_filter_matches_estimate_fully_unbound(index) -> None:
-    # Same fully-unbound V1 case as test_estimate_fully_unbound_is_admitted_with_an_exact_
-    # estimate: donor {FRA, DEU} ties recipient {KEN, ETH} at 2, donor wins the tie, sorted.
+    # Donor {FRA, DEU} ties recipient {KEN, ETH} at 2, and donor wins.
     entities = index.exhaustive_single_axis_filter(
         variables=[V1], donor_role="financingProvider", recipient_role="financingRecipient"
     )
@@ -1664,17 +1557,12 @@ def test_role_names_are_carried_through(index) -> None:
 
 
 def test_year_mask_invariant_holds_for_every_row_in_the_test_artifact() -> None:
-    # Sanity check on the fixture itself: the mask words' own bit count agrees
-    # with the n_obs support.py wrote for every row it built.
     _table, horizon = coverage_table(ROWS)
     for _variable, _facet_id, _donor, _recipient, years in ROWS:
         assert sum(word.bit_count() for word in horizon.masks_from_years(years)) == len(years)
 
 
-# -- group-scoped pair reads ------------------------------------------------
-
-# Rows interleaved across groups, so no group arrives contiguous, with names
-# out of code-point order (including one outside ASCII) on every key column.
+# Rows interleaved across groups, with names out of code-point order, one outside ASCII.
 _GROUPED_VARIABLES = ("sv/b", "sv/a", "sv/c")
 _GROUPED_FACETS = ("facet-2", "facet-1")
 _GROUPED_DONORS = ("donor/Z", "donor/b", "donor/É", "donor/a")
@@ -1704,8 +1592,7 @@ def _grouped_index() -> CoverageIndex:
 def test_index_rows_are_grouped_by_sorted_variable_and_facet(
     monkeypatch: pytest.MonkeyPatch, reversed_groups: bool
 ) -> None:
-    """`PairRows.groups` comes in `(variable, facet_id)` order whatever order Arrow's
-    `group_by` gives its groups in."""
+    """Whatever order Arrow's `group_by` gives its groups in."""
     idx = _grouped_index()
     if reversed_groups:
         reverse_group_by(monkeypatch)
@@ -1727,9 +1614,6 @@ def test_index_rows_are_grouped_by_sorted_variable_and_facet(
 
 @pytest.mark.parametrize("chunks", [1, 2])
 def test_dictionaries_repeating_a_value_answer_like_plain_strings(chunks: int) -> None:
-    """A key column whose dictionary holds each value at two codes gets one
-    code per value, so every lookup reads the same rows as a plain-string
-    build of the same data."""
     table, horizon = coverage_table(_GROUPED_ROWS)
     repeated = with_repeated_dictionaries(table, chunks=chunks)
     assert repeated["variable"].num_chunks == chunks
@@ -1839,9 +1723,6 @@ def test_head_pairs_ranks_like_sorting_the_decoded_pairs(
 def test_pair_year_counts_hold_what_head_pairs_counts_one_year_at_a_time(
     first_year: int | None, last_year: int | None, member_is_donor: bool, has_opposite: bool
 ) -> None:
-    """Each row's years and observations, read across both mask words, are what a one-year
-    `head_pairs` window counts for it, so rows a one-role read sums add their observations
-    in each year."""
     rows_with_late_years = [
         (variable, facet_id, donor, recipient, [*years, 2035 + i % 2])
         for i, (variable, facet_id, donor, recipient, years) in enumerate(_GROUPED_ROWS)
@@ -1895,9 +1776,7 @@ def test_group_reads_miss_cleanly() -> None:
 
 
 class _ArraySizeSpy:
-    """Stands in for `np`, `pa` or `pc` inside a `dfo_data_tools.indexes.series_coverage` module,
-    recording per function the length of the largest array (or sequence
-    of arrays) any call passed it. Types and ufuncs pass through unwrapped."""
+    """Records per function the largest array any call passed to `np`, `pa` or `pc`."""
 
     def __init__(self, module: object, largest: dict[str, int]) -> None:
         self._module = module
@@ -1928,7 +1807,6 @@ class _ArraySizeSpy:
 
 
 def _coverage_modules() -> list[ModuleType]:
-    """Every module of the `dfo_data_tools.indexes.series_coverage` package, imported."""
     package = importlib.import_module("dfo_data_tools.indexes.series_coverage")
     names = [package.__name__] + [
         info.name for info in pkgutil.walk_packages(package.__path__, f"{package.__name__}.")
@@ -1937,9 +1815,6 @@ def _coverage_modules() -> list[ModuleType]:
 
 
 def _spy_on_kernels(monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
-    """Installs `_ArraySizeSpy` for `np`, `pa` and `pc` on every module of the
-    `dfo_data_tools.indexes.series_coverage` package that binds them, so a kernel is watched in
-    whichever module defines it. Returns the shared `largest` record."""
     largest: dict[str, int] = {}
     for module in _coverage_modules():
         for name, library in (("np", np), ("pa", pa), ("pc", pc)):
@@ -1949,8 +1824,6 @@ def _spy_on_kernels(monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
 
 
 def _spy_on_decode(monkeypatch: pytest.MonkeyPatch) -> list[int]:
-    """Replaces the `decode_codes` kernel in every module of the `dfo_data_tools.indexes.series_coverage`
-    package that binds it, recording how many codes each call converts."""
     modules = _coverage_modules()
     (decode,) = {
         module.decode_codes
@@ -1977,8 +1850,6 @@ _ONE_GROUP_SIZE = 24  # 4 donors x 6 recipients
 
 @pytest.fixture(scope="module")
 def many_groups_index() -> CoverageIndex:
-    """4,000 (variable, facet) groups of 24 rows each, rows interleaved
-    across groups."""
     rows = [
         (variable, "facet", f"donor/{d}", f"recipient/{r}", [2000 + d, 2010 + r])
         for d in range(4)
@@ -1997,17 +1868,13 @@ def many_groups_index() -> CoverageIndex:
 
 @pytest.fixture
 def many_groups(many_groups_index: CoverageIndex) -> PairRows:
-    """A fresh `PairRows` over every row of `many_groups_index`, with
-    `groups()` already read (as `role_scope` reads it before any preview)
-    and no group read yet."""
+    """`groups()` is read already, as `role_scope` reads it before any preview."""
     pair_rows = many_groups_index.pair_rows(variables=_MANY_VARIABLES)
     pair_rows.groups()
     return pair_rows
 
 
 def _read_one_group(pair_rows: PairRows) -> None:
-    """Every preview read of one group: `head_pairs` in both shapes, `n_obs`
-    and `pairs`, with and without a narrower window."""
     for first_year, last_year in ((None, None), (2001, 2012)):
         for has_opposite in (True, False):
             head = pair_rows.head_pairs(
@@ -2035,14 +1902,11 @@ def _read_one_group(pair_rows: PairRows) -> None:
 def test_one_group_read_passes_only_that_groups_rows_to_any_kernel(
     many_groups: PairRows, monkeypatch
 ) -> None:
-    """Group reads pass only group-sized arrays to kernels.
-    Binary searches may read the full code column."""
+    """Binary searches may read the full code column."""
     largest = _spy_on_kernels(monkeypatch)
     _read_one_group(many_groups)
     monkeypatch.undo()
 
-    # The locating binary searches take the whole code column and read
-    # O(log rows) of it; every other call sees the group's rows alone.
     probed = largest.pop("searchsorted", 0)
     assert max(largest.values()) <= _ONE_GROUP_SIZE, largest
     assert largest["lexsort"] == _ONE_GROUP_SIZE
@@ -2050,9 +1914,6 @@ def test_one_group_read_passes_only_that_groups_rows_to_any_kernel(
 
 
 def test_each_group_is_the_rows_holding_its_variable_and_facet() -> None:
-    """Every (variable, facet) lookup, the first and the repeated one, finds the rows a scan
-    of the key columns finds, over all rows, over the rows left by `excluding`, and over none.
-    `f/c` has rows under `sv/b` alone, and `sv/none` and `f/none` have none."""
     table, horizon = coverage_table(
         [
             ("sv/b", "f/c", "donor/1", "recipient/1", [2001]),
@@ -2101,8 +1962,9 @@ def test_a_group_read_again_searches_no_column(many_groups: PairRows, monkeypatc
 def test_one_group_read_allocates_nothing_sized_by_the_population(
     many_groups_index: CoverageIndex,
 ) -> None:
-    """Tracemalloc includes numpy buffers. At 96,000 rows, a bool array alone needs 96 KB,
-    above the 48 KB bound. The minimum peak across 3 fresh `PairRows` limits thread noise."""
+    """At 96,000 rows a bool array alone needs 96 KB, above the 48 KB bound. The minimum of 3 peaks
+    limits thread noise.
+    """
     peaks = []
     for _ in range(3):
         pair_rows = many_groups_index.pair_rows(variables=_MANY_VARIABLES)
@@ -2119,12 +1981,7 @@ def test_one_group_read_allocates_nothing_sized_by_the_population(
 def test_lookups_pass_only_the_requested_variables_rows_to_any_kernel(
     many_groups_index: CoverageIndex, monkeypatch
 ) -> None:
-    """Every `CoverageIndex` lookup over three of 4,000 variables passes no
-    array longer than those variables' rows to any numpy, pyarrow or
-    pyarrow.compute call, other than the binary searches that locate each
-    variable's rows and the scan of `_key_values`' dictionary-length
-    presence mask: no mask over the whole table, and `_decode` converts
-    only the variables the rows use, never the whole dictionary."""
+    """The exceptions are the binary searches and the scan of `_key_values`' presence mask."""
     idx = many_groups_index
     variables = ["sv/0007", "sv/1234", "sv/3999"]
     bound: BoundRoles = {"donor": frozenset({"donor/1", "donor/3"})}
@@ -2158,8 +2015,6 @@ def test_lookups_pass_only_the_requested_variables_rows_to_any_kernel(
     ids=["recipient_pairs", "donor_recipient_pairs"],
 )
 def test_pair_facet_candidates_match_a_filter_on_each_pair(index, pair_roles) -> None:
-    """One grouped read returns what `filter_candidates` returns for each pair bound alone,
-    with rows on a role outside the pair pooled into it."""
     variables = sorted({row[0] for row in ROWS})
 
     by_pair = index.pair_facet_candidates(variables=variables, bound={}, pair_roles=pair_roles)
@@ -2188,8 +2043,6 @@ def test_pair_facet_candidates_respect_the_bound_roles(index) -> None:
 def test_pair_count_counts_the_pairs_pair_facet_candidates_returns(
     index, pair_roles, bound, years
 ) -> None:
-    """The count a read decision takes before building any pair equals the pairs it would
-    build, without building them."""
     variables = sorted({row[0] for row in ROWS})
     first_year, last_year = years
     arguments = {
@@ -2211,9 +2064,6 @@ def test_pair_count_is_zero_without_a_row(index) -> None:
 def test_a_range_selects_pairs_holding_data_in_it_and_keeps_their_facets_from_every_year(
     pair_roles,
 ) -> None:
-    """KEN holds the facet from FRA in 2005 and 2020 to 2022, and ETH from DEU in 2000 alone.
-    A 2020 to 2022 range selects KEN's pair alone, with both its facets' years, 2005
-    included; its count equals the pairs it returns. Both bounds open select every pair."""
     other = "other-facet"
     idx = _window_index(
         [
@@ -2294,11 +2144,9 @@ _OTHER_METHOD_FACET = "other-method-facet"
     ],
 )
 def test_series_years_or_each_series_facets(read, expected, kept) -> None:
-    """KEN holds the annual facet from FRA in 2005 and 2020 to 2022 and a facet with
-    another method in 2005 alone. ETH holds the annual facet from DEU in 2000. Each
-    series ORs the years of the facets it keeps. Under `latest` the variable serves 2022
-    alone, so ETH, whose latest year is 2000, serves nothing, and elected at 2005 it
-    serves that year from KEN, which holds it."""
+    """Under `latest` the variable serves 2022 alone, so ETH, whose latest year is 2000, serves
+    nothing.
+    """
     table, horizon = coverage_table(
         [
             (WINDOW_SV, WINDOW_FACET, FRA, KEN, [2005, 2020, 2021, 2022]),
@@ -2332,8 +2180,6 @@ def test_series_years_or_each_series_facets(read, expected, kept) -> None:
 @pytest.mark.parametrize("window", [(None, None), (2020, 2022), (2023, 2024), (2027, 2030)])
 @pytest.mark.parametrize("donor", [FRA, ETH])
 def test_has_series_agrees_with_the_groups_series_years_finds(donor, window, include) -> None:
-    """FRA holds reported values to 2022 and projected ones from 2027, which a read serves
-    only when it opts in. ETH gives nothing."""
     table, horizon = coverage_table(
         [
             (WINDOW_SV, _IDS_REPORTED, FRA, KEN, [2020, 2021, 2022]),
@@ -2366,10 +2212,6 @@ def test_has_series_agrees_with_the_groups_series_years_finds(donor, window, inc
 def test_a_scoped_read_keeps_the_admitted_provenances_facets_judging_each_provenance_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Admission judges each provenance alone, so a scoped read keeps every row whose
-    facet's provenance the scope admits, asks the catalogue once per provenance, whatever
-    the number of series, and builds the facet set of each admitted set of provenances
-    once."""
     other = "provenance/Other"
     table, horizon = coverage_table(ROWS)
     idx = CoverageIndex(
@@ -2408,9 +2250,7 @@ def test_a_scoped_read_keeps_the_admitted_provenances_facets_judging_each_proven
     assert built == [[FACET_ACTUALS], [FACET_PROJECTED]]
 
 
-# Rows spanning two mask words (1960 to 2049): a dense run from 1960 to 2030, sparse years
-# on both sides of the word boundary at 2024, two facets per variable under two
-# provenances, and rows posted out of `(variable, facet_id)` order.
+# Rows span two mask words, split at 2024, and are out of `(variable, facet_id)` order.
 _YEARS_HELD_ROWS: list[tuple[str, str, str, str, list[int]]] = [
     (_SECOND_SV, _OTHER_FACET, FRA, KEN, [2049]),
     (WINDOW_SV, WINDOW_FACET, FRA, KEN, list(range(1960, 2031))),
@@ -2423,8 +2263,6 @@ _YEARS_HELD_PROVENANCES = {WINDOW_FACET: CRS_PROVENANCE, _OTHER_FACET: "provenan
 
 
 def _reference_years(variables: Sequence[str], facets: Sequence[str]) -> dict[int, int]:
-    """Each year's count of `(variable, recipient, donor)` series of `variables` holding it,
-    over rows in `facets`, counted row by row."""
     series: dict[int, set[tuple[str, str, str]]] = {}
     for variable, facet, donor, recipient, years in _YEARS_HELD_ROWS:
         if variable in variables and facet in facets:
@@ -2447,9 +2285,6 @@ def _reference_years(variables: Sequence[str], facets: Sequence[str]) -> dict[in
 def test_years_held_and_series_by_year_match_a_row_by_row_count(
     variables: list[str], scope: str | None
 ) -> None:
-    """`years_held` reads the years from per-pair masks and `series_by_year` counts each held
-    year from one word column; both match a count over the rows themselves, across both mask
-    words, and under a source scope keep only the facets it admits."""
     table, horizon = coverage_table(_YEARS_HELD_ROWS)
     idx = CoverageIndex(
         table,
@@ -2479,9 +2314,6 @@ def test_years_held_and_series_by_year_match_a_row_by_row_count(
 
 
 def test_provenance_years_or_every_series_of_the_provenance_across_mask_words() -> None:
-    """Each facet provenance holds the years any of its series holds, over every variable
-    and both mask words, matching a count over the rows themselves, and a provenance no facet
-    names holds none."""
     table, horizon = coverage_table(_YEARS_HELD_ROWS)
     idx = CoverageIndex(
         table,
@@ -2512,10 +2344,7 @@ def test_provenance_years_or_every_series_of_the_provenance_across_mask_words() 
 def test_series_provenances_names_each_series_filer_whatever_the_scope(
     bound: dict[str, frozenset[str]], scoped: bool
 ) -> None:
-    """Each series of the variables under `bound` names its facet's provenance, one row per
-    series and provenance, a facet with no metadata naming none, and `filers` names the same
-    provenances. A source scope leaving `provenance/Other` out hides none of its series, since
-    who files a series is a release fact."""
+    """Who files a series is a release fact, so a source scope hides no filer."""
     table, horizon = coverage_table(_YEARS_HELD_ROWS)
     idx = CoverageIndex(
         table,
@@ -2567,12 +2396,7 @@ def test_series_filers_counts_and_names_what_series_provenances_lists(
     packed: bool,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Per group, key and filer, `series_filers` counts the distinct variables the filer
-    files there and those any filer files there, and names the filers of each observed
-    series, as the rows of `series_provenances` give them, whether its keys pack into one
-    int64 or sort as rows. A facet naming no provenance files as the null filer, one naming a
-    provenance outside `provenances` counts for none, and an open role folds its values into
-    one key, so a variable filed at two donors counts once."""
+    """An open role folds its values into one key, so a variable filed at two donors counts once."""
     if not packed:
         monkeypatch.setattr(key_codes, "fits", lambda widths: False)
     table, horizon = coverage_table(_YEARS_HELD_ROWS)
@@ -2640,8 +2464,6 @@ def test_series_filers_counts_and_names_what_series_provenances_lists(
 
 
 class _StandInCodeIndex:
-    """Stands for a `CodeIndex`: `HeldBackCut.held_facets` reads only `dataset_of`."""
-
     def dataset_of(self, provenance_id: str) -> str:
         return provenance_id
 
@@ -2649,8 +2471,6 @@ class _StandInCodeIndex:
 def test_a_code_index_reused_across_coverage_swaps_keeps_no_dead_coverage_facets(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """One code index outlives several coverage views with equal code blocks. Once a view is
-    collected, the arrays its held-facet memo built go with it."""
     code_index = _StandInCodeIndex()
     monkeypatch.setattr(
         "dfo_data_tools.indexes.series_coverage.reads.held_cut.get_index", lambda: code_index

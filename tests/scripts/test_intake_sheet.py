@@ -1,13 +1,10 @@
-"""Tests for scripts/intake_sheet.py's CSV grammar parser and row pipeline."""
-
 import importlib.util
 import sys
 from pathlib import Path
 
 import pytest
 
-# Load by path because scripts/ has no `__init__.py`.
-# Register first so dataclasses can resolve postponed annotations.
+# `scripts/` is not a package. Register first so dataclasses resolve postponed annotations.
 _SPEC = importlib.util.spec_from_file_location(
     "intake_sheet", Path(__file__).parents[2] / "scripts" / "intake_sheet.py"
 )
@@ -32,7 +29,6 @@ def _row(
     difficulty: str = "",
     notes: str = "",
 ) -> list[str]:
-    """Build a 14-column sheet row with only the fields tests care about set."""
     return [
         "",  # sheet_id (always blank in practice)
         question,
@@ -343,8 +339,6 @@ class TestIdCollisionDetection:
 
 
 class TestUnderivableFieldsLeftEmpty:
-    """`parse_rows` leaves engine-derived shape and no-data fields empty for every status."""
-
     @pytest.mark.parametrize(
         ("question", "behaviour", "raw_cell"),
         [
@@ -386,7 +380,6 @@ class TestUnderivableFieldsLeftEmpty:
         assert "expected_no_data_category" in record["notes"]
 
     def test_stat_vars_and_entities_are_still_populated(self):
-        # The parser preserves the sheet's authoritative dcids and places.
         result = parse_rows(
             [_row("total population India", "value", "Count_Person; places: country/IND")],
             existing_ids=set(),

@@ -1,8 +1,6 @@
-"""`maintenance rekey-left-out-recipes` and
-`maintenance restore-recipes`: each row a `normalise-recipes` run rewrote gets back, from the
-pre-image the run wrote in its own transaction, the body, hashes and `superseded_at` it held,
-over the SQLite dataset store double. `test_normalise_recipes_live.py` runs the same paths on
-Postgres."""
+"""Restoring the recipe rows that `normalise-recipes` and `rekey-left-out-recipes` rewrote, over the
+SQLite dataset store double.
+"""
 
 from __future__ import annotations
 
@@ -39,7 +37,6 @@ from tests.apis.datasets.analysis.runner.test_normalise_recipes import (
     _two_bases,
 )
 
-# The pairs `_seed` stores, each taking one outcome of the sweep.
 _NORMALISED = ("ops_a", "ocv_a")
 _SUPERSEDED = ("ops_b", "ocv_b")
 _UNCHANGED = ("ops_c", "ocv_c")
@@ -47,8 +44,6 @@ _SKIPPED = ("ops_e", "ocv_e")
 
 
 def _seed(stores: Stores) -> None:
-    """Store one row the sweep rewrites, a twin of it the sweep retires beside it, one whose
-    marks alone the sweep leaves, and one it skips."""
     rewritten = _kind_recipe(
         stores, [_legacy_root(_PLACE, ["party_kind", "kind"])], pair=_NORMALISED
     )
@@ -63,7 +58,6 @@ def _seed(stores: Stores) -> None:
 
 
 def _rows(stores: Stores) -> dict[tuple[str, str], dict[str, Any]]:
-    """Every recipe row by pair, its body as the text the store holds."""
     with stores.store.transaction() as tx:
         rows = tx.fetch_all(
             "SELECT subject_id, content_version, normal_form_hash, replay_key, "
@@ -99,7 +93,6 @@ def _restored(capsys: pytest.CaptureFixture[str]) -> dict[str, Any]:
 
 
 def _swept(stores: Stores, capsys: pytest.CaptureFixture[str]) -> str:
-    """Run the sweep, check it wrote its three rows, and return its run id."""
     assert _run(stores) == 1
     summary = _line(capsys, "datasets_recipes_normalised")
     outcomes = ("normalised", "superseded", "unchanged", "root_unresolved")
@@ -110,10 +103,6 @@ def _swept(stores: Stores, capsys: pytest.CaptureFixture[str]) -> str:
 def test_a_sweep_then_a_restore_gives_back_each_row_and_its_hashes(
     capsys: pytest.CaptureFixture[str],
 ):
-    """A dry run keeps no pre-image. The real run keeps one per row it writes, the retired
-    twin's included, and a restore of the run gives each row back its body as stored, its
-    hashes and its `superseded_at`. A second restore changes nothing, and a restore of one pair
-    of a later run gives back that row alone."""
     stores = Stores()
     _seed(stores)
     before = _rows(stores)
@@ -163,9 +152,6 @@ def test_a_sweep_then_a_restore_gives_back_each_row_and_its_hashes(
 
 
 def test_a_restore_takes_off_the_accept_mark_the_run_wrote(capsys: pytest.CaptureFixture[str]):
-    """An `--accept` mark is a rewrite of the run, so its pre-image rides in the run's
-    transaction: a dry run keeps neither, and a restore of the real run gives the row back its
-    body as stored, byte for byte."""
     stores = Stores()
     _two_bases(stores)
     before = _rows(stores)
@@ -262,7 +248,6 @@ def test_a_restore_leaves_a_row_whose_old_replay_key_another_live_row_holds(
     assert _rows(stores)[_NORMALISED] == swept[_NORMALISED]
 
 
-# The pairs of a key chain or cycle, in the order a restore reads them.
 _LINKED = (("ops_a", "ocv_a"), ("ops_b", "ocv_b"), ("ops_c", "ocv_c"))
 
 
@@ -272,9 +257,6 @@ type _Rows = Callable[[Stores], dict[tuple[str, str], dict[str, Any]]]
 def _swept_chain(
     stores: Stores, monkeypatch: pytest.MonkeyPatch, *, mover_first: bool, rows: _Rows = _rows
 ) -> tuple[str, dict[tuple[str, str], dict[str, Any]]]:
-    """Sweep two rows so that one moves off its key K1 and the other takes K1, the mover first
-    in the order a restore reads or second, and return the run id and the rows as `rows` reads
-    them before the run."""
     mover, taker = _LINKED[:2] if mover_first else _LINKED[1::-1]
     moved = _kind_recipe(stores, [_legacy_root(_PLACE, ["observationAbout_type"])], pair=mover)
     _kind_recipe(stores, [_legacy_root(_PLACE, ["observationAbout_label"])], pair=taker)
@@ -283,7 +265,7 @@ def _swept_chain(
     real = normal_form.normalised_recipe
 
     def scripted(recipe: Mapping[str, Any], **kwargs: Any) -> Any:
-        # The mover takes a key of its own, and the taker's rewrite is the mover as stored.
+        # The mover takes a new key, and the taker's rewrite is the mover as stored.
         rewrite = (
             {**body, "execution_identity": "engine-2"}
             if recipe["replay_key"] == moved["replay_key"]
@@ -303,8 +285,6 @@ def _swept_chain(
 
 
 def _cycle(stores: Stores, run_id: str) -> None:
-    """Store three rows and a pre-image of each under `run_id` whose old replay key is the one
-    the next row holds now, the last row's the first's, so each row waits on the next."""
     for columns, pair in zip(
         ([], ["observationAbout_type"], ["observationAbout_label"]), _LINKED, strict=True
     ):
@@ -337,9 +317,9 @@ def _refusals(capsys: pytest.CaptureFixture[str]) -> list[tuple[str, str, str]]:
 def test_a_restore_gives_back_a_key_the_run_moved_from_one_row_to_another(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, mover_first: bool
 ):
-    """A run moved one row off K1 and gave K1 to another. Whichever row the restore reads
-    first, the mover waits until the taker is back on its own key, so one restore puts both
-    back."""
+    """Whichever row the restore reads first, the mover waits until the taker is back on its key, so
+    one restore puts both back.
+    """
     stores = Stores()
     run_id, before = _swept_chain(stores, monkeypatch, mover_first=mover_first)
     capsys.readouterr()
@@ -357,8 +337,6 @@ def test_a_restore_gives_back_a_key_the_run_moved_from_one_row_to_another(
 
 
 def test_a_restore_refuses_every_row_of_a_key_cycle(capsys: pytest.CaptureFixture[str]):
-    """Three rows each wait on the key the next holds, so no pass restores one: each is refused
-    as `replay_key_held` naming the next, and every row is left as it is."""
     stores = Stores()
     _cycle(stores, "run_cycle")
     before = _rows(stores)
@@ -374,8 +352,6 @@ def test_a_restore_refuses_every_row_of_a_key_cycle(capsys: pytest.CaptureFixtur
 
 
 def test_a_failed_sweep_transaction_leaves_no_preimage(monkeypatch: pytest.MonkeyPatch):
-    """The pre-images ride in the sweep's transaction, so a write that fails after the first
-    row's leaves neither that row's rewrite nor its pre-image."""
     stores = Stores()
     _seed(stores)
     before = _rows(stores)
@@ -449,7 +425,6 @@ def test_restore_recipes_refuses_a_flag_it_cannot_read(argv: list[str]):
     assert exited.value.code == 2
 
 
-# The pairs `_seed_left_out` stores, by what the re-key makes of each.
 _FORMER = ("ops_former", "ocv_former")
 _RETIRED = ("ops_retired", "ocv_retired")
 _TWINNED = ("ops_twinned", "ocv_twinned")
@@ -463,8 +438,6 @@ _REKEYED = (_FORMER, _RETIRED, _TWINNED)
 
 
 def _left_out(member: str | None, *, former: bool) -> dict[str, Any]:
-    """A version 2 recipe of a sum leaving `member` out, or none, one level below its top node,
-    under the key without what `member` covered when `former`, else the present one."""
     left_out = {
         "leave_out": [
             {
@@ -486,7 +459,6 @@ def _left_out(member: str | None, *, former: bool) -> dict[str, Any]:
 
 
 def _seed_left_out(stores: Stores) -> None:
-    """Store a row for each outcome of the re-key, and one that leaves no member out."""
     _store_recipe(stores, *_FORMER, _left_out("g7", former=True))
     _store_recipe(stores, *_RETIRED, _left_out("dac", former=True))
     with stores.store.transaction() as tx:
@@ -511,7 +483,6 @@ def _seed_left_out(stores: Stores) -> None:
 
 
 def _rekeyed(capsys: pytest.CaptureFixture[str]) -> tuple[dict[str, Any], dict[str, Any]]:
-    """The summary, and the reason and holder of each row left, by `spec_id`."""
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     (summary,) = [line for line in lines if line["event"] == "datasets_recipes_rekeyed"]
     skipped = {
@@ -525,8 +496,7 @@ def _rekeyed(capsys: pytest.CaptureFixture[str]) -> tuple[dict[str, Any], dict[s
 def test_a_rekey_gives_present_keys_and_a_restore_puts_the_former_ones_back(
     capsys: pytest.CaptureFixture[str],
 ):
-    """A row is re-keyed only where its body gives its stored hashes without the coverage, a
-    dry run counts the same and writes nothing, and a restore gives each row back whole."""
+    """A row is re-keyed only where its body gives its stored hashes without the coverage."""
     stores = Stores()
     _seed_left_out(stores)
     before = _rows(stores)

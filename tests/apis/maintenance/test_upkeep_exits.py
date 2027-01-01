@@ -1,7 +1,3 @@
-"""The exit status of `age-operations` and `recover` when a step fails, and the steps that
-still run after it, and of `map-components` when it leaves work (`dfo_apis.maintenance.upkeep`),
-with every store and client replaced. The command also starts without Search's settings."""
-
 from __future__ import annotations
 
 import json
@@ -29,7 +25,8 @@ def _raise(*_: object, **__: object) -> int:
 
 def test_the_command_starts_without_the_settings_of_search() -> None:
     """The maintenance job has no `SEARCH_GRAPH_BASE`, which `search.runtime.config` requires as it
-    loads."""
+    loads.
+    """
     env = {name: value for name, value in os.environ.items() if not name.startswith("SEARCH_")}
     result = subprocess.run(
         [sys.executable, "-c", "import dfo_apis.maintenance.cli, dfo_apis.maintenance.upkeep"],
@@ -43,8 +40,6 @@ def test_the_command_starts_without_the_settings_of_search() -> None:
 
 
 def _age_operations_steps(monkeypatch) -> list[str]:
-    """Replace every store and step of `age-operations`; return the list each step appends its
-    name to as it runs."""
     ran: list[str] = []
 
     def step(name: str, result: object = 0):
@@ -150,13 +145,12 @@ _RECOVER_STEPS = (
     "queue_live_builds",
     "queue_pinned_checks",
 )
-"""The names `upkeep.run_recover` calls its steps by, in order. `_overdue` is the
-`withdrawn_before` step."""
+"""The names `upkeep.run_recover` calls its steps by, in order. `_overdue` is the `withdrawn_before`
+step.
+"""
 
 
 def _recover_steps(monkeypatch) -> list[str]:
-    """Replace every step of `recover` with one that records its name, with one withdrawal
-    left unpurged so the overdue check runs; return the list."""
     ran: list[str] = []
     results = {
         "recover_keeps": SimpleNamespace(finished=0, expired=0, failed=0),
@@ -193,8 +187,6 @@ def _recover_steps(monkeypatch) -> list[str]:
     "failing", [name for name in _RECOVER_STEPS if name != "_repair_component_writes"]
 )
 def test_recover_counts_a_failed_step_and_still_runs_the_rest(monkeypatch, capsys, failing):
-    """A step raises: the run writes its failure line, runs every later step, writes its counts
-    line last, and counts the failure. The component-write repair catches its own failures."""
     ran = _recover_steps(monkeypatch)
     monkeypatch.setattr(upkeep, failing, _raise)
 

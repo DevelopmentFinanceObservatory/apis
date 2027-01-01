@@ -1,5 +1,3 @@
-"""The operation list against its schema and the step schema it describes."""
-
 from __future__ import annotations
 
 import jsonschema

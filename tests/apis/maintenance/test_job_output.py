@@ -1,6 +1,3 @@
-"""Every one-off job prints its failures through `job_output`, checked on the source, and that
-module prints no value an exception quotes."""
-
 import ast
 import importlib
 import logging
@@ -27,7 +24,7 @@ _REPO = Path(__file__).parents[3]
 _SRC = _REPO / "src"
 _MARKER = "marker-7f3a"
 
-# This job reads the graph and Spanner and opens neither store, so it holds no caller's row.
+# This job opens neither store, so it has no caller's row.
 _NO_STORE = {"dfo_apis.graph.release_documents", "dfo_apis.graph.doors.release_documents"}
 
 
@@ -36,7 +33,6 @@ def _module(path: Path) -> str:
 
 
 def _entry_blocks() -> dict[str, ast.If]:
-    """The `if __name__ == "__main__":` block of each `dfo_apis` module that has one."""
     return {
         _module(path): node
         for path in (_SRC / "dfo_apis").rglob("*.py")
@@ -84,7 +80,6 @@ def _job_modules() -> list[Path]:
 
 
 def _caught(handler: ast.ExceptHandler) -> Iterator[tuple[ast.AST, ast.AST]]:
-    """Each use of the handler's exception, or of a name it is assigned to, with its parent."""
     names = {handler.name}
     for node in ast.walk(handler):
         if isinstance(node, ast.Assign) and ast.unparse(node.value) == handler.name:
@@ -96,7 +91,6 @@ def _caught(handler: ast.ExceptHandler) -> Iterator[tuple[ast.AST, ast.AST]]:
 
 
 def _prints_an_exception(source: str) -> list[int]:
-    """The lines that turn an exception into text, or read its arguments, without `job_output`."""
     found = []
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Attribute) and node.attr.startswith(("format_exc", "print_exc")):

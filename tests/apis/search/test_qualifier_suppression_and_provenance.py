@@ -1,8 +1,3 @@
-"""Tests qualifier admission in warnings, filter provenance, and same-shape merges.
-
-Fixtures use fixture CRS data and one synthetic code system.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -46,10 +41,6 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# ---------------------------------------------------------------------------
-# Half one: warning/sentence-note suppression, through the real raw_text door
-# ---------------------------------------------------------------------------
-
 E2E_QUERY = "ODA standard grants"
 E2E_SV_DCID = (
     "GrantEquivalent_FinancialFlow_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_"
@@ -59,7 +50,6 @@ E2E_KEN_DCID = "country/KEN"
 
 
 def e2e_sv_arcs(dcid: str = E2E_SV_DCID) -> dict:
-    """The graph arcs of the packaged index's StatVar `dcid`."""
     from dfo_data_tools.indexes.code_index.model.shared import get_index
 
     row = next(r for r in get_index().statvars if r.dcid == dcid)
@@ -92,9 +82,6 @@ E2E_OBS = {
 
 
 class _ExtractAndBindLLM:
-    """Reads Kenya and `variables`, each with `dropped_qualifiers`, and drafts no CRS-axis
-    bindings."""
-
     def __init__(
         self, dropped_qualifiers: list[str], variables: tuple[str, ...] = (E2E_QUERY,)
     ) -> None:
@@ -110,8 +97,6 @@ class _ExtractAndBindLLM:
 
 
 def _warnings(response) -> list:
-    """The response's warnings and each part's, where the parsed door files a dropped
-    qualifier's."""
     return [*response.diagnostics.warnings, *(w for p in response.parts for w in p.warnings)]
 
 
@@ -122,15 +107,11 @@ def e2e_graph() -> FakeGraph:
 
 
 def e2e_graph_for(*detect_queries: str) -> FakeGraph:
-    """Build the fixture graph with detect entries for each variable phrase."""
     detect = {q: {"svs": [E2E_SV_DCID], "cosine_scores": [0.9]} for q in detect_queries}
     return FakeGraph(nodes=E2E_NODES, detect=detect, resolve={"Kenya": E2E_KEN_DCID}, obs=E2E_OBS)
 
 
 def test_admitted_dropped_qualifier_suppresses_warning_and_sentence_note():
-    """A query whose dropped qualifier the pipeline admitted returns no
-    query_qualifier_dropped warning for that phrase, and its sentence
-    carries no terminal note for it."""
     response = offline_resolve(
         make_request(E2E_QUERY),
         graph=e2e_graph(),
@@ -152,8 +133,6 @@ def test_admitted_dropped_qualifier_suppresses_warning_and_sentence_note():
 
 
 def test_two_dropped_qualifiers_keeps_only_the_unadmitted_one():
-    """Two dropped qualifiers, one admitted and one not, keeps exactly the
-    unadmitted one, as a warning and as a departure on the part."""
     response = offline_resolve(
         make_request(E2E_QUERY),
         graph=e2e_graph(),
@@ -189,8 +168,6 @@ def test_two_dropped_qualifiers_keeps_only_the_unadmitted_one():
     ],
 )
 def test_unadmitted_dropped_qualifier_survives_unchanged(phrase, message, departure):
-    """A dropped qualifier no region admitted survives unchanged -- the
-    regression guard that behaviour still works unchanged."""
     response = offline_resolve(
         make_request(E2E_QUERY),
         graph=e2e_graph(),
@@ -209,8 +186,6 @@ def test_unadmitted_dropped_qualifier_survives_unchanged(phrase, message, depart
 
 
 def test_terminal_before_election_reports_no_admitted_phrases():
-    """An `ask` terminal occurs before election, so no qualifier is admitted."""
-
     class _AskLLM:
         def __init__(self, dropped_qualifiers: list[str]) -> None:
             self._dropped = dropped_qualifiers
@@ -236,16 +211,11 @@ def test_terminal_before_election_reports_no_admitted_phrases():
     assert warnings[0].message == 'The requested qualifier "standard grants" was not applied.'
 
 
-# ---------------------------------------------------------------------------
-# A measure phrase entry/raw_text.py already owns: the region must not warn
-# on it a second time. _E2E_SV_DCID is a grantEquivalent shape and carries no
-# nettingBasis (see the real committed index), so "net"/"gross" -- both
-# nettingBasis matches -- are always unsatisfied against it.
-# ---------------------------------------------------------------------------
+# `entry/raw_text.py` already warns on a measure phrase, so the region must not warn again. The
+# `StatVar` is a grantEquivalent shape, so `net` and `gross` are never satisfied.
 
 
 def test_dropped_phrase_measure_match_warns_exactly_once_across_both_surfaces():
-    """The entry and region warning surfaces produce one warning for `net`, not two."""
     response = offline_resolve(
         make_request(E2E_QUERY),
         graph=e2e_graph(),
@@ -263,7 +233,6 @@ def test_dropped_phrase_measure_match_warns_exactly_once_across_both_surfaces():
 
 
 def test_two_conflicting_dropped_phrases_each_warn_exactly_once_across_both_surfaces():
-    """Conflicting `gross` and `net` phrases each produce one warning across both surfaces."""
     response = offline_resolve(
         make_request(E2E_QUERY),
         graph=e2e_graph(),
@@ -280,13 +249,7 @@ def test_two_conflicting_dropped_phrases_each_warn_exactly_once_across_both_surf
     assert len(all_messages) == 2
 
 
-# ---------------------------------------------------------------------------
-# A dropped qualifier the variable text never itself carries
-# ---------------------------------------------------------------------------
-
-
 def test_dropped_qualifier_absent_from_variable_text_is_still_admitted():
-    """A dropped qualifier can bind a slot even when it is absent from the variable text."""
     response = offline_resolve(
         make_request("ODA at standard grant terms"),
         graph=e2e_graph_for("ODA"),
@@ -308,9 +271,6 @@ def test_dropped_qualifier_absent_from_variable_text_is_still_admitted():
 
 
 def test_two_variable_query_attributes_its_dropped_qualifier_to_the_leg_that_can_admit_it():
-    """A reading that gives each leg the same qualifier: admission by the ODA leg suppresses
-    the request-wide warning even though the sibling leg has no data.
-    """
     response = offline_resolve(
         make_request("ODA and health spending"),
         graph=e2e_graph_for("ODA", "health spending"),
@@ -332,16 +292,10 @@ def test_two_variable_query_attributes_its_dropped_qualifier_to_the_leg_that_can
     assert finance_slot.binding.kind == "value"
 
 
-# ---------------------------------------------------------------------------
-# Half one: same-shape merge unions admitted_qualifier_phrases
-# ---------------------------------------------------------------------------
-
 _PERSON_SHAPE = _shape("Person", "count")
 
 
 def test_same_shape_merge_over_two_regions_one_admitting_suppresses_the_phrase():
-    """A same-shape merge over two regions, one of which admitted the
-    phrase, suppresses it."""
     spec_a = _spec(_PERSON_SHAPE, "ValA", sv_dcid="sv")
     spec_b = _spec(_PERSON_SHAPE, "ValB", sv_dcid="sv")
     region_a = RegionResult(
@@ -371,9 +325,6 @@ def test_same_shape_merge_over_two_regions_one_admitting_suppresses_the_phrase()
 
 
 def test_same_shape_merge_states_a_shared_slot_default_once():
-    """Two merged legs that each default the flow give one answer, so the merged
-    region carries one slot_defaulted warning. The warning is the election's and stays
-    off the sentence. A warning only one leg raised survives."""
     note = (
         "No flow was named, so the answer covers official development assistance, the default flow."
     )
@@ -407,13 +358,7 @@ def test_same_shape_merge_states_a_shared_slot_default_once():
     assert note not in (part.spec.resolved.rendered_sentence or "")
 
 
-# ---------------------------------------------------------------------------
-# Half two: ResolvedFilter.provenance
-# ---------------------------------------------------------------------------
-
-
 def test_spec_id_is_byte_identical_with_and_without_provenance_populated():
-    """Populating filter provenance does not change `spec_id`."""
     shape = _PERSON_SHAPE
     slots = [_spec(shape, "ValA", sv_dcid="sv").resolved.slots[0]]
     stat_vars = [
@@ -444,10 +389,6 @@ def test_spec_id_is_byte_identical_with_and_without_provenance_populated():
 
 
 def test_measure_elected_properties_stamps_forced_slot_and_leaves_the_rest():
-    """The provenances build_spec can stamp: a property in
-    measure_elected_properties gets "measure_elected", one in
-    text_recognized_properties keeps "text_recognized", one grouped as well reads
-    "declared_grouping", and every other slot's property gets "binder"."""
     shape = _PERSON_SHAPE
     slots = [
         value_slot("what", "textProp", "textProp", "val1"),
@@ -484,11 +425,9 @@ def test_measure_elected_properties_stamps_forced_slot_and_leaves_the_rest():
 
 
 def test_measure_elected_and_text_recognized_overlap_raises():
-    """A property present in both text_recognized_properties and
-    measure_elected_properties is a caller bug -- the sets are disjoint by
-    construction (the measure-family election only forces an axis still
-    unbound or absent), so build_spec raises ValueError naming it rather
-    than silently picking one provenance."""
+    """The two sets are disjoint by construction, since measure-family election only forces an axis
+    still unbound or absent.
+    """
     shape = _PERSON_SHAPE
     slots = [value_slot("what", "sharedProp", "sharedProp", "val1")]
     stat_vars = [
@@ -512,10 +451,6 @@ def test_measure_elected_and_text_recognized_overlap_raises():
 
 @pytest.mark.parametrize("grouped", [False, True], ids=["text-recognised", "grouped"])
 def test_merged_spec_keeps_provenance_through_collapse_same_shape(grouped):
-    """The same merged spec keeps the provenance through
-    collapse_same_shape -- unioned across the group, so a property only ONE
-    member forced still reads text_recognized on the merged spec, and one a member's
-    sector concept bound to its grouping still reads declared_grouping."""
     spec_a = _spec(
         _PERSON_SHAPE,
         "ValA",
@@ -553,10 +488,6 @@ def test_merged_spec_keeps_provenance_through_collapse_same_shape(grouped):
 
 
 def test_merged_spec_keeps_measure_elected_provenance_through_collapse_same_shape():
-    """Same union rule as test_merged_spec_keeps_provenance_through_
-    collapse_same_shape above, for measure_elected_properties: a property
-    only ONE group member's own measure election forced still reads
-    measure_elected on the merged spec."""
     spec_a = _spec(
         _PERSON_SHAPE,
         "ValA",
@@ -592,16 +523,10 @@ def test_merged_spec_keeps_measure_elected_provenance_through_collapse_same_shap
 
 
 def test_merged_spec_prefers_text_recognized_over_measure_elected_on_conflict():
-    """A same-shape merge only requires the group's one differing slot to
-    agree in value (collapse_same_shape's own eligibility gate) -- every
-    other slot, including constraintProp here, can disagree in HOW each
-    member arrived at the same value. One member's own query text named
-    constraintProp (text_recognized); another member's shape left it open
-    for its own measure election to force (measure_elected). build_spec's
-    own overlap check would refuse a property present in both sets, so
-    same_shape.py resolves the conflict before calling it: text_recognized
-    wins, because the query named it on at least one member. Proves the
-    merge neither raises nor silently reads measure_elected."""
+    """A same-shape merge can disagree on how members arrived at a slot's value, and `build_spec`
+    refuses a property in both sets, so `same_shape.py` resolves it first: `text_recognized`
+    wins, since the query named it.
+    """
     spec_a = _spec(
         _PERSON_SHAPE,
         "ValA",
@@ -642,17 +567,9 @@ def test_merged_spec_prefers_text_recognized_over_measure_elected_on_conflict():
 
 
 def test_e2e_forced_binding_carries_text_recognized_provenance_binder_elects_the_rest():
-    """A forced binding reaches trace.slot_filters carrying the
-    text-recognition provenance; a binding the model elected on the same
-    shape carries the binder's."""
     graph = e2e_graph()
 
     class _PartlyElectingLLM:
-        """Elects the recalled shape and drafts one binding of its OWN, on an
-        axis admission never touches (crsCooperationModality), alongside the
-        two axes "ODA standard grants" recognises (crsTypeOfFlow,
-        crsTypeOfFinance) -- both forced only if admission actually ran."""
-
         async def generate_structured(self, *, prompt, system, schema):
             assert schema.__name__ == "_UniversalBindOutput"
             return elected_reply(
@@ -697,12 +614,6 @@ def test_e2e_forced_binding_carries_text_recognized_provenance_binder_elects_the
     assert _provenance("crsTypeOfFinance") == "text_recognized"
     assert _provenance("crsCooperationModality") == "binder"
     assert result.admitted_qualifier_phrases == frozenset({"oda", "standard grants"})
-
-
-# ---------------------------------------------------------------------------
-# Generalisation: a synthetic non-CRS code system, exercising both halves --
-# never reaches any committed export.
-# ---------------------------------------------------------------------------
 
 
 def _synthetic_index() -> CodeIndex:
@@ -772,9 +683,7 @@ class _SyntheticNoBindingLLM:
 
 
 def test_synthetic_code_system_admission_reaches_both_halves(monkeypatch, search_settings):
-    """A synthetic non-CRS code system exercises both halves, proving
-    neither reads a CRS name. "equipment" beside the synthetic code is a word no coverage
-    reader covers, so the log mode keeps the answer definite."""
+    """ "equipment" is a word no coverage reader covers, so log mode keeps the answer definite."""
     search_settings(qualifier_coverage="log")
     index = _synthetic_index()
     monkeypatch.setattr(phase_rank_bind_module, "get_index", lambda: index)

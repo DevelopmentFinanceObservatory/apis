@@ -1,6 +1,6 @@
-"""Rows for UN System Data Commons variables: read through the origin graph client, laid out
-as the SDMX service lays out the same series, loud on failure, and silent only for places the
-UN front door refuses, which the origin client reports."""
+"""UN System Data Commons rows: laid out as SDMX lays them out, loud on failure, silent only for
+places the UN front door refuses.
+"""
 
 from __future__ import annotations
 
@@ -79,8 +79,7 @@ def _sdmx_row(place: str, date: str, value: str) -> str:
     )
 
 
-# The same series as the SDMX service lays it out: series sorted by variable, place and facet
-# id, newest period first.
+# SDMX sorts series by variable, place and facet id, newest period first.
 _SDMX_BODY = (
     _SDMX_HEADER
     + _sdmx_row("country/GHA", "2014", "88.0")
@@ -176,8 +175,9 @@ def test_latest_keeps_each_series_newest_observation(graph: OriginGraphClient) -
 def test_a_period_list_keeps_the_observations_at_those_periods_and_the_cap_counts_only_them(
     graph: OriginGraphClient,
 ) -> None:
-    """A pinned read names 2008. The two series hold 2008 once each among seven rows, so a cap
-    of two holds, and a cap counting the whole history would not."""
+    """The two series have 2008 once each among seven rows, so a cap counting the whole history
+    would fail.
+    """
     with stream_observation_batches(
         sdmx=sdmx_never_called(),
         graph=graph,
@@ -199,9 +199,9 @@ def test_a_period_list_keeps_the_observations_at_those_periods_and_the_cap_count
 def test_a_year_read_returns_every_period_for_its_caller_to_filter(
     graph: OriginGraphClient,
 ) -> None:
-    """A list of a year read, which is not a pinned exact period, filters nothing at the read:
-    a list naming 2008 returns the series' other periods too, so a finer-dated observation
-    of the year (`2008-06`) is left for the caller's year reduction to keep."""
+    """A year read filters nothing here, so a finer period such as `2008-06` reaches the year
+    reduction.
+    """
     with stream_observation_batches(
         sdmx=sdmx_never_called(),
         graph=graph,
@@ -287,8 +287,6 @@ def test_a_series_read_short_of_its_observation_count_refuses(
 
 
 class _Reader:
-    """A UN reader that records its read's bounds and answers with `answer`."""
-
     def __init__(self, answer: Callable[[], dict]) -> None:
         self.answer = answer
         self.calls: list[dict] = []
@@ -457,8 +455,7 @@ def test_a_preview_of_a_un_variable_serves_its_rows_without_sdmx(
 def test_a_preview_refuses_loudly_when_the_un_is_down(
     graph: OriginGraphClient, deployments: UnDeployments
 ) -> None:
-    # The facet probe succeeds and the row read fails: the preview refuses and never serves an
-    # empty frame.
+    # The facet probe succeeds and the row read fails: never serve an empty frame.
     deployments.status = 503
     deployments.fail_rows_only = True
 
@@ -509,8 +506,6 @@ _PRIVATE_FLOW_CRS = (
 
 
 def test_official_rows_drop_a_private_donor_only_where_its_variable_counts_official_finance():
-    """Bloomberg Philanthropies' DAC2a ODA row goes; its CRS private development finance row,
-    the United States' row, and every row read under no donor role stay."""
     batch = pa.RecordBatch.from_pydict(
         {
             "variableMeasured": [_DAC2A_ODA, _PRIVATE_FLOW_CRS, _DAC2A_ODA],

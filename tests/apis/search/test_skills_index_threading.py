@@ -1,8 +1,3 @@
-"""Tests `include_skills` and skills-index warnings at the response envelope.
-
-Hand-built results cover assembly; real indexes cover budget and rejected-resource cases.
-"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -66,11 +61,6 @@ def _assemble_kwargs(**overrides):
     } | overrides
 
 
-# ---------------------------------------------------------------------------
-# ResolveOptions.include_skills round-trip
-# ---------------------------------------------------------------------------
-
-
 class TestIncludeSkillsOption:
     def test_absent_defaults_none(self):
         assert ResolveOptions().include_skills is None
@@ -84,11 +74,6 @@ class TestIncludeSkillsOption:
     def test_misspelled_field_rejected(self):
         with pytest.raises(ValidationError):
             ResolveOptions(include_skil=True)  # type: ignore[call-arg]
-
-
-# ---------------------------------------------------------------------------
-# skills_index_unavailable_warning (assemble.py's own pure helper)
-# ---------------------------------------------------------------------------
 
 
 class TestSkillsIndexUnavailableWarningHelper:
@@ -105,11 +90,6 @@ class TestSkillsIndexUnavailableWarningHelper:
         assert warning is not None
         assert warning.code == SKILLS_INDEX_UNAVAILABLE
         assert warning.severity == "warn"
-
-
-# ---------------------------------------------------------------------------
-# skills_index_unavailable on the envelope, via assemble_region
-# ---------------------------------------------------------------------------
 
 
 class TestSkillsIndexUnavailableOnEnvelope:
@@ -139,10 +119,6 @@ class TestSkillsIndexUnavailableOnEnvelope:
         assert SKILLS_INDEX_UNAVAILABLE not in codes
 
 
-# ---------------------------------------------------------------------------
-# skills_index_incomplete_warning (envelope.py's own pure helper)
-# ---------------------------------------------------------------------------
-
 _MATCHED = {
     "skill-a": Skill(id="skill-a", name="skill-a", description="Does things.", content_version="v")
 }
@@ -168,18 +144,7 @@ class TestSkillsIndexIncompleteWarningHelper:
         assert warning.severity == "warn"
 
 
-# ---------------------------------------------------------------------------
-# skills_index_incomplete on the envelope, via assemble_region: a skill matched
-# from an index whose flag is set, by hand or by a budget-exhausted corpus,
-# reaches the envelope, and an index whose skills match nothing, or a rejected
-# resource, raises nothing. tests/data_tools/indexes/skills_index/test_build.py covers the flag
-# itself; this covers only that it reaches the response envelope.
-# ---------------------------------------------------------------------------
-
-
 def _person_skill_index(*, may_omit: bool) -> SkillsIndex:
-    """A built index whose one skill applies to `Person`, which `PERSON_SHAPE` names, with
-    `may_omit_published_skills` set to `may_omit`."""
     graph = FakeSkillsGraph(
         subjects={
             ("AgentSkill", "typeOf"): ["skill/skill-a"],
@@ -205,8 +170,6 @@ class TestSkillsIndexIncompleteOnEnvelope:
         assert SKILLS_INDEX_INCOMPLETE in _envelope_codes(_person_skill_index(may_omit=True))
 
     def test_absent_when_no_skill_matched(self):
-        """An incomplete index whose skills match nothing the answer names raises nothing:
-        the warning qualifies matches, and there are none."""
         assert SKILLS_INDEX_INCOMPLETE not in _envelope_codes(_INCOMPLETE_INDEX)
 
     def test_absent_when_option_absent(self):
@@ -217,17 +180,11 @@ class TestSkillsIndexIncompleteOnEnvelope:
         assert SKILLS_INDEX_INCOMPLETE not in _envelope_codes(_person_skill_index(may_omit=False))
 
     def test_absent_when_snapshot_none(self):
-        """skills_index_unavailable fires instead; this code never does
-        without an available snapshot to read the flag off of."""
         codes = _envelope_codes(None)
         assert SKILLS_INDEX_INCOMPLETE not in codes
         assert SKILLS_INDEX_UNAVAILABLE in codes
 
     def test_budget_exhausted_corpus_triggers_the_warning(self, monkeypatch):
-        """A valid skill left out under skills_corpus_budget_exhausted is one
-        search cannot match, so a real index built off a corpus that trips the
-        budget, whose served skill matches, reaches the envelope with
-        skills_index_incomplete."""
         monkeypatch.setattr(build_module, "FRONT_MATTER_CHUNK_SIZE", 1)
         monkeypatch.setattr(build_module, "SKILLS_CORPUS_CONTENT_BUDGET_BYTES", 5)
         graph = FakeSkillsGraph(
@@ -248,9 +205,6 @@ class TestSkillsIndexIncompleteOnEnvelope:
         assert SKILLS_INDEX_INCOMPLETE in _envelope_codes(index)
 
     def test_rejected_resource_does_not_trigger_the_warning(self):
-        """A rejected resource omits no skill either, so a real index
-        built off a corpus with one must still reach the envelope with no
-        skills_index_incomplete warning."""
         graph = FakeSkillsGraph(
             subjects={
                 ("AgentSkill", "typeOf"): ["skill/skill-a"],
@@ -269,12 +223,9 @@ class TestSkillsIndexIncompleteOnEnvelope:
         assert SKILLS_INDEX_INCOMPLETE not in _envelope_codes(index)
 
     def test_skill_excluded_by_a_failed_reach_read_matches_nothing_and_warns_nothing(self):
-        """A reach read that stops at its page budget excludes the skill under
-        skill_build_unconfirmed and sets the flag. An excluded skill matches nothing, and
-        the warning qualifies the matches a response returns, so a response with none
-        carries no warning. It stays out of the response cache instead
-        (`test_dispositions.test_an_answer_asking_for_skills_from_an_index_that_may_omit_some_is_not_cached`),
-        so the next build's index answers the repeat."""
+        """An excluded skill matches nothing, and the warning qualifies matches. Such a response is
+        kept out of the cache instead.
+        """
         graph = FakeSkillsGraph(
             subjects={
                 ("AgentSkill", "typeOf"): ["skill/skill-a"],
@@ -288,11 +239,6 @@ class TestSkillsIndexIncompleteOnEnvelope:
         assert index.may_omit_published_skills is True
 
         assert SKILLS_INDEX_INCOMPLETE not in _envelope_codes(index)
-
-
-# ---------------------------------------------------------------------------
-# skills_not_matchable, part-scoped, on the two spec-less builders
-# ---------------------------------------------------------------------------
 
 
 class TestSkillsNotMatchableOnNoDataPart:
@@ -354,12 +300,6 @@ class TestSkillsNotMatchableOnUnsupportedPart:
         assert SKILLS_NOT_MATCHABLE not in codes
 
 
-# ---------------------------------------------------------------------------
-# skills_not_matchable through the real assemble_region seam (RegionResult in,
-# Part out), and its absence on a spec-bearing part under the same flag.
-# ---------------------------------------------------------------------------
-
-
 class TestSkillsNotMatchableThroughAssembleRegion:
     def test_no_data_part_carries_skills_not_matchable(self):
         region = region_result(
@@ -403,8 +343,6 @@ class TestSkillsNotMatchableThroughAssembleRegion:
         assert SKILLS_NOT_MATCHABLE in codes
 
     def test_definite_part_never_carries_skills_not_matchable(self):
-        """A definite part always answers with a spec, so it is never a
-        skills_not_matchable candidate regardless of the flag."""
         spec = _spec(PERSON_SHAPE, "any")
         region = region_result(spec, "population")
         response = assemble_region(region, **_assemble_kwargs(include_skills=True))
@@ -414,8 +352,6 @@ class TestSkillsNotMatchableThroughAssembleRegion:
         assert SKILLS_NOT_MATCHABLE not in codes
 
     def test_candidates_part_never_carries_skills_not_matchable(self):
-        """A candidates part's specs each carry their own bound shape, so it
-        is never a skills_not_matchable candidate either."""
         spec_a = _spec(PERSON_SHAPE, "any", sv_dcid="sv_a")
         spec_b = _spec(PERSON_SHAPE, "other", sv_dcid="sv_b")
         region = RegionResult(

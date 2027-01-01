@@ -1,6 +1,5 @@
-"""Contract tests for the omission reason vocabulary and wire
-shape, so `website` can build `types.ts` against a fixture. Payloads use
-the real constructors, app entry points, and serializer.
+"""Contract tests for the omission vocabulary and wire shape, so `website` can build `types.ts`
+against a fixture.
 """
 
 from __future__ import annotations
@@ -41,10 +40,7 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# The closed vocabulary as declared in dfo_apis.search.models.terms.vocab -- hardcoded (not
-# re-derived from get_args) so a reason added, removed, or renamed there
-# without a matching update here fails this test rather than passing by
-# construction.
+# Hardcoded, not read with `get_args`, so a changed reason fails here.
 _EXPECTED_REASONS = frozenset(
     {
         "observations_timed_out",
@@ -64,26 +60,12 @@ _EXPECTED_REASONS = frozenset(
 )
 
 
-# ---------------------------------------------------------------------------
-# 1. Each observation omission reason is a registered warning.
-# ---------------------------------------------------------------------------
-
-
 class TestObservationsOmissionVocabulary:
     def test_reason_vocabulary_matches_the_vocab_module(self):
-        # Keep the hardcoded OpenAPI pin in sync with the vocabulary alias.
         assert set(get_args(ObservationsOmissionReason)) == _EXPECTED_REASONS
 
     def test_every_reason_is_registered_as_a_warning_code(self):
-        # Models and engine register reasons separately, so the test checks
-        # each omission reason against the warning registry.
         assert set(get_args(ObservationsOmissionReason)) <= WARNING_CODES
-
-
-# ---------------------------------------------------------------------------
-# 2. The structural invariant, for every reason in the closed vocabulary:
-#    omitted set => series=[], total_obs=0, truncated=False.
-# ---------------------------------------------------------------------------
 
 
 def test_every_reason_forces_series_empty_total_zero_truncated_false():
@@ -96,19 +78,12 @@ def test_every_reason_forces_series_empty_total_zero_truncated_false():
         assert observations.omitted.reason == reason, reason
 
 
-# ---------------------------------------------------------------------------
-# 3. Field-by-field wire capture: the payload a Spec carries, through its
-#    real serializer.
-# ---------------------------------------------------------------------------
-
-
 def _captured(observations: SpecObservations) -> dict:
     return json.loads(observations.model_dump_json(exclude_none=True))
 
 
 def test_preview_too_large_wire_shape_field_by_field():
-    # 126 members against a 120 cap: the same numbers the
-    # education/Kenya/2024 live-confirmation scenario uses.
+    # 126 members against a 120 cap, as in a live-confirmed scenario.
     observations = omitted_observations(
         OBSERVATIONS_PREVIEW_TOO_LARGE,
         "This selection has 126 series, above the 120 the preview fetches. Narrow the query.",
@@ -130,7 +105,6 @@ def test_preview_too_large_wire_shape_field_by_field():
             "cap": 120,
         },
     }
-    # Unset counts are absent from the serialized payload, not null.
     assert "dispatched" not in payload["omitted"]
     assert "empty" not in payload["omitted"]
     assert "hard_failed" not in payload["omitted"]
@@ -182,20 +156,10 @@ def test_omitted_payload_round_trips():
         assert rebuilt.truncated is False
 
 
-# ---------------------------------------------------------------------------
-# 4. The always-stated invariant, at the contract level: driven through the
-#    real pipeline (resolve_async), not a hand-built RegionResult. A definite
-#    spec that requested observations states why it has none, even when the
-#    read runs past the request deadline.
-# ---------------------------------------------------------------------------
-
-
 def test_a_preview_past_the_deadline_states_its_omission_through_the_real_pipeline(monkeypatch):
-    """The answer stands with its definite Spec, whose preview read past the request deadline
-    states the timeout in `observations.omitted` and in one warning.
-
-    The resolve stages run under the default deadline. The preview read alone runs with one
-    that has passed."""
+    """The resolve stages run under the default deadline; the preview read alone has one that has
+    passed.
+    """
     read = dispatch._build_observations
 
     def _late(*args, **kwargs):

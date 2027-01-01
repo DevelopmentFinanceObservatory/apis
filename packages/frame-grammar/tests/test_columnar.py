@@ -1,7 +1,4 @@
-"""`Frame.from_table`, `Frame.num_rows`, `Frame.__hash__`, and the kernels in
-`dfo_frame_grammar.columnar`: unit codes, distinct-unit mapping, and the
-grammar collation sort keys, each checked against the row-at-a-time
-behaviour it replaces."""
+"""The columnar kernels, each checked against the row-at-a-time behaviour it replaces."""
 
 from __future__ import annotations
 
@@ -176,8 +173,7 @@ class TestNumRowsAndHash:
 
 
 def _random_unit_request_array(rng: random.Random, size: int) -> pa.Array:
-    """A unit-request struct with top-level nulls, null leaves, and stale
-    child values under a null parent."""
+    """Stale child values sit under a null parent."""
     currencies = [rng.choice(["USD", "EUR", None]) for _ in range(size)]
     prices = [rng.choice(["current", "constant", None]) for _ in range(size)]
     years = [rng.choice([2, 10, None]) for _ in range(size)]
@@ -438,10 +434,7 @@ class TestUnitColumnBytes:
     def test_ref_rows_cost_within_5_bytes_a_row_of_the_two_member_layout(
         self,
     ) -> None:
-        # The difference pins the layout. Absolute `nbytes` depends on
-        # builder choices. `pa.array` gives each row separate buffers, and
-        # the null `composed` member costs its 4-byte offset a row. The
-        # default layout has no `recipe` child to pay for.
+        # Only the difference is stable, since absolute `nbytes` depends on builder choices.
         rows = [{"ref": "USDollar"}] * 10_000
         two_member = pa.struct([("ref", pa.string()), ("request", _UNIT_REQUEST_TYPE)])
         canonical = canonical_frame_schema(("unit",)).field("unit").type
@@ -459,14 +452,11 @@ _BASIS_REQUEST = {
 
 
 class TestWidenFrameTable:
-    """A table in each layout of the `unit` struct a release stored, rebuilt
-    here from plain values, against the frame the same rows build. The two
-    earlier layouts contain a `request` without `recipe`."""
+    """The two earlier stored layouts have a `request` without `recipe`."""
 
     _TWO_MEMBER = pa.struct([("ref", pa.string()), ("request", _UNIT_REQUEST_TYPE)])
     _THREE_MEMBER = canonical_frame_schema(("unit",)).field("unit").type
     _RECIPE = canonical_frame_schema(("unit",), recipe=True).field("unit").type
-    # The frame grammar 1.1.0 recipe layout: `request` contains `recipe` alone.
     _RECIPE_ONLY = pa.struct(
         [
             ("ref", pa.string()),
@@ -565,7 +555,7 @@ class TestWidenFrameTable:
 
     def test_any_other_schema_refuses(self) -> None:
         stored = self._stored(self._frame())
-        # The recipe `request` in the two-member struct: no release stored it.
+        # No release stored this layout.
         two_member_recipe = pa.struct(
             [("ref", pa.string()), ("request", self._RECIPE.field("request").type)]
         )
@@ -759,8 +749,6 @@ class TestCollationSortKeys:
 
 
 def _sort_and_check_all_keys(table: pa.Table, *, columns: list[str]) -> pa.Table:
-    """Sorts by every grain column's collation keys together and refuses an
-    adjacent pair equal on all of them. The oracle for `_sort_and_check`."""
     keys = collation_sort_keys(table, columnar._grain_columns(columns))
     indices = array_kernel(
         "sort_indices",
@@ -807,9 +795,7 @@ def _chunked(values: pa.Array, rng: random.Random) -> pa.ChunkedArray:
 
 
 def _random_grain_table(seed: int) -> tuple[pa.Table, list[str]]:
-    """A table whose grain mixes varied, constant, all-null and near-constant
-    string columns with a unit column, split into chunks at random. Odd
-    seeds of two or more rows copy every grain cell of one row onto another."""
+    """Odd seeds duplicate a row's grain."""
     rng = random.Random(seed)
     size = rng.choice([0, 1, 2, 3, *range(5, 40)])
     varied = [[rng.choice(_SORT_CELLS) for _ in range(size)] for _ in range(3)]

@@ -1,7 +1,3 @@
-"""Tests options-population derivation from the fixture index and graph enumeration.
-
-Covers filtering, empty populations, truncation, and the graph branch's 700-member cap."""
-
 from __future__ import annotations
 
 import time
@@ -49,7 +45,7 @@ from tests.data_tools.indexes.statvar_members.conftest import (
     male_female_only_reader,
 )
 
-# The CRS index has 3,013 members for this five-tuple, above the graph cap of 700.
+# 3,013 index members, above the graph cap of 700.
 _CRS_SHAPE = IdentityShapeSchema(
     population_type="FinancialFlow",
     measured_property="grantEquivalent",
@@ -57,13 +53,11 @@ _CRS_SHAPE = IdentityShapeSchema(
     measurement_qualifier="Nominal",
 )
 
-# This Person/lifeExpectancy tuple is absent from the index and uses the graph branch.
 _NON_INDEX_SHAPE = IdentityShapeSchema(
     population_type="Person", measured_property="lifeExpectancy", stat_type="measuredValue"
 )
 
-# The graph-source cases walk fake IDS series on IDS five-tuples, which the fixture index
-# lists.
+# The graph-source cases walk fake IDS series on IDS five-tuples, which the fixture index lists.
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
     "_label_reads_inline",
@@ -75,8 +69,6 @@ pytestmark = pytest.mark.usefixtures(
 
 
 def _crs_population_dcids() -> list[str]:
-    """Returns the CRS family's index members for `_CRS_SHAPE`, independently of
-    `options_population`."""
     index = get_index()
     target = ("FinancialFlow", "grantEquivalent", "measuredValue", "Nominal", None)
     return [
@@ -99,8 +91,6 @@ def _identity(shape: IdentityShapeSchema, slots: list[IdentitySlot]) -> BaseIden
 
 
 def _crs_slots(**bound: str) -> list[IdentitySlot]:
-    """Every constraint property `_CRS_SHAPE`'s index rows assert, as a CRS answer's
-    identity carries them: unbound unless named in `bound`."""
     population = set(_crs_population_dcids())
     props = dict.fromkeys(
         prop
@@ -120,10 +110,6 @@ def _crs_slots(**bound: str) -> list[IdentitySlot]:
 
 
 def test_a_crs_index_carried_shape_sources_the_full_index_population():
-    """A broad ODA-style ask, nothing bound on any axis: the full CRS
-    family comes back, not a recall-sized sample, and it is far larger
-    than the non-index branch's own 700-member cap -- proving the index
-    branch is never capped that way."""
     population_dcids = _crs_population_dcids()
     assert len(population_dcids) > 700, "expected a CRS family larger than member_cap=700"
 
@@ -153,9 +139,6 @@ def test_a_bound_crs_purpose_narrows_the_index_population():
 
 
 def test_an_identity_whose_slots_cover_no_index_row_enumerates_the_graph():
-    """The index carries the five-tuple, and every row of it carries a property the identity
-    declares no slot for. The index does not decide such an identity's membership, so the
-    population is the graph's, as it is at the Datasets mint."""
     graph_member = {
         "typeOf": ("StatisticalVariable",),
         "populationType": ("FinancialFlow",),
@@ -177,9 +160,6 @@ def test_an_identity_whose_slots_cover_no_index_row_enumerates_the_graph():
 
 
 def test_a_set_of_parent_codes_reaches_their_children():
-    """Index rows assert leaf cooperation modalities such as `CRSCooperationModalityA02`. A set
-    bound to the parents A and C widens to their descendants, as the datasets mint widens the
-    same wire set, so the index serves every member under either parent."""
     parents = ["CRSCooperationModalityA", "CRSCooperationModalityC"]
     slots = [
         IdentitySlot(property=slot.property, binding=IdentityBindingSet(refs=parents))
@@ -206,9 +186,6 @@ def test_a_set_of_parent_codes_reaches_their_children():
 
 
 def test_a_parent_code_value_reaches_its_children():
-    """A value bound to the parent `CRSCooperationModalityA`, which no index row asserts,
-    widens to its descendants as the datasets mint widens it, so the index serves A's
-    children."""
     parent = "CRSCooperationModalityA"
     slots = [
         IdentitySlot(property=slot.property, binding=IdentityBindingValue(ref=parent))
@@ -246,8 +223,6 @@ def _person_amount_arcs(denominator: tuple[str, ...]) -> dict[str, tuple[str, ..
 
 
 def test_an_unresolved_denominator_shape_names_the_marker_member():
-    """An identity whose denominator is the unresolved marker denotes the member whose
-    denominator arc names no dcid, never the member with no denominator at all."""
     reader = FakeMemberArcReader(
         arcs={
             "Amount_Person_PerMarker": _person_amount_arcs((UNRESOLVED_NODE,)),
@@ -268,8 +243,6 @@ def test_an_unresolved_denominator_shape_names_the_marker_member():
 
 
 def test_an_index_miss_reads_as_empty_never_reaching_a_recall_pool():
-    """An indexed shape with no matching `crsPurpose` yields an empty population: its slot
-    keys fit the index rows, so the index is its source, and the graph is never read."""
     identity = _identity(_CRS_SHAPE, slots=_crs_slots(crsPurpose="CRSPurposeCodeDoesNotExist999"))
     graph = FakeMemberArcReader(arcs={})
 
@@ -315,9 +288,6 @@ def test_a_non_index_shape_sources_via_statvar_members_enumerate_members():
     ],
 )
 def test_a_family_with_no_total_populates_the_slots_its_identity_carries(slots, expected):
-    """A family with no total breaks down by sex and by age. An identity carrying the sex
-    slot alone, as a breakdown decision mints it, denotes the members asserting sex alone,
-    as a mint of it serves them."""
     no_total = {
         dcid: arcs
         for dcid, arcs in KENYA_LIFE_EXPECTANCY_ARCS.items()
@@ -348,8 +318,6 @@ def test_an_empty_non_index_population_refuses():
 
 
 def test_a_truncated_non_index_population_with_a_confirmed_member_resolves():
-    """On a truncated page, a confirmed member whose constraint keys match the unbound
-    identity proves completeness."""
     identity = _identity(
         _NON_INDEX_SHAPE, slots=[IdentitySlot(property="gender", binding=IdentityBindingUnbound())]
     )
@@ -358,15 +326,12 @@ def test_a_truncated_non_index_population_with_a_confirmed_member_resolves():
 
     assert result.source == "graph"
     assert result.stat_var_dcids == ("LifeExpectancy_Person",)
-    # Its constraint keys match the unbound identity; unbound gender defaults to aggregate.
-    # This lets the antichain prove completeness despite the truncated graph page.
+    # Its constraint keys match the unbound identity and unbound `gender` defaults to aggregate, so
+    # the antichain proves completeness despite the truncated page.
     assert result.declared_roles == ("observationAbout",)
 
 
 def test_a_deep_root_population_settles_from_the_whole_filtered_set():
-    """The first page truncates and leaves out the root, so it cannot prove itself complete.
-    The walk reads the whole filtered set, as the mint does, and the root dominates the
-    gendered members."""
     arcs = {
         dcid: {
             "typeOf": ("StatisticalVariable",),
@@ -398,8 +363,7 @@ def test_a_deep_root_population_settles_from_the_whole_filtered_set():
 
 
 def test_a_graph_walk_past_its_deadline_raises_a_timeout():
-    """The door answers a `TimeoutError` 504, so a walk past the request deadline never
-    reads as an empty or truncated population."""
+    """A `TimeoutError` is a 504, never an empty or truncated population."""
     identity = _identity(
         _NON_INDEX_SHAPE, slots=[IdentitySlot(property="gender", binding=IdentityBindingUnbound())]
     )
@@ -431,8 +395,6 @@ _COUNT_SHAPE = IdentityShapeSchema(
     ],
 )
 def test_a_population_past_the_subject_ceiling_reads_scope_too_broad(shape, binding, graph):
-    """A filtered set the full read cannot finish under the subject ceiling refuses
-    `scope_too_broad`, whatever its first page confirmed, as the mint refuses it."""
     identity = _identity(shape, slots=[IdentitySlot(property="gender", binding=binding)])
 
     with pytest.raises(EngineInputError) as exc_info:
@@ -533,7 +495,6 @@ def ids_reader(members: dict[str, tuple[dict[str, str], tuple[str, ...]]]) -> Fa
 def ids_index(
     members: dict[str, tuple[dict[str, str], tuple[str, ...]]], *, listed: bool = False
 ) -> CodeIndex:
-    """An index holding `members` as rows, or as listed rows (`CodeIndex.listed_statvars`)."""
     rows = tuple(
         StatVarRow(
             dcid=dcid,
@@ -606,8 +567,6 @@ def test_index_role_twins_resolve_by_the_identitys_bound_roles(monkeypatch, enti
 
 @pytest.mark.parametrize("source", ["graph", "index"])
 def test_an_open_creditor_resolves_the_role_twins_to_the_breakdown(monkeypatch, source):
-    """The identity's open creditor joins the role keys on both sources, so the
-    by-creditor twin covers them and the total does not."""
     if source == "index":
         use_index(monkeypatch, ids_index(IDS_MEMBERS))
         reader = FakeMemberArcReader(arcs={})
@@ -630,10 +589,6 @@ _IDS_WITH_LENDER = {
 
 @pytest.mark.parametrize("source", ["graph", "index", "listed"])
 def test_a_total_beside_a_lender_series_resolves_the_total(monkeypatch, source):
-    """The lender series holds its own constraint values and declares the creditor beside
-    the debtor. The identity names no creditor, so the population is the total, the
-    series published without one. Listed rows elect the walk's population without a
-    graph read."""
     if source == "graph":
         reader = ids_reader(_IDS_WITH_LENDER)
     else:
@@ -657,8 +612,6 @@ _IDS_NOT_NESTED = {
 def test_survivors_whose_role_sets_do_not_nest_refuse_role_signature_incompatible(
     monkeypatch, source
 ):
-    """A debtor-only total beside a creditor-only series of other constraint values:
-    neither role set holds the other, so no one role signature describes the population."""
     if source == "index":
         use_index(monkeypatch, ids_index(_IDS_NOT_NESTED))
         reader = FakeMemberArcReader(arcs={})
@@ -674,8 +627,6 @@ def test_survivors_whose_role_sets_do_not_nest_refuse_role_signature_incompatibl
 
 
 def test_role_signature_refusal_names_five_members_and_counts_the_rest(monkeypatch):
-    """A family of twelve members that disagree on roles names five of them and counts
-    the other seven, so the refusal stays short whatever the family's size."""
     members = {
         f"dfo/ids/M{i:02d}": (
             _IDS_CONSTRAINTS,
@@ -725,9 +676,6 @@ def test_role_signature_refusal_names_five_members_and_counts_the_rest(monkeypat
     ],
 )
 def test_an_unreadable_candidate_refuses_request_invalid_naming_it(monkeypatch, error, retryable):
-    """A candidate the graph walk cannot read as a member refuses `request_invalid` at the
-    identity, naming the candidate in a sentence that carries no Python repr."""
-
     class _Refusing:
         member_cap = DEFAULT_MEMBER_CAP
 
@@ -750,9 +698,6 @@ def test_an_unreadable_candidate_refuses_request_invalid_naming_it(monkeypatch, 
 
 @pytest.mark.parametrize("rereadable", [True, False], ids=["rereadable", "settled"])
 def test_a_walk_leaving_a_candidate_undismissed_refuses_request_invalid(monkeypatch, rereadable):
-    """A walk that leaves a candidate undismissed settles no population, as the mint refuses
-    it, so options refuse `request_invalid` at the identity in place of serving the members
-    it confirmed, retryable when a later walk can settle the candidate."""
     group = MemberGroup(
         five_tuple=FiveTuple(population_type="Thing", measured_property="amount"),
         members=(Member(_IDS_LENDER, {}, ("financingRecipient",)),),
@@ -838,10 +783,6 @@ def test_index_bound_roles_are_required_before_the_constraint_antichain(
 
 
 def test_confirmed_roots_that_disagree_refuse_beside_an_unreadable_twin():
-    """`Count_Person_Z` reads empty every time. `Count_Person_A` and `Count_Person_B` are
-    confirmed and each places the destination with the one role it declares, so they
-    disagree whatever Z declares, and no one role signature describes them."""
-
     def root(*roles: str) -> dict[str, tuple[str, ...]]:
         return {
             "typeOf": ("StatisticalVariable",),

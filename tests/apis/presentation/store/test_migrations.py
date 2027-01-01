@@ -1,5 +1,3 @@
-"""Checks migration order, bookkeeping, SQL substitutions, and idempotency offline."""
-
 from __future__ import annotations
 
 import json
@@ -134,13 +132,11 @@ def test_presentation_store_migrations_apply_in_order_and_are_idempotent():
 
 
 def test_bar_chart_axes_migration_applies_after_the_column_it_rewrites():
-    """Migration 0006 rewrites the `resolved_payload` column created in 0003."""
     names = sorted(path.name for path in MIGRATIONS_DIR.glob("*.sql"))
     assert names.index("0003_component.sql") < names.index("0006_bar_chart_axes.sql")
 
 
 def test_bar_chart_axes_migration_is_a_data_rewrite_scoped_to_bar_chart_rows():
-    """The SQL renames axes only on legacy bar charts and guards on `x_axis`."""
     sql_text = (MIGRATIONS_DIR / "0006_bar_chart_axes.sql").read_text()
     assert "UPDATE presentation.component_revision" in sql_text
     assert "resolved_payload -> 'component' ->> 'type' = 'bar_chart'" in sql_text
@@ -150,11 +146,8 @@ def test_bar_chart_axes_migration_is_a_data_rewrite_scoped_to_bar_chart_rows():
 
 
 def test_formatter_profile_migration_writes_the_2026_8_0_profile():
-    """0010's backfill and default both carry the profile the installed release still ships.
-
-    The migration's literal is the 2026.8.0 profile. Release 2026.10.0 left the profile
-    unchanged, so the installed release is a valid witness. A release that changes the
-    profile fails this test, and the check then needs a frozen copy of the 2026.8.0 profile.
+    """The migration's literal is the 2026.8.0 profile, and the installed release ships the same
+    one. A release that changes the profile fails this test, which then needs a frozen copy.
     """
     release = load_release()
     sql_text = (MIGRATIONS_DIR / "0010_revision_formatter_profile.sql").read_text()

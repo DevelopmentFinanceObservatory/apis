@@ -1,8 +1,5 @@
-"""Fixtures for options-route tests.
-
-The life-expectancy shape is a fixture-only five-tuple absent from the fixture index, so
-population comes from graph arcs. The GDP shape carries currency facets for elected-unit
-convertibility tests.
+"""The life-expectancy and GDP shapes have no fixture-index row, so population comes from graph
+arcs.
 """
 
 from __future__ import annotations
@@ -91,7 +88,6 @@ def place_graph() -> FakeGraph:
 
 _ACTIVITY_SOURCE_PROP = "activitySource"
 
-# This shape has no fixture-index row, so population comes from graph arcs.
 GDP_SHAPE: dict = {
     "kind": "statvar_schema",
     "population_type": "EconomicActivity",
@@ -109,8 +105,6 @@ def gdp_sv_node() -> dict:
         return json.load(f)[_STANDARD_GDP_SV]
 
 
-# Guatemala and the United States are the place options. The GDP node supplies
-# the source copied by the second-StatVar fixture.
 GDP_PLACE_NODES = {
     _STANDARD_GDP_SV: gdp_sv_node(),
     "country/GTM": {"label": "Guatemala", "type": "Country"},
@@ -127,8 +121,8 @@ def _standard_place_identity(
     *,
     activity_source_refs: list[str] | None = None,
 ) -> BaseIdentity:
-    # The set does not create the extra members; it keeps the identity grammar valid when
-    # tests narrow a multi-member family to selected activitySource values.
+    # The set creates no extra members; it keeps the identity grammar valid when tests narrow a
+    # family to selected activitySource values.
     binding = (
         IdentityBindingSet(refs=activity_source_refs)
         if activity_source_refs is not None
@@ -157,7 +151,6 @@ def standard_place_request(
 
 
 def place_materialise_graph() -> FakeGraphReader:
-    """Serve member arcs and coverage facets through one graph double."""
     return FakeGraphReader(
         arcs=LIFE_EXPECTANCY_ARCS, subjects=LIFE_EXPECTANCY_SUBJECTS, facets=_PLACE_FACETS
     )
@@ -191,7 +184,6 @@ def options_request(
 
 
 def pin_arm_options_request() -> OptionsRequest:
-    """Build a pinned identity rejected before population derivation."""
     identity = BaseIdentity(
         shape={"kind": "stat_var", "id": LIFE_EXPECTANCY_SV},
         slots=[],

@@ -1,5 +1,3 @@
-"""Live migration and store tests; set `DFO_PRESENTATION_STORE_LIVE_DSN` to run them."""
-
 from __future__ import annotations
 
 import json
@@ -99,7 +97,6 @@ def _apply(migrations_dir=MIGRATIONS_DIR) -> list[str]:
 
 
 def test_apply_pending_applies_every_migration_and_a_second_run_is_a_no_op(live_store):
-    # Migrations may already be applied; the second call must always be a no-op.
     _apply()
     second = _apply()
     assert second == []
@@ -174,7 +171,6 @@ def test_bar_chart_axes_migration_rewrites_only_legacy_bar_chart_rows(live_store
         },
     }
 
-    # Seed rows before reapplying the 0006 data rewrite.
     with live_store.transaction() as tx:
         for component_id in (legacy_bar_chart_id, line_chart_id, migrated_bar_chart_id):
             _seed_component(tx, component_id)
@@ -219,7 +215,6 @@ def test_bar_chart_axes_migration_rewrites_only_legacy_bar_chart_rows(live_store
     assert line_chart_row["resolved_payload"] == line_chart_payload
     assert migrated_row["resolved_payload"] == migrated_payload
 
-    # The second run leaves legacy bar-chart rows unchanged; line-chart axes remain untouched.
     second = _apply()
     assert second == []
     with live_store.transaction() as tx:
@@ -240,9 +235,6 @@ class _RollBack(Exception):
 def test_formatter_profile_migration_fills_2026_8_0_rows_and_refuses_any_other(
     live_store, catalog_version, refuses
 ):
-    """0010 replays inside one transaction on a table returned to its 0009 shape, then rolls
-    back. A 2026.8.0 row takes the 2026.8.0 profile, as does an insert that omits the column;
-    a row stamped with any other release fails the migration."""
     _apply()
     component_id = f"comp:test-live-formatter-profile-{catalog_version}"
     sql_text = (MIGRATIONS_DIR / "0010_revision_formatter_profile.sql").read_text()
@@ -291,9 +283,7 @@ _CANVAS_TRIGGER = "share_slot_card_to_canvas"
 
 
 def _seed_share(tx, *, kind: str, revisions: list[int], deleted: bool = False) -> str:
-    """Inserts a share whose revision `n` (from 1) fills the first `revisions[n - 1]` of
-    `max(revisions)` slots, as each revision writes every slot the share has had. The caller
-    disables 0020's trigger to seed a share as it was stored before the migration."""
+    """The caller disables 0020's trigger to seed a share as it was stored before the migration."""
     share_id = "Zc" + secrets.token_hex(3)
     tx.execute(
         "INSERT INTO presentation.share (id, kind, mode, deleted_at) VALUES (%s, %s, 'live', "
@@ -329,9 +319,6 @@ def _share_rows(tx, share_ids: list[str]) -> tuple[dict[str, str], list[dict]]:
 
 
 def test_canvas_migration_makes_only_multi_card_card_shares_canvas(live_store):
-    """0020 rerun on shares seeded past its trigger: a card share with a revision filling two
-    slots becomes a canvas, taken down or not, and every other share, every revision and every
-    slot stays as it was."""
     _apply()
     with live_store.transaction() as tx:
         # ALTER TABLE is transactional, so no other session sees the trigger disabled.
@@ -374,7 +361,6 @@ def test_canvas_migration_makes_only_multi_card_card_shares_canvas(live_store):
 
 
 def _connect_as_runtime():
-    """A connection acting as the runtime role the bootstrap migration grants."""
     conn = _connect()
     conn.cursor().execute(f'SET ROLE "{_RUNTIME_USER_PLACEHOLDER}"')
     conn.commit()
@@ -382,9 +368,6 @@ def _connect_as_runtime():
 
 
 def test_the_runtime_roles_write_of_several_cards_in_a_card_share_makes_it_a_canvas(live_store):
-    """Under the runtime role, a create and a later revision that write a card share with several
-    cards make it a canvas by 0020's trigger. A card share of one card per revision stays a card, and a
-    canvas or conversation keeps its kind."""
     _apply()
     pool = ConnectionPool(connect=_connect_as_runtime, size=2)
     try:
@@ -432,9 +415,6 @@ def test_the_runtime_roles_write_of_several_cards_in_a_card_share_makes_it_a_can
         canvas: "canvas",
         conversation: "conversation",
     }
-
-
-# -- stored components against Postgres
 
 
 @pytest.fixture
@@ -605,7 +585,6 @@ def test_a_slot_check_and_served_frames_round_trip(live_store):
         ),
         read=stored,
     )
-    # A check that started from a frame the slot no longer has writes nothing.
     assert not shares.set_slot_check(
         share_id=share.id,
         slot=1,
@@ -623,7 +602,6 @@ def test_a_slot_check_and_served_frames_round_trip(live_store):
             rendering={"columns": ["a"]},
         )
     store_next_revision(shares, share_id=share.id, cards=[], renderings={})
-    # A read that loaded revision 1 before a later one was stored records nothing after it.
     shares.record_served(
         share_id=share.id, revision=1, slot=1, card=card, frame=newer, rendering=None
     )
@@ -641,8 +619,6 @@ def test_a_slot_check_and_served_frames_round_trip(live_store):
 
 
 def test_a_timeline_pages_by_keyset_once_each_in_order_through_one_instant(live_store):
-    """Entries one write recorded at its revision's instant, across slots, page by `id` with
-    none repeated or skipped, and an older write's entries follow them."""
     _apply()
     shares = LiveShareStore(store=live_store)
     cards = [_share_card(f"cmp_{name}") for name in "abc"]
@@ -672,9 +648,9 @@ def test_a_timeline_pages_by_keyset_once_each_in_order_through_one_instant(live_
 def test_a_conversion_waiting_on_the_share_lock_dates_its_revision_and_history_after_the_wait(
     live_store,
 ):
-    """A snapshot conversion that began while another transaction held the share row commits
-    after it, so its revision and history entries are dated after that transaction's last
-    instant."""
+    """The conversion commits after the other transaction on the share row, so its revision and
+    history are dated after it.
+    """
     _apply()
     shares = LiveShareStore(store=live_store)
     share = shares.create_share(
@@ -711,19 +687,13 @@ def test_a_conversion_waiting_on_the_share_lock_dates_its_revision_and_history_a
 
 
 def test_count_drawing_cards_counts_a_frames_heads_and_revisions_by_its_pair(live_store):
-    """`datasets-maintenance normalise-recipes` counts the cards a frozen recipe reaches, each
-    component's head alone, read through `DISTINCT ON` among the pair's components, and every
-    revision drawing the pair, whatever rendering each recorded."""
     _apply()
     suffix = secrets.token_hex(4)
     frame = {"spec_id": f"ops_{suffix}", "content_version": f"ocv_{suffix}"}
     other = {**frame, "content_version": f"ocv_x_{suffix}"}
     revisions = {
-        # Both revisions draw the frame, under two recorded renderings: one head.
         f"cmp_drawn_{suffix}": [(frame, {"normal_form_hash": "rnf_a"}), (frame, None)],
-        # The head moved to another frame.
         f"cmp_moved_{suffix}": [(frame, None), (other, None)],
-        # Another frame alone.
         f"cmp_other_{suffix}": [(other, None)],
     }
     with live_store.transaction() as tx:
@@ -751,10 +721,6 @@ def test_count_drawing_cards_counts_a_frames_heads_and_revisions_by_its_pair(liv
 
 
 def test_described_heads_lists_each_head_carrying_a_description_and_a_frame(live_store):
-    """`datasets-maintenance remint-card-descriptions` reads each component's head once,
-    through `DISTINCT ON` and `jsonb_typeof`, paging by component id: an earlier described
-    revision does not stand in for an undescribed head, and a head with a `null` description or
-    no frame is left out."""
     _apply()
     suffix = secrets.token_hex(4)
     frame = {"spec_id": f"spec_{suffix}", "content_version": f"cv_{suffix}"}
@@ -791,8 +757,6 @@ def test_described_heads_lists_each_head_carrying_a_description_and_a_frame(live
 
 
 def test_frame_heads_lists_each_head_drawing_a_frame_and_no_earlier_revision(live_store):
-    """`datasets-maintenance list-frame-references` reads each component's head once, paging
-    by component id: an earlier revision's frame is left out, and so is a head drawing none."""
     _apply()
     suffix = secrets.token_hex(4)
     old = {"spec_id": f"ops_{suffix}_old", "content_version": f"ocv_{suffix}"}
@@ -830,9 +794,6 @@ def test_frame_heads_lists_each_head_drawing_a_frame_and_no_earlier_revision(liv
 
 
 def test_read_snapshot_opens_on_a_connection_the_pool_pinged():
-    """The pool pings a connection idle past `validate_after_idle_seconds` before lending it,
-    and the borrower's first statement still opens its transaction, as `SET TRANSACTION`
-    needs."""
     _apply()
     pool = ConnectionPool(connect=_connect, size=1, validate_after_idle_seconds=0.0)
     store = LiveDatasetStore(connections=pool)
@@ -861,9 +822,6 @@ def _insert_revision(tx, component_id: str, revision: int, spec_id: str) -> None
 def test_frame_heads_in_a_read_snapshot_miss_every_write_committed_between_pages(
     live_store, snapshot: bool
 ):
-    """A write committed after the first page, adding a card behind the cursor's next page and
-    a revision to a card a later page reads, reaches no page read in `read_snapshot`. In a
-    plain transaction each page reads the writes committed before it."""
     _apply()
     suffix = secrets.token_hex(4)
     first, added, later = (f"cmp_{suffix}_{letter}" for letter in "ace")
@@ -902,16 +860,11 @@ def _share_id(suffix: str, letter: str) -> str:
 def test_live_share_frames_lists_the_frame_slots_of_each_live_shares_latest_revision(
     live_store,
 ):
-    """`datasets-maintenance list-frame-references` reads the slots naming a frame in each live
-    share's latest revision, a page of shares at a time: a snapshot share, one taken down, an
-    earlier revision and an empty slot are left out, and a share with no frame slot still ends
-    its page."""
     _apply()
     suffix = "".join(secrets.choice("abcdefghijklmnopqrstuvwxyz") for _ in range(5))
     frame = (f"ops_{suffix}", f"ocv_{suffix}")
     component = f"cmp_{suffix}"
     shares = {
-        # Revision 1 names a frame in slot 1; revision 2 empties slot 1 and fills slot 2.
         "a": ("live", False, [[frame], [None, frame]]),
         "b": ("live", False, [[None]]),
         "c": ("snapshot", False, [[frame]]),
@@ -969,9 +922,6 @@ def test_live_share_frames_lists_the_frame_slots_of_each_live_shares_latest_revi
 
 
 def test_live_share_frames_names_the_frame_each_slots_check_holds_for_its_card(live_store):
-    """A live slot serves the frame its check for the slot's card revision holds, which live
-    refresh moves to newer pairs, so `live_share_frames` names it beside the recorded frame. A
-    check held for another card revision is no check."""
     _apply()
     suffix = "".join(secrets.choice("abcdefghijklmnopqrstuvwxyz") for _ in range(5))
     recorded = (f"ops_{suffix}", f"ocv_{suffix}")
@@ -1002,7 +952,6 @@ def test_live_share_frames_names_the_frame_each_slots_check_holds_for_its_card(l
                 "VALUES (%s, 1, %s, %s, %s, %s, %s)",
                 (share_id, slot, component, revision, *recorded),
             )
-        # Slot 1 checked for its card revision; slot 2 only for an earlier one.
         for slot, revision in ((1, 2), (2, 1)):
             tx.execute(
                 "INSERT INTO presentation.share_slot_check (share_id, slot, component_id, "

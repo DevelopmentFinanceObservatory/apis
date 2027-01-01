@@ -1,6 +1,3 @@
-"""Definition rows in `datasets.memo` against a migrated Postgres clone: the write and its
-renewal."""
-
 import os
 
 import pytest
@@ -54,7 +51,6 @@ def _rows(store: LiveDatasetStore) -> list[dict]:
 
 
 def _age(tx, dataset_id: str, by: str) -> None:
-    """Move the row's expiry back by `by`, as if its last write were `by` ago."""
     tx.execute(
         "UPDATE datasets.memo SET expires_at = expires_at - %s::interval WHERE key_hash = %s",
         (by, dataset_id),
@@ -62,7 +58,6 @@ def _age(tx, dataset_id: str, by: str) -> None:
 
 
 def _lasts_a_year(tx, dataset_id: str) -> bool:
-    """Whether the row expires no sooner than 12 months from now."""
     row = tx.fetch_one(
         "SELECT expires_at >= now() + interval '12 months' AS lasts FROM datasets.memo "
         "WHERE key_hash = %s",
@@ -100,8 +95,6 @@ def test_one_row_per_dataset_keeps_its_definition_and_renews_daily(store):
 
 
 def test_a_write_replaces_a_payload_in_another_form(store):
-    """A row stored in another form, such as Search's engine form of the definition, takes the
-    written payload on the next write, renewed or not."""
     engine_form = DefinitionRow(identity_version=2, definition={"shape": {"kind": "stat_var"}})
     public = DefinitionRow(identity_version=2, definition=_DEFINITION)
     with store.transaction() as tx:
@@ -134,8 +127,6 @@ def test_two_answers_hours_apart_keep_the_row_12_months_past_the_second(store):
 
 
 def test_a_row_is_served_until_its_expiry_and_not_after_before_cleanup(store):
-    """On the database clock a row expiring this instant is not served, one expiring a
-    microsecond later is, and an expired row left for cleanup is not served or confirmed."""
     row = DefinitionRow(identity_version=2, definition=_DEFINITION)
     with store.transaction() as tx:
         write_definition_rows(tx, {_FIRST: row})
@@ -152,7 +143,6 @@ def test_a_row_is_served_until_its_expiry_and_not_after_before_cleanup(store):
         assert tx.fetch_one(
             "SELECT count(*) AS n FROM datasets.memo WHERE key_hash = %s", (_FIRST,)
         ) == {"n": 1}
-        # An answer that mints the id again brings the row back for 12 months.
         write_definition_rows(tx, {_FIRST: row})
         assert read_definition_row(tx, _FIRST) == row
         assert _lasts_a_year(tx, _FIRST)

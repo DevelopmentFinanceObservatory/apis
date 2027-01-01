@@ -1,6 +1,3 @@
-"""Tests the raw-text source scan over the committed dev catalogue build and the fixture
-code index."""
-
 from __future__ import annotations
 
 import contextlib
@@ -125,40 +122,30 @@ def _out(text: str) -> SourceMention:
 
 
 def _src(span: str, text: str | None = None, *, publisher: bool = False) -> ExcludedItem:
-    """An item the read calls a source: a dataset or table, by `span`, else `text`."""
     return ExcludedItem(span=span, text=text or span, kind="source", publisher=publisher)
 
 
 def _org(span: str, text: str | None = None, *, publisher: bool = False) -> ExcludedItem:
-    """An item the read calls an organisation."""
     return ExcludedItem(span=span, text=text or span, kind="organisation", publisher=publisher)
 
 
 def _other(span: str) -> ExcludedItem:
-    """An item the read calls neither a source nor an organisation."""
     return ExcludedItem(span=span, text=span, kind="other", publisher=False)
 
 
 def _ask(phrase: str, *items: ExcludedItem) -> SourceRequest:
-    """A source request the read returns: its phrase and the items it names."""
     return SourceRequest(phrase=phrase, items=list(items))
 
 
 def _pub(span: str, text: str | None = None) -> ExcludedItem:
-    """A source item the read marks as the publisher of the numbers."""
     return _src(span, text, publisher=True)
 
 
 def _by(span: str, text: str | None = None) -> ExcludedItem:
-    """An organisation item the read marks as the publisher of the numbers."""
     return _org(span, text, publisher=True)
 
 
-# Each row: the query, the extraction's variables and entity spans, the read's source
-# requests, and each variable's source mentions. The read decides which words ask for a
-# source; the rows hold what the scan derives from it.
 _SCANS = [
-    # A table is a source wherever it stands.
     (
         "education aid to Kenya from the CRS",
         ["education aid"],
@@ -174,8 +161,6 @@ _SCANS = [
         [_ask("from the April 2025 World Economic Outlook", _pub("World Economic Outlook"))],
         [[_in("World Economic Outlook")]],
     ),
-    # The request names the source in any language: its own words where the dictionary
-    # holds them, else its English name.
     (
         "APD au Kenya, données du SNPC",
         ["APD"],
@@ -190,7 +175,6 @@ _SCANS = [
         [_ask("datos del CRS", _pub("CRS", "Creditor Reporting System"))],
         [[_in("CRS")]],
     ),
-    # A short key matches only in capitals, whatever the read lists.
     (
         "who gives the most health aid to Kenya",
         ["health aid"],
@@ -198,8 +182,8 @@ _SCANS = [
         [_ask("who", _by("who", "World Health Organization"))],
         [[]],
     ),
-    # A key inside a longer item names that item only where the item's words or English
-    # name name what the key does: "CRS" in "Catholic Relief Services (CRS)" does not.
+    # A key inside a longer item names it only where the item names what the key does: "CRS" in
+    # "Catholic Relief Services (CRS)" does not.
     (
         "aid to Kenya from Catholic Relief Services (CRS)",
         ["aid"],
@@ -212,8 +196,6 @@ _SCANS = [
         ],
         [[]],
     ),
-    # An item whose words no key holds names the source its English name names where the
-    # read marks it as the publisher; an unmarked organisation stays the extraction's entity.
     (
         "malaria data from the Organisation mondiale de la Santé",
         ["malaria"],
@@ -238,8 +220,6 @@ _SCANS = [
         ],
         [[]],
     ),
-    # A request whose phrase the text does not write names nothing, wherever else the text
-    # writes its items' words.
     (
         "education aid to Kenya excluding the CRS",
         ["education aid"],
@@ -247,8 +227,6 @@ _SCANS = [
         [_ask("from the CRS", _pub("CRS"))],
         [[]],
     ),
-    # A request the read takes from inside a group of countries' name is the entity's, which
-    # holds it past the request phrase.
     ("ODA from DAC countries", ["ODA"], ["DAC countries"], [_ask("DAC", _org("DAC"))], [[]]),
     (
         "World Bank IDA disbursements to Kenya",
@@ -257,8 +235,8 @@ _SCANS = [
         [_ask("World Bank IDA", _org("World Bank IDA", "International Development Association"))],
         [[]],
     ),
-    # An entity that crosses the key's edge keeps its words, so "Northern Ireland" does not
-    # read as the Ireland Census.
+    # An entity crossing the key's edge keeps its words, so "Northern Ireland" is not the Ireland
+    # Census.
     (
         "Northern Ireland census population",
         ["population"],
@@ -266,8 +244,7 @@ _SCANS = [
         [_ask("Northern Ireland census", _src("Northern Ireland census"))],
         [[]],
     ),
-    # An entity inside the hit is part of the hit's name. Examples are the place in a
-    # dataset's or publisher's name and "United Nations" in a UN agency's.
+    # An entity inside the hit is part of the hit's name, as "United Nations" in a UN agency's.
     (
         "households in Nakuru from the Kenya Census",
         ["households"],
@@ -294,7 +271,6 @@ _SCANS = [
         ],
         [[_in("United Nations Children's Fund")]],
     ),
-    # An entity holding the hit inside the request phrase is the hit.
     (
         "Kenya Census data on households",
         ["households"],
@@ -309,7 +285,6 @@ _SCANS = [
         [_ask("from the Kenya Census", _pub("Kenya Census"))],
         [[_in("Kenya Census")]],
     ),
-    # The read decides whether a place before data words names a dataset.
     (
         "Statistics Canada data on trade",
         ["trade"],
@@ -347,7 +322,6 @@ _SCANS = [
         [_ask("according to Nigeria statistics", _by("Nigeria statistics"))],
         [[_in("Nigeria statistics")]],
     ),
-    # A key the dictionary holds with its data words names the item it holds.
     (
         "OECD statistics on poverty",
         ["poverty"],
@@ -362,8 +336,6 @@ _SCANS = [
         [_ask("WHO data", _by("WHO", "World Health Organization"))],
         [[_in("WHO data")]],
     ),
-    # A key running past the request phrase is no hit, and the item's English name names
-    # the source at its own words.
     (
         "OECD DAC ODA to Kenya",
         ["DAC ODA"],
@@ -371,7 +343,6 @@ _SCANS = [
         [_ask("OECD", _by("OECD"))],
         [[_in("OECD")]],
     ),
-    # A hit naming a table stays the table's beside a measure sharing its words.
     (
         "Kenya census population",
         ["census population"],
@@ -379,8 +350,6 @@ _SCANS = [
         [_ask("Kenya census", _pub("Kenya census"))],
         [[_in("Kenya census")]],
     ),
-    # An organisation holding an entity that names an organisation is the entity's, a party
-    # to the flow, unless the read marks it as the publisher.
     (
         "disbursements to Kenya from the European Union Eurostat",
         ["disbursements"],
@@ -388,8 +357,8 @@ _SCANS = [
         [_ask("the European Union Eurostat", _org("European Union Eurostat"))],
         [[]],
     ),
-    # An organisation the entity pack names that the read does not mark as the publisher is
-    # contested, an entity or not; the door also builds the reading with it as a party.
+    # An organisation not marked as the publisher is contested, so the door also builds the reading
+    # with it as a party.
     (
         "Ghana debt service to the World Bank",
         ["debt service"],
@@ -439,8 +408,6 @@ _SCANS = [
         [_ask("according to the IMF", _by("IMF"))],
         [[_in("IMF")]],
     ),
-    # The read marks the publisher in any wording: "per the DAC" names the DAC as the
-    # source of the numbers.
     (
         "Germany ODA per the DAC",
         ["ODA"],
@@ -448,7 +415,6 @@ _SCANS = [
         [_ask("per the DAC", _by("DAC"))],
         [[_in("DAC")]],
     ),
-    # An unmarked organisation an entity of its words holds beside a measure is a party.
     ("ODA per DAC member", ["ODA"], ["DAC"], [_ask("DAC", _org("DAC"))], [[]]),
     (
         "ODA to Kenya reported to the DAC",
@@ -471,8 +437,7 @@ _SCANS = [
         [_ask("IMF", _by("IMF"))],
         [[_in("IMF")]],
     ),
-    # A whole measure, or words inside a longer code label, are the measure, whatever the
-    # read lists.
+    # A whole measure, or words inside a longer code label, are the measure whatever the read lists.
     (
         "adolescent birth rate in Bangladesh",
         ["adolescent birth rate"],
@@ -500,7 +465,6 @@ _SCANS = [
         ],
         [[_in("ONE Imputed Multilateral Sectors")]],
     ),
-    # A key inside a longer item names it where the item's English name writes that key.
     (
         "ONE Imputed Multilateral Sectors data for Kenya",
         ["Imputed Multilateral Sectors"],
@@ -513,8 +477,6 @@ _SCANS = [
         ],
         [[_in("ONE Imputed Multilateral Sectors")]],
     ),
-    # A key holding the item may run past the request phrase where its other words are no
-    # measure's.
     (
         "ONE Imputed Multilateral Sectors data for Kenya",
         ["Imputed Multilateral Sectors data"],
@@ -522,8 +484,8 @@ _SCANS = [
         [_ask("Imputed Multilateral Sectors data", _pub("Imputed Multilateral Sectors"))],
         [[_in("ONE Imputed Multilateral Sectors")]],
     ),
-    # A source qualifies the measure holding its words, else the one it precedes, else the
-    # nearest before it.
+    # A source qualifies the measure holding its words, else the one it precedes, else the nearest
+    # before it.
     (
         "CRS and imputed figures for education aid to Kenya",
         ["CRS education aid", "imputed education aid"],
@@ -545,7 +507,6 @@ _SCANS = [
         [_ask("from the WEO", _pub("WEO"))],
         [[_in("WEO")], []],
     ),
-    # One mention per wording and polarity; each request takes its own phrase.
     (
         "CRS aid to Kenya from the CRS",
         ["aid"],
@@ -553,13 +514,10 @@ _SCANS = [
         [_ask("CRS", _pub("CRS")), _ask("from the CRS", _pub("CRS"))],
         [[_in("CRS")]],
     ),
-    # A key the read does not list is no hit.
     ("education aid to Kenya from the CRS", ["education aid"], ["Kenya", "CRS"], [], [[]]),
 ]
 
 
-# The read's source requests for each query a test sends through the raw-text door, by the
-# text the door reads. A query missing here names no source.
 _REQUESTS: dict[str, list[SourceRequest]] = {
     "Germany total ODA, as reported to the DAC": [_ask("as reported to the DAC", _by("DAC"))],
     "total ODA by Germany as reported to the DAC": [_ask("as reported to the DAC", _by("DAC"))],
@@ -678,14 +636,10 @@ _REQUESTS: dict[str, list[SourceRequest]] = {
 
 
 def _requests(query: str) -> list[SourceRequest]:
-    """The read's source requests for `query` (`_REQUESTS`)."""
     return _REQUESTS.get(query, [])
 
 
 class _ReaderLLM(ReadingOnlyLLM):
-    """Answers the contract prompt with its reading, each part posting the sources a reader
-    names in the query: the items of its requests in `_REQUESTS`."""
-
     @override
     async def generate_structured[T: BaseModel](
         self, *, prompt: str, system: str, schema: type[T]
@@ -722,8 +676,6 @@ def test_scan_finds_the_sources_a_query_names(
 
 
 class _CountedKeys(dict):
-    """A dictionary's keys that count each walk over them."""
-
     walks = 0
 
     def __iter__(self):
@@ -732,7 +684,6 @@ class _CountedKeys(dict):
 
 
 def test_every_scan_reads_the_dictionary_keys_built_with_it(dictionary: SourceDictionary):
-    """The dictionary walks its keys once, as it is built, and no scan walks them again."""
     _CountedKeys.walks = 0
     counted = SourceDictionary(
         references=dictionary.references,
@@ -762,8 +713,6 @@ def test_every_scan_reads_the_dictionary_keys_built_with_it(dictionary: SourceDi
 def test_a_catalogue_answer_scopes_to_no_place_a_source_name_holds(
     catalogue: CatalogueSnapshot, query: str, place: GraphRef | None
 ):
-    """A place whose every occurrence lies inside a source's name is that source's, so the
-    catalogue answer's `scope.place` leaves it out, and a place standing on its own stays."""
     llm = _ReaderLLM(_disposition_reading("catalogue", entities=["Kenya"]))
     with bound_catalogue(catalogue):
         response = _disposition_answer(_disposition_events(query, llm, StubResolver()))
@@ -849,9 +798,6 @@ def test_a_question_naming_sources_and_no_measure_is_a_catalogue_answer_scoped_t
     entities: list[str],
     sources: list[ScopeSource],
 ):
-    """A catalogue answer carries the sources the question names as `scope.sources`, and a
-    resolution whose text names sources alone and whose parts find no measure is that
-    catalogue answer."""
     llm = _ReaderLLM(_disposition_reading(kind, entities=entities, measures=variables))
     with bound_catalogue(catalogue):
         response = _disposition_answer(
@@ -877,8 +823,6 @@ def test_a_question_naming_sources_and_no_measure_is_a_catalogue_answer_scoped_t
 def test_a_resolution_answering_catalogue_keeps_its_recall_timings(
     catalogue: CatalogueSnapshot, query: str, variables: list[str]
 ):
-    """A resolution that answers catalogue once its recall ends answers with no parts, with
-    the recall's step timings on its diagnostics."""
     llm = _ReaderLLM(_disposition_reading("resolution", entities=["Kenya"], measures=variables))
     with bound_catalogue(catalogue):
         events = _disposition_events(query, llm, StubResolver(), graph=FakeGraph())
@@ -911,21 +855,12 @@ def _gate_reading(
     dropped: Sequence[str] = (),
     excluded: Sequence[str] = (),
 ) -> dict:
-    """A reading (`Target`) of `measures`, each with the qualifiers `dropped`, at
-    `entities`, leaving out the entities `excluded`."""
     parts = [{"measure": measure, "qualifiers": list(dropped)} for measure in measures]
     named = [*entities, *(entity(name, excluded=True) for name in excluded)]
     return target(kind, measures=parts, entities=named, dates=list(dates))
 
 
 def _refused_region(variable: str, recall: str) -> RegionResult:
-    """The refusal a part's recall ends in, built where the engine builds it: "declined"
-    where the binder declines every shape recall offered (`_declined_terminal`), "elected"
-    where the mint refuses the elected shape (`FamilyNotResolvableError`), "admission" where
-    no recalled shape admits the place, as the admission prune refuses, and "binder-fault"
-    as a binder contract breach or a refused bind reply refuses. A "before-bind-" prefix
-    refuses on the reason that follows it, as a part every reading of which refused on
-    that reason refuses before the bind (`_refusal_before_bind`)."""
     shape = _bare_shape("Census", score=0.9, recalled=True)
     state = _bare_state([shape])
     state.variable = variable
@@ -963,8 +898,6 @@ def _count_shape(shape_id: str, label: str, population_type: str) -> ShapeDraft:
     )
 
 
-# The shapes recall offers for "Kenya census". The binder elects person count as the
-# closest measure the data hold.
 _PERSON_COUNT = _count_shape("person_count_measuredvalue", "Population", "Person")
 _CENSUS_MENU = (
     _PERSON_COUNT,
@@ -974,19 +907,17 @@ _CENSUS_MENU = (
 _ADOLESCENT_BIRTH_RATE = _count_shape(
     "adolescent_birth_rate", "Adolescent birth rate", "BirthEvent"
 )
-# A series labelled with its publisher's name, as UNHCR labels its refugee counts.
 _UNHCR_REFUGEES = _count_shape("unhcr_refugee_count", "UNHCR refugees", "Person")
 
 
 def _slug(text: str) -> str:
-    """A dcid-shaped token for `text`, as the constraint value of a definite spec."""
     return re.sub(r"\W+", "_", text).strip("_") or "x"
 
 
 def _door_events(*args: Any, **kwargs: Any) -> list[Event]:
-    """The door's events for a request whose every leg answers or refuses. A leg that
-    degrades (`DoneEvent.degraded_leg`) fails the test, since it would stand in a
-    `variable_not_resolved` placeholder and let the test pass for the wrong reason."""
+    """A degraded leg fails the test: it would stand in a `variable_not_resolved` placeholder and
+    let the test pass for the wrong reason.
+    """
     events = _disposition_events(*args, **kwargs)
     (done,) = [ev for ev in events if isinstance(ev, DoneEvent)]
     assert not done.degraded_leg
@@ -1001,26 +932,11 @@ async def _elected_region(
     variable_index: int = 0,
     **_leg: Any,
 ) -> RegionResult:
-    """The part's result where its binder elects a shape and the election settles
-    (`_phase_settle`) under the leg's `sources_alone`, as `resolve_variable`
-    receives it. "elected-closest" elects person count from `_CENSUS_MENU`,
-    "elected-named" an adolescent birth rate shape and "elected-publisher" a series labelled
-    "UNHCR refugees". "elected-replay" elects person count from `_CENSUS_MENU` with
-    the adolescent birth rate shape beside it, then settles a copy of the part on that
-    shape, as a stand-in replay does (`phase_place_materialise._replayed_election`), which
-    the part adopts with "elected-replay-adopted" and drops otherwise. "elected-unheld" elects person count and installing it refuses the part
-    `qualifier_not_bound`, as a code no table of the part's scope holds refuses
-    (`phase_election._install_vetted`). "elected-named-relabelled" then labels the elected
-    shape "Fertility", as the aggregate class of a ratio family may relabel it before a
-    refusal (`phase_shared.on_ratio_class`). Any other part goes on to the mint, which
-    refuses the family (`FamilyNotResolvableError`), with a "-definite" suffix answers on
-    the shape that stands, with "-standin-definite" answers on a stand-in it never adopts,
-    as candidate collapse serves a lone structural stand-in (adolescent birth rate after
-    person count, person count after adolescent birth rate), or with a "-candidates" suffix
-    offers two readings: person count and adolescent birth rate after "elected-replay",
-    person count and household count otherwise. The result records whether the words name
-    a measure it rests on, as the pass's does (`pipeline._with_pass_facts`). On a text
-    naming more than sources (`sources_alone` unset) it records nothing."""
+    """The part's result where its binder elects a shape and the election settles. The `recall`
+    value picks the shape, and its suffix how the part ends: "-definite" answers on the shape
+    that stands, "-standin-definite" on a stand-in it never adopts, "-candidates" offers two
+    readings, and any other goes on to the mint, which refuses the family.
+    """
     if recall.startswith("elected-named"):
         menu, elected = (_ADOLESCENT_BIRTH_RATE,), _ADOLESCENT_BIRTH_RATE
     elif recall.startswith("elected-publisher"):
@@ -1085,7 +1001,6 @@ async def _elected_region(
 
 
 def _offered_spec(shape: ShapeDraft, variable: str) -> Spec:
-    """The reading a part answers with or offers on `shape`: its five-tuple and label."""
     offered = shape_five_tuple(shape.pop_type_dcid, shape.meas_prop_dcid).model_copy(
         update={"shape_id": shape.shape_id, "label": shape.label}
     )
@@ -1101,18 +1016,15 @@ _GEORGIA = Ambiguous(
 
 
 class _GateResolver(StubResolver):
-    """`_StubResolver` that also resolves "Georgia" to the country and the US state."""
-
     async def resolve(self, texts: list[str], *, deadline: float | None = None):
         answers = await super().resolve(texts, deadline=deadline)
         extra = {"Georgia": _GEORGIA}
         return [extra.get(text, answer) for text, answer in zip(texts, answers, strict=True)]
 
 
-# Each row: the query, its extraction, how each part's recall ends ("search" runs it over the
-# offline graph, an "elected-" value elects a shape (`_elected_region`), any other value is a
-# `_refused_region` refusal), the stretches it leaves out, and the answer: its kind, its
-# `scope.sources` (`None` for a resolution) and, optionally, its parts' statuses.
+# Each row: the query, its extraction, how each part's recall ends ("search" runs the offline graph,
+# "elected-" elects a shape, else a refusal), the stretches it leaves out, and the answer: its kind,
+# its `scope.sources` (`None` for a resolution) and optionally its parts' statuses.
 _GATE = {
     "kenya-census": (
         "Kenya census",
@@ -1310,19 +1222,13 @@ def test_a_resolution_answers_catalogue_only_when_its_text_names_sources_alone_a
     recall: str,
     answer: tuple,
 ):
-    """A resolution answers catalogue when every word of its text lies in a source name or is
-    a function or source-phrase word, it leaves nothing out, and every part refuses finding
-    no measure in its words. A part refused on an ambiguous place, on a place no shape
-    admits, on a binder fault, or on a shape elected and then refused keeps the resolution.
-    With no measure, a source named as an entity is the source. A part whose binder elects
-    a shape its words do not name, as person count for "census", found no measure, whether
-    the mint would refuse or answer it, or installing the shape refuses the part, and the
-    words a part's tables give are the request's own, so a reading that words "Kenya
-    census" as "population" converts too, and a publisher's name ("UNHCR") names no series
-    it labels. A place or organisation beside the source names asks for more than the
-    sources, so the part's own answer stands, whether it answers or refuses. A table named
-    for its measure ("adolescent birth rate data") elects that measure. An answer of three
-    items names the statuses of the parts."""
+    """A resolution answers catalogue when every word of its text is in a source name or is a
+    function or source-phrase word, it leaves nothing out, and every part refuses finding no
+    measure in its words. A part whose binder elects a shape its words do not name, as person
+    count for "census", found no measure. A refusal for any other reason (place, binder fault,
+    elected then refused) keeps the resolution, as does a place or organisation beside the source
+    names.
+    """
     kind, sources, *statuses = answer
 
     async def _refused(variable, **kwargs):
@@ -1425,16 +1331,10 @@ def test_a_text_naming_sources_alone_answers_catalogue_unless_a_part_s_words_nam
     recalls: list[str],
     answer: tuple[str, list[str] | None],
 ):
-    """On a text naming sources alone, a part whose words do not name its measure still
-    answers: the request answers catalogue when no part's words name one, and a resolution
-    another part keeps carries the part's own closest-measure answer. A copy of the part
-    settled on a shape the words name counts only once the part adopts it. A part that
-    answers rests on its readings: a candidates part on every reading it offers, so one
-    reading the words name keeps the resolution, though the part first elected a measure
-    they do not name, and a part offering none they name converts, though it first elected
-    one they name; a definite answer on a stand-in the part never adopted rests on the
-    stand-in, whatever it elected. A refusal rests on the election as it settled, whatever
-    later relabels the shape."""
+    """A part that answers rests on its readings, so one reading the words name keeps the
+    resolution. A stand-in the part never adopted does not count as its election, and a refusal
+    rests on the election as it settled, whatever later relabels the shape.
+    """
 
     async def _leg(variable, *, variable_index, **kwargs):
         return await _elected_region(
@@ -1450,7 +1350,6 @@ def test_a_text_naming_sources_alone_answers_catalogue_unless_a_part_s_words_nam
     assert response.kind == kind
     if statuses is not None:
         assert [part.status for part in response.parts] == statuses
-        # Every candidates part of these rows offers two readings.
         assert all(
             len(part.candidates.specs) == 2
             for part in response.parts
@@ -1459,9 +1358,6 @@ def test_a_text_naming_sources_alone_answers_catalogue_unless_a_part_s_words_nam
 
 
 def test_a_part_whose_leg_failed_stays_a_resolution(catalogue: CatalogueSnapshot):
-    """A leg that raised reads no measure for a reason other than the words, so its part
-    names no catalogue question."""
-
     async def _recalled(variable, **kwargs):
         if variable == "Kenya census":
             raise RuntimeError("recall failed")
@@ -1486,8 +1382,6 @@ def test_a_part_whose_leg_failed_stays_a_resolution(catalogue: CatalogueSnapshot
 def test_a_catalogue_answer_whose_source_scan_fails_names_no_source(
     catalogue: CatalogueSnapshot,
 ):
-    """The scan only scopes the answer, so one that fails leaves every entity a place
-    candidate and names no source. The run is not marked degraded."""
     llm = _ReaderLLM(_disposition_reading("catalogue", entities=["Kenya"]))
 
     def _fails(*args, **kwargs):
@@ -1505,8 +1399,6 @@ def test_a_catalogue_answer_whose_source_scan_fails_names_no_source(
 
 
 def test_a_source_hit_naming_no_reference_takes_no_place(catalogue: CatalogueSnapshot):
-    """A hit whose words name several references, one a publishing Source, names no source
-    on `scope.sources`, so the place inside it stays a place."""
     publisher = SourceReference(ref="dc/s/OpenDataForAfrica", label="Open Data", kind="source")
 
     def _with_publisher(dictionary, text):
@@ -1558,11 +1450,6 @@ def test_a_text_names_sources_alone_only_where_it_names_no_place_outside_them(
     dated: bool,
     references: list[str] | None,
 ):
-    """A place inside a source's name is a word of the name, so "Kenya census" names the
-    Kenya Census alone, whatever words no field of the extraction holds stand beside it. A
-    date, or an entity or dropped qualifier outside the read's request phrases, a place
-    among them, asks for more than the sources (`None`). The rows' requests are
-    `_REQUESTS`'."""
     alone = sources_alone(
         query,
         dictionary=dictionary,
@@ -1583,8 +1470,7 @@ def test_a_text_names_sources_alone_only_where_it_names_no_place_outside_them(
 @pytest.mark.parametrize(
     ("query", "variables", "entity_spans", "requests", "contested"),
     [
-        # The read does not mark the World Bank as the publisher, an entity or not: it may
-        # be the creditor.
+        # The World Bank is not marked as the publisher: it may be the creditor.
         (
             "Ghana debt service to the World Bank",
             ["debt service"],
@@ -1620,7 +1506,6 @@ def test_a_text_names_sources_alone_only_where_it_names_no_place_outside_them(
             [_ask("IMF", _org("IMF"))],
             ["IMF"],
         ),
-        # The read's publisher mark makes it the source, and a table names no party.
         (
             "World Bank data on aid to Ghana",
             ["aid"],
@@ -1642,7 +1527,6 @@ def test_a_text_names_sources_alone_only_where_it_names_no_place_outside_them(
             [_ask("from the CRS", _src("CRS"))],
             [],
         ),
-        # The OECD is a source the entity pack does not name, so it is no party here.
         (
             "OECD education aid to Kenya",
             ["education aid"],
@@ -1677,9 +1561,6 @@ def _left_out(
     items: Sequence[ExcludedItem] | None = None,
     sources: SourceDictionary,
 ) -> QueryReading:
-    """`query` with each of `stretches` admitted under `sources`, the dictionary the door
-    reads the sources each names with, each leaving out `items`, else its words less its
-    first, read as no source."""
     return admit_exclusions(
         query,
         ExclusionRead(
@@ -1699,9 +1580,9 @@ def _others(words: Sequence[str]) -> list[ExcludedItem]:
     return [_other(word) for word in words]
 
 
-# Each row: the query, the stretch the read returns, the items it leaves out, the
-# extraction's variables and entity spans of the blanked text, each variable's source
-# mentions, and whether the stretch leaves out sources alone.
+# Each row: the query, the stretch the read returns, the items it leaves out, the extraction's
+# variables and entity spans of the blanked text, each variable's source mentions, and whether the
+# stretch leaves out sources alone.
 _STRETCHES = [
     pytest.param(
         "aid to Kenya excluding the CRS",
@@ -1733,7 +1614,6 @@ _STRETCHES = [
         True,
         id="spanish",
     ),
-    # The dictionary resolves the English name where the query's words name no source.
     pytest.param(
         "aide au Kenya hors Système de notification des pays créanciers",
         "hors Système de notification des pays créanciers",
@@ -1754,7 +1634,6 @@ _STRETCHES = [
         True,
         id="a-list",
     ),
-    # What the read does not leave out stays asked for.
     pytest.param(
         "debt of Kenya from IDS and not CRS",
         "not CRS",
@@ -1775,7 +1654,6 @@ _STRETCHES = [
         True,
         id="a-contrast",
     ),
-    # An item naming no source leaves the stretch to its disclosure.
     pytest.param(
         "aid to Kenya excluding the CRS, Norway and DAC2a",
         "excluding the CRS, Norway and DAC2a",
@@ -1786,7 +1664,6 @@ _STRETCHES = [
         False,
         id="an-item-naming-no-source",
     ),
-    # A longer thing an organisation's name starts is no source.
     pytest.param(
         "external debt of Kenya without IMF credit",
         "without IMF credit",
@@ -1797,7 +1674,6 @@ _STRETCHES = [
         False,
         id="a-longer-thing",
     ),
-    # A source attaches from the stretch's blank, to the nearest measure before it.
     pytest.param(
         "GDP of Kenya excluding the WEO and IDS external debt of Kenya",
         "excluding the WEO",
@@ -1831,9 +1707,9 @@ def test_a_stretch_leaves_out_the_sources_its_items_name(
     assert all(s in scan.source_stretches for s in reading.left_out) is alone
 
 
-# Each row: a query, the stretch the read returns for it, the items it leaves out, the text
-# the door's readers take, the stretches it admits, and the measure's source mentions. Only
-# the phrase is blanked; a source item written outside it still leaves its source out.
+# Each row: a query, the stretch the read returns, the items it leaves out, the text the door's
+# readers take, the stretches it admits, and the measure's source mentions. Only the phrase is
+# blanked; a source item written outside it still leaves its source out.
 _SHORT_STRETCHES = [
     pytest.param(
         "ODA to Nigeria in 2022 excluding data from the CRS",
@@ -1853,7 +1729,6 @@ _SHORT_STRETCHES = [
         [_out("CRS"), _out("DAC2a")],
         id="each-source-of-a-list",
     ),
-    # The words past the phrase reach extraction; an organisation there is still left out.
     pytest.param(
         "aid excluding loans to Kenya from the World Bank",
         "excluding loans",
@@ -1863,7 +1738,6 @@ _SHORT_STRETCHES = [
         [_out("World Bank")],
         id="a-place-between",
     ),
-    # A source item names its source from any occurrence written as a source name.
     pytest.param(
         "APD au Kenya sauf un financement de l'UN",
         "sauf un financement",
@@ -1900,8 +1774,6 @@ _SHORT_STRETCHES = [
         [_out("OECD"), _out("DAC2a")],
         id="past-a-semicolon",
     ),
-    # A span that starts inside the phrase counts as inside; nothing past the phrase is
-    # blanked, and a source it names is never included.
     pytest.param(
         "ODA to Nigeria excluding debt data from the CRS",
         "excluding debt data",
@@ -1938,7 +1810,6 @@ _SHORT_STRETCHES = [
         [_out("world bank")],
         id="a-later-clause-in-another-case",
     ),
-    # A source left out is never included for the measure, wherever else it is written.
     pytest.param(
         "ODA to Kenya from the CRS excluding the CRS",
         "excluding the CRS",
@@ -1957,7 +1828,6 @@ _SHORT_STRETCHES = [
         [_out("world bank")],
         id="a-name-in-lower-case",
     ),
-    # A residual include stays unless the stretch leaves out every source it names.
     pytest.param(
         "aid to Kenya from the DAC excluding the CRS",
         "excluding the CRS",
@@ -1967,7 +1837,6 @@ _SHORT_STRETCHES = [
         [_in("DAC"), _out("the CRS")],
         id="a-collection-less-one-member",
     ),
-    # A source item belongs to its exclusion wherever the query writes it.
     pytest.param(
         "CRS data on ODA to Kenya excluding loans",
         "excluding loans",
@@ -1977,7 +1846,6 @@ _SHORT_STRETCHES = [
         [_out("CRS")],
         id="a-source-written-before-the-phrase",
     ),
-    # An item the read calls other, written only past the phrase, is disclosed on its own.
     pytest.param(
         "ODA to Kenya excluding, in 2020, loans",
         "excluding",
@@ -1993,8 +1861,6 @@ _SHORT_STRETCHES = [
 def test_an_include_the_exclusion_drops_still_covers_its_entity_words(
     dictionary: SourceDictionary,
 ):
-    """An include the stretch's exclusion drops is no mention, and its words still name the
-    source the stretch leaves out."""
     query = "ODA to Nigeria excluding data from the World Bank"
     reading = _left_out(
         query, "excluding data", items=[_org("World Bank", publisher=True)], sources=dictionary
@@ -2015,8 +1881,6 @@ def test_an_include_the_exclusion_drops_still_covers_its_entity_words(
 def test_a_later_clause_keeps_the_source_a_stretch_leaves_out_of_another_measure(
     dictionary: SourceDictionary,
 ):
-    """The stretch leaves the IMF out of the measure of its own clause, and the later
-    clause's measure keeps its IMF include."""
     query = "aid to Kenya excluding the imf, and IMF loans to Uganda"
     reading = _left_out(query, "excluding the imf", items=[_org("IMF")], sources=dictionary)
     scan = scan_sources(
@@ -2080,8 +1944,6 @@ _DAC = "aid to Kenya from the DAC excluding the CRS"
             [_out("CRS")],
             id="not-requested",
         ),
-        # A collection asked for names its members only through itself, so an unblanked
-        # exclusion of one member still leaves it out.
         pytest.param(
             _DAC,
             "aid",
@@ -2096,10 +1958,9 @@ _DAC = "aid to Kenya from the DAC excluding the CRS"
 def test_a_requested_source_outlives_an_excluded_item_written_outside_its_phrase(
     dictionary: SourceDictionary, query, measure, stretch, items, requests, mentions
 ):
-    """A read that places the CRS among the items of "excluding loans" leaves it out from
-    words the query writes outside the phrase; the CRS the query asks for is asked for, so it
-    stays, and only without that request does the misplaced item leave it out. A request
-    keeps an excluded item only where it names the same references."""
+    """A read that misplaces the CRS among the items of "excluding loans" leaves out only a CRS the
+    query does not also ask for.
+    """
     reading = _left_out(query, stretch, items=items, sources=dictionary)
     scan = scan_sources(
         reading.text,
@@ -2120,11 +1981,8 @@ _CENSUS_2019_ASKED = _ask(_CENSUS_2019, _pub("Kenya census")).model_copy(update=
 @pytest.mark.parametrize(
     ("query", "variables", "entity_spans", "requests", "unread"),
     [
-        # A source the read asks for nowhere is unread; an entity inside it is a word of its
-        # name.
         (_CENSUS_2019, ["population"], ["Kenya"], [], ("Kenya census",)),
         (_CENSUS_2019, ["population"], ["Kenya"], [_CENSUS_2019_ASKED], ()),
-        # A key an entity holds, or crosses the edge of, is the entity's.
         (
             "aid to Kenya from Catholic Relief Services (CRS)",
             ["aid"],
@@ -2133,7 +1991,6 @@ _CENSUS_2019_ASKED = _ask(_CENSUS_2019, _pub("Kenya census")).model_copy(update=
             (),
         ),
         ("Northern Ireland census population", ["population"], ["Northern Ireland"], [], ()),
-        # An organisation the door added as an entity is read.
         (
             "Ghana debt service owed to the World Bank",
             ["debt service"],
@@ -2148,7 +2005,6 @@ _CENSUS_2019_ASKED = _ask(_CENSUS_2019, _pub("Kenya census")).model_copy(update=
             [],
             ("World Bank",),
         ),
-        # A key a measure holds is the measure's.
         ("adolescent birth rate in Kenya", ["adolescent birth rate"], ["Kenya"], [], ()),
     ],
 )
@@ -2171,8 +2027,6 @@ _OFFICIAL_DONORS = "DACOfficialDonors"
 
 
 def _reading(index: int, table: str, donor: str | None) -> tuple[Spec, str]:
-    """A reading of ODA to Nigeria from `table` with `donor` bound as its origin, else with
-    the origin left open ("by donor"), and the table, which serves it."""
     spec = conjoin_spec(PERSON_SHAPE, f"reading{index}", sv_dcid=f"sv{index}")
     entities = [
         ResolvedEntity(ref="country/NGA", role="destination"),
@@ -2189,8 +2043,6 @@ def _reading(index: int, table: str, donor: str | None) -> tuple[Spec, str]:
 
 
 def test_a_no_data_part_warns_on_the_alternate_it_shows():
-    """A no_data part whose sentence shows an alternate reading (`only_alternate_has_data`)
-    shows that reading, so an organisation exclusion warns on it."""
     alternate, _ = _reading(0, _DAC2A_TABLE, _OFFICIAL_DONORS)
     region = dataclasses.replace(
         region_result(alternate, "ODA"),
@@ -2279,8 +2131,6 @@ def test_a_no_data_part_warns_on_the_alternate_it_shows():
 def test_a_stretch_qualifies_the_measure_it_attaches_to(
     dictionary: SourceDictionary, query, stretch, measures, targets
 ):
-    """A stretch qualifies every measure, but the measures of one clause when its blank lies
-    in that clause, so only those parts disclose it."""
     reading = _left_out(query, stretch, sources=dictionary)
     scan = scan_sources(
         reading.text,
@@ -2321,10 +2171,8 @@ def _posted(dictionary: SourceDictionary, *texts: str) -> list:
 @pytest.mark.parametrize(
     ("query", "posted", "measures", "entity_spans", "unread"),
     [
-        # A source no part posts is unread; an entity inside it is a word of its name.
         (_CENSUS_2019, (), ["population"], ["Kenya"], ("Kenya census",)),
         (_CENSUS_2019, ("Kenya census",), ["population"], ["Kenya"], ()),
-        # A posted mention in other words reads the source its words name.
         (
             "Kenya CRS education aid",
             ("Creditor Reporting System",),
@@ -2352,7 +2200,6 @@ def test_a_source_no_posted_mention_reads_is_unread(
     )
 
 
-# The parser posts the words that name where the numbers come from as the part's source.
 _CENSUS_PART = {"measure": "Kenya census", "sources": [{"name": "Kenya census"}]}
 
 
@@ -2377,7 +2224,6 @@ _CENSUS_PART = {"measure": "Kenya census", "sources": [{"name": "Kenya census"}]
             False,
             "catalogue",
         ),
-        # A leg that finds a measure answers it.
         (
             "Kenya census",
             [_CENSUS_PART],
@@ -2390,10 +2236,6 @@ _CENSUS_PART = {"measure": "Kenya census", "sources": [{"name": "Kenya census"}]
 def test_a_parser_reading_naming_sources_alone_answers_catalogue_after_recall(
     catalogue: CatalogueSnapshot, monkeypatch, query, parts, matched, kind
 ):
-    """A parser-read resolution whose text names sources alone and whose parts find no
-    measure answers catalogue once its recall ends, as the raw-text door answers its
-    extraction (`parsed._catalogue_answer_events`), scoped to the sources its parts name."""
-
     recalled: list[str] = []
 
     async def _recalled(variable, **kwargs):

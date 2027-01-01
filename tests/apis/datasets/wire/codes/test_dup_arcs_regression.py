@@ -1,5 +1,5 @@
-"""Regression tests for #698 pin deduplication of raw `/v2/node` arcs before
-`resolve_shape` reads constraint values and derives StatVar shapes.
+"""Regression tests for #698: raw `/v2/node` arcs are deduplicated before `resolve_shape` reads
+them.
 """
 
 from __future__ import annotations
@@ -24,7 +24,6 @@ _MORTALITY_DCID = "Count_MortalityEvent_Infant_AsAFractionOf_Count_BirthEvent_Li
 
 
 def test_dual_provenance_constraint_value_resolves_matching_single_provenance_shape():
-    # #698 duplicates the same `gender` value across two provenances. Parsing must collapse it.
     parsed = parse_arcs(
         doubled_wire_arcs(LIFE_EXPECTANCY_FEMALE_VALUES), tuple(LIFE_EXPECTANCY_FEMALE_VALUES)
     )
@@ -44,7 +43,6 @@ def test_dual_provenance_constraint_value_resolves_matching_single_provenance_sh
 
 
 def test_dual_provenance_constraint_properties_dedup_into_slots_with_no_duplicate_entries():
-    # #698 duplicates `ageGroupClassification` in `constraintProperties`. `slots` must stay unique.
     parsed = parse_arcs(doubled_wire_arcs(MORTALITY_INFANT_VALUES), tuple(MORTALITY_INFANT_VALUES))
     doubled_graph = FakeMintGraphReader(arcs={_MORTALITY_DCID: parsed})
     single_provenance_graph = FakeMintGraphReader(arcs={_MORTALITY_DCID: MORTALITY_INFANT_VALUES})
@@ -56,7 +54,6 @@ def test_dual_provenance_constraint_properties_dedup_into_slots_with_no_duplicat
 
 
 def test_dual_provenance_genuinely_conflicting_constraint_value_still_refuses():
-    # Distinct values form a genuine conflict.
     arcs = {
         "gender": {
             "nodes": [
@@ -78,7 +75,6 @@ def test_dual_provenance_genuinely_conflicting_constraint_value_still_refuses():
 
 
 def test_single_provenance_health_spending_control_resolves_unaffected():
-    # #698 single-provenance control with one entry per arc.
     graph = FakeMintGraphReader(arcs={_HEALTH_SPENDING_DCID: HEALTH_SPENDING_CONTROL_VALUES})
 
     shape = resolve_shape(f"dcid:{_HEALTH_SPENDING_DCID}", graph=graph)

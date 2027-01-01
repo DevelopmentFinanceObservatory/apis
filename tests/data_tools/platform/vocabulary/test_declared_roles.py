@@ -1,5 +1,3 @@
-"""Tests role names, flow-axis mappings, and ambiguity handling."""
-
 from __future__ import annotations
 
 import pytest
@@ -81,8 +79,7 @@ def test_declared_role_for_resolves_an_axis_alias_to_the_declared_role_on_it() -
 
 
 def test_declared_role_for_misses_an_axis_alias_reversed_from_the_declared_flow() -> None:
-    # `financingProvider` sits on `origin` only, so a `destination` key on a
-    # shape that declares no destination role names no declared role.
+    # `financingProvider` is on `origin` only, so `destination` names no declared role.
     assert declared_role_for("destination", ("financingProvider",)) is None
 
 
@@ -93,9 +90,8 @@ def test_declared_role_for_misses_a_key_in_neither_vocabulary() -> None:
 def test_declared_role_for_returns_none_not_a_raise_when_two_declared_roles_share_the_axis() -> (
     None
 ):
-    # `provider` and `creditor` both sit on `origin` (`_ROLE_AXES` above), so
-    # an `origin` key names no single declared role. The resolver absorbs
-    # `roles_by_axis`'s same-axis ValueError and returns None.
+    # Two declared roles are on `origin`: the resolver absorbs `roles_by_axis`'s ValueError and
+    # returns None.
     assert declared_role_for("provider", ("provider", "creditor")) == "provider"
     assert declared_role_for("creditor", ("provider", "creditor")) == "creditor"
     assert declared_role_for("origin", ("provider", "creditor")) is None

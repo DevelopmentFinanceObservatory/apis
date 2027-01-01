@@ -1,5 +1,3 @@
-"""Tests measure-family partition caching against the fixture CRS index."""
-
 from __future__ import annotations
 
 import copy
@@ -58,9 +56,6 @@ def test_a_cached_call_returns_the_same_partitions_as_the_uncached_one():
 
 
 def test_without_a_cache_the_index_keeps_each_family_until_an_input_differs(monkeypatch):
-    """Calls with equal inputs read the family once, one with an empty cache of its own
-    included. A call under another dataset scope, or over another index, reads it again."""
-    # A copy of its own, so no earlier call has filled the index's memo.
     index = copy.copy(get_index())
     axes = get_measure_index().axes
     shape = _crs_shape()
@@ -101,9 +96,6 @@ def test_a_second_call_for_the_same_key_is_served_from_the_cache_dict():
     key = measure_family_cache_key(shape, axes, query_for(shape, {}))
     assert key in cache
     assert cache[key] == result
-    # A distinct MeasurePartition tuple written into the cache under the
-    # same key proves the second call reads it back rather than
-    # recomputing -- the evidence this is a cache and not a no-op.
     sentinel = ()
     cache[key] = sentinel
     assert (
@@ -112,7 +104,6 @@ def test_a_second_call_for_the_same_key_is_served_from_the_cache_dict():
 
 
 def test_a_bound_values_entry_on_a_declared_axis_does_not_change_the_key():
-    """A declared axis's bound value does not alter candidate rows or the cache key."""
     axes = get_measure_index().axes
     shape = _crs_shape()
 
@@ -137,8 +128,6 @@ def test_a_bound_values_entry_on_a_non_measure_axis_changes_the_key():
 
 
 def test_the_key_follows_the_dataset_the_election_reads():
-    """A query that names a dataset other than the five-tuple's filters the same rows as one
-    that names none and reads no member, so the two keep separate cache entries."""
     index = get_index()
     axes = get_measure_index().axes
     shape = _crs_shape()
@@ -168,8 +157,6 @@ def test_the_key_follows_the_dataset_the_election_reads():
 
 
 def test_observed_measure_family_forwards_its_cache_and_still_finds_siblings():
-    # All partitions share one cache entry. Only `amount` partitions have siblings; the
-    # `grantEquivalent` basis value has no match in the fixture index.
     index = get_index()
     axes = get_measure_index().axes
     shape = _crs_shape()
@@ -188,9 +175,7 @@ def test_observed_measure_family_forwards_its_cache_and_still_finds_siblings():
         else:
             assert siblings == ()
 
-    # Every partition shares the same (five-tuple, declared_roles,
-    # non-measure bound values) key, so the whole loop above filled exactly
-    # one cache entry.
+    # Every partition shares one cache key, so the loop filled exactly one entry.
     assert len(cache) == 1
 
 
@@ -206,14 +191,10 @@ def test_disagreeing_members_publish_none_without_ever_populating_the_cache():
     assert observed_measure_family(
         shape, index, axes, query_for(shape, {}), members, cache=cache
     ) == (None, ())
-    # observed_measure_values already returns None for disagreeing members,
-    # ahead of ever calling measure_family_partitions -- the cache stays
-    # untouched.
     assert cache == {}
 
 
 def test_the_index_memo_keeps_the_most_recently_read_families(monkeypatch):
-    """A family read again outlives one read once before it."""
     monkeypatch.setattr(measure_families, "MEASURE_FAMILY_MEMO_ENTRIES", 2)
     index = copy.copy(get_index())
     axes = get_measure_index().axes
@@ -239,8 +220,6 @@ def test_the_index_memo_keeps_the_most_recently_read_families(monkeypatch):
 
 
 def test_a_shape_of_index_rows_reads_no_members_constraint_properties(monkeypatch):
-    """Whether the index carries a shape, which keys every read of the index memo, reads a
-    member's constraint properties only for a member that is no index row of its family."""
     index = get_index()
     shape = _crs_shape()
     family = measure_families.shape_family(shape, index)

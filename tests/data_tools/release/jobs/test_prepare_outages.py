@@ -1,5 +1,3 @@
-"""Document reads participate in release dependency backoff and revision checks."""
-
 import pytest
 
 from dfo_data_tools.datacommons.graph.errors import GraphReadError

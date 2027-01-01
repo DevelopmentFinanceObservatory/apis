@@ -1,5 +1,3 @@
-"""Tests same-cluster matches and rejection of unrelated, partial, or identical readings."""
-
 from __future__ import annotations
 
 import pytest
@@ -43,7 +41,6 @@ _GDP_PER_CAPITA_CURRENT_PRICES = (
     "_AsAFractionOf_Count_Person",
 )
 
-# Two UN publishers' copies of one indicator, the SDG Global Database's preferred.
 _PUBLISHER_COPIES = {
     "maternal-mortality": ("undata/unicef/MNCH_MMR.SEX--F", "undata/sdg/SH_STA_MORT.SEX--F"),
     "adolescent-births": (
@@ -106,8 +103,6 @@ def test_a_publisher_copy_prefers_the_sdg_series(copy: str, sdg: str) -> None:
     ids=["gdp", "gdp-per-capita"],
 )
 def test_a_gdp_twin_prefers_the_world_bank_series_in_us_dollars(wdi: str, weo: str) -> None:
-    """The WEO series also reports national currency, so the twins are one reading in US
-    dollars only."""
     match = shared_cluster([weo], [wdi])
     assert match is not None
     assert (match.preferred, match.currency) == (wdi, "USD")
@@ -146,7 +141,6 @@ def test_pair_from_two_different_clusters_does_not_match() -> None:
 
 
 def test_mixed_membership_shape_does_not_match() -> None:
-    # A mixed side names a superset of the cluster reading and cannot match it.
     elected_dcids = [_UNDER5_MORTALITY[0], _UNKNOWN_DCID]
     candidate_dcids = [_UNDER5_MORTALITY[1]]
     match = shared_cluster(elected_dcids, candidate_dcids)
@@ -154,8 +148,6 @@ def test_mixed_membership_shape_does_not_match() -> None:
 
 
 def test_multi_dcid_side_matches_when_fully_contained() -> None:
-    # A side naming several dcids still matches as long as every one of
-    # them is a member of the same cluster, whatever the side's dcid count.
     elected_dcids = [_UNDER5_MORTALITY[0], _UNDER5_MORTALITY[1]]
     candidate_dcids = [_UNDER5_MORTALITY[2]]
     match = shared_cluster(elected_dcids, candidate_dcids)

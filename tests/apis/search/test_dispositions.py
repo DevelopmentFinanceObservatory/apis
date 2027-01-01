@@ -1,8 +1,5 @@
-"""Pins the raw-text door's catalogue and declined answers: once the reading returns they
-answer with no recall, bind or second cache lookup, read the graph only through the entity
-resolver's place lookup and only when the question names a place, carry the one confirmed
-country the query named as `scope.place`, yield `response` and `done` only, and
-round-trip through the layer-1 response cache.
+"""The raw-text door's catalogue and declined answers run no recall, bind or second cache lookup,
+read the graph only to look up a named place, and round-trip the layer-1 cache.
 """
 
 from __future__ import annotations
@@ -77,8 +74,7 @@ _RESOLUTIONS: dict[str, EntityResolution] = {
 
 
 class ReadingOnlyLLM:
-    """Answers the parser contract's prompt with one fixed reading and records every schema
-    asked for. Any other call, such as bind, fails the test."""
+    """Any call but the parser's fails the test."""
 
     def __init__(self, reading: dict[str, Any]) -> None:
         self._reading = reading
@@ -94,8 +90,6 @@ class ReadingOnlyLLM:
 
 
 class StubResolver:
-    """Resolves names from `_RESOLUTIONS` and records every call."""
-
     def __init__(self, *, error: Exception | None = None, delay_s: float = 0.0) -> None:
         self._error = error
         self._delay_s = delay_s
@@ -103,7 +97,6 @@ class StubResolver:
 
     @property
     def membership(self) -> MembershipPolicy:
-        """The shared membership policy, which says which resolved places are regions."""
         return shared_membership_policy()
 
     async def resolve(
@@ -118,12 +111,11 @@ class StubResolver:
 
 
 _RESOLVER_READS = frozenset(name for name in vars(GraphLookup) if not name.startswith("_"))
-"""The graph reads the entity resolver makes: the only ones a disposition run may make."""
+"""The only reads a disposition run may make."""
 
 
 class _CountingGraph:
-    """The offline graph, recording every attribute a run reads. A read the entity resolver
-    does not make, such as recall, shape or materialise, fails the test."""
+    """Records every attribute a run reads."""
 
     def __init__(self) -> None:
         self._graph = FakeGraph()
@@ -137,7 +129,6 @@ class _CountingGraph:
 
 
 def reading(kind: str, *, entities: Sequence[str] = (), measures: Sequence[str] = ()) -> dict:
-    """A reading of `kind` naming `entities` and, one part each, `measures`."""
     return {
         "kind": kind,
         "parts": [{"measure": measure} for measure in measures],
@@ -155,9 +146,7 @@ def raw_text_events(
     options: ResolveOptions | None = None,
     shared_skills_index: SkillsIndexSource | None = None,
 ) -> list[Event]:
-    """Run the raw-text door, with `options` as the request's response options. With no
-    `resolver`, the engine builds its own entity resolver over `graph`, as it does in
-    service."""
+    """With no `resolver` the engine builds one over `graph`, as in service."""
     request = make_request(query)
     if options is not None:
         request = request.model_copy(update={"response_options": options})
@@ -195,11 +184,6 @@ def shape(events: list[Event]) -> list[str]:
 
 
 _WHOLE_ANSWER = ["ResponseEvent", "DoneEvent"]
-
-
-# ---------------------------------------------------------------------------
-# Each disposition kind answers with its own body
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("reason", ["out_of_scope", "requires_analysis"])
@@ -271,11 +255,6 @@ def test_a_question_naming_a_place_reads_the_graph_only_through_the_resolver(
     assert response.scope.place == expected_place
     assert graph.reads == expected_reads
     assert llm.schemas == ["Target"]
-
-
-# ---------------------------------------------------------------------------
-# scope.place is the one country the resolver confirms
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -359,9 +338,7 @@ def test_a_failed_source_scan_keeps_the_answer_out_of_the_cache_without_degradin
 def test_an_answer_asking_for_skills_from_an_index_that_may_omit_some_is_not_cached(
     may_omit: bool,
 ):
-    """A request that asks for skills while the index may omit published skills stores no
-    answer, since a skill the index left out might have matched it. The same request against
-    a complete index is stored."""
+    """A skill an incomplete index left out might have matched."""
     llm = ReadingOnlyLLM(reading("catalogue", entities=["Kenya"]))
     cache = ResponseCache()
     index = SkillsIndex(skills={}, node_to_skills={}, issues=(), may_omit_published_skills=may_omit)
@@ -392,11 +369,6 @@ def test_a_resolver_timeout_answers_without_a_place(search_settings):
     assert isinstance(response, DeclinedAnswer)
     assert response.scope.place is None
     assert _done(events).timed_out is True
-
-
-# ---------------------------------------------------------------------------
-# Layer 1 stores and serves a disposition answer
-# ---------------------------------------------------------------------------
 
 
 def test_a_repeated_catalogue_question_is_a_layer1_hit():
@@ -440,17 +412,11 @@ def test_a_repeated_declined_question_is_a_layer1_hit():
     assert llm.schemas == ["Target"]
 
 
-# ---------------------------------------------------------------------------
-# The parsed doors never read the query
-# ---------------------------------------------------------------------------
-
-
 _UNRECORDED_PART = ParsedPart(variable_text="zzq unrecorded measure")
 
 
 def test_the_parsed_door_always_resolves():
-    """The door does not read the query, so an LLM that would decline everything is never
-    asked."""
+    """The parsed door never reads the query."""
     llm = ReadingOnlyLLM(reading("out_of_scope"))
 
     response = asyncio.run(

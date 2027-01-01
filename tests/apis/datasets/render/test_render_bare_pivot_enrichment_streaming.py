@@ -1,8 +1,3 @@
-"""Streamed bare-pivot output and warnings match whole-table results across one- and four-chunk inputs.
-
-The graph supplies `iso3` for Kenya alone. Uganda and Togo each contribute one unavailable value.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -90,14 +85,12 @@ def test_a_bare_pivot_with_an_enrichment_column_matches_the_whole_table_warning(
     assert warning["code"] == "enrichment_unavailable"
     assert warning["column"] == "recipient_iso3"
     # Uganda and Togo each contribute one row missing iso3.
-    # country/KEN's two rows both resolve.
     assert warning["count"] == 2
 
 
 _D1, _D2 = "provenance/D1", "provenance/D2"
 _PARTY_COLUMNS = ("stat_var", "financingProvider", "time_period", "provenance", "value")
 _PARTIES = {
-    # A total in D1 and a party in D2, both on the provider side.
     "org/X": PartyRow(
         dcid="org/X",
         kind="party",
@@ -117,8 +110,6 @@ _PARTIES = {
 def _provider_pivot(
     rows: Sequence[tuple[object, ...]], *, columns: Sequence[str]
 ) -> list[dict[str, object]]:
-    """The warnings of a streamed bare pivot of `rows`, a provider per row and a dataset per
-    column."""
     streamed = stream_bare_pivot(
         iter((Table(columns=_PARTY_COLUMNS, rows=tuple(rows)),)),
         options=MintOptions(
@@ -141,9 +132,7 @@ def _provider_pivot(
 
 
 def test_a_bare_pivot_counts_a_party_missing_where_the_datasets_serving_it_differ_on_its_kind():
-    """org/X is served from D1 and D2, where its kinds differ, so its one pivot cell takes no
-    kind and its two rows count missing. org/Y, the same party row served from D1 alone, takes
-    D1's kind, and org/Z has one kind everywhere."""
+    """org/X's kinds differ between D1 and D2, so its one pivot cell takes no kind."""
     rows = (
         ("dcid:SV", "org/X", "2020", _D1, 1.0),
         ("dcid:SV", "org/X", "2020", _D2, 2.0),
@@ -159,8 +148,6 @@ def test_a_bare_pivot_counts_a_party_missing_where_the_datasets_serving_it_diffe
 
 
 class _CountedDataset(str):
-    """A `provenance` cell that counts the times it is hashed, as a set of datasets does."""
-
     hashed = 0
 
     def __hash__(self) -> int:
@@ -169,8 +156,6 @@ class _CountedDataset(str):
 
 
 def test_a_bare_pivot_reads_no_dataset_of_a_column_no_party_field_is_asked_of():
-    """A graph field asks for no party kind, so the stream gathers no dataset for its column:
-    the provenance cells are read as often as with no field asked at all."""
     rows = [
         ("dcid:SV", ref, "2020", _CountedDataset(_D1), 1.0) for ref in ("org/X", "org/Y", "org/Z")
     ]

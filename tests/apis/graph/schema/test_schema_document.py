@@ -1,5 +1,3 @@
-"""`build_schema` against a small fake graph shaped like the dev graph's schema."""
-
 from __future__ import annotations
 
 import json
@@ -69,7 +67,6 @@ _LISTED = FakeCatalogue(
         "undata/p/ILO": provenance_row("undata/p/ILO", UN_SYSTEM, segment="ILO"),
     }
 )
-"""A provenance table whose rows name origins their ids' prefixes would not."""
 
 
 @pytest.mark.parametrize(
@@ -100,8 +97,6 @@ def test_declared_by_refuses_no_provenance() -> None:
 
 
 def test_a_provenance_the_catalogue_lists_as_base_declares_base_nodes() -> None:
-    """A DFO-prefixed provenance the catalogue lists as base declares no DFO node, so the build
-    of a graph whose only non-base provenance it is refuses."""
     catalogue = FakeCatalogue(provenances={DFO: provenance_row(DFO, BASE)})
 
     with pytest.raises(SchemaNoDfoDeclarationError):
@@ -115,7 +110,6 @@ def test_a_provenance_the_catalogue_lists_as_base_declares_base_nodes() -> None:
 
 
 def test_document_holds_dfo_terms_their_references_index_names_and_ancestors() -> None:
-    # The listed member CRSPurposeCode120, read after the closure, carries a second type.
     terms = {**TERMS, "SectorCode": ("Class", (SCHEMA,)), "CodeKind": ("Class", (SCHEMA,))}
     graph_nodes = {
         **NODES,
@@ -158,8 +152,7 @@ def test_document_holds_dfo_terms_their_references_index_names_and_ancestors() -
         "grantEquivalent",
         "measuredValue",  # stat type
     ]
-    # amount is base, so its range Quantity stays out though the graph holds it.
-    # The member's second typeOf arc adds the provenance that declares it.
+    # amount is base, so its range Quantity stays out though the graph has it.
     assert nodes["CRSPurposeCode120"].provenances == [DFO, _OTHER]
 
 
@@ -174,7 +167,7 @@ def test_node_fields_and_declaring_provenances() -> None:
     nodes = _nodes(schema_graph())
 
     crs = nodes["crsPurpose"]
-    # The greatest name by code point; the name equal to the dcid is no name.
+    # The greatest name by code point; a name equal to the dcid is no name.
     assert crs.label == "Crs purpose"
     assert crs.description == "The CRS purpose code of a flow."
     assert crs.types == ["Property"]
@@ -188,7 +181,6 @@ def test_node_fields_and_declaring_provenances() -> None:
     assert nodes["CRSPurposeCode12220"].classification_code == ["12220"]
     assert (nodes["amount"].provenances, nodes["amount"].declared_by) == ([SCHEMA], "base")
     assert nodes["EconomicActivity"].declared_by == "base"
-    # Every node takes its provenances from the typeOf targets of its own read.
     assert (nodes["Female"].provenances, nodes["Female"].declared_by) == (
         ["dc/base/Census"],
         "base",
@@ -206,7 +198,6 @@ def test_enumerations_are_value_lists_of_their_instances() -> None:
     assert (crs.refs, crs.complete) == (["CRSPurposeCode120", "CRSPurposeCode12220"], True)
     assert nodes["CRSPurposeCode120"].label == "Education"
     assert nodes["CRSPurposeCode120"].provenances == [DFO]
-    # A DFO enumeration lists the instances of its subclasses beside its own none.
     purpose = nodes["FinancingPurposeEnum"].instances
     assert purpose is not None
     assert (purpose.refs, purpose.complete) == (crs.refs, True)
@@ -226,7 +217,6 @@ def test_a_base_enumeration_lists_only_instances_the_index_uses() -> None:
     gender = nodes["GenderType"]
     assert (gender.declared_by, gender.sub_class_of) == ("base", ["Enumeration"])
     assert gender.instances is not None
-    # The instances StatVar rows use are some of the instances the graph holds.
     assert (gender.instances.refs, gender.instances.complete) == (["Female"], False)
     assert "Male" not in nodes
 
@@ -266,10 +256,6 @@ _RANGE_NODES = {
 def _range_graph(
     *, unit_subjects: tuple[ArcSubject, ...] | None = None
 ) -> tuple[FakeGraphNodeReader, CodeIndex]:
-    """The fixture graph with a DFO range `Denomination` whose instances are all typed by its
-    DFO subclass `Unit`, a base range `Region` whose subclass `Country` types a used and an
-    unused node, a DFO property ranged on the base `Thing`, and a DFO class `BaseRanged` that
-    only the base property `baseRanged`, which a StatVar row names, ranges on."""
     units = tuple(
         ArcSubject(dcid=dcid, names=(dcid,), provenances=(DFO,)) for dcid in ("UnitCHF", "UnitEUR")
     )
@@ -302,7 +288,6 @@ def test_a_dfo_range_and_its_subclasses_list_every_instance() -> None:
         instances = nodes[dcid].instances
         assert instances is not None
         assert (instances.refs, instances.complete) == (["UnitCHF", "UnitEUR"], True)
-    # The instances join the document, though no StatVar row uses them.
     assert nodes["UnitCHF"].label == "Swiss franc"
     assert "UnitEUR" in nodes
 
@@ -312,15 +297,11 @@ def test_only_dfo_ranges_of_dfo_properties_and_base_enumerations_are_value_lists
 
     nodes = _nodes(graph, index)
 
-    # A base range, its base subclass, the base root it shares with every node, and a DFO
-    # subclass of that root list nothing, though StatVar rows use `country/UGA`.
     for dcid in ("Region", "Country", "Thing", "FinancingEvent", "Enumeration"):
         assert nodes[dcid].instances is None, dcid
     assert "country/KEN" not in nodes
-    # A DFO class only a base property ranges on lists nothing, and its instance stays out.
     assert nodes["BaseRanged"].instances is None
     assert "BaseRanged1" not in nodes
-    # A base enumeration still lists the instances StatVar rows use.
     gender = nodes["GenderType"].instances
     assert gender is not None
     assert (gender.refs, gender.complete) == (["Female"], False)
@@ -342,12 +323,9 @@ def test_a_base_range_within_the_cap_joins_the_document_and_is_closed() -> None:
     schema = _range_schema(graph, index)
 
     nodes = {node.ref: node for node in schema.document.nodes}
-    # No read but `Thing`'s descendant listing reaches UnusedBaseClass.
+    # Only `Thing`'s descendant listing reaches UnusedBaseClass.
     assert nodes["UnusedBaseClass"].sub_class_of == ["Thing"]
-    # The DFO ranges, and the base ranges whose every descendant the document holds; the
-    # graph holds no `Number`.
     assert schema.closed_ranges == {"CRSPurposeCodeEnum", "Denomination", "Region", "Thing"}
-    # A base range's instances stay out.
     assert "country/KEN" not in nodes
 
 
@@ -363,8 +341,7 @@ def test_a_base_range_past_the_cap_adds_none_of_its_classes_and_is_not_closed(
     nodes = {node.ref: node for node in schema.document.nodes}
     assert "UnusedBaseClass" not in nodes
     assert schema.closed_ranges == {"CRSPurposeCodeEnum", "Denomination", "Region"}
-    # `Thing`'s first listing finds five subclasses, past the cap, so it is listed once and
-    # no class below it is listed for it.
+    # `Thing`'s first listing finds five subclasses, past the cap, so no class below it is listed.
     listed = [dcid for chunk in _subclass_listings(graph) for dcid in chunk]
     assert listed.count("Thing") == 1
     assert not {"Intangible", "UnusedBaseClass", "BaseRanged"} & set(listed)
@@ -381,15 +358,15 @@ def test_a_dfo_range_whose_subclass_listing_is_truncated_is_not_closed(
 
     schema = _range_schema(graph, index)
 
-    # Denomination has one subclass, Unit, which has none.
     assert ("Denomination" in schema.closed_ranges) is closed
 
 
 def test_a_base_range_whose_subclass_listing_is_truncated_adds_none_of_its_classes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`Area`, a base range within `RANGE_CLOSURE_CAP`, has two subclasses no other read
-    reaches. Its listing capped at one subject leaves its tree partial, so neither joins."""
+    """`Area` is within `RANGE_CLOSURE_CAP`, but its listing capped at one subject leaves its tree
+    partial, so neither subclass joins.
+    """
     monkeypatch.setattr(schema_document, "SUBCLASS_LISTING_CAP", 1)
     terms = {**_RANGE_TERMS, "inArea": ("Property", (DFO,)), "Area": ("Class", (SCHEMA,))}
     nodes = {
@@ -432,9 +409,6 @@ _GROUP_NODES = {
 
 
 def _group_nodes() -> dict[str, SchemaNode]:
-    """The fixture graph with a DFO value list `BeneficiaryGroupEnum` holding one instance of
-    its own above the base `GenderType`, whose instances no StatVar row uses, and the base
-    chain `YouthGroup` under `AgeGroup`, which no read but a subclass listing reaches."""
     graph = FakeGraphNodeReader(
         nodes=_GROUP_NODES,
         arc_subjects={
@@ -453,7 +427,7 @@ def _group_nodes() -> dict[str, SchemaNode]:
 def test_a_dfo_value_list_with_an_unread_base_subclass_is_not_complete() -> None:
     nodes = _group_nodes()
 
-    # Only the subclass listing reaches GenderType: no StatVar row uses Female or Male.
+    # Only the subclass listing reaches GenderType: no `StatVar` row uses Female or Male.
     assert "GenderType" in nodes
     assert "Female" not in nodes
     group = nodes["BeneficiaryGroupEnum"].instances
@@ -478,7 +452,6 @@ def test_a_value_list_whose_subclass_listing_is_truncated_is_not_complete(
 
     nodes = _nodes(schema_graph())
 
-    # FinancingPurposeEnum has one subclass, CRSPurposeCodeEnum, which has none.
     purpose = nodes["FinancingPurposeEnum"].instances
     assert purpose is not None
     assert purpose.complete is complete
@@ -503,7 +476,6 @@ def test_a_value_list_over_the_listing_cap_is_not_complete(
     # The listing reads `CRSPurposeCode12220` first, and the index uses it.
     assert crs.complete is complete
     assert len(crs.refs) == cap
-    # A subclass's truncated listing leaves its superclass's list incomplete too.
     denomination = nodes["Denomination"].instances
     assert denomination is not None
     assert (denomination.refs, denomination.complete) == (["UnitCHF", "UnitEUR"][:cap], complete)
@@ -552,7 +524,7 @@ def test_a_held_node_with_no_type_is_served_with_no_provenance() -> None:
     untyped = {node.ref: node for node in schema.document.nodes}["UntypedValue"]
     assert (untyped.types, untyped.provenances, untyped.declared_by) == ([], [], None)
     assert '"declared_by":null' in untyped.model_dump_json()
-    # Every node read is the all-properties read, which confirms each empty answer alone.
+    # The all-properties read confirms each empty answer alone.
     assert graph.calls["node_all_arc_targets_many"]
     assert graph.calls["node_arc_targets_many"] == 0
 
@@ -585,8 +557,6 @@ def test_every_other_property_a_node_holds_is_served_typed_and_sorted() -> None:
         "iso4217NumericCode": [{"value": "404"}],
         "wbCode": [{"value": "DOD"}, {"value": "EDU"}],
     }
-    # The named properties stay in their own members, and a node with no other property
-    # holds an empty map.
     assert nodes["CRSPurposeCode120"].classification_code == ["120"]
     assert nodes["Female"].other_properties == {}
 
@@ -603,9 +573,6 @@ _SAME_TEXT_LITERAL = {"value": "sameText", "provenanceId": "provenance/B"}
     ],
 )
 def test_a_node_and_a_literal_with_the_same_text_are_two_targets(entries: list[dict]) -> None:
-    """From the wire, through `parse_arc_targets`, to the served node: each target keeps its
-    own provenances, `other_properties` serves both, and a named property lists the text
-    once."""
     wire = {"combinesMethods": {"nodes": entries}, "alternateName": {"nodes": entries}}
 
     parsed = parse_arc_targets(wire, ["combinesMethods", "alternateName"])
@@ -738,7 +705,6 @@ def test_a_typed_node_whose_type_carries_no_provenance_is_served_undeclared(
 
 
 def test_a_term_that_is_also_a_member_is_declared_by_its_node_read_and_its_listing() -> None:
-    # amount is a base Property and a DFO-declared member of CRSPurposeCodeEnum.
     graph_nodes = {
         **NODES,
         "amount": {**NODES["amount"], "typeOf": ("Property", "CRSPurposeCodeEnum")},
@@ -764,7 +730,6 @@ def test_a_term_that_is_also_a_member_is_declared_by_its_node_read_and_its_listi
 
     node = {node.ref: node for node in schema.document.nodes}["amount"]
     term = {term.ref: term for term in schema.terms.terms}["amount"]
-    # The node's provenances come from its own read, the term's from its Property listing.
     assert (node.provenances, node.declared_by) == ([SCHEMA, DFO], "dfo")
     assert (term.provenances, term.declared_by) == ([SCHEMA], "base")
 
@@ -794,9 +759,7 @@ def test_terms_list_every_class_and_property() -> None:
     assert attainment.provenances == sorted(TERMS["educationalAttainment"][1])
     crs = by_dcid["crsPurpose"]
     assert (crs.label, crs.types, crs.declared_by) == ("CRS purpose", ["Property"], "dfo")
-    # A listing name equal to the dcid is no name.
     assert by_dcid["amount"].label is None
-    # A dcid in both listings is one term with both kinds and every provenance.
     flow = by_dcid["FinancialFlow"]
     assert (flow.label, flow.types, flow.provenances, flow.declared_by) == (
         "Financial flow",
@@ -815,7 +778,6 @@ def test_an_unresolved_target_changes_no_served_byte_and_is_recorded() -> None:
             **targets["GenderType"],
             "subClassOf": (*targets["GenderType"]["subClassOf"], unresolved),
         },
-        # `grantEquivalent` ranges on `Number`, which the plain graph does not hold.
         "Number": {"typeOf": (unresolved,), "subClassOf": (unresolved,)},
     }
 
@@ -833,7 +795,6 @@ def test_an_unresolved_target_changes_no_served_byte_and_is_recorded() -> None:
         {"Female", "Number"},
         {"GenderType", "Number"},
     )
-    # A node answered only with unresolved targets is neither held nor absent.
     assert "Number" in plain.absent
     assert with_marks.absent == plain.absent - {"Number"}
 
@@ -862,10 +823,6 @@ def test_two_builds_from_reordered_graphs_serialise_to_the_same_bytes() -> None:
 
 
 class _Recorder:
-    """Pass every read to `reader` from any thread, recording each call's method, first
-    argument, listed property and deadline, after waiting `delay(call)` seconds, where `call`
-    is the method and first argument, and raising `fail(call)` where it returns an error."""
-
     def __init__(
         self,
         reader: FakeGraphNodeReader,
@@ -903,7 +860,6 @@ class _Recorder:
 
 
 def _subclass_listings(graph: _Recorder) -> list[tuple[str, ...]]:
-    """The classes of each `<-subClassOf` listing request `graph` started."""
     return [
         dcids  # type: ignore[misc]
         for (method, dcids), prop in zip(graph.started, graph.properties, strict=True)
@@ -961,15 +917,10 @@ _RANGED_NODES = {
 
 
 def _large_graph(*, ranged: bool = False) -> tuple[FakeGraphNodeReader, CodeIndex]:
-    """The fixture graph with fifty more DFO properties, each used by an index row with its own
-    value, so the seed takes several node reads, a DFO enumeration `SubPurposeEnum` whose
-    chain reaches `Enumeration` only through the base `BasePurposeEnum`, a level after the
-    fixture's enumerations do, and a DFO class `LateUnit` that lists in full as a subclass of
-    the DFO range `LateDenomination` only once its base parent `MidUnit` is read, and a DFO
-    enumeration `GroupEnum` above the base chain `BaseSubGroup` under `BaseGroup`, which only
-    its subclass listings reach. With `ranged`, DFO properties range on the base `Thing`,
-    with four direct subclasses, and on the base `Place`, with the chain `City` under
-    `Country` under it."""
+    """Enough DFO properties for several node reads, and classes that only a later level or a
+    subclass listing reaches. With `ranged`, DFO properties also range on base `Thing` and
+    `Place`.
+    """
     terms = {**_LARGE_TERMS, **(_RANGED_TERMS if ranged else {})}
     nodes = {
         **NODES,
@@ -1035,7 +986,6 @@ def test_each_node_is_read_once_and_each_dfo_class_listed_once() -> None:
         for dcid, (kind, provenances) in _LARGE_TERMS.items()
         if provenances == (DFO,) and kind == "Class"
     ]
-    # Each DFO value list and each descendant its subclass listings find is listed once.
     descendants = [
         "Number",  # a base range with no subclass
         "BaseGroup",
@@ -1091,8 +1041,6 @@ def test_a_level_of_subclasses_is_listed_in_chunks(
     terms: dict[str, tuple[str, tuple[str, ...]]],
     nodes: dict[str, dict[str, tuple[str, ...]]],
 ) -> None:
-    """The 30 subclasses `parent`'s listing finds, none with a subclass, are listed in
-    ceil(30 / 12) requests."""
     graph_nodes = {
         **NODES,
         **nodes,
@@ -1110,7 +1058,6 @@ def test_a_level_of_subclasses_is_listed_in_chunks(
 
 
 def _reversed(call: tuple[str, object], calls: dict[tuple[str, object], int]) -> float:
-    """The earlier a read starts, the later it lands."""
     calls.setdefault((call[0], str(call[1])), len(calls))
     return 0.002 * max(0, 40 - calls[(call[0], str(call[1]))])
 
@@ -1143,14 +1090,12 @@ def test_answers_arriving_in_any_order_build_the_same_bytes(
         assert "Thing" not in json.loads(closed)
     assert nodes["SubPurposeEnum"]["instances"]["refs"] == ["SubPurpose1"]
     assert "SubPurpose1" in nodes
-    # MidUnit is base, so it lists only the used instances, and none are; LateDenomination
-    # then cannot know the instances typed by MidUnit alone.
+    # MidUnit is base, so it lists only used instances, and none are; LateDenomination then cannot
+    # know the instances typed by MidUnit alone.
     assert nodes["MidUnit"]["instances"] is None
     assert nodes["LateUnit"]["instances"] == {"refs": ["LateUnit1"], "complete": True}
     assert nodes["LateDenomination"]["instances"] == {"refs": ["LateUnit1"], "complete": False}
     assert "LateUnit1" in nodes
-    # Only GroupEnum's subclass listings reach its base descendants, which leave it incomplete
-    # with no instance, so it lists nothing.
     assert nodes["BaseSubGroup"]["sub_class_of"] == ["BaseGroup"]
     assert nodes["GroupEnum"]["instances"] is None
     jitter = random.Random(order)
@@ -1167,7 +1112,6 @@ def test_answers_arriving_in_any_order_build_the_same_bytes(
     graph = _Recorder(fake, delay=delays[order])
 
     assert _build(graph, index) == reference
-    # The answers landed in another order than the reads started.
     assert graph.landed != graph.started
 
 

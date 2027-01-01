@@ -1,5 +1,3 @@
-"""Recording stops on a refusal or a caller deadline, including work on the settle pool."""
-
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from time import monotonic

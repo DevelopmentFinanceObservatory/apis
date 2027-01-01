@@ -1,7 +1,6 @@
-"""A fresh answer's scope is decided once, before its preview launches
-(`phase_answer._decide_answer_scope`, `reading.decide_read_scope`). An answer the binders
-settle as a composite then reads no preview of the one table it resolved.
-Any other answer reads its preview of that table."""
+"""A fresh answer's scope is decided once, before its preview launches, so a composite reads no
+preview of the one table it resolved.
+"""
 
 from __future__ import annotations
 
@@ -110,8 +109,6 @@ def _buffered(question: str) -> Spec:
 
 
 def _decisions(monkeypatch: pytest.MonkeyPatch) -> list[ScopeDecision]:
-    """Every scope decided from here on, by the answer phase (`reading.decide_read_scope`)
-    or by `_with_scope_choices` (`scope_decision.decide_scope`)."""
     decided: list[ScopeDecision] = []
     read_scope, decide = phase_answer.decide_read_scope, scope_decision.decide_scope
 
@@ -132,8 +129,6 @@ def _decisions(monkeypatch: pytest.MonkeyPatch) -> list[ScopeDecision]:
 
 
 def _identities(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """The `spec_id` of every answer identity minted from here on (`answer_identity`), by
-    the answer phase or by `build_spec`."""
     minted: list[str] = []
     real = spec_build.answer_identity
 
@@ -148,8 +143,7 @@ def _identities(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 
 def _table_reads(monkeypatch: pytest.MonkeyPatch, *, refuse: bool) -> list[str]:
-    """How the answer phase reads the resolved table's preview from here on. With `refuse`, any such
-    read fails the request."""
+    """With `refuse`, any such read fails the request."""
     reads: list[str] = []
     real = phase_answer._preview_reader
 
@@ -171,8 +165,6 @@ def _table_reads(monkeypatch: pytest.MonkeyPatch, *, refuse: bool) -> list[str]:
 
 
 def test_a_composite_answer_reads_no_preview_of_its_table_identity(monkeypatch):
-    """The scope is decided once, before the preview launches, and the composite previews
-    its components alone."""
     first, _ = previewed_composite(monkeypatch)
     decided = _decisions(monkeypatch)
     _table_reads(monkeypatch, refuse=True)
@@ -188,9 +180,6 @@ def test_a_composite_answer_reads_no_preview_of_its_table_identity(monkeypatch):
 
 
 def test_a_single_table_answer_reads_its_preview_as_before(monkeypatch):
-    """A scope that settles no composite leaves the answer's preview reads as they were,
-    and is decided once, for the answer it states, over the one identity the Spec is minted
-    from."""
     previewed_composite(monkeypatch)
     decided = _decisions(monkeypatch)
     minted = _identities(monkeypatch)
@@ -212,9 +201,9 @@ def test_a_single_table_answer_reads_its_preview_as_before(monkeypatch):
 def test_the_preview_follows_the_scope_decided_for_the_finished_answer(
     monkeypatch, question, early_composite, table_reads
 ):
-    """An early decision made for another `spec_id`, calling the answer the opposite of what
-    it is, is decided again from the finished answer, and the preview follows that one: a
-    single-table answer reads its table once, a composite its components."""
+    """An early decision for another `spec_id`, with the opposite verdict, is decided again from the
+    finished answer.
+    """
     previewed_composite(monkeypatch)
     reads = _table_reads(monkeypatch, refuse=False)
     real = phase_answer._decide_answer_scope
@@ -239,9 +228,6 @@ def test_the_preview_follows_the_scope_decided_for_the_finished_answer(
 
 
 def test_a_raising_decision_for_the_finished_answer_keeps_it_as_a_single_table(monkeypatch, caplog):
-    """An early decision made for another `spec_id` is decided again from the finished
-    answer, guarded as the early one is: a decision that raises there leaves the answer as
-    one table that states no scope, and the error is logged."""
     previewed_composite(monkeypatch)
     real = phase_answer._decide_answer_scope
 
@@ -265,9 +251,7 @@ def test_a_raising_decision_for_the_finished_answer_keeps_it_as_a_single_table(m
 
 
 def test_a_raising_decision_for_an_undecided_answer_keeps_it_as_a_single_table(monkeypatch, caplog):
-    """An answer judged with no decision (`phase_answer.finished_scope`) is decided there,
-    guarded as every decision is: a decision that raises leaves the answer as one table that
-    states no scope, and the error is logged."""
+    """An answer judged with no decision is decided in `phase_answer.finished_scope`, guarded alike."""
     previewed_composite(monkeypatch)
     real = phase_answer.finished_scope
 
@@ -278,8 +262,7 @@ def test_a_raising_decision_for_an_undecided_answer_keeps_it_as_a_single_table(m
         raise _not_servable()
 
     monkeypatch.setattr(phase_answer, "finished_scope", undecided)
-    # The answer phase decides through `reading.build_part_scope`, so only the late decision
-    # raises.
+    # The answer phase decides through `reading.build_part_scope`, so only the late decision raises.
     monkeypatch.setattr(scope_decision, "decide_scope", raises)
 
     with caplog.at_level(logging.WARNING, logger=scope_decision.logger.name):
@@ -296,11 +279,9 @@ def _not_servable() -> Exception:
 def _raising_decisions(
     monkeypatch: pytest.MonkeyPatch, error: Callable[[], Exception] = _not_servable
 ) -> list[str]:
-    """Make every scope decision from here on raise `error()`, `CompositeNotServable` by
-    default, and list the `spec_id` of each one asked for. Those are the answer phase's and
-    the candidates path's (`reading.build_part_scope`, called by `reading.decide_read_scope`)
-    and a late one (`scope_decision.decide_scope`). The build made by a reading election
-    (`reading.elect_reading`) passes through to the real one."""
+    """The build made by a reading election (`reading.elect_reading`) passes through to the real
+    one.
+    """
     asked: list[str] = []
     build = reading.build_part_scope
 
@@ -337,10 +318,9 @@ def _assert_decision_error_logged(
 def test_a_raising_scope_decision_keeps_the_answer_as_a_single_table(
     monkeypatch, caplog, error, degraded
 ):
-    """A decision that raises is logged. The answer stands as one table that states no
-    scope, and reads its preview as a single-table answer does. A composite its components
-    cannot serve or a lost read leaves the answer storable; any other error is a fault,
-    noted as a degraded read, so the answer is served and no cache stores it."""
+    """A composite its components cannot serve, or a lost read, leaves the answer storable; any
+    other error is a fault, noted as a degraded read.
+    """
     previewed_composite(monkeypatch)
     asked = _raising_decisions(monkeypatch, error)
     reads = _table_reads(monkeypatch, refuse=False)
@@ -361,8 +341,6 @@ def test_a_raising_scope_decision_keeps_the_answer_as_a_single_table(
 def test_a_raising_scope_decision_keeps_a_candidates_survivor_as_a_single_table(
     monkeypatch, caplog
 ):
-    """The candidates path guards its decision as the answer phase does: the survivor stands
-    as one table that states no scope, and its table preview is read."""
     reads: list[str] = []
     real = PreviewReader.observations
 
@@ -400,8 +378,6 @@ def test_a_raising_scope_decision_keeps_a_candidates_survivor_as_a_single_table(
 
 
 def test_a_raising_scope_decision_leaves_a_carve_out_refusal_standing(monkeypatch):
-    """The decision runs before the carve-outs, and an answer they refuse is refused whether
-    or not it raised."""
     previewed_composite(monkeypatch)
     asked = _raising_decisions(monkeypatch)
     unbound = ResolvedQualifier(text="grants", named=[], slot=None, disposition="unbound")
@@ -417,19 +393,12 @@ def test_a_raising_scope_decision_leaves_a_carve_out_refusal_standing(monkeypatc
 
 
 def test_a_candidates_survivor_minted_as_a_composite_reads_no_table_preview(monkeypatch):
-    """The candidates path decides each candidate's scope when its Spec is minted
-    (`candidate_grounding._candidate_answer`), before the survivor's preview launches
-    (`candidate_collapse._assemble_definite`). A survivor minted as a composite reads no
-    preview of its table, and its preview reads the composite's components
-    (`CompositePreview`).
-
-    The set is India's DAC2a readings with every recipient open, left with the donor reading
-    over the bilateral composite's population once the recipient reading's mint refuses
-    (`test_dac2a_candidate_readings`)."""
+    """The set is India's DAC2a readings with every recipient open, left with the donor reading once
+    the recipient reading's mint refuses.
+    """
     patch_india_coverage(monkeypatch)
     refuse_the_recipient_reading_s_mint(monkeypatch)
-    # The survivor's table preview is read by the candidates path or by the answer phase. The
-    # composite's components read theirs through their own resubmits.
+    # The candidates path or the answer phase reads the survivor's table preview.
     reads = _table_reads(monkeypatch, refuse=False)
 
     class Recording(PreviewReader):
@@ -463,11 +432,6 @@ def test_a_candidates_survivor_minted_as_a_composite_reads_no_table_preview(monk
 
 @pytest.mark.parametrize("door", ["definite", "candidates"])
 def test_a_composite_answer_probes_its_slot_options_on_every_door(monkeypatch, door):
-    """An answer minted as a composite with option coverage asked for probes its uncounted
-    slot menus once (`_maybe_enrich_slot_options`), whether the answer phase mints it (`phase_answer._finalize_definite_result`) or
-    a candidate set's survivor is minted as it (`candidate_grounding._finish_candidate`).
-    The set is the one `test_a_candidates_survivor_minted_as_a_composite_reads_no_table_preview`
-    reads."""
     probes: list[str] = []
     for module in (phase_answer, candidate_options):
         enrich = module._maybe_enrich_slot_options

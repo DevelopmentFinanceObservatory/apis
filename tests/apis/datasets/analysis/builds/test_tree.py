@@ -1,6 +1,3 @@
-"""The derived build's analysis request (`tree.calculation_plan`) computed by the engine over
-frames stated by hand."""
-
 from __future__ import annotations
 
 import itertools
@@ -89,7 +86,6 @@ _RECIPIENTS = Lines(
 )
 _BY_RECIPIENT = Lines(keys=frozenset({"recipient"}), base=True)
 
-# The manifest of a base whose amounts are in current prices.
 _NOMINAL = {"definition": {"identity": {"shape": {"measurement_qualifier": "Nominal"}}}}
 
 
@@ -101,8 +97,6 @@ def _frame(rows: Sequence[tuple[str, str, float]], *, variable: str = "dcid:SV")
 
 @dataclass
 class _Frames:
-    """`RootSource` over frames by version id."""
-
     frames: Mapping[str, Frame]
     reads: list[str] = field(default_factory=list)
 
@@ -293,8 +287,7 @@ def test_rank_of_a_growth_ranks_each_members_whole_span(period):
     ids=["years", "relative"],
 )
 def test_a_relative_period_anchors_over_the_annual_inputs_beside_a_span(period):
-    # `a` is a span, each line one row over the whole span; `b` is annual, and its growth's
-    # relative period counts from `b`'s latest period alone.
+    # `a` is a span and `b` annual, whose growth counts from `b`'s latest period alone.
     frames = {
         _A.version_id: _frame(
             [("country/KEN", "2019/2022", 6.0), ("country/UGA", "2019/2022", -10.0)]
@@ -320,7 +313,6 @@ def test_a_relative_period_anchors_over_the_annual_inputs_beside_a_span(period):
 
 
 def _ending(*last: int, variable: str) -> Frame:
-    """Four recipients, each with a figure a year from 2018 to its year of `last`."""
     return _frame(
         [
             (f"country/{name}", str(year), 1.0 + place)
@@ -345,7 +337,6 @@ _PAIRED = {
 }
 
 
-# A rank takes one variable, and a join has two.
 @pytest.mark.parametrize(
     ("verb", "above"),
     [
@@ -367,7 +358,6 @@ _PAIRED = {
 def test_the_latest_year_of_a_pair_is_one_that_half_the_places_have_on_both_sides(
     last, of_last, year, late, verb, above
 ):
-    """Whether the sides are ranked in the latest year or the result of the pair is."""
     paired = _PAIRED[verb]
     ranks = [{**_rank("latest", 4), "as": name, "input": name[0]} for name in ("a1", "b1")]
     steps = [*ranks, {"as": "p", "input": "a1", "of": "b1", **paired}]
@@ -393,7 +383,6 @@ def test_the_latest_year_of_a_pair_is_one_that_half_the_places_have_on_both_side
     assert {ref for each in dropped for ref in each.refs} >= {*late}
 
 
-# A join of one latest year pairs the members whatever their years are.
 @pytest.mark.parametrize(
     ("verb", "ranked"),
     [(verb, ("a", "b")) for verb in _PAIRED] + [(verb, "a") for verb in _PAIRED if verb != "join"],
@@ -418,7 +407,6 @@ def test_a_pair_with_no_common_year_is_refused_with_the_latest_year_of_each_side
 
     detail = step_refusal_detail(refused.value, definition, lines=lines)
     if len(ranked) == 1:
-        # Each side by its name, in the order the engine reads them.
         assert set(re.findall(r"of (a1|b)(?: is)? (\d{4})", detail)) == {
             ("a1", "2024"),
             ("b", "2015"),
@@ -432,7 +420,7 @@ def _over_ranked(side: str, period: object) -> dict:
     return {**_rank(period, 4), "as": f"{side}1", "input": side}
 
 
-# The steps under each side, the years of Kenya and of Uganda in each input, and the edit.
+# The steps under each side, each input's years for Kenya and Uganda, and the edit.
 @pytest.mark.parametrize("verb", ["compare", "sum_of", "share", "quotient"])
 @pytest.mark.parametrize(
     ("periods", "years", "says", "advises"),
@@ -474,7 +462,6 @@ def test_a_pair_that_matches_in_no_year_names_the_cause_and_an_edit_that_helps(
     detail = step_refusal_detail(refused.value, definition, lines=lines)
     assert says in detail
     assert advises in detail
-    # No year has the same members on both sides, so none can be stated.
     assert "state one year" not in detail
 
 
@@ -511,7 +498,6 @@ _FIRST_YEARS, _LAST_YEARS = {"from": 2010, "to": 2011}, {"from": 2012, "to": 201
             (("2010-01", "2010-05"), ("2010-03", "2010-05")),
             ["cover different months", "2010-01 to 2010-05", "same filters on period"],
         ),
-        # A total whose data has one year covers that year.
         (
             (_SUM, _SUM),
             (("2010", "2020"), ("2020",)),
@@ -626,7 +612,6 @@ def _kept(name: str, *places: str) -> dict:
 def test_a_line_that_the_latest_year_leaves_out_names_the_input_it_was_read_from(
     steps, versions, late
 ):
-    """The sides of a pooled share are counted apart, each over its own lines."""
     sides = [step["as"] for step in steps] or [*versions]
     ranks = [{**_rank("latest", 4), "as": f"r{side}", "input": side} for side in sides]
     share = {"as": "p", "op": "share", "input": f"r{sides[0]}", "of": f"r{sides[1]}"}
@@ -651,8 +636,7 @@ def test_a_line_that_the_latest_year_leaves_out_names_the_input_it_was_read_from
 
 
 def test_an_annual_input_beside_a_rolling_step_builds():
-    # A latest-period rank of `b`, compared with `a`, which no rolling step reads. The engine
-    # counts a population over `b` alone, so the anchor is `b`'s latest period.
+    # No rolling step reads `a`, so the anchor is `b`'s latest period.
     annual = _frame(
         [
             (recipient, str(year), float(year - 2000 + shift))
@@ -710,12 +694,9 @@ def test_aggregate_sums_over_the_columns_its_by_leaves_out():
 
 
 _BELOW = "spec_" + "0" * 32
-"""The dataset that a stored calculation of `_Stored` was made from."""
 
 
 class _Stored(StoredVersions):
-    """`StoredVersions` over frames by version id, with no store."""
-
     def __init__(
         self,
         frames: Mapping[str, Frame],
@@ -736,9 +717,8 @@ class _Stored(StoredVersions):
         self.inputs = inputs or {}
 
     def version(self, version_id: str):
-        # A stored version's facts record its rows, which price its read: the frame's, or
-        # those `rows` states. Its manifest, `None` as a derived version's, may bound the
-        # groups a sum of it keeps. A base has one, and the base of a calculation no rows here.
+        # A stored version's facts record its rows, which price its read; its manifest may bound the
+        # groups.
         if version_id in self.inputs.values():
             below = version_stand_in(
                 dataset_id=_BELOW,
@@ -798,7 +778,7 @@ def test_an_aggregate_by_level_gives_the_rows_of_v1s_groupby_with_that_level(lev
     from tests.apis.datasets.frames import test_groupby_codes_refusal_order as fixture
 
     index = fixture._index(extra=(), bare=False, absent_zero=False)
-    # One provider and one recipient, which the derived aggregate sums away and v1 keeps.
+    # The derived aggregate sums away the one provider and recipient, which v1 keeps.
     rows = [
         row
         for row in fixture._base().rows.values()
@@ -837,8 +817,7 @@ _LEFT_OUT = Lines(
 
 
 def _recorded() -> Frame:
-    """Germany's aid to Kenya for health and education as version 1 served it: 593 rows of 123
-    statistical variables."""
+    """As version 1 served it: 593 rows of 123 statistical variables."""
     roles = ["financingProvider", "financingRecipient"]
     kept = ["stat_var", *roles, "time_period", "value", "unit", "measurementMethod", "provenance"]
     table = pq.read_table(_RECORDED, columns=kept).replace_schema_metadata(None)
@@ -850,13 +829,11 @@ def _recorded() -> Frame:
 def _over_base(
     frame: Frame, index, *steps: dict, lines: Lines = _LEFT_OUT, counted: bool = True
 ) -> list[dict]:
-    """The rows the last of `steps` gives over `frame`, a dataset of `lines`, whose
-    version records the rows of each statistical variable where `counted`."""
+    """The version records each variable's rows where `counted`."""
     return _over_bases({"a": frame}, index, steps, lines={"a": lines}, counted=counted)
 
 
 def _counts(frames: Iterable[Frame]) -> dict:
-    """What the trace of a version records of the statistical variables of `frames`."""
     rows = Counter(ref for frame in frames for ref in frame.table.column("stat_var").to_pylist())
     return {
         "resolved_stat_vars": [
@@ -874,8 +851,6 @@ def _over_bases(
     counted: bool = True,
     inputs_of: Mapping[str, str] | None = None,
 ) -> list[dict]:
-    """`_over_base` over a dataset for each of `frames`, two at most, by input name. `inputs_of`
-    are the versions they were computed from, where they are stored calculations."""
     canonical = {"operation": "sum", "allow_sparse": True}
     stated = [{**canonical, **step} if step["op"] == "aggregate" else step for step in steps]
     versions = dict(zip(frames, (_A, _B), strict=False))
@@ -883,7 +858,6 @@ def _over_bases(
     definition = {"identity_version": 2, "inputs": inputs, "steps": stated}
     request = calculation_plan(definition, versions=versions, lines=lines)
     stored = {versions[name].version_id: frame for name, frame in frames.items()}
-    # A stored calculation records no variables.
     source = (
         _Counted(stored, index)
         if counted and inputs_of is None
@@ -900,7 +874,6 @@ def _over_bases(
 
 
 def _built(row: Mapping) -> dict:
-    """`row` of a frame as `Frame.build` takes it."""
     return {**{k: v for k, v in row.items() if k != "status"}, "unit": row["unit"]["ref"]}
 
 
@@ -921,7 +894,7 @@ def _yearly(rows: Sequence[Mapping]) -> dict[str, float]:
     ids=["each-code", "level-1"],
 )
 def test_the_lines_of_a_column_left_out_add_up_to_the_total(sector, lines):
-    """The dataset names no code, so every one in its rows is one nobody listed, and is a line."""
+    """The dataset names no code, so every one in the rows is a line."""
     frame, index = _recorded(), load_index(INDEX_FIXTURE)
     stored = _yearly(frame.table.to_pylist())
 
@@ -959,7 +932,6 @@ def test_a_rank_and_a_share_read_the_lines_of_a_column_left_out():
 
 
 def test_a_total_added_to_its_own_sectors_is_counted_twice():
-    """One dataset read by a column it leaves out and without it is two roots."""
     both = {"as": "t", "op": "compare", "input": "s", "of": "all", "operation": "sum"}
     steps = [_by("crsPurpose", name="s"), _by("period", name="all"), both]
     definition = {"inputs": {"a": _A.dataset_id}, "steps": steps}
@@ -992,15 +964,10 @@ def test_a_filter_and_a_compare_of_one_row_a_line_read_the_rows_as_stored(monkey
 
 _CALCULATIONS_AT = Path(__file__).parents[4] / "fixtures" / "calculations"
 _CALCULATIONS = json.loads((_CALCULATIONS_AT / "several_variables.json").read_text())
-"""Seven calculations over bases of several statistical variables: the definition of each input, the
-steps, the total of each input a year, and the figures version 1 served. The growth of the United Kingdom's
-aid has no totals, since it reads recorded rows (`_uk_headline_aid`)."""
+"""The UK growth case has no totals, since it reads recorded rows (`_uk_headline_aid`)."""
 
 
 def _variables(definition: Mapping, index) -> dict[str, list[str]]:
-    """Some of the statistical variables of `definition` in `index`, by the first year they have
-    data. The index has the sector's variables as gross disbursements alone, so a net one reads
-    those."""
     provenance = definition.get("facets", {}).get("provenance", {}).get("ref")
     net = "Amount_FinancialFlow_Net_Disbursement"
     if provenance == "provenance/ONEDAC2aBilateralAndImputedMultilateral":
@@ -1008,7 +975,7 @@ def _variables(definition: Mapping, index) -> dict[str, list[str]]:
         return {"": [f"{net}_DAC2aAidType206_Nominal", imputed]}
     bound = {
         slot["property"]: [
-            # The purposes of a sector such as 110 share its first two digits.
+            # Purposes of a sector such as 110 share two digits.
             re.sub(r"(PurposeCode\d\d)0$", r"\1", ref)
             for ref in slot["binding"].get("refs") or [slot["binding"]["ref"]]
         ]
@@ -1029,8 +996,6 @@ def _variables(definition: Mapping, index) -> dict[str, list[str]]:
 
 
 def _base(definition: Mapping, totals: Mapping[str, float], index) -> Frame:
-    """Rows of `definition` that add up to `totals`: one for each statistical variable, two
-    providers and two recipients where it names no single one."""
     held = _variables(definition, index)
     provenance = definition.get("facets", {}).get("provenance", {}).get("ref", "provenance/CRS")
     entities = definition["entities"]
@@ -1067,16 +1032,13 @@ def _base(definition: Mapping, totals: Mapping[str, float], index) -> Frame:
 
 
 def _uk_headline_aid() -> Frame:
-    """The United Kingdom's headline aid from 2010 to 2025 as a stored version has it: net
-    disbursements to 2017 and grant equivalents from 2018, one row a year."""
     table = pq.read_table(_CALCULATIONS_AT / "uk_headline_aid.parquet")
     table = table.replace_schema_metadata(None).drop(["status"])
     return build_frame_from_arrow(table, role_keys=["financingProvider"])
 
 
 def test_the_two_measures_of_headline_aid_are_one_line():
-    """Its dataset declares grant equivalents to follow net disbursements, so a growth reads
-    across the year they change and an aggregate gives each year's one amount."""
+    """The dataset declares one to follow the other, so a growth reads across the change."""
     frame, index = _uk_headline_aid(), load_index(INDEX_FIXTURE)
     amounts = {row["time_period"]: row["value"] for row in frame.table.to_pylist()}
     change = {
@@ -1118,7 +1080,6 @@ def test_a_base_of_several_variables_gives_version_1s_figures(name):
 
 
 def _answered(refused: AnalysisRefused, step: dict) -> ProblemError:
-    """What a caller reads of a build whose `step` over the dataset `a` `refused`."""
     definition = {"inputs": {"a": _A.dataset_id}, "steps": [step]}
     answer = stored_problem(
         step_refused_problem(
@@ -1133,12 +1094,10 @@ _GRANT = "CRSTypeOfFlow10_CRSTypeOfFinance110_CRSCooperationModality"
 
 
 def _figures(row: Mapping) -> dict:
-    """`row` without its label and the party columns that a build reads beside its rows."""
     return {key: cell for key, cell in row.items() if key != "stat_var" and "_party_" not in key}
 
 
 def _over_stored(frame: Frame, index, first: dict, *steps: dict) -> list[dict]:
-    """The rows `steps` give over the step `first` of `_over_base`, stored as the dataset `_B`."""
     rows = [
         {key: cell for key, cell in _built(row).items() if "_party_" not in key}
         for row in _over_base(frame, index, first)
@@ -1167,7 +1126,6 @@ def _over_stored(frame: Frame, index, first: dict, *steps: dict) -> list[dict]:
 
 @pytest.mark.parametrize("operation", ["difference", "sum", "relative"])
 def test_a_compare_of_a_base_reads_the_sum_of_its_variables(operation):
-    """As the same compare over an aggregate of each side does."""
     index = load_index(INDEX_FIXTURE)
     table = _recorded().table
     year = table.column("time_period").to_pylist()
@@ -1280,8 +1238,6 @@ def _measures_by_place(
     *,
     times: Mapping[str, float] | None = None,
 ) -> Frame:
-    """Aid of France in 2019 and 2020, for each of `purposes` in the netting bases `places` gives
-    each recipient, whose amounts are multiplied by its number of `times`."""
     return Frame.build(
         role_keys=["financingProvider", "financingRecipient"],
         rows=[
@@ -1342,7 +1298,6 @@ _TWO_PLACES = {"column": "recipient", "in": ["country/KEN", "country/UGA"]}
     ids=["one-row-a-line", "two-codes-a-line", "stored-filter", "filter", "filter-on-value"],
 )
 def test_no_step_puts_places_of_two_measures_under_one_key(purposes, where, stored, step):
-    """Kenya's aid is gross alone and Uganda's net alone, so no line has rows of both."""
     index = load_index(INDEX_FIXTURE)
     frames = {
         "a": _measures_by_place(purposes, _PLACES),
@@ -1377,7 +1332,7 @@ def test_no_step_puts_places_of_two_measures_under_one_key(purposes, where, stor
         refused.value, definition, lines={"a": lines}, labels=lambda _refs: names
     )
     assert detail.startswith("The step t reads two measures from a, ")
-    # Without names to tell them apart, no id of a variable is shown.
+    # Without names to tell them apart, no variable id is shown.
     assert "nettingBasis is Gross in one variable and Net in another." in detail
     assert 'Gross in "Aid paid" and Net in "Aid less repayments"' in named
     assert detail.endswith(
@@ -1386,7 +1341,7 @@ def test_no_step_puts_places_of_two_measures_under_one_key(purposes, where, stor
         else "Make one dataset for each measure, told apart by shape.slots.nettingBasis."
     )
 
-    # A filter keeps each variable apart, and one that leaves one measure is read by any step.
+    # A filter keeps variables apart, and one leaving one measure is read by any step.
     _, rows = built({"column": "recipient", "in": ["country/KEN"]})
     assert rows
 
@@ -1445,8 +1400,7 @@ def test_a_step_over_a_join_of_two_measures_is_told_to_read_one_side(filtered):
     ids=["gross-and-net", "gross-of-other-purposes"],
 )
 def test_the_summed_sides_of_a_join_keep_their_measures_through_a_filter(purposes, basis, refused):
-    """The filter leaves Kenya's rows of one side and Uganda's of the other, one row a line, so
-    nothing but the name of each sum says what it measures."""
+    """After the filter nothing but each sum's name says what it measures."""
     index = load_index(INDEX_FIXTURE)
     left, right = purposes
     frames = {
@@ -1534,7 +1488,7 @@ def test_a_sum_of_two_measures_is_priced_with_a_line_for_each_and_what_keeps_the
 
 @pytest.mark.parametrize("bases", [("Gross",), ("Gross", "Net")], ids=["one-measure", "two"])
 def test_a_summed_read_builds_no_row_as_python_objects(monkeypatch, bases):
-    """Its price is that of a sum in Arrow, which a tuple for each row passes."""
+    """Its price is that of an Arrow sum, which a tuple per row would pass."""
     frame = _measures_by_place(["15110", "15130"], {"KEN": bases, "UGA": bases})
     source = _Stored({_A.version_id: frame}, load_index(INDEX_FIXTURE))
 
@@ -1546,13 +1500,12 @@ def test_a_summed_read_builds_no_row_as_python_objects(monkeypatch, bases):
     summed = source.root_frame(source.version(_A.version_id), groupby=TOTAL)
 
     assert 0 < summed.num_rows < frame.num_rows
-    # A sum that is refused names the variables, which it reads in Arrow too.
     assert len(contributing_dcids(frame_rows(frame.columns, frame.table))) == 2 * len(bases)
 
 
 @pytest.mark.parametrize("purposes", [["15110"], ["15110", "15130"]], ids=["one-code", "two-codes"])
 def test_the_amounts_of_a_sum_of_two_measures_are_those_of_its_own_measure(purposes):
-    """A filter may leave one of them, whose figures count no row of the other."""
+    """A filter may leave one measure, whose figures count no row of the other."""
     index = load_index(INDEX_FIXTURE)
     frame = _measures_by_place(purposes, {"KEN": ["Gross", "Net"]})
     source = _Stored({_A.version_id: frame}, index, manifest={"trace": _counts([frame])})
@@ -1574,7 +1527,6 @@ def test_the_amounts_of_a_sum_of_two_measures_are_those_of_its_own_measure(purpo
 
 
 def test_a_variable_the_code_index_lacks_is_named_in_the_refusal_of_a_total():
-    """The total cannot tell whether the variable is a part of another."""
     index = load_index(INDEX_FIXTURE)
     unknown = f"Amount_FinancialFlow_Gross_Disbursement_{_GRANT}B01_CRSPurposeCode00000_Nominal"
     rows = [_built(row) for row in _recorded().table.to_pylist()]
@@ -1594,7 +1546,6 @@ _LARGEST = {"as": "r", "op": "rank", "input": "s", "order": "desc", "limit": 3, 
 
 
 def _aid(rows: Sequence[tuple[str, str, int]]) -> Frame:
-    """Aid of 1 to Kenya for each provider, purpose and year of `rows`."""
     return Frame.build(
         role_keys=["financingProvider", "financingRecipient"],
         rows=[
@@ -1682,8 +1633,7 @@ def test_the_largest_purposes_of_one_pair_in_the_latest_year_are_those_of_that_y
     ],
 )
 def test_the_latest_year_of_a_breakdown_is_that_of_the_parties(steps, years):
-    """Every pair has aid until 2022 and one of four until 2023. Of six purposes, one alone has aid
-    in 2022 and the rest in 2020 alone, so by the purposes the year would be 2020."""
+    """By the purposes the year would be 2020, by the pairs it is 2022."""
     pairs = ("DEU", "FRA", "GBR", "SWE")
     purposes = ("11120", "11220", "11320", "11420", "12220")
     rows = [(pair, purpose, 2020) for pair in pairs for purpose in purposes]
@@ -1695,7 +1645,6 @@ def test_the_latest_year_of_a_breakdown_is_that_of_the_parties(steps, years):
     found = _over_base(frame, index, *steps)
 
     assert sorted({row["time_period"] for row in found}) == years
-    # The first step stored as a dataset of its own gives the steps over it the same rows.
     first, *above = steps
     if above and all(step["input"] != "a" != step.get("of") for step in above):
         apart = _over_stored(frame, index, first, *above)
@@ -1703,7 +1652,7 @@ def test_the_latest_year_of_a_breakdown_is_that_of_the_parties(steps, years):
 
 
 def test_a_breakdown_with_a_latest_year_reads_its_dataset_once(monkeypatch):
-    """The latest year is counted over the frame the breakdown read, which no root keeps after."""
+    """The year is counted over the frame the breakdown read, which no root keeps."""
     read: list[str] = []
     stored = _Stored.stored_frame
     kept: list[Mapping] = []
@@ -1725,8 +1674,6 @@ _FINANCES = 5
 
 
 def _sectors(*codes: str) -> Frame:
-    """The rows of the purposes `codes`, one for each type of finance, provider France, recipient
-    Kenya and year."""
     from tests.apis.datasets.frames import test_groupby_codes_refusal_order as fixture
 
     held = {f"dcid:{row.dcid}" for row in fixture._STAT_VARS if row.dcid.split("_")[1] in codes}
@@ -1758,8 +1705,6 @@ def _summed(
     compares: bool | None = True,
     checked: bool = True,
 ) -> tuple[Evaluation, int]:
-    """What `steps` give over `frames`, a dataset each with the sector as a slot, and the price
-    of the run."""
     from tests.apis.datasets.frames import test_groupby_codes_refusal_order as fixture
 
     named = {"a": _A, "b": _B}
@@ -1805,7 +1750,7 @@ def _values(evaluation: Evaluation) -> list[float]:
     ids=["one-sector-in-both", "the-same-sectors"],
 )
 def test_a_sector_two_datasets_have_is_named_where_their_sums_differ(a, b, named):
-    """Two sums of the same amounts are one figure added to itself, as its definition asks."""
+    """Two sums of the same amounts are one figure added to itself."""
     summed, _ = _summed({"a": _sectors(*a), "b": _sectors(*b)}, _total("a"), _total("b"), _ADDED)
 
     found = summed.counted_twice.found
@@ -1862,7 +1807,7 @@ def test_a_sector_is_added_to_the_parent_of_others_in_one_input():
 
     figures = [row["value"] for row in frames["a"].table.to_pylist()]
     assert sum(_values(summed)) == pytest.approx(sum(figures))
-    # The input is read at two places, by its parent sector and as it is.
+    # The input is read twice, by parent sector and as it is.
     assert price - plain == 2 * frames["a"].num_rows * pricing.AMOUNT_BYTES_PER_ROW
 
 
@@ -1922,8 +1867,6 @@ def test_a_price_counts_what_the_values_add_up_only_where_a_step_compares_them()
 
 @dataclass(kw_only=True)
 class _Again(OwnInputs, StoredVersions):
-    """`StoredVersions` over `frames` by version id, that of `_B` computed from `_C` by `steps`."""
-
     frames: Mapping[str, Frame]
     steps: list[dict]
     lines: Lines = _RECIPIENTS
@@ -1950,8 +1893,7 @@ class _Again(OwnInputs, StoredVersions):
 
 
 def test_a_summed_input_less_a_stored_difference_names_what_both_add():
-    """France's aid to Kenya by sector, less a stored Ghana less Kenya, counts the aid to Kenya
-    twice. The finding names it by its first role, the provider."""
+    """The aid to Kenya is counted twice, and the finding names its first role."""
     from tests.apis.datasets.frames import test_groupby_codes_refusal_order as fixture
 
     france = [row for row in fixture._base().rows.values() if row["financingProvider"] == _FRANCE]
@@ -2107,8 +2049,7 @@ def test_a_stored_calculation_over_every_sector_added_to_one_of_them_is_counted_
 
 
 def _summed_by_level_and_slot() -> tuple[dict, Frame, object]:
-    """A definition that reads one version through two groupbys, a level's and a slot's, its
-    frame and the code index they sum by."""
+    """One version read through two groupbys, a level's and a slot's."""
     from tests.apis.datasets.frames import test_groupby_codes_refusal_order as fixture
 
     index = fixture._index(extra=(), bare=False, absent_zero=False)
@@ -2144,8 +2085,7 @@ _SLOTTED = Lines(keys=frozenset({"crsPurpose"}), slots=frozenset({"crsPurpose"})
     ["two-inputs-of-1.2m", "one-input-of-1.5m-named-twice", "one-input-of-1.5m-summed-twice"],
 )
 def test_inputs_recording_more_rows_together_than_the_root_cap_still_compute(case):
-    """The rows the input versions record price their reads and leave the row cap to the rows
-    read, which these frames keep under it, as a derive computed before it priced them."""
+    """Recorded rows price the reads and leave the row cap to rows actually read."""
     compare = {"as": "c", "op": "compare", "input": "a", "of": "b", "operation": "sum"}
     if case == "two-inputs-of-1.2m":
         definition = {
@@ -2176,10 +2116,9 @@ def test_inputs_recording_more_rows_together_than_the_root_cap_still_compute(cas
 
 @pytest.mark.parametrize("recorded", [None, "profiled"])
 def test_a_grouped_root_is_priced_as_a_fold(recorded: str | None):
-    """Each root read through a groupby folds every recorded row before the first engine
-    step, so its read is priced with a fold's bytes a row and a group's bytes for each group
-    its version's stored profile bounds (`recorded_fold_groups`), one a row where the
-    records bound none: a version with no manifest. The run's permit holds them."""
+    """A root read through a groupby folds every recorded row first, so its read is priced as a
+    fold, with groups bounded by the stored profile, else one a row.
+    """
     rows = 100_000
     definition, frame, index = _summed_by_level_and_slot()
     manifest = (
@@ -2209,11 +2148,11 @@ def test_a_grouped_root_is_priced_as_a_fold(recorded: str | None):
 
     compute_plan(request, source=source, permit=permit)
 
-    # The profile's 2 StatVars, 3 providers, 4 recipients and 5 periods bound 120 groups.
+    # 2 StatVars, 3 providers, 4 recipients and 5 periods bound 120 groups.
     groups = 120 if recorded == "profiled" else rows
     fold = rows * ARROW_FOLD_BYTES_PER_ROW + groups * ARROW_FOLD_BYTES_PER_GROUP
     if recorded is None:
-        # Nothing says that its rows are of one measure.
+        # Nothing says its rows are of one measure.
         fold += rows * pricing.MEASURE_COPY_BYTES_PER_ROW
         fold += groups * pricing.MEASURE_STACK_BYTES_PER_GROUP
     assert [root.rendering.get("groupby") is not None for root in located] == [True, True]
@@ -2226,10 +2165,9 @@ def test_a_grouped_root_is_priced_as_a_fold(recorded: str | None):
 
 @pytest.mark.parametrize("unnamed", [True, False], ids=["unnamed", "opened"])
 def test_a_total_over_unnamed_codes_counts_no_group_total_of_the_donors(monkeypatch, unnamed):
-    """The read of a dataset that names no donor leaves the group totals out code by code, before
-    it adds the codes. It keeps the one row of the code that the group alone reports, which the
-    step leaves out beside the group's members, as it does each row of the group where the dataset
-    opens its donors with their totals. The step names the group either way."""
+    """The read leaves group totals out code by code before adding codes, and keeps the row of a
+    code the group alone reports.
+    """
     index = load_index(INDEX_FIXTURE)
     index.parties = get_index().parties
     donors = [("FRA", "11110"), ("DEU", "11110"), ("DAC", "11110"), ("FRA", "11120")]

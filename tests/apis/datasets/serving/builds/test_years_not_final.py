@@ -1,5 +1,3 @@
-"""The figures of a version that are not final (`years_not_final`)."""
-
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -36,8 +34,6 @@ def _manifest(*runs: tuple[str, bool, int, int]) -> Manifest:
 def _cautions(
     manifest: Manifest, *, span: tuple[int, int] = (2024, 2030), **converted: Any
 ) -> list[dict[str, Any]]:
-    """The warnings of a build with rows in the years `span`. `converted` are the examples and the
-    years of the figures a conversion priced at projected rates."""
     entry = {"projected": {"count": len(converted), "examples": converted.get("examples", [])}}
     found = _not_final_cautions(
         {"coverage": {"from": span[0], "to": span[1]}},

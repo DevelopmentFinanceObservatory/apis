@@ -1,5 +1,3 @@
-"""The entity group of a role, and the entry-path vocabulary."""
-
 from __future__ import annotations
 
 from typing import get_args
@@ -34,7 +32,6 @@ class TestEntityGroup:
 
 
 def test_entry_path_is_the_three_served_doors():
-    """`raw_text` and `parsed` answer a question, and `dataset_resubmit` a describe."""
     assert set(get_args(EntryPath)) == {
         "raw_text",
         "parsed",

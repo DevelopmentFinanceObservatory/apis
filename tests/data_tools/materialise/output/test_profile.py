@@ -1,9 +1,3 @@
-"""Tests output-profile generation, JSON round trips, and pivot feasibility.
-
-Group fixtures cover two-role and subject-only data; direct tables cover edge cases and pivot
-analysis against `analyse_pivot`.
-"""
-
 from __future__ import annotations
 
 import json
@@ -99,7 +93,6 @@ def _crs_csv_row(*, provider: str, recipient: str, year: str, value: str) -> str
 
 
 def _coverage_for(entities: list[str], *, facet_id: str = "facet1") -> CoverageIndex:
-    """Builds coverage rows for each recipient. The CRS request binds only recipient."""
     role_names = {_BARE_STAT_VAR: RoleNames(donor="provider", recipient="recipient")}
     facet_metadata = {
         facet_id: FacetMetadata(
@@ -111,15 +104,11 @@ def _coverage_for(entities: list[str], *, facet_id: str = "facet1") -> CoverageI
 
 
 class _Materialised(NamedTuple):
-    """A fixture's materialised result and its output profile, labelled from the fixture's
-    graph (`MeasuredProfile.labelled`)."""
-
     result: MaterialisationResult
     profile: OutputProfile
 
 
 def _materialise_crs_fixture() -> _Materialised:
-    """Builds a two-role CRS result with missing provider arcs and a label-only Uganda recipient."""
     csv_body = (
         _CRS_CSV_HEADER
         + _crs_csv_row(provider="org/DAC1", recipient="country/KEN", year="2015", value="100")
@@ -169,7 +158,6 @@ def _observation_about_csv_row(*, entity: str, year: str, value: str) -> str:
 
 
 def _materialise_observation_about_fixture() -> _Materialised:
-    """Builds a complete three-country by two-year `observationAbout` grid."""
     entities = ("country/KEN", "country/TGO", "country/UGA")
     years = ("2015", "2016")
     csv_body = _OBSERVATION_ABOUT_CSV_HEADER + "".join(
@@ -223,7 +211,7 @@ class TestComputeOutputProfileEndToEnd:
             "status": ("status", True, None),
         }
 
-        # `stat_var` has one value; the two roles and period form the pivot pairs.
+        # `stat_var` has one value, so the two roles and period form the pivot pairs.
         pivot_pairs = {(p.index, p.columns) for p in profile.pivots}
         assert pivot_pairs == {
             ("provider", "recipient"),
@@ -272,7 +260,6 @@ class TestComputeOutputProfileEndToEnd:
 
 
 def test_multiple_role_columns_share_one_enrichment_lookup_call():
-    # Both role columns resolve in one `node_arcs_many` call.
     columns = (
         "stat_var",
         "provider",
@@ -364,7 +351,6 @@ class TestComputeOutputProfileEdgeCases:
         assert profile.enrichments == ()
 
     def test_a_single_distinct_column_is_excluded_from_pivot_pairs(self):
-        # One distinct recipient and stat var leave no eligible pivot pair.
         rows = (
             (_STAT_VAR, "country/KEN", "2015", 1.0, "USD", "GrantEquivalent", "OECD_DAC2A", None),
             (_STAT_VAR, "country/KEN", "2016", 2.0, "USD", "GrantEquivalent", "OECD_DAC2A", None),
@@ -383,7 +369,7 @@ class TestComputeOutputProfileEdgeCases:
             (_STAT_VAR, ref, "2015", 1.0, "USD", "GrantEquivalent", "OECD_DAC2A", None)
             for ref in refs
         )
-        # Eleven refs lack ISO3 codes, exceeding the ten-item cap by one.
+        # Eleven refs lack ISO3 codes, one over the ten-item cap.
         arcs = {ref: {"name": (f"Country {i:02d}",)} for i, ref in enumerate(refs)}
         arcs[refs[0]]["countryAlpha3Code"] = ("C00",)
         profile = self._profile_for(rows, arcs=arcs)
@@ -442,8 +428,6 @@ class TestOutputProfileJson:
     ],
 )
 def test_a_profile_states_whether_its_frame_s_stat_vars_are_within_the_trace(resolved, within):
-    """Labelled or not, a profile given the trace's StatVars says whether every `stat_var` cell
-    of its frame is one of them, and a profile that says nothing stores no key."""
     columns = ("stat_var", "financingProvider", "time_period", "value")
     table = Table(
         columns=columns,
@@ -464,9 +448,6 @@ def test_a_profile_states_whether_its_frame_s_stat_vars_are_within_the_trace(res
 
 
 def test_classify_columns_still_agrees_with_profile_droppable_derivation():
-    # A cheap cross-check that `profile.py` reads `classify_columns` for
-    # its droppable rule. `provenance` stays non-droppable, and
-    # `measurementMethod` is always droppable.
     classification = classify_columns(
         (
             "stat_var",
@@ -495,7 +476,6 @@ def _six_facts(analysis: PivotAnalysis) -> tuple[bool, bool, int, int, tuple, bo
 
 
 def _assert_pivot_feasibility_agrees_with_analyse_pivot(table: Table) -> None:
-    """Compares each reported pivot pair's six feasibility fields with `analyse_pivot`."""
     classification = classify_columns(table.columns)
     profile = compute_output_profile(
         table,
@@ -523,12 +503,8 @@ def _assert_pivot_feasibility_agrees_with_analyse_pivot(table: Table) -> None:
 
 
 class TestPivotFeasibilityAgreesWithAnalysePivot:
-    """Checks pivot feasibility across duplicate, heterogeneous, and unique table shapes."""
-
     def test_duplicate_keys_with_a_varying_column(self):
-        # `("east", "2020")` repeats across two rows whose `group` differs,
-        # so the pair is non-unique for the duplicate-key reason, and
-        # `group` (differing inside that duplicated group) is `varying`.
+        # `("east", "2020")` repeats with differing `group`.
         table = Table(
             columns=("region", "period", "group", "value", "status"),
             rows=(
@@ -541,10 +517,7 @@ class TestPivotFeasibilityAgreesWithAnalysePivot:
         _assert_pivot_feasibility_agrees_with_analyse_pivot(table)
 
     def test_a_heterogeneous_group_with_otherwise_unique_keys(self):
-        # `(region, period)` keys stay distinct across rows, but `unit`
-        # differs across the two rows sharing `region="east"`, so
-        # `homogeneous(region, *)` is `False` while `unique(region,
-        # period)` stays `True`.
+        # `(region, period)` is unique, but `unit` differs within `region="east"`.
         table = Table(
             columns=("region", "period", "unit", "value", "status"),
             rows=(
@@ -556,10 +529,7 @@ class TestPivotFeasibilityAgreesWithAnalysePivot:
         _assert_pivot_feasibility_agrees_with_analyse_pivot(table)
 
     def test_a_stringification_collision_with_no_duplicate_key(self):
-        # `code`'s distinct values `1` and `"1"` are distinct as keys, so
-        # `(group, code)` stays unique as a key pair. Both values
-        # stringify to `"1"`, so `unique(group, code)` is `False` for the
-        # stringification reason alone.
+        # `1` and `"1"` are distinct keys but stringify alike, so the pair is not unique.
         table = Table(
             columns=("group", "code", "value", "status"),
             rows=(
@@ -571,9 +541,6 @@ class TestPivotFeasibilityAgreesWithAnalysePivot:
         _assert_pivot_feasibility_agrees_with_analyse_pivot(table)
 
     def test_a_holding_functional_dependency(self):
-        # `zone` is constant within each `region` group, so `FD(region ->
-        # zone)` holds. `homogeneous(region, period)` and
-        # `homogeneous(region, zone)` share that fact, computed once.
         table = Table(
             columns=("region", "period", "zone", "value", "status"),
             rows=(
@@ -586,8 +553,6 @@ class TestPivotFeasibilityAgreesWithAnalysePivot:
         _assert_pivot_feasibility_agrees_with_analyse_pivot(table)
 
     def test_a_genuinely_unique_pivot_pair(self):
-        # Only two grain columns exist and every `(entity, period)` combo
-        # appears exactly once, so both pairs come back fully unique.
         entities = ("e1", "e2", "e3")
         periods = ("2020", "2021")
         table = Table(
@@ -597,16 +562,12 @@ class TestPivotFeasibilityAgreesWithAnalysePivot:
         _assert_pivot_feasibility_agrees_with_analyse_pivot(table)
 
     def test_a_frame_built_through_the_grammar(self):
-        # `_materialise_crs_fixture`'s two-role CRS frame comes from
-        # `materialise_group`'s own pipeline and carries its own
-        # duplicate keys and varying columns.
         result = _materialise_crs_fixture().result
         _assert_pivot_feasibility_agrees_with_analyse_pivot(
             ConcatenatedFrameChunks.from_chunks(result.frame_chunks())
         )
 
     def test_a_column_jointly_determined_by_index_and_columns_but_neither_alone(self):
-        # The `(region, period)` pair determines `group`; either column alone maps to both values.
         # Duplicate keys agree on `group`, so it is absent from `varying`.
         table = Table(
             columns=("region", "period", "group", "value", "status"),
@@ -620,8 +581,7 @@ class TestPivotFeasibilityAgreesWithAnalysePivot:
         _assert_pivot_feasibility_agrees_with_analyse_pivot(table)
 
     def test_a_seeded_random_table_equivalence_sweep(self):
-        # Three hundred nine-column tables cover duplicates, mixed groups, nulls, and
-        # stringification collisions. NaN is outside the grammar and breaks reused-cell analysis.
+        # NaN is outside the grammar and breaks reused-cell analysis.
         rng = random.Random(20260903)
         for _ in range(300):
             table = _random_grammar_shaped_table(rng)
@@ -651,17 +611,7 @@ class TestPivotFeasibilityAgreesWithAnalysePivot:
 
 
 def _random_grammar_shaped_table(rng: random.Random) -> Table:
-    """A table over the grammar's nine-column shape (`stat_var`, two role
-    columns, `time_period`, `value`, `unit`, `measurementMethod`,
-    `provenance`, `status`), zero to twelve rows. The role columns and the
-    `measurementMethod` facet column can carry `None` cells. The second
-    role column mixes `int` and `str` values that stringify alike (`1`
-    and `"1"`), and `time_period` can carry the string `"r1"`, equal to
-    the first role column's own name. That exercises the cross-column
-    stringification case. Row count and per-column value counts are both
-    randomised, so duplicate keys and heterogeneous groups occur
-    incidentally.
-    """
+    """`1` mixes with `"1"`, and `time_period` can be `"r1"`, the first role column's name."""
     columns = (
         "stat_var",
         "r1",
@@ -702,9 +652,7 @@ _D1, _D2 = "provenance/D1", "provenance/D2"
 
 
 def test_a_party_kind_is_covered_on_each_role_column_by_that_column_s_axis():
-    """A total in the dataset that publishes it as a provider and a party in the one that
-    publishes it as a recipient has one kind on each axis, so each column covers it, as the
-    download fills its cells. Read across both axes it holds two kinds and none."""
+    """Read across both axes the party has two kinds and none."""
     party = PartyRow(
         dcid="org/X",
         kind="party",
@@ -739,10 +687,9 @@ def test_a_party_kind_is_covered_on_each_role_column_by_that_column_s_axis():
 def test_a_party_whose_kind_differs_by_dataset_is_covered_where_every_layout_fills_it(
     datasets: tuple[str, str], covered: bool
 ):
-    """A total in D1 and a party in D2, both on the provider side. A long download reads
-    each row for its own dataset, and a pivot reads the party once over the datasets the frame
-    serves it from. Served from both, the pivot finds two kinds and fills none, so the profile
-    counts it uncovered beside a party both layouts fill; served from D1 alone, it is covered."""
+    """A pivot reads the party once over the datasets the frame serves it from, so two kinds fill
+    none.
+    """
     party = PartyRow(
         dcid="org/X",
         kind="party",

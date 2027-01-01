@@ -1,5 +1,3 @@
-"""Fixture-corpus StatVars produce role-bearing shapes."""
-
 from __future__ import annotations
 
 import pytest
@@ -19,8 +17,6 @@ pytestmark = pytest.mark.usefixtures(
 
 
 def _role_declaring_dcids(nodes: dict) -> dict[str, list[str]]:
-    """dcid -> declared role property dcids, for every node whose own
-    observationProperties out-arc is non-empty."""
     declared = {}
     for dcid, node in nodes.items():
         if not isinstance(node, dict):
@@ -33,7 +29,6 @@ def _role_declaring_dcids(nodes: dict) -> dict[str, list[str]]:
 
 
 def _stat_variable_dcids(nodes: dict) -> list[str]:
-    """Return corpus StatVars identified by their type or typeOf arc."""
     dcids = []
     for dcid, node in nodes.items():
         if not isinstance(node, dict):
@@ -47,7 +42,6 @@ def _stat_variable_dcids(nodes: dict) -> list[str]:
 
 
 def test_derive_shapes_yields_a_role_bearing_shape():
-    """Derivation yields a role-bearing shape using declared fixture roles."""
     nodes = _load_json("graph_nodes.json")
     declared_role_names = {
         role for roles in _role_declaring_dcids(nodes).values() for role in roles

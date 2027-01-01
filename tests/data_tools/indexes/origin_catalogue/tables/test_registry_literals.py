@@ -1,13 +1,5 @@
-"""No Python source names a provenance, series or variable prefix the registry supersedes or
-excludes: `registry.toml` is the one place those ids sit, and code reads its declared fields.
-
-The ids are read from the packaged registry: each base provenance a UN agency supersedes,
-the prefix its variable ids carry, its successor and the id segment the successor's
-variables carry (`sdg/` reaches both `sdg/...` and `undata/sdg/...`), each excluded UN
-series with its code, which every variable of the series starts with, and each variable
-excluded under a base provenance. A string literal holding one is a hit wherever it sits
-in `src/` or `packages/dfo-data-tools/src/`. Docstrings and comments are not literals, and
-data files are not scanned.
+"""No Python source names an id or prefix `registry.toml` supersedes or excludes; code reads its
+declared fields. Docstrings, comments and data files are not scanned.
 """
 
 from __future__ import annotations
@@ -19,18 +11,14 @@ from pathlib import Path
 from dfo_data_tools.indexes.origin_catalogue.tables.registry import load_registry
 
 _SERIES_MARKER = "SERIES-"
-"""The UN deployment's series ids read `undata/<segment>/SERIES-<code>`. The registry's
-excluded series follow it, so the scan can name each code they carry."""
-
 _REPO = Path(__file__).resolve().parents[5]
 _SOURCE_ROOTS = (_REPO / "src", _REPO / "packages" / "dfo-data-tools" / "src")
 
 
 def _registry_ids() -> list[tuple[str, str]]:
-    """Each id the registry declares for a supersession or an exclusion, with what it is.
-    One string declared as two things is listed twice. A literal holding one anywhere is a
-    hit, except a `successor agency segment`, which is a hit only as the whole literal, since
-    a short segment such as `sdg` sits inside unrelated words."""
+    """A `successor agency segment` is a hit only as the whole literal, since a short segment such
+    as `sdg` sits inside unrelated words.
+    """
     registry = load_registry()
     ids: list[tuple[str, str]] = []
     for exclusion, agency in registry.un_supersessions():
@@ -48,8 +36,6 @@ def _registry_ids() -> list[tuple[str, str]]:
 
 
 def _string_literals(source: str) -> Iterator[tuple[int, str]]:
-    """Every string literal in `source` with its line, f-string parts included, docstrings
-    and other bare string statements left out."""
     tree = ast.parse(source)
     statements = {
         id(node.value)
@@ -105,7 +91,7 @@ def test_the_scan_finds_a_declared_id_in_a_literal_and_skips_documentation() -> 
         f'    return dcid.startswith("{prefix}")\n'
     )
 
-    # The packaged prefix is also the successor agency's own.
+    # The packaged prefix is also the successor agency's.
     assert {(line, kind) for line, _literal, kind in _hits(source, ids)} >= {
         (3, "superseded provenance"),
         (6, "superseded variable prefix"),

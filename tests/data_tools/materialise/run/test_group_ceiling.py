@@ -1,5 +1,3 @@
-"""Group streaming limits, latest-window filtering, and aggregate row ceilings."""
-
 from __future__ import annotations
 
 import threading
@@ -32,9 +30,6 @@ from tests.data_tools.materialise.conftest import FakeGraphReader
 
 
 def _coverage_for(entries: list[tuple[str, str, str]]) -> CoverageIndex:
-    """Build coverage for each StatVar/facet/entity triple with matching
-    PROV1/METH1/UNIT1 metadata.
-    """
     bare_stat_vars = {bare for bare, _, _ in entries}
     role_names = {bare: RoleNames(donor="donor", recipient="recipient") for bare in bare_stat_vars}
     facet_ids = {facet_id for _, facet_id, _ in entries}
@@ -47,11 +42,6 @@ def _coverage_for(entries: list[tuple[str, str, str]]) -> CoverageIndex:
 
 
 class _RoutedStreamingTransport(httpx.BaseTransport):
-    """Route requests by `c[variableMeasured]` and yield response bytes in
-    chunks. `requested` signals arrival before body production. Tests can
-    gate one stream on another member's request.
-    """
-
     def __init__(
         self,
         bodies_by_bare_stat_var: dict[str, bytes],
@@ -95,16 +85,9 @@ class _RoutedStreamingTransport(httpx.BaseTransport):
         return -(-len(body) // self._chunk_size) if body else 0
 
 
-# ---------------------------------------------------------------------------
-# Per-member streamed fetch
-# ---------------------------------------------------------------------------
-
-
 def test_group_member_oversized_stream_aborts_mid_stream_before_reading_every_chunk():
-    # Every row in A's 80-read-block response survives, crossing its 5-row
-    # ceiling before the stream ends. B uses a distinct entity and chunk. The
-    # event gate makes B's request arrive before A yields bytes, proving the
-    # abort leaves A's stream unread while B's concurrent fetch completes.
+    # A crosses its 5-row ceiling mid-stream. B's request is gated to arrive before A yields bytes,
+    # so the abort leaves A unread while B completes.
     from dfo_data_tools.datacommons.sdmx.response import STREAM_BATCH_BLOCK_SIZE
 
     ceiling = 5
@@ -175,25 +158,18 @@ def test_group_member_oversized_stream_aborts_mid_stream_before_reading_every_ch
             coverage=coverage,
         )
 
-    # The refusal is member A's alone: same code, and `detail` names A's own
-    # stat_var, regardless of how many of B's requests the pool issued in
-    # the meantime.
     assert excinfo.value.code == "too_many_rows"
     assert excinfo.value.detail is not None
     assert "was not measured" in excinfo.value.detail
     assert STAT_VAR_A in excinfo.value.detail
     assert STAT_VAR_B not in excinfo.value.detail
     assert transport.chunks_yielded[BARE_A] < transport.total_chunks(BARE_A)
-    # Coverage supplies candidates without graph probes. The event gate
-    # starts B before A yields bytes. Shutdown waits for B's started fetch
-    # after A aborts. With concurrency 1, only A's fetch is submitted.
     assert len(transport.requests) == 2
 
 
 def test_group_latest_window_over_a_huge_raw_response_does_not_early_refuse_and_succeeds():
-    # Each member returns 90 periods, but latest filtering keeps one row.
-    # Both share a chunk, so 180 raw rows draw on the shared 20 x ceiling
-    # budget. Ceiling 20 gives a 400-row budget and avoids that guard.
+    # A shared chunk draws 180 raw rows on a budget of 20 x ceiling, so ceiling 20 keeps that guard
+    # quiet.
     ceiling = 20
     bodies = {
         bare: CSV_HEADER
@@ -248,10 +224,8 @@ def test_group_latest_window_over_a_huge_raw_response_does_not_early_refuse_and_
 
 
 def test_group_shared_raw_budget_refuses_a_combined_total_neither_member_alone_would_trip():
-    # Both latest-window members share one chunk at `member_concurrency=1`
-    # (`ceil(2 / 1) == 2`). With ceiling 5, the shared budget is 100 rows.
-    # Each 60-row response fits alone, but 120 combined rows exceed it.
-    # The multi-member error names both StatVars.
+    # Both members share one chunk and a budget of 100 rows: each 60-row response fits, the 120
+    # combined do not.
     ceiling = 5
     bodies = {
         bare: CSV_HEADER
@@ -306,17 +280,13 @@ def test_group_shared_raw_budget_refuses_a_combined_total_neither_member_alone_w
     assert excinfo.value.ceiling_kind == "rows"
     assert excinfo.value.cap == 20 * ceiling
     assert excinfo.value.count > 20 * ceiling
-    # Both stat_vars are named. The raw guard trips on the shared stream
-    # before either member's own rows are attributed to it alone.
     assert excinfo.value.detail is not None
     assert STAT_VAR_A in excinfo.value.detail
     assert STAT_VAR_B in excinfo.value.detail
 
 
 def test_group_latest_window_serves_the_one_year_its_family_elects():
-    # A's series ends in 2024 and B's in 2022. Pooled, 2024 holds one of two series, at the
-    # share of the fullest year, so the family elects 2024 and B, holding no row of it, serves
-    # nothing. Coverage states one year.
+    # Pooled, 2024 has one of two series, so the family elects 2024 and B serves nothing.
     bodies = {
         BARE_A: CSV_HEADER
         + csv_row(
@@ -409,11 +379,6 @@ def test_group_latest_window_serves_the_one_year_its_family_elects():
     }
 
 
-# ---------------------------------------------------------------------------
-# Aggregate ceiling
-# ---------------------------------------------------------------------------
-
-
 def test_aggregate_ceiling_trips_on_the_sum_not_per_member():
     graph = FakeGraphReader(
         facets={
@@ -468,7 +433,6 @@ def test_aggregate_ceiling_trips_on_the_sum_not_per_member():
         group_request(stat_var=STAT_VAR_B, facet_bindings=BOUND_FACETS),
     ]
 
-    # Each member alone carries 2 rows, individually under a ceiling of 3.
     sdmx_solo, _r = sdmx_client_for(bodies)
     graph_solo = FakeGraphReader(facets={(BARE_A, ENTITY): [SHARED_FACET]})
     coverage_solo = _coverage_for([(BARE_A, "facet1", ENTITY)])
@@ -501,14 +465,7 @@ def test_aggregate_ceiling_trips_on_the_sum_not_per_member():
     assert "3" in excinfo.value.detail
 
 
-# ---------------------------------------------------------------------------
-# Mid-stream ceiling inside a genuinely shared chunk
-# ---------------------------------------------------------------------------
-
-
 class _SharedChunkStreamingTransport(httpx.BaseTransport):
-    """Stream one combined body for a shared chunk in `chunk_size` pieces."""
-
     def __init__(self, body: bytes, *, chunk_size: int) -> None:
         self._body = body
         self._chunk_size = chunk_size
@@ -533,12 +490,8 @@ class _SharedChunkStreamingTransport(httpx.BaseTransport):
 
 
 def test_shared_chunk_mid_stream_ceiling_names_a_member_of_the_chunk_not_a_specific_one():
-    # Both members share a recipient and the all-window scope. With
-    # `member_concurrency=1`, `ceil(2 / 1) == 2` keeps them in one chunk.
-    # Every row survives. The first batch crosses ceiling 40 for either
-    # member, so the named StatVar is nondeterministic. The batch has a few
-    # hundred rows, below the 800-row shared raw budget. The body spans many
-    # read blocks, leaving unread chunks when the per-member ceiling fires.
+    # Both members share a chunk, and the first batch crosses ceiling 40 for either, so the named
+    # `StatVar` is nondeterministic. The batch stays below the 800-row raw budget.
     from dfo_data_tools.datacommons.sdmx.response import STREAM_BATCH_BLOCK_SIZE
 
     ceiling = 40
@@ -589,9 +542,7 @@ def test_shared_chunk_mid_stream_ceiling_names_a_member_of_the_chunk_not_a_speci
         )
 
     assert excinfo.value.ceiling_kind == "rows"
-    # `cap == ceiling` (not `20 * ceiling`) is what distinguishes this from
-    # the shared raw-row budget tripping instead. Both guards report
-    # `ceiling_kind == "rows"`.
+    # `cap == ceiling`, not 20 x it, shows the shared raw budget did not trip.
     assert excinfo.value.cap == ceiling
     assert excinfo.value.detail is not None
     assert (

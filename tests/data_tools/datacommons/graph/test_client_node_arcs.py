@@ -1,11 +1,4 @@
-"""Unit tests for GraphClient's shared node_arcs / node_arcs_batch cache,
-and node_observation_properties_batch's own cache.
-
-Covers partial cache hits, the single-dcid confirmed-empty fast path versus
-the multi-dcid retry, omission recovery and its persistent-omission error,
-LRU eviction, and that node_arcs (single-dcid) and node_arcs_batch read and
-write the exact same cache. Offline only -- the transport is monkeypatched.
-"""
+"""The shared `node_arcs` and `node_arcs_batch` cache, and the observation-properties cache."""
 
 import pytest
 
@@ -16,7 +9,6 @@ from dfo_data_tools.platform.generation.stamp import UNKNOWN_KEY
 
 
 def test_node_arcs_batch_partial_hit_posts_only_misses(monkeypatch) -> None:
-    """A cached dcid is served from the arcs cache; only misses appear in the POST."""
     posted_nodes: list[list[str]] = []
 
     def fake_post(self, path, payload, *, deadline=None):
@@ -44,13 +36,11 @@ def test_node_arcs_batch_partial_hit_posts_only_misses(monkeypatch) -> None:
 
 
 def test_node_arcs_batch_confirmed_empty_dcid_trusted_and_cached(monkeypatch) -> None:
-    """A lone present-but-empty dcid maps to `None` without a retry and caches as `None`."""
     call_count = [0]
 
     def fake_post(self, path, payload, *, deadline=None):
         call_count[0] += 1
-        # The dcid's key is present -- distinguishes a confirmed empty node from
-        # an omission -- but its arcs are empty.
+        # A present key with empty arcs is a confirmed empty node, not an omission.
         return {"data": {"empty/NODE": {"arcs": {}}}}
 
     monkeypatch.setattr(GraphTransport, "post", fake_post)
@@ -71,8 +61,6 @@ def test_node_arcs_batch_confirmed_empty_dcid_trusted_and_cached(monkeypatch) ->
 def test_node_arcs_batch_confirmed_empty_dcid_in_multi_batch_retries_then_caches(
     monkeypatch,
 ) -> None:
-    """An empty response retries when the batch holds several dcids; the retry's
-    confirmed-empty answer caches as `None`, so a warm read makes no request."""
     calls: list[list[str]] = []
 
     def fake_post(self, path, payload, *, deadline=None):
@@ -107,8 +95,9 @@ def test_node_arcs_batch_confirmed_empty_dcid_in_multi_batch_retries_then_caches
 
 
 def test_node_arcs_batch_group_retry_empty_is_returned_but_not_cached(monkeypatch) -> None:
-    """Two suspects that come back empty together from the group retry map to `None` but stay
-    uncached: the retry shared a batch, so the empty answer may depend on its composition."""
+    """Empty answers from a shared retry batch may depend on its composition, so they are not
+    cached.
+    """
     calls: list[list[str]] = []
 
     def fake_post(self, path, payload, *, deadline=None):
@@ -130,17 +119,14 @@ def test_node_arcs_batch_group_retry_empty_is_returned_but_not_cached(monkeypatc
 
 
 def test_node_arcs_batch_omission_recovered_by_retry(monkeypatch) -> None:
-    """A dcid omitted from a batch is recovered by a singleton retry and cached."""
     calls: list[list[str]] = []
 
     def fake_post(self, path, payload, *, deadline=None):
         nodes = list(payload["nodes"])
         calls.append(nodes)
         if len(calls) == 1:
-            # Initial batch: "asia" answers; "europe" is absent from the response.
             assert set(nodes) == {"asia", "europe"}
             return {"data": {"asia": {"arcs": {"name": {"nodes": [{"value": "Asia"}]}}}}}
-        # Retry: "europe" alone now answers with its real arcs.
         assert nodes == ["europe"]
         return {"data": {"europe": {"arcs": {"name": {"nodes": [{"value": "Europe"}]}}}}}
 
@@ -160,7 +146,6 @@ def test_node_arcs_batch_omission_recovered_by_retry(monkeypatch) -> None:
 
 
 def test_node_arcs_batch_empty_arcs_entry_recovered_by_retry(monkeypatch) -> None:
-    """A present-but-empty entry in a multi-dcid batch is retried and can recover real arcs."""
     calls: list[list[str]] = []
 
     def fake_post(self, path, payload, *, deadline=None):
@@ -191,9 +176,6 @@ def test_node_arcs_batch_empty_arcs_entry_recovered_by_retry(monkeypatch) -> Non
 
 
 def test_node_arcs_batch_single_dcid_empty_response_trusted_without_retry(monkeypatch) -> None:
-    """A batch that originally held exactly one dcid, present but with an
-    empty arcs map, is trusted immediately -- there is no other dcid in the
-    request for the empty result to depend on, so no retry fires."""
     calls: list[list[str]] = []
 
     def fake_post(self, path, payload, *, deadline=None):
@@ -213,9 +195,6 @@ def test_node_arcs_batch_single_dcid_empty_response_trusted_without_retry(monkey
 
 
 def test_node_arcs_batch_omission_persists_raises(monkeypatch) -> None:
-    """A dcid still absent from the retry response is a protocol violation: it
-    raises GraphReadError naming the dcid, and nothing is cached."""
-
     def fake_post(self, path, payload, *, deadline=None):
         return {"data": {}}  # never answers, initial or retry
 
@@ -231,8 +210,6 @@ def test_node_arcs_batch_omission_persists_raises(monkeypatch) -> None:
 
 
 def test_node_arcs_batch_omitted_dcid_is_re_read_not_cached(monkeypatch) -> None:
-    """A dcid the response omits is never cached as empty: after the failed read, the
-    next call POSTs it again and recovers its real arcs."""
     calls: list[list[str]] = []
     answering = [False]
 
@@ -260,10 +237,6 @@ def test_node_arcs_batch_omitted_dcid_is_re_read_not_cached(monkeypatch) -> None
 
 
 def test_node_arcs_batch_omission_never_cached_even_alongside_a_good_dcid(monkeypatch) -> None:
-    """A batch mixing a confirmed dcid with one that never answers raises for the
-    unanswered dcid; the confirmed dcid's real arcs are unaffected, and the cache
-    holds only that confirmed entry regardless of what else was in the batch."""
-
     def fake_post(self, path, payload, *, deadline=None):
         nodes = payload["nodes"]
         return {
@@ -289,8 +262,6 @@ def test_node_arcs_batch_omission_never_cached_even_alongside_a_good_dcid(monkey
 
 
 def test_node_arcs_batch_error_before_cache_write(monkeypatch) -> None:
-    """A GraphReadError from _post propagates without any cache write."""
-
     def fake_post(self, path, payload, *, deadline=None):
         raise GraphReadError("simulated 503", upstream_status=503)
 
@@ -306,8 +277,6 @@ def test_node_arcs_batch_error_before_cache_write(monkeypatch) -> None:
 
 
 def test_node_arcs_batch_lru_eviction_at_maxsize(monkeypatch) -> None:
-    """The least-recently-used entry is evicted once the cache exceeds maxsize."""
-
     def fake_post(self, path, payload, *, deadline=None):
         return {
             "data": {
@@ -317,10 +286,7 @@ def test_node_arcs_batch_lru_eviction_at_maxsize(monkeypatch) -> None:
         }
 
     monkeypatch.setattr(GraphTransport, "post", fake_post)
-    # Pin the arcs cache's own maxsize below its default at construction.
-    # cachetools.TLRUCache's constructor-time maxsize is the only bound the
-    # cache enforces (see dfo_data_tools.datacommons.graph.client.GraphClient's own comment beside _arcs_cache),
-    # so shrinking it after construction is not possible.
+    # `TLRUCache`'s constructor `maxsize` is its only bound, so it is set at construction.
     client = GraphClient(base_url="http://fake/core/api", arcs_cache_size=2)
 
     client.node_arcs_batch(["a/1"])
@@ -335,9 +301,6 @@ def test_node_arcs_batch_lru_eviction_at_maxsize(monkeypatch) -> None:
 
 
 def test_node_arcs_single_call_none_on_confirmed_empty(monkeypatch) -> None:
-    """node_arcs (delegating to node_arcs_batch with a single dcid) returns
-    None for a dcid present with an empty arcs map, trusted immediately
-    without a retry, and caches it (a later call makes no POST)."""
     call_count = [0]
 
     def fake_post(self, path, payload, *, deadline=None):
@@ -355,9 +318,6 @@ def test_node_arcs_single_call_none_on_confirmed_empty(monkeypatch) -> None:
 
 
 def test_node_arcs_single_call_raises_on_persistent_omission(monkeypatch) -> None:
-    """node_arcs (delegating to node_arcs_batch) raises, rather than returning a
-    false None, for a dcid still omitted from the retry response."""
-
     def fake_post(self, path, payload, *, deadline=None):
         return {"data": {}}
 
@@ -373,7 +333,6 @@ def test_node_arcs_single_call_raises_on_persistent_omission(monkeypatch) -> Non
 
 
 def test_node_arcs_and_node_arcs_batch_share_one_cache(monkeypatch) -> None:
-    """`node_arcs` and `node_arcs_batch` share one cache."""
     call_count = [0]
 
     def fake_post(self, path, payload, *, deadline=None):
@@ -395,7 +354,6 @@ def test_node_arcs_and_node_arcs_batch_share_one_cache(monkeypatch) -> None:
 
 
 def test_exists_batch_recovers_grouped_false_empties_with_singleton_evidence(monkeypatch) -> None:
-    """Singleton `->*` probes confirm grouped misses; namespace-shaped ids receive no exemption."""
     calls: list[tuple[str, list[str]]] = []
     known = {
         "measuredValue",
@@ -428,9 +386,8 @@ def test_exists_batch_recovers_grouped_false_empties_with_singleton_evidence(mon
             return {"data": {dcid: {"arcs": arcs}}}
 
         assert property_name == "->[name]"
-        # ``measuredValue`` remains a normal low-payload batch positive. The
-        # rest omit a name, just as a grouped ``->*`` false-empty would; they
-        # must get authoritative singleton arc checks instead of an absence.
+        # `measuredValue` is a batch positive; the rest omit a name, as a grouped `->*` false-empty
+        # would, and need singleton arc checks.
         return {
             "data": {
                 dcid: {
@@ -449,14 +406,11 @@ def test_exists_batch_recovers_grouped_false_empties_with_singleton_evidence(mon
 
     assert client.exists_batch(requested) == known
     assert calls[0] == ("->[name]", list(dict.fromkeys(requested)))
-    # exists_batch does not send a large ``->*`` batch: it uses its one
-    # low-payload name batch, then exactly one singleton probe per apparent
-    # miss. The singleton-confirmed fakes remain absent.
+    # No large `->*` batch is sent: one name batch, then one probe per apparent miss.
     assert calls[1:] == [("->*", [dcid]) for dcid in calls[0][1][1:]]
 
 
 def test_exists_batch_does_not_probe_singletons_for_batch_positives(monkeypatch) -> None:
-    """The normal positive path stays one deduplicated batch request."""
     calls: list[list[str]] = []
 
     def fake_post(self, path, payload, *, deadline=None):
@@ -477,7 +431,6 @@ def test_exists_batch_does_not_probe_singletons_for_batch_positives(monkeypatch)
 
 
 def test_exists_batch_propagates_singleton_confirmation_errors(monkeypatch) -> None:
-    """An apparent miss is never silently called absent when its probe fails."""
     calls: list[list[str]] = []
 
     def fake_post(self, path, payload, *, deadline=None):
@@ -532,7 +485,6 @@ def test_exists_batch_propagates_singleton_confirmation_errors(monkeypatch) -> N
 def test_exists_batch_rejects_malformed_singleton_arc_evidence(
     monkeypatch, malformed_node_data
 ) -> None:
-    """Malformed singleton payloads are infrastructure failures, never absence."""
     calls: list[tuple[str, list[str]]] = []
 
     def fake_post(self, path, payload, *, deadline=None):
@@ -540,7 +492,6 @@ def test_exists_batch_rejects_malformed_singleton_arc_evidence(
         nodes = list(payload["nodes"])
         calls.append((property_name, nodes))
         if property_name == "->[name]":
-            # A well-formed no-label result reaches the singleton fallback.
             return {"data": {"country/ARE": {"arcs": {}}}}
         assert property_name == "->*"
         assert nodes == ["country/ARE"]
@@ -558,13 +509,8 @@ def test_exists_batch_rejects_malformed_singleton_arc_evidence(
     assert client._nodes._arcs_cache == {}
 
 
-# ---------------------------------------------------------------------------
-# node_arcs_batch / node_arcs -- raw wire dedup (#698)
-# ---------------------------------------------------------------------------
-
-
 def test_node_arcs_batch_dedups_a_value_declared_by_two_provenances(monkeypatch) -> None:
-    """Duplicates keep the first raw entry and its `provenanceId`."""
+    """Duplicates keep the first raw entry and its `provenanceId`. #698."""
 
     def fake_post(self, path, payload, *, deadline=None):
         return {
@@ -595,8 +541,6 @@ def test_node_arcs_batch_dedups_a_value_declared_by_two_provenances(monkeypatch)
 
 
 def test_node_arcs_batch_dedup_lands_in_the_cache(monkeypatch) -> None:
-    """The cache stores deduplicated arcs."""
-
     def fake_post(self, path, payload, *, deadline=None):
         return {
             "data": {
@@ -628,10 +572,7 @@ def test_node_arcs_batch_dedup_lands_in_the_cache(monkeypatch) -> None:
 def test_node_arcs_batch_preserves_one_entry_carrying_neither_dcid_nor_value(
     monkeypatch,
 ) -> None:
-    """A keyless arc entry survives once as the raw presence signal for an unresolved target.
-
-    A resolvable entry on the same property also survives in first-occurrence order.
-    """
+    """A keyless entry is the presence signal for an unresolved target, so it survives dedup once."""
 
     def fake_post(self, path, payload, *, deadline=None):
         return {
@@ -669,8 +610,6 @@ def test_node_arcs_batch_preserves_one_entry_carrying_neither_dcid_nor_value(
 def test_node_arcs_batch_dedups_multiple_entries_carrying_neither_field_to_one(
     monkeypatch,
 ) -> None:
-    """Duplicate keyless entries collapse to one unresolved-node presence signal."""
-
     def fake_post(self, path, payload, *, deadline=None):
         return {
             "data": {
@@ -700,9 +639,6 @@ def test_node_arcs_batch_dedups_multiple_entries_carrying_neither_field_to_one(
 
 
 def test_node_arcs_dedups_via_the_shared_batch_path(monkeypatch) -> None:
-    """node_arcs (single-dcid) inherits node_arcs_batch's dedup, since it
-    delegates to node_arcs_batch for one dcid."""
-
     def fake_post(self, path, payload, *, deadline=None):
         return {
             "data": {
@@ -726,13 +662,7 @@ def test_node_arcs_dedups_via_the_shared_batch_path(monkeypatch) -> None:
     assert result == {"measuredProperty": {"nodes": [{"dcid": "amount"}]}}
 
 
-# ---------------------------------------------------------------------------
-# node_arcs_many
-# ---------------------------------------------------------------------------
-
-
 def test_node_arcs_many_dedups_a_value_declared_by_two_provenances(monkeypatch) -> None:
-    # (#698) Both readers collapse the same shape value declared by two provenances.
     def fake_post(self, path, payload, *, deadline=None):
         return {
             "data": {
@@ -765,8 +695,7 @@ def test_node_arcs_many_dedups_a_value_declared_by_two_provenances(monkeypatch) 
     ids=["node-null", "arc-list", "nodes-null"],
 )
 def test_node_arc_targets_many_refuses_a_malformed_page(monkeypatch, node_data) -> None:
-    """A malformed node is a failed read, which the provenance name read survives, and is not
-    a node without arcs."""
+    """A malformed node is a failed read, not a node without arcs."""
     monkeypatch.setattr(
         GraphTransport,
         "post",
@@ -781,8 +710,6 @@ def test_node_arc_targets_many_refuses_a_malformed_page(monkeypatch, node_data) 
 
 
 def test_node_arcs_many_rejects_unsafe_property_without_a_network_call(monkeypatch) -> None:
-    """Unsafe inline property syntax raises `ValueError` before POST."""
-
     def fake_post(self, path, payload, *, deadline=None):
         raise AssertionError("must not POST for an unsafe property")
 
@@ -793,11 +720,6 @@ def test_node_arcs_many_rejects_unsafe_property_without_a_network_call(monkeypat
 
     with pytest.raises(ValueError):
         client.node_arcs_many(["lifeExpectancy"], properties=["measuredProperty", "a]b"])
-
-
-# ---------------------------------------------------------------------------
-# node_observation_properties_batch
-# ---------------------------------------------------------------------------
 
 
 def test_node_observation_properties_batch_present_arc_returns_tuple_in_api_order(
@@ -833,7 +755,6 @@ def test_node_observation_properties_batch_present_arc_returns_tuple_in_api_orde
 def test_node_observation_properties_batch_absent_arc_and_nonexistent_node_return_empty_tuple(
     monkeypatch,
 ) -> None:
-    """Nodes without `observationProperties` return `()` without retry."""
     calls: list[list[str]] = []
 
     def fake_post(self, path, payload, *, deadline=None):
@@ -862,7 +783,6 @@ def test_node_observation_properties_batch_absent_arc_and_nonexistent_node_retur
 
 
 def test_node_observation_properties_batch_dedup_and_completeness(monkeypatch) -> None:
-    """Duplicate inputs collapse; every unique dcid gets a result."""
     calls: list[list[str]] = []
 
     def fake_post(self, path, payload, *, deadline=None):
@@ -888,7 +808,7 @@ def test_node_observation_properties_batch_dedup_and_completeness(monkeypatch) -
 def test_node_observation_properties_batch_dedups_a_target_declared_by_two_provenances(
     monkeypatch,
 ) -> None:
-    # (#698) Duplicate role targets would make positional role-axis assignment collide.
+    # #698: duplicate role targets would make positional role-axis assignment collide.
     def fake_post(self, path, payload, *, deadline=None):
         return {
             "data": {
@@ -1073,8 +993,7 @@ def test_resolve_by_arc_candidate_without_dcid_is_skipped(monkeypatch) -> None:
 
 
 def test_resolve_by_arc_dedups_a_candidate_declared_by_two_provenances(monkeypatch) -> None:
-    # (#698) A candidate declared by two Data Commons provenances reports
-    # the same dcid twice among a name's candidates.
+    # #698: two Data Commons provenances report the same candidate dcid twice.
     def fake_post(self, path, payload, *, deadline=None):
         return {
             "entities": [
@@ -1152,18 +1071,15 @@ def test_resolve_by_arc_request_shape_single_post(monkeypatch) -> None:
     assert payload == {"nodes": ["Kenya", "Togo"], "property": "<-name->dcid"}
 
 
-# ---------------------------------------------------------------------------
-# Import-added constraint properties
-# ---------------------------------------------------------------------------
-
 _WEO_GDP = (
     "ValueAdded_EconomicProduction_IncludingProductTaxes_GrossOfFixedCapitalConsumption_Nominal"
 )
 
 
 def _weo_gdp_post(self, path, payload, *, deadline=None):
-    """The dev graph's WEO GDP node: the import tool listed `sourceIndicatorCode`, which
-    carries two codes, beside the two declared constraint properties."""
+    """The dev graph's WEO GDP node: the import tool listed `sourceIndicatorCode`, with two codes,
+    beside the declared constraint properties.
+    """
     return {
         "data": {
             _WEO_GDP: {
@@ -1207,8 +1123,7 @@ def _weo_gdp_post(self, path, payload, *, deadline=None):
     ],
 )
 def test_forward_arc_reads_drop_the_import_added_source_indicator_code(monkeypatch, read) -> None:
-    """Every forward-arc read serves the declared constraint list and keeps the code's own
-    multi-valued arc."""
+    """Reads drop that import-added constraint but keep the code's arc."""
     monkeypatch.setattr(GraphTransport, "post", _weo_gdp_post)
     client = GraphClient(base_url="http://fake/core/api")
 

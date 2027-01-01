@@ -1,5 +1,3 @@
-"""Confirmed `sv_dcids` supply group previews; enumeration truncates at 4,000 candidates."""
-
 from __future__ import annotations
 
 import pytest
@@ -31,20 +29,15 @@ def _member_facts(constraints: dict[str, str]) -> ArcsMemberFacts:
 
 
 def _unreachable_enumerate_members(*args: object, **kwargs: object) -> None:
-    """Fail if standard previews call `enumerate_members`."""
     raise AssertionError("enumerate_members must not be called on the standard preview path")
-
-
-# Standard previews pair confirmed coverage members after `_minimal_constraint_svs` filtering.
 
 
 def test_standard_group_whose_family_would_truncate_enumeration_still_previews_from_coverage(
     monkeypatch,
 ):
-    """Person/count exceeds enumeration's 4,000-candidate bound (#228).
-
-    The fake graph has no member arcs. Enumeration raises if called, so coverage must supply both
-    members."""
+    """Person/count exceeds enumeration's 4,000-candidate bound (#228), so coverage must supply both
+    members.
+    """
     monkeypatch.setattr(
         enumerate,
         "enumerate_members",
@@ -91,8 +84,6 @@ def test_standard_group_whose_family_would_truncate_enumeration_still_previews_f
 
 
 def test_dominated_member_never_appears_beside_its_dominating_sibling(monkeypatch):
-    """When a family total and part both appear, only the total previews.
-    Drop the part before building pairs."""
     monkeypatch.setattr(
         enumerate,
         "enumerate_members",
@@ -136,11 +127,6 @@ def test_dominated_member_never_appears_beside_its_dominating_sibling(monkeypatc
 
 
 def test_standard_group_at_or_under_ceiling_previews_exactly_its_restricted_members(monkeypatch):
-    """Comfortably under `_OBS_PREVIEW_MAX_PAIRS`: Male/Female are disjoint
-    (neither's own constraint-key set dominates the other's), so
-    `_minimal_constraint_svs` restricts nothing here -- both preview against
-    every entity, exactly the (stat_var, entity) pairs sv_dcids x entities
-    denotes, no more and no fewer."""
     monkeypatch.setattr(
         enumerate,
         "enumerate_members",

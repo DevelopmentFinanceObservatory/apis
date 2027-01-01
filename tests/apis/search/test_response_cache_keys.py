@@ -1,6 +1,4 @@
-"""Pins the request and scope fields that distinguish response-cache keys.
-
-A collision serves one query's cached answer to a different query."""
+"""A key collision serves one query's cached answer to a different query."""
 
 from __future__ import annotations
 
@@ -32,7 +30,6 @@ from search.engine.response_cache_keys import (
     scope_document,
 )
 
-# The reader every raw_text lookup here is keyed on (`CacheScope.lookup_raw`).
 READER = "parser:test-model"
 
 pytestmark = pytest.mark.usefixtures(
@@ -107,12 +104,10 @@ def _scope(
 
 
 def _parsed_key(*, scope: dict) -> str:
-    """The layer-2 key of one parsed part over `scope`."""
     return parsed_key(parsed=ParsedInput(parts=[ParsedPart(variable_text="gdp")]), scope=scope)
 
 
 def test_normalise_query_collapses_whitespace_and_nfkc_but_preserves_case() -> None:
-    """Layer 1 preserves case because the reading can change with it; whitespace collapses."""
     a = normalise_query("What is  GDP   in Kenya?")
     b = normalise_query("What is GDP in Kenya?")
     assert a == b  # only whitespace differs
@@ -121,8 +116,6 @@ def test_normalise_query_collapses_whitespace_and_nfkc_but_preserves_case() -> N
 
 
 def test_the_parsed_key_states_the_scope_the_message_and_carried_entries_post() -> None:
-    """The parsed door keys the scope each part is posted with, not the message's words:
-    two messages that state no scope share a key, and a stated or carried entry keys apart."""
     part = ParsedPart(variable_text="health aid")
     carried = Entry(
         axis="measure_basis",
@@ -166,8 +159,6 @@ _FALLBACK = "fallback:gemini-test@0123456789ab"
 
 
 def test_each_reader_keys_a_query_apart() -> None:
-    """A raw_text query keys layer 1 on the reader expected to read it, so a fallback
-    reading never serves a parser request, nor the reverse."""
     keys = {
         layer1_key(reader=reader, query="gdp kenya", scope=_scope())
         for reader in (_PARSER, _FALLBACK)
@@ -176,9 +167,6 @@ def test_each_reader_keys_a_query_apart() -> None:
 
 
 def test_a_separate_part_changes_the_parsed_key() -> None:
-    """A part marked separate answers unfolded, so it keys apart from the same part
-    unmarked, and an unmarked part keys as a part that omits the field."""
-
     def key(*, separate: bool) -> str:
         parts = [
             ParsedPart(variable_text="health ODA"),
@@ -196,10 +184,6 @@ def test_a_separate_part_changes_the_parsed_key() -> None:
 
 
 def test_an_entitys_members_flag_changes_the_parsed_key() -> None:
-    """Two parsed requests alike but for one entity's `members` ask for different places:
-    true lists the set, false reads it whole, and a flag left out leaves the reading to its
-    words, which may name members."""
-
     def key(*, members: bool | None) -> str:
         entity = ParsedEntity(text="Africa", members=members)
         part = ParsedPart(variable_text="population", entities=[entity])
@@ -215,7 +199,6 @@ def test_an_entitys_members_flag_changes_the_parsed_key() -> None:
 
 
 def test_include_observations_changes_key() -> None:
-    """Requests with different observation options produce different keys."""
     off = layer1_key(reader=READER, query="gdp kenya", scope=_scope(options=None))
     on = layer1_key(
         reader=READER,
@@ -236,8 +219,6 @@ def test_include_skills_changes_key() -> None:
 
 
 def test_different_max_candidates_changes_key() -> None:
-    """The key folds in the server's candidate cap (`SEARCH_MAX_CANDIDATES`), which
-    changes answers without moving the build commit."""
     lower = layer1_key(reader=READER, query="gdp kenya", scope=_scope(max_candidates=2))
     higher = layer1_key(
         reader=READER, query="gdp kenya", scope=_scope(max_candidates=settings().max_candidates)
@@ -246,32 +227,24 @@ def test_different_max_candidates_changes_key() -> None:
 
 
 def test_different_seam_default_changes_key() -> None:
-    """SEARCH_SEAM_DEFAULT gates directional binding on every request with no
-    per-request override on the wire, so it changes the answer without
-    moving build_commit. It must be part of the key."""
     on = layer1_key(reader=READER, query="gdp kenya", scope=_scope(seam_default=True))
     off = layer1_key(reader=READER, query="gdp kenya", scope=_scope(seam_default=False))
     assert on != off
 
 
 def test_different_qualifier_coverage_changes_key() -> None:
-    """SEARCH_QUALIFIER_COVERAGE decides whether an uncovered word refuses, with no
-    per-request override, so it changes the answer without moving build_commit."""
     log = layer1_key(reader=READER, query="gdp kenya", scope=_scope(qualifier_coverage="log"))
     refuse = layer1_key(reader=READER, query="gdp kenya", scope=_scope(qualifier_coverage="refuse"))
     assert log != refuse
 
 
 def test_different_stated_word_bar_changes_key() -> None:
-    """SEARCH_STATED_WORD_BAR decides which rated word refuses, with no per-request
-    override, so it changes the answer without moving build_commit."""
     low = layer1_key(reader=READER, query="gdp kenya", scope=_scope(stated_word_bar=0.4))
     high = layer1_key(reader=READER, query="gdp kenya", scope=_scope(stated_word_bar=0.6))
     assert low != high
 
 
 def test_different_today_changes_key() -> None:
-    """The current day changes an open-ended window's result and belongs in the key."""
     day_one = layer1_key(reader=READER, query="gdp kenya", scope=_scope(today="2026-09-20"))
     day_two = layer1_key(reader=READER, query="gdp kenya", scope=_scope(today="2026-09-21"))
     assert day_one != day_two
@@ -290,8 +263,6 @@ def test_different_model_changes_key() -> None:
 
 
 def test_two_binders_never_share_a_key() -> None:
-    """The binder a request resolved to keys both layers, even when the two binders name
-    the same model, so each binder's answers are served only to its own requests."""
     gemini = _scope(binder="gemini", model="model-a")
     other = _scope(binder="jev", model="model-a")
     assert layer1_key(reader=READER, query="gdp kenya", scope=gemini) != layer1_key(
@@ -302,9 +273,6 @@ def test_two_binders_never_share_a_key() -> None:
 
 @pytest.mark.parametrize("field", ["engine_model", "move_decision_model"])
 def test_a_model_beside_the_binder_s_keys_the_answer(field: str) -> None:
-    """Model calls outside the binder run on the engine's Gemini model whichever binder answers, and the
-    decision model answers the house move's questions on the Gemini route, so a change of
-    either changes the key under a binder whose own model stays the same."""
     a = _scope(binder="jev", model="jev-1.13.0", **{field: "model-x"})
     b = _scope(binder="jev", model="jev-1.13.0", **{field: "model-y"})
     assert layer1_key(reader=READER, query="gdp kenya", scope=a) != layer1_key(
@@ -320,7 +288,6 @@ def test_different_seed_changes_key() -> None:
 
 
 def test_different_graph_generation_changes_key() -> None:
-    """Known and unreadable generation stamps each produce distinct keys."""
     known = layer1_key(reader=READER, query="gdp kenya", scope=_scope(graph_generation="gen-a"))
     known_other = layer1_key(
         reader=READER, query="gdp kenya", scope=_scope(graph_generation="gen-b")
@@ -332,7 +299,6 @@ def test_different_graph_generation_changes_key() -> None:
 
 
 def test_different_coverage_stamp_changes_key() -> None:
-    """A new coverage stamp changes both keys for role-bearing answers."""
     a = layer1_key(reader=READER, query="gdp kenya", scope=_scope(coverage_stamp="stamp-a"))
     b = layer1_key(reader=READER, query="gdp kenya", scope=_scope(coverage_stamp="stamp-b"))
     assert a != b
@@ -344,8 +310,6 @@ def test_different_coverage_stamp_changes_key() -> None:
     ids=["origin_catalogue", "un_system_enabled"],
 )
 def test_a_different_origin_catalogue_changes_both_keys(changed: dict) -> None:
-    """The origin catalogue decides which provenances an answer admits, and it reloads
-    without a new graph generation, so its build and UN System setting key both layers."""
     assert layer1_key(reader=READER, query="gdp kenya", scope=_scope(**changed)) != layer1_key(
         reader=READER, query="gdp kenya", scope=_scope()
     )
@@ -362,7 +326,6 @@ def test_layer1_and_layer2_keys_never_collide_for_the_same_scope() -> None:
 
 
 def test_keys_are_stable_across_independently_built_equal_inputs() -> None:
-    """Equal scope documents hash identically despite nested dictionary order."""
     scope_forward = scope_document(
         schema_version=1,
         options=ResolveOptions(include_skills=True),
@@ -437,8 +400,7 @@ def test_keys_are_stable_across_independently_built_equal_inputs() -> None:
     ],
 )
 def test_a_request_without_a_switch_keys_as_without_its_member(member: str, on: dict) -> None:
-    """A switch a version 1 request leaves off adds nothing to the scope, so its key is the
-    one it had before the switch existed; a request that turns it on keys apart."""
+    """A version 1 request's key must not move when a switch it leaves off is added."""
     off = _scope()
     assert member not in off
     value = 2 if member == "identity_version" else True
@@ -449,7 +411,6 @@ def test_a_request_without_a_switch_keys_as_without_its_member(member: str, on: 
 
 
 def test_every_profile_field_reaches_the_scope():
-    """A field off its default changes the scope, which layers 1 and 2 key on."""
     for field in dataclasses.fields(AnswerProfile):
         profile = dataclasses.replace(AnswerProfile(), **{field.name: not field.default})
         assert _scope(profile) != _scope(), field.name

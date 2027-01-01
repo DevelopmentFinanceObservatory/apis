@@ -1,5 +1,3 @@
-"""Lists populated measure partitions and finds exact axis values in the fixture CRS index."""
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -97,7 +95,6 @@ def test_partition_for_values_distinguishes_none_from_a_value_in_both_directions
     axes = get_measure_index().axes
     partitions = measure_family_partitions(_crs_shape(), index, axes, query_for(_crs_shape(), {}))
 
-    # Flow partitions omit this axis; commitment partitions declare a value.
     none_partition = next(
         p for p in partitions if dict(p.values)["financialObligationType"] is None
     )
@@ -110,11 +107,9 @@ def test_partition_for_values_distinguishes_none_from_a_value_in_both_directions
     valued_values = dict(valued_partition.values)
     assert none_values["financialObligationType"] != valued_values["financialObligationType"]
 
-    # Adding the commitment value to a flow tuple yields no partition.
     swapped = {**none_values, "financialObligationType": valued_values["financialObligationType"]}
     assert partition_for_values(partitions, swapped) is None
 
-    # Clearing the commitment value from its obligation tuple also matches nothing.
     forced_none = {**valued_values, "financialObligationType": None}
     assert partition_for_values(partitions, forced_none) is None
 
@@ -133,11 +128,6 @@ def test_partition_for_values_distinguishes_none_from_a_value_in_both_directions
 def test_a_crs_shape_reads_every_crs_row_of_its_measure_siblings(
     monkeypatch, population_type, measured_property, role_keys
 ):
-    """Each sibling five-tuple elects its rows apart, and every CRS shape still reads the
-    CRS rows of all four siblings whole, whatever places the query binds, and no DAC1 row
-    the same five-tuples carry: CRS flows, net and gross, grant equivalents and
-    commitments. The rows come in index order, and each distinct five-tuple and role
-    declaration among them is tested once."""
     index = get_index()
     shape = ShapeDraft(
         shape_id="crs",

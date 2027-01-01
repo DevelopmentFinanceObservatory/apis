@@ -1,9 +1,3 @@
-"""Tests that groupby sums refuse incomplete populations, including missing rows, index gaps,
-and completeness checks across sequential rollups.
-
-The fixtures use a synthetic `CodeIndex` with two summable axes.
-"""
-
 from __future__ import annotations
 
 from dfo_apis.datasets.models.options import GroupbyOptions, MintOptions
@@ -76,10 +70,8 @@ _DECLARATIONS = (
         absent_reading="not_declared",
         plain_name="instrument",
     ),
-    # Declared summable but never decoded by any StatVar below -- naming it
-    # in `by` keeps every real axis collapsing (`collapse_axes`'s own
-    # no-op-for-an-undecoded-name reading) without `by` ever being empty
-    # (`GroupbyOptions.by` requires at least one entry).
+    # Declared summable but never decoded: naming it in `by` keeps every real axis collapsing, since
+    # `GroupbyOptions.by` requires at least one entry.
     CodeSystemDeclaration(
         code_system="crsCooperationModality",
         hierarchical=False,
@@ -133,11 +125,7 @@ def _enrichment() -> EnrichmentLookup:
 
 
 def _single_axis_by() -> GroupbyOptions:
-    # Keeping the undecoded modality axis makes `stat_var` and `crsPurpose` collapse in sequence.
     return GroupbyOptions(by=["crsCooperationModality"], op="sum")
-
-
-# Zero-row resolved member.
 
 
 def test_zero_row_resolved_member_refuses_and_names_it():
@@ -160,8 +148,7 @@ def test_zero_row_resolved_member_refuses_and_names_it():
             entity_columns=_ENTITY_COLUMNS,
             reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
             code_index=index,
-            # `dcid:SV_malaria` never contributed a row (an entirely
-            # zero-row resolved member), but the request still resolved it.
+            # `SV_malaria` contributes no row, but the request still resolved it.
             resolved_stat_var_refs=("dcid:SV_health", "dcid:SV_malaria"),
             provenance_refs=("p1",),
             pivot_max_output_cells=5_000_000,
@@ -174,9 +161,7 @@ def test_zero_row_resolved_member_refuses_and_names_it():
 
 
 def test_without_the_zero_row_member_resolved_the_same_frame_passes():
-    # Isolates the refusal above to the population, not the table shape:
-    # when the request never resolved `SV_malaria` at all, the identical
-    # table and code index pass cleanly.
+    # The identical table passes when the request never resolved `SV_malaria`.
     table = Table(
         columns=_TABLE_COLUMNS,
         rows=(("dcid:SV_health", "country/USA", "country/KEN", "2022", 10.0, "USD", "p1"),),
@@ -200,12 +185,8 @@ def test_without_the_zero_row_member_resolved_the_same_frame_passes():
     assert [row[value_pos] for row in reshaped.table.rows] == [10.0]
 
 
-# Index-gap StatVars.
-
-
 def test_two_index_gap_statvars_refuse_before_merging():
-    # Neither gap has a `StatVarRow`; both would decode to the same empty value and merge.
-    # `SV_health` keeps `crsPurpose` present in the frame.
+    # Neither gap has a `StatVarRow`, so both would decode to the same empty value and merge.
     table = Table(
         columns=_TABLE_COLUMNS,
         rows=(
@@ -236,9 +217,6 @@ def test_two_index_gap_statvars_refuse_before_merging():
         raise AssertionError("expected RollupNotSummableError")
 
 
-# Member rows missing for one recipient.
-
-
 def test_reviewer_repro_one_member_row_removed_refuses():
     table = Table(
         columns=_TABLE_COLUMNS,
@@ -246,7 +224,6 @@ def test_reviewer_repro_one_member_row_removed_refuses():
             ("dcid:SV_health", "country/USA", "country/KEN", "2022", 10.0, "USD", "p1"),
             ("dcid:SV_health", "country/USA", "country/TZA", "2022", 8.0, "USD", "p1"),
             ("dcid:SV_malaria", "country/USA", "country/KEN", "2022", 4.0, "USD", "p1"),
-            # SV_malaria has a Kenya row but no Tanzania row.
         ),
     )
     index = _index(
@@ -273,8 +250,6 @@ def test_reviewer_repro_one_member_row_removed_refuses():
     else:
         raise AssertionError("expected RollupNotSummableError")
 
-
-# Completeness across sequential rollups.
 
 _TWO_AXIS_INDEX = _index(
     statvars=(

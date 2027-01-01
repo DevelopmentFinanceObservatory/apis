@@ -1,8 +1,5 @@
-"""Checks whether elected constraint values reach `ResolvedFilter.provenance` as `measure_elected`.
-
-The real CRS grant-equivalent family holds one `financialFlowType`, so the slot is bound as the
-reply's sole option before the measure election runs, whether the reply drafts it or leaves it
-out, and the election forces nothing.
+"""The real CRS grant-equivalent family has one `financialFlowType`, so the slot binds as the sole
+option in the reply before the measure election, which then forces nothing.
 """
 
 from __future__ import annotations
@@ -54,9 +51,6 @@ def _filter_for(spec, prop: str):
 
 
 def test_a_single_value_slot_the_reply_leaves_out_reads_binder(monkeypatch):
-    """The reply drafts `crsPurpose` alone. `financialFlowType`, whose family holds one value,
-    binds as the reply's sole option, as it does where the reply drafts it, so no filter
-    reads `measure_elected`."""
     result = _run_purpose_only(monkeypatch)
     assert result.status == "definite"
     spec = result.specs[0]
@@ -71,8 +65,6 @@ def test_a_single_value_slot_the_reply_leaves_out_reads_binder(monkeypatch):
 
 
 class _BindPurposeAndFlowTypeLLM:
-    """Also drafts the family's sole forceable axis, leaving the election nothing to bind."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(
@@ -121,7 +113,6 @@ def _run_purpose_and_flow_type(monkeypatch):
 
 
 def test_no_axis_forced_means_no_filter_reads_measure_elected(monkeypatch):
-    """When the query binds `financialFlowType`, no filter gets `measure_elected` provenance."""
     result = _run_purpose_and_flow_type(monkeypatch)
     assert result.status == "definite"
     spec = result.specs[0]

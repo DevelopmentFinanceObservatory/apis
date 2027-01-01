@@ -1,5 +1,3 @@
-"""Tests candidate ranking and metadata joins in `dfo_data_tools.indexes.series_coverage.facets`."""
-
 from __future__ import annotations
 
 import itertools
@@ -170,8 +168,8 @@ def test_facet_candidates_then_rank_candidates_ranks_a_coverage_join() -> None:
 
 
 def test_facet_candidates_carries_the_observation_period_dispatch_reads() -> None:
-    # #347: coverage dates are year-grain whatever the cadence, so a quarterly facet is told
-    # from an annual one by its period alone (`dfo_data_tools.materialise.facets.selection.dispatch_cadence`).
+    # #347: coverage dates are year-grain, so only the period tells a quarterly facet from an annual
+    # one.
     coverage = [
         FacetCoverage(facet_id="fQ", n_obs=12, first_year=2019, last_year=2022),
         FacetCoverage(facet_id="fA", n_obs=3, first_year=2019, last_year=2022),

@@ -1,16 +1,10 @@
 """A `latest` answer and a Datasets read of the same StatVars serve one period from the same
-entities. A role-bearing read serves the year the coverage index elects over the pooled
-series of every StatVar (`dfo_data_tools.indexes.series_coverage.index.CoverageIndex.elected_family_year`), a
-series with no row in that year serves nothing, and the read serves the newest period any
-of its series holds when no row holds that year. A place-keyed read, which the index does
-not hold, serves the newest period any of its series holds
-(`dfo_data_tools.materialise.vocabulary.window.latest_period`).
+entities.
 
-Each world holds its StatVars at Aland and Bland, whose series end in different years or
-whose coverage index disagrees with SDMX. Search answers through the first door of the
-answer-invariants world (`_answer_invariants_world`), and Datasets previews the same StatVar
-through `materialise_preview`, which reads and reduces a `latest` window as a mint does, or
-mints every StatVar together through `materialise_group`.
+A role-bearing read serves the year the coverage index elects over the pooled series of every
+StatVar, or, when no row holds it, the newest period any of its series holds. A place-keyed read is
+not in the index and serves the newest period. Each world's series end in different years or have a
+coverage index that disagrees with SDMX.
 """
 
 from __future__ import annotations
@@ -106,8 +100,6 @@ _INDEX_DISAGREES = "the coverage index and the observations read disagree"
 
 
 def _world(route: str, holdings: tuple[tuple[str, tuple[int, ...], tuple[int, ...]], ...]) -> World:
-    """One StatVar on `route`, each `(place, indexed years, SDMX years)` in `holdings` a
-    series the coverage index dates by the first years and SDMX returns the second."""
     stat_var = f"TESTFIXTURE/LatestParity/{'Amount' if route == 'standard' else 'Flow'}"
     return World(
         route=route,
@@ -120,7 +112,6 @@ def _world(route: str, holdings: tuple[tuple[str, tuple[int, ...], tuple[int, ..
 
 
 def _latest_answer(world: World, *, identity_version: IdentityVersion = "spec1") -> Answer:
-    """The first answer to a `latest` question about Aland and Bland, with its preview."""
     with world_module.door_loop():
         return world.first(
             [ALAND, BLAND],
@@ -134,8 +125,6 @@ def _latest_answer(world: World, *, identity_version: IdentityVersion = "spec1")
 def _search_served(
     world: World, answer: Answer | None = None
 ) -> tuple[set[tuple[str, str]], TimeWindow | None, tuple[Warning, ...]]:
-    """The `(place, period)` points the preview of `answer`, by default `_latest_answer`,
-    serves under `latest`, the window its coverage states and the answer's warnings."""
     if answer is None:
         answer = _latest_answer(world)
     (spec,) = answer.specs
@@ -154,9 +143,6 @@ def _search_served(
 def _datasets_served(
     world: World, stat_var: str | None = None, *, unit_text: str | None = None
 ) -> set[tuple[str, str]]:
-    """The `(place, period)` rows a Datasets read of `stat_var`, the world's one StatVar by
-    default, serves under `latest`. A place-keyed read names the world's places, and a role
-    read takes every recipient."""
     if stat_var is None:
         (stat_var,) = world.stat_vars
     place_role = "debtor" if world.role else "observationAbout"
@@ -198,10 +184,6 @@ def _datasets_served(
 def test_latest_uses_the_newest_period_sdmx_returns_when_coverage_is_ahead(
     route: str, max_pairs: int, bulk_reads: int, search_settings
 ) -> None:
-    """When coverage ends in 2023 but both SDMX series end in 2022, Search serves the
-    same actual latest rows Datasets does rather than dropping every returned point. The
-    bulk role read finds no 2023 point among its `LATEST` rows and serves them, in its one
-    read."""
     search_settings(obs_preview_max_pairs=max_pairs)
     world = _world(
         route,
@@ -225,8 +207,6 @@ def test_latest_uses_the_newest_period_sdmx_returns_when_coverage_is_ahead(
 def test_latest_recovers_the_actual_winner_excluded_by_coverage(
     route: str, search_settings
 ) -> None:
-    """Aland's indexed 2023 point does not exist in SDMX, while Bland's indexed 2022 point
-    is real. Search must prepare both held series and serve Bland's actual latest period."""
     search_settings(obs_preview_max_pairs=120)
     world = _world(
         route,
@@ -280,15 +260,6 @@ def test_search_and_datasets_serve_one_latest_period_from_the_same_entities(
     search_settings,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Both surfaces serve the StatVar's one period from the same places, and Search's
-    coverage names the year the index dates it at.
-
-    Where Aland's series ends in 2020 the plan never serves it. Where the index dates Aland
-    at 2023 and SDMX ends it in 2022, Search reads it and drops it, and the partial warning
-    and the log name it. Where SDMX holds 2024 for Bland past the index's 2023, a
-    place-keyed read serves 2024 from Bland alone, drops Aland's 2023, and logs the point
-    outside its coverage window. A role-bearing read elected 2023 from the index, so it
-    reads Bland again at 2023 and serves both places there."""
     search_settings(obs_preview_max_pairs=120)
     world = _world(route, holdings)
     expected = {(BLAND, period)}
@@ -346,9 +317,6 @@ def test_the_latest_year_of_two_named_places_is_one_that_both_have(
     served: set[tuple[str, str]],
     search_settings,
 ) -> None:
-    """Search and a build of one variable, or of two, serve the year that both places have, where it
-    is at most five years older than the newest, and say in one sentence who has no newer figure. A
-    rebuild says it again. A version 1 read serves the newest."""
     search_settings(obs_preview_max_pairs=120)
     world = _world("standard", ((ALAND, aland, aland), (BLAND, _TO_2023, _TO_2023)))
     with admitting(version):
@@ -418,10 +386,6 @@ def _creditor_rows(
     read_ends: tuple[_Held, ...] | None = None,
     blank: tuple[int, ...] = (),
 ) -> tuple[Row, ...]:
-    """One series of `stat_var` at Bland from each of the first creditors, holding its
-    years in `ends`, which SDMX reads as its years in `read_ends` where given. SDMX returns
-    the series of each creditor position in `blank` with an empty value in its newest
-    year."""
     return tuple(
         Row(
             stat_var,
@@ -439,7 +403,6 @@ def _creditor_rows(
 
 
 def _requests(world: World) -> list[MaterialisationRequest]:
-    """A `latest` request of every StatVar of `world`, every role open."""
     return [
         MaterialisationRequest(
             stat_var=f"dcid:{stat_var}",
@@ -453,7 +416,6 @@ def _requests(world: World) -> list[MaterialisationRequest]:
 
 
 def _mint(world: World) -> MaterialisationResult:
-    """A mint of every StatVar of `world` under `latest`, every role open."""
     graph = world.materialise_graph
     return materialise_group(
         _requests(world),
@@ -467,7 +429,6 @@ def _mint(world: World) -> MaterialisationResult:
 
 
 def _minted_points(result: MaterialisationResult) -> set[tuple[str, str, str, str]]:
-    """The `(StatVar, creditor, debtor, period)` rows `result` holds."""
     points: set[tuple[str, str, str, str]] = set()
     for frame in result.frame_chunks():
         at = {name: frame.columns.index(name) for name in ("creditor", "debtor", "time_period")}
@@ -488,8 +449,6 @@ _COMPANION = "TESTFIXTURE/LatestParity/Companion"
 
 
 def _datasets_missing(world: World, result: MaterialisationResult) -> MissingYearCoverage | None:
-    """The `missing_year` a Datasets version of `result`, a `latest` mint of every StatVar of
-    `world`, states (`year_members`)."""
     return cast(
         "MissingYearCoverage | None",
         year_members(result, requests=_requests(world), index=world.index).get("missing_year"),
@@ -617,36 +576,9 @@ def test_search_predicts_the_year_and_the_series_a_mint_serves(
     search_settings,
     bind_catalogue,
 ) -> None:
-    """A `latest` read serves one period for the whole read: the year the coverage index
-    elects over the pooled series of every StatVar, and a series with no row in that year
-    serves nothing. Search's headline names the year and counts the series holding it, its
-    preview serves those points, and a mint of the StatVars holds the same rows and records
-    the year, on the per-pair route and in bulk.
-
-    Five creditors' series of one StatVar end in 2024, 2024, 2023, 2023 and 2022, so it
-    elects 2023, which four hold; the series at the newest period alone would serve 2024
-    from two. With a part beside the total, 2024 at five of ten series elects 2024 for both,
-    where the part alone would elect 2023. With a part ending in 2023 everywhere, 2024 at
-    four of ten elects 2023 for both, where the total alone, and the newest year any member
-    elects, would be 2024. Where SDMX holds the total to 2023 and the part to 2022, no
-    member holds the elected 2024, so the read serves the newest period across it, the
-    total's 2023, and the part serves nothing; the headline states 2023 and the total's
-    five series, as the mint's rows do. An index built in 2014 elects no year, so the read
-    serves the newest period across it, the total's 2019.
-
-    The headline also states the series with no value in its year and the span of their own
-    latest years before it (`missing_year`), and the coverage of a Datasets version states
-    the same (`year_members`), whether the mint read the StatVars as a group or one alone:
-    every surface counts the series the index dates against the ones its cross-section
-    serves (`dfo_data_tools.indexes.series_coverage.reads.latest.missing_year`). Where SDMX ends one of five series in
-    2022 that the index holds to 2023, the read still serves 2023 from four series and
-    states the fifth at 2022. So it does for a series whose 2023 row holds no value, and at
-    2021 for one whose newest year, 2024, its source marks partial. With 2024 elected, a
-    series holding 2022 and 2025 is stated at 2022 and one holding 2025 alone is not
-    stated. A read that fell back counts its `recent_years` from the year it serves.
-
-    One StatVar mints through the read of one member, so its group read is minted beside a
-    companion StatVar holding no series, which leaves its `missing_year` as it is."""
+    """A series with no row in the elected year serves nothing, and the headline states it under
+    `missing_year`, on every surface alike.
+    """
     search_settings(obs_preview_max_pairs=1 if route.endswith("bulk") else 120)
     if partial is not None:
         bind_catalogue(documenting({IDS: {"partialObservationDate": (str(partial),)}}))
@@ -775,14 +707,6 @@ def test_a_series_the_read_did_not_read_keeps_the_index_dating(
     search_settings,
     monkeypatch,
 ) -> None:
-    """A `latest` headline counts a series the read did not read by the coverage index's
-    dating at the year, and states as missing only the series the read read without a value
-    there. A `fixed` bulk preview reads one of five creditors' series, four of which the
-    index dates in 2023 and one in 2022, and states the four and the one as a mint does. A
-    per-pair preview whose read at Aland fails upstream states Aland's two series in 2023
-    as the index dates them, beside Bland's one it served. So it does where SDMX ends every
-    series in 2023 that the index holds to 2024: the read falls back to 2023 and counts
-    Aland's unread series there as the index dates them."""
     search_settings(**settings)
     world = World(
         route=route, rows=rows, stat_vars={rows[0].stat_var: ("latestParityAmount", None)}
@@ -818,9 +742,6 @@ def test_a_series_the_read_did_not_read_keeps_the_index_dating(
 def test_an_answer_states_the_headline_of_the_year_its_read_falls_back_to(
     route: str, search_settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The index elects 2024 for the total and the part, which SDMX holds to 2023 and 2022, so
-    the read serves the total's 2023. The answer's headline states 2023, its five series and
-    the three years ending at it."""
     search_settings(obs_preview_max_pairs=1 if route.endswith("bulk") else 120)
     ends = {_TOTAL: (2024, 2024, 2024, 2024, 2023), _PART: (2024, 2023, 2023, 2023, 2023)}
     reads = {_TOTAL: (2023,) * 5, _PART: (2022,) * 5}
@@ -856,8 +777,6 @@ def test_an_answer_states_the_headline_of_the_year_its_read_falls_back_to(
 def test_a_restated_headline_drops_the_counts_of_the_years_the_read_contradicts(
     indexed: tuple[int, ...], read: tuple[int, ...], served: tuple[int, int], left: set[int]
 ) -> None:
-    """The index elects 2024. The read finds one of five creditors' series to end before it,
-    or finds none in 2024 or 2025."""
     world = World(
         route="discovered_pair",
         rows=tuple(_creditor_rows(_TOTAL, indexed, read)),
@@ -879,8 +798,6 @@ def test_a_restated_headline_drops_the_counts_of_the_years_the_read_contradicts(
 def _minted_by_stat_var(
     world: World, stat_vars: tuple[str, ...], *, role: str
 ) -> dict[str, set[tuple[str, str]]]:
-    """The `(entity on role, period)` rows a mint of every StatVar of `world` under `latest`
-    holds of each of `stat_vars`, `role` being `creditor` or `debtor`."""
     at = 1 if role == "creditor" else 2
     points = _minted_points(_mint(world))
     return {
@@ -890,8 +807,6 @@ def _minted_by_stat_var(
 
 
 def _series_key(world: World, place: str) -> tuple[str, tuple[tuple[str, str], ...]]:
-    """The planned series key Search's per-series preview gives `place`'s series, its roles
-    sorted by name as a mint keys them."""
     (stat_var,) = world.stat_vars
     if world.role:
         return stat_var, (("creditor", CREDITOR), ("debtor", place))
@@ -901,10 +816,9 @@ def _series_key(world: World, place: str) -> tuple[str, tuple[tuple[str, str], .
 def test_a_rate_gap_in_a_dropped_series_year_refuses_neither_surface(
     search_settings, monkeypatch
 ) -> None:
-    """An ask for flows to Bland reads one preview with the creditor open. Credland's series
-    ends in 2023 and Altcred's in 2020, a year the rate table holds no euro rate for. Both
-    surfaces serve Credland's 2023 in euros. A mint reduces before it converts, and Search
-    reads the StatVar at its latest year alone, so Altcred's 2020 row is never converted."""
+    """A mint reduces before it converts, and Search reads the latest year alone, so Altcred's 2020
+    row, with no euro rate, is never converted.
+    """
     search_settings(obs_preview_max_pairs=120)
     years = range(1990, 2031)
     rates = {USD: dict.fromkeys(years, 1.0), EUR: {y: 0.9 for y in years if y != 2020}}
@@ -963,9 +877,6 @@ def test_a_rate_gap_in_a_dropped_series_year_refuses_neither_surface(
 def test_a_converted_latest_read_ignores_a_rate_gap_after_its_elected_year(
     search_settings, monkeypatch
 ) -> None:
-    """Coverage ends in 2023 while SDMX has Aland through 2024 and Bland through 2025, so
-    the StatVar elects 2023 and both surfaces read each place again at it. The absent 2024
-    euro rate rejects neither: Search and Datasets convert the rows of 2023 alone."""
     search_settings(obs_preview_max_pairs=120)
     years = range(1990, 2031)
     rates = {USD: dict.fromkeys(years, 1.0), EUR: {y: 0.9 for y in years if y != 2024}}
@@ -1016,11 +927,6 @@ def test_a_converted_latest_read_ignores_a_rate_gap_after_its_elected_year(
 def test_a_bulk_read_serves_one_period_across_its_statvars(
     aland_indexed_to: int, search_settings, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Two StatVars read in bulk under one elected facet. Flow A's series end in 2020 and
-    2023, flow B's in 2018 and 2016. The read serves one period across both, 2023 from flow
-    A at Bland, and flow B, holding no row in it, serves nothing, as a mint of the two does;
-    coverage names 2023 alone. Where the index dates flow A at Aland to 2023, the bulk read
-    dispatches that pair, finds no 2023 point, drops it and logs it."""
     search_settings(obs_preview_max_pairs=1)
     flow_a, flow_b = "TESTFIXTURE/LatestParity/FlowA", "TESTFIXTURE/LatestParity/FlowB"
     world = World(
@@ -1071,10 +977,6 @@ def test_a_bulk_read_serves_one_period_across_its_statvars(
 def test_a_bulk_read_whose_elected_year_no_pair_holds_serves_the_newest_period_across_it(
     search_settings,
 ) -> None:
-    """The index dates flow B to 2024 at both places, so the read elects 2024 over both
-    flows, but flow B's series end in 2023 and 2016 and flow A's in 2020 and 2023. No pair
-    holds 2024, so the read serves the newest period across it, 2023, from flow A at Bland
-    and flow B at Aland, as a mint of the two does."""
     search_settings(obs_preview_max_pairs=1)
     flow_a, flow_b = "TESTFIXTURE/LatestParity/FlowA", "TESTFIXTURE/LatestParity/FlowB"
     world = World(
@@ -1105,20 +1007,14 @@ def test_a_bulk_read_whose_elected_year_no_pair_holds_serves_the_newest_period_a
     minted = _minted_by_stat_var(world, (flow_a, flow_b), role="debtor")
 
     assert served == minted == {flow_a: {(BLAND, "2023")}, flow_b: {(ALAND, "2023")}}
-    # `LATEST` for flow B, the one member dispatched, a read of 2024 for both flows, which
-    # holds no row, then the fallback's `LATEST` read of both, flow A being one the index
-    # dates before 2024 and the read dispatched no pair of.
+    # `LATEST` for flow B alone, a 2024 read for both flows with no row, then the fallback's
+    # `LATEST` for both.
     assert answer.recorder.counts()["sdmx.role_series"] == 3
 
 
 def test_a_bulk_read_falls_back_to_the_newest_period_any_returned_series_holds(
     search_settings,
 ) -> None:
-    """The index dates the flow at Aland to 2023 from two creditors, which elects 2023,
-    and to 2022 from a third. SDMX holds the first two to 2020 and the third to 2022. The
-    bulk read dispatches the two pairs coverage dates in 2023, finds no 2023 point, and
-    serves 2022 from the third creditor's `LATEST` row, the period a Datasets read of the
-    flow serves, in its one read."""
     search_settings(obs_preview_max_pairs=1)
     flow, third = "TESTFIXTURE/LatestParity/Flow", "country/THD"
     world = World(
@@ -1161,13 +1057,6 @@ def test_a_bulk_fallback_reads_every_place_for_the_newest_period(
     year: str,
     search_settings,
 ) -> None:
-    """The index dates the flow at Aland to 2024 and at Bland to 2023, so it elects 2024 and
-    the bulk read dispatches Aland's pair alone. SDMX holds Aland to 2022. The read first
-    asks for 2024 again over every place the answer binds, or, with every role open, over
-    the narrowest role of every pair the flow holds in any year, here both creditors, as a
-    mint reads every chunk at the elected year. Where SDMX holds Bland to 2025 that read
-    finds Bland's 2024, which both surfaces serve. Where SDMX holds Bland to 2023 no row
-    holds 2024, and the read serves the newest period across it, Bland's 2023."""
     search_settings(obs_preview_max_pairs=1)
     flow = "TESTFIXTURE/LatestParity/Flow"
     world = World(
@@ -1193,9 +1082,6 @@ def test_a_bulk_fallback_reads_every_place_for_the_newest_period(
 
 
 def _fallback_world() -> World:
-    """The index dates the flow at Aland to 2024 alone and at Bland, from two creditors, to
-    2023, so 2024 holds one series of the three and elects. SDMX holds Aland to 2022, so the
-    read falls back to Bland's two series of 2023."""
     flow = "TESTFIXTURE/LatestParity/Flow"
     return World(
         route="named_bulk",
@@ -1209,9 +1095,6 @@ def _fallback_world() -> World:
 
 
 def test_a_bulk_fallback_counts_the_series_it_serves(search_settings) -> None:
-    """The elected year's population is Aland's one series, and the fallback serves Bland's
-    two. Shown one at a time, the preview shows one and warns that it shows one of two,
-    and the headline counts two."""
     search_settings(obs_preview_max_pairs=1, role_bulk_series_max=1)
 
     answer = _latest_answer(_fallback_world())
@@ -1230,9 +1113,6 @@ def test_a_bulk_fallback_counts_the_series_it_serves(search_settings) -> None:
 def test_a_bulk_fallback_counts_only_the_series_its_conversion_keeps(
     search_settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The fallback serves Bland's two series in euros, and the conversion leaves out
-    Altcred's, as a missing deflator leaves out an entity's rows. The preview serves one
-    series and the headline counts one."""
     search_settings(obs_preview_max_pairs=1)
     converting = bulk_role_series_module.convert_pairs
 
@@ -1282,12 +1162,6 @@ def test_a_bulk_read_of_two_statvars_serves_the_year_elected_over_both(
     flow_a_reads: tuple[tuple[int, ...], tuple[int, ...]] | None,
     flow_a_served: set[tuple[str, str]],
 ) -> None:
-    """Flow A holds 2024 at five creditors and 2025 at one, and flow B 2022 at five and
-    2024 at one, so their pooled series elect 2024, which six of ten hold, where flow B
-    alone would elect 2022. After `LATEST` the bulk read asks both flows for 2024 in one
-    read, and serves flow A's five creditors and flow B's one there, as a mint of the two
-    does. Where SDMX holds flow A at 2025, 2023 and 2022 only, flow A holds no row of 2024
-    and serves nothing, while flow B still holds it."""
     search_settings(obs_preview_max_pairs=1)
     flow_a, flow_b = "TESTFIXTURE/LatestParity/FlowA", "TESTFIXTURE/LatestParity/FlowB"
     lead_reads, rest_reads = flow_a_reads or (None, None)
@@ -1337,10 +1211,6 @@ def test_a_bulk_read_of_two_statvars_serves_the_year_elected_over_both(
 def test_a_latest_read_whose_elected_year_holds_only_blank_values_serves_the_newest_valid(
     search_settings, route: str, max_pairs: int
 ) -> None:
-    """Five creditors hold 2022 and two hold 2023 beside earlier years, so the flow elects
-    2022. SDMX returns each 2022 row with an empty value. A blank row holds no observation,
-    so no series holds the elected year and the flow serves its newest valid period, the
-    two 2023 points, on both routes as a Datasets read of it does."""
     search_settings(obs_preview_max_pairs=max_pairs)
     flow = "TESTFIXTURE/LatestParity/Flow"
     world = World(
@@ -1382,10 +1252,6 @@ def _read(*dates: str) -> _SeriesRead:
 
 
 def test_a_preview_keeps_the_reads_one_latest_period_across_its_statvars() -> None:
-    """Each read returns its series' points in the read's latest year, so the preview
-    reduces them once they all return. Bland keeps its December point, Aland's June falls
-    below the read's period and an empty read holds none, so both drop, and another
-    StatVar's 2020 falls below it too."""
     flow = "TESTFIXTURE/LatestParity/Flow"
     other = "TESTFIXTURE/LatestParity/Other"
 
@@ -1411,15 +1277,9 @@ _KEN, _UGA, _TZA, _REGION = "country/KEN", "country/UGA", "country/TZA", "southO
 
 @pytest.mark.parametrize("read", ["one-statvar", "group"])
 def test_a_mint_counts_missing_year_against_the_rows_it_serves(read: str, bind_catalogue) -> None:
-    """A `latest` mint into each recipient's own currency of four recipients' series. Kenya
-    holds 2021 and 2022, Uganda 2020 and 2023, a year its source marks partial, Tanzania 2021
-    and a 2022 row holding no value, and a region, which no currency names, 2022. The read
-    leaves the region out, holds Uganda's 2023 back and elects 2022 over the rest, which
-    Kenya alone serves. Its version states the two series it leaves out, Uganda at 2020 and
-    Tanzania at 2021, as the coverage index dates them before 2022: the region is not a
-    series it reads, Uganda's 2023 is not a year it serves, and Tanzania's blank 2022 is not a
-    value. A read of the StatVar as one member and as a group, beside a StatVar holding no
-    series, state the same."""
+    """The region has no currency so is left out, Uganda's 2023 is marked partial so is held back,
+    and Tanzania's 2022 row is blank.
+    """
     bind_catalogue(documenting({MEMBER_PROVENANCE: {"partialObservationDate": ("2023",)}}))
     stat_vars = (STAT_VAR, STAT_VAR_B) if read == "group" else (STAT_VAR,)
     bare = [stat_var.removeprefix("dcid:") for stat_var in stat_vars]

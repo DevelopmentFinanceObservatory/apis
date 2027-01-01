@@ -1,5 +1,3 @@
-"""Pin root coverage and depth ancestors for hierarchical codes and passthrough for flat codes."""
-
 from __future__ import annotations
 
 import pytest
@@ -27,7 +25,6 @@ def _row(dcid: str, code_system: str, parent: str | None) -> CodeRow:
 
 
 def _synthetic_index() -> CodeIndex:
-    """Build a hierarchical tree and a flat system with two roots."""
     codes = [
         _row("HierRootA", "synthHier", None),
         _row("HierA1", "synthHier", "HierRootA"),
@@ -71,7 +68,7 @@ def test_two_values_sharing_a_root_dedupe_to_one_entry():
 def test_values_under_different_roots_each_keep_their_own_root_in_first_seen_order():
     index = _synthetic_index()
     assert index.covering_roots(["HierB1", "HierA1a"]) == ("HierRootB", "HierRootA")
-    # Reversing the input reverses the output: no sorting, first-appearance order.
+    # First-appearance order, not sorted.
     assert index.covering_roots(["HierA1a", "HierB1"]) == ("HierRootA", "HierRootB")
 
 
@@ -81,7 +78,6 @@ def test_a_root_itself_rolls_up_to_itself():
 
 
 def test_a_flat_systems_own_values_are_never_rolled_up():
-    """A flat-system declaration preserves each value as its own root."""
     index = _synthetic_index()
     declaration = index.declarations["synthFlat"]
     assert declaration.hierarchical is False
@@ -108,7 +104,7 @@ def test_an_empty_value_list_covers_to_nothing():
 
 
 def test_a_dangling_parent_reference_stops_at_the_missing_dcid():
-    """A dangling parent becomes the root. The test inserts this invalid row after index creation."""
+    """The dangling row is inserted after index creation, since construction would reject it."""
     index = _synthetic_index()
     index._codes_by_dcid = {
         **index._codes_by_dcid,
@@ -118,7 +114,7 @@ def test_a_dangling_parent_reference_stops_at_the_missing_dcid():
 
 
 def test_real_crs_purpose_health_leaf_rolls_up_to_its_root(code_index: CodeIndex):
-    # Malaria-control code `CRSPurposeCode12262` rolls up to the social-infrastructure root.
+    # Malaria control rolls up to the social-infrastructure root.
     assert code_index.covering_roots(["CRSPurposeCode12262"]) == ("CRSPurposeCode100",)
 
 
@@ -131,7 +127,7 @@ def test_real_crs_type_of_flow_a_flat_system_is_never_rolled_up(code_index: Code
     )
 
 
-# The synthetic tree is ragged: branch A is three codes deep, branch B two.
+# The synthetic tree is ragged: branch A is three codes deep, B two.
 @pytest.mark.parametrize(
     ("dcid", "depth", "expected"),
     [
@@ -156,7 +152,7 @@ def test_ancestor_at_depth_walks_the_parent_chain_from_the_root(
 
 
 def test_real_crs_purpose_codes_of_one_length_sit_at_different_depths(code_index: CodeIndex):
-    # 60010 (depth 1) and 12262 (depth 3) are both five-digit purposes.
+    # 60010 is at depth 1 and 12262 at depth 3, both five-digit purposes.
     assert code_index.ancestor_at_depth("CRSPurposeCode60010", 0) == "CRSPurposeCode600"
     assert code_index.ancestor_at_depth("CRSPurposeCode60010", 2) is None
     assert code_index.ancestor_at_depth("CRSPurposeCode12262", 0) == "CRSPurposeCode100"

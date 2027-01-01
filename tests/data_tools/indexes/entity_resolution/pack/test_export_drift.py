@@ -1,7 +1,5 @@
-"""Live tests compare graph exports with committed region and place-type data.
-
-Set SEARCH_GRAPH_BASE and, behind a WAF, SEARCH_GRAPH_TOKEN. Run with:
-`uv run --env-file .env pytest -m live tests/data_tools/indexes/entity_resolution/pack/test_export_drift.py`
+"""Live tests of graph exports against committed data. Needs `SEARCH_GRAPH_BASE` and, behind a WAF,
+`SEARCH_GRAPH_TOKEN`.
 """
 
 from __future__ import annotations

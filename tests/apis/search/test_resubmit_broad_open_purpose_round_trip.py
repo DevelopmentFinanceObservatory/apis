@@ -1,6 +1,5 @@
-"""Pins resubmission of an ODA grant answer with open purpose and hierarchical finance bindings.
-
-Finance rollups must expand to indexed leaf values when the family is recovered.
+"""Resubmission of an ODA grant answer with open purpose and hierarchical finance bindings. Finance
+rollups must expand to indexed leaf values.
 """
 
 from __future__ import annotations
@@ -64,13 +63,10 @@ pytestmark = pytest.mark.usefixtures(
 
 _FINANCE_ROLLUP = "CRSTypeOfFinance100"  # "grant", a real hierarchical parent
 _FLOW = "CRSTypeOfFlow10"  # "official development assistance", a flat code
-# The amount family's own declared role names (observationProperties on
-# every member, see _arcs_for_row in test_resubmit_alternative_measure_round_trip.py).
 _ROLE_NAMES = RoleNames(donor=ROLES[0], recipient=ROLES[1])
 
 
 def _family_graph_with_finance_rollup(member_rows) -> FakeGraph:
-    """Adds a graph label for the rollup, which no member asserts."""
     nodes = {KEN: {"label": "Kenya", "type": "Country"}, _FINANCE_ROLLUP: {"label": "grant"}}
     for row in member_rows:
         nodes[row.dcid] = {
@@ -109,7 +105,6 @@ def _set_slot(prop: str, values: list[str]) -> Slot:
 
 
 def _elected_identity():
-    """Builds the broad ODA identity with purpose open and routing values bound."""
     shape = identity_shape_for(
         pop_type_dcid="FinancialFlow",
         meas_prop_dcid="amount",
@@ -129,7 +124,6 @@ def _elected_identity():
 
 
 def _real_election():
-    """Elects the real amount-family partition with purpose open and finance values widened."""
     index = get_index()
     axes = get_measure_index().axes
     shape = ShapeDraft(
@@ -168,15 +162,11 @@ def _member_rows_for(dcids) -> list:
 
 
 def _round_trip(*, name: str, identity, expect_label: str, monkeypatch) -> None:
-    """Resubmits an identity and checks its label and finance binding.
-
-    Family membership comes from the index election. The rollup value must be echoed.
-    """
     shape = identity.shape
     dcids = _partition_members_for(shape, identity)
     member_rows = _member_rows_for(dcids)
 
-    # The rollup needs a graph label because members assert only leaf values.
+    # Members assert only leaf values, so the rollup needs a graph label.
     graph = _family_graph_with_finance_rollup(member_rows)
     sdmx = sibling_sdmx(member_rows[0].dcid)
     _auto_coverage_index_1 = patch_coverage(
@@ -215,8 +205,6 @@ def _round_trip(*, name: str, identity, expect_label: str, monkeypatch) -> None:
 
 
 def _partition_members_for(shape, identity) -> tuple[str, ...]:
-    """Returns the members of the partition holding `identity`'s measure values, read with
-    `identity`'s own query (hierarchical bindings expanded)."""
     synth_shape = ShapeDraft(
         shape_id="",
         label="",
@@ -246,7 +234,6 @@ def _partition_members_for(shape, identity) -> tuple[str, ...]:
 
 
 def test_base_spec_and_every_real_alternative_round_trip_over_an_open_purpose_axis(monkeypatch):
-    """The elected identity and both published alternatives recover their labels."""
     election = _real_election()
     assert len(election.siblings) == 2
 
@@ -258,7 +245,6 @@ def test_base_spec_and_every_real_alternative_round_trip_over_an_open_purpose_ax
     assert elected_label is not None
     assert len(alternatives) == 2
 
-    # Check the base identity before its alternatives.
     _round_trip(
         name="BASE (self)",
         identity=elected_identity,
@@ -292,7 +278,6 @@ def test_base_spec_and_every_real_alternative_round_trip_over_an_open_purpose_ax
 
 
 def _narrowed_identity(finance_leaf: str):
-    """Narrows the finance binding from the rollup to one real leaf."""
     shape = identity_shape_for(
         pop_type_dcid="FinancialFlow",
         meas_prop_dcid="amount",
@@ -313,7 +298,6 @@ def _narrowed_identity(finance_leaf: str):
 
 
 def _multi_sibling_sdmx(sibling_svs) -> FakeSdmxClient:
-    """Adds an observation for each member of a multi-member family."""
     observations = {
         sv: {
             ((ROLE_RECIPIENT, KEN),): [
@@ -333,7 +317,6 @@ def _multi_sibling_sdmx(sibling_svs) -> FakeSdmxClient:
 
 
 def _members_for_finance_values(finance_values: list[str]) -> tuple[str, ...]:
-    """Returns indexed members matching finance leaves and the other bound routing values."""
     index = get_index()
     axes = get_measure_index().axes
     shape = ShapeDraft(
@@ -368,11 +351,6 @@ def _members_for_finance_values(finance_values: list[str]) -> tuple[str, ...]:
 def test_narrowing_crs_type_of_finance_from_the_rollup_to_a_real_leaf_elects_that_leafs_own_family(
     monkeypatch,
 ):
-    """The elected identity binds `crsTypeOfFinance` to the hierarchical rollup
-    (`CRSTypeOfFinance100`), and the client narrows to one real leaf
-    (`CRSTypeOfFinance110`): the fixture index's election recovers every real
-    member sharing that leaf.
-    """
     leaf = "CRSTypeOfFinance110"
     member_dcids = _members_for_finance_values([leaf])
     member_rows = _member_rows_for(member_dcids)
@@ -403,8 +381,6 @@ def test_narrowing_crs_type_of_finance_from_the_rollup_to_a_real_leaf_elects_tha
     assert resolved.stat_vars.member_count == len(member_dcids)
     assert {sv.ref.ref for sv in resolved.members} <= set(member_dcids)
 
-    # The client's edit, narrowing crsTypeOfFinance from the rollup to one real leaf, reads
-    # back as that leaf, not the rollup.
     finance_slot = next(
         s
         for s in region.specs[0].resolved.slots
@@ -416,7 +392,6 @@ def test_narrowing_crs_type_of_finance_from_the_rollup_to_a_real_leaf_elects_tha
 
 
 def _set_bound_identity(leaves: list[str]):
-    """Binds finance to a set of real leaves instead of the rollup."""
     shape = identity_shape_for(
         pop_type_dcid="FinancialFlow",
         meas_prop_dcid="amount",
@@ -436,7 +411,6 @@ def _set_bound_identity(leaves: list[str]):
 
 
 def test_unedited_resubmit_of_a_posted_leaf_set_still_reads_as_that_set(monkeypatch):
-    """An unedited leaf set is echoed unchanged."""
     leaf_a, leaf_b = "CRSTypeOfFinance110", "CRSTypeOfFinance210"
     member_dcids = _members_for_finance_values([leaf_a, leaf_b])
     member_rows = _member_rows_for(member_dcids)
@@ -480,8 +454,6 @@ def test_unedited_resubmit_of_a_posted_leaf_set_still_reads_as_that_set(monkeypa
 
 
 def test_covered_by_posted_binding_accepts_a_rollup_covering_its_real_leaf_descendants():
-    """The exact case `_round_trip`'s own crsTypeOfFinance assertion depends
-    on: every real leaf descendant of the posted rollup is covered by it."""
     index = get_index()
     leaves = [d for d in index.descendants(_FINANCE_ROLLUP) if d != _FINANCE_ROLLUP]
     assert leaves, "fixture drift: expected real leaf descendants of the finance rollup"
@@ -490,17 +462,12 @@ def test_covered_by_posted_binding_accepts_a_rollup_covering_its_real_leaf_desce
 
 
 def test_covered_by_posted_binding_accepts_a_posted_leaf_set_matching_exactly():
-    """A posted leaf set covers itself and any subset."""
     leaf_a, leaf_b = "CRSTypeOfFinance110", "CRSTypeOfFinance210"
     assert _covered_by_posted_binding([leaf_a, leaf_b], [leaf_a, leaf_b])
     assert _covered_by_posted_binding([leaf_a, leaf_b], [leaf_a])
 
 
 def test_covered_by_posted_binding_refuses_a_value_outside_the_posted_rollup():
-    """A leaf outside the posted rollup is not covered.
-
-    A full resubmit never reaches this case, so the check is called directly.
-    """
     index = get_index()
     finance_descendants = set(index.descendants(_FINANCE_ROLLUP))
     outside_leaf = next(

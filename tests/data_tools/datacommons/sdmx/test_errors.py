@@ -1,5 +1,3 @@
-"""Pin SDMX HTTP-error mapping, transport failures, and upstream status on malformed 2xx bodies."""
-
 from __future__ import annotations
 
 import json
@@ -71,7 +69,7 @@ def test_non_json_error_body_still_raises_with_raw_text():
 
 
 def test_html_challenge_body_raises_unexpected_response_shape_error():
-    # A Cloudflare WAF challenge is HTML, not the mixer's JSON error envelope.
+    # A Cloudflare WAF challenge is HTML, not the mixer's error envelope.
     body = "<html><head><title>Just a moment...</title></head><body>Checking your browser</body></html>"
     client = _client_raising(body, status=403, content_type="text/html; charset=UTF-8")
     with pytest.raises(SdmxUnexpectedResponseShapeError) as excinfo:
@@ -98,7 +96,7 @@ def test_availability_error_mapping_uses_same_hierarchy():
 
 
 def test_data_200_with_non_csv_content_type_raises_response_error():
-    # Live-verified deployment quirk; see `SdmxResponseError`'s docstring.
+    # Live-verified deployment quirk.
     body = read_fixture_text("data_empty_json_body.json")
     client = _client_raising(body, status=200, content_type="application/json")
     with pytest.raises(SdmxResponseError) as excinfo:
@@ -124,7 +122,7 @@ def test_availability_200_with_non_json_body_raises_response_error():
 
 
 def test_availability_200_with_non_object_json_body_raises_response_error():
-    # `_json_body` rejects the array before `parse_availability_json` runs.
+    # `_json_body` rejects the array before parsing.
     client = _client_raising("[1, 2, 3]", status=200, content_type="application/json")
     with pytest.raises(SdmxResponseError, match="JSON body is not an object") as excinfo:
         client.availability(variables=["Count_Person"], component="observationAbout")
@@ -132,7 +130,7 @@ def test_availability_200_with_non_object_json_body_raises_response_error():
 
 
 def test_data_200_with_malformed_csv_header_sets_upstream_status():
-    # The parser has no response status; the client attaches the real 200.
+    # The client attaches the real 200.
     client = _client_raising(
         "not,a,valid,header\r\n",
         status=200,
@@ -144,7 +142,7 @@ def test_data_200_with_malformed_csv_header_sets_upstream_status():
 
 
 def test_data_streamed_malformed_utf8_row_raises_response_error():
-    # Malformed UTF-8 must become `SdmxResponseError`, not `UnicodeDecodeError`.
+    # Must not surface as `UnicodeDecodeError`.
     body = read_fixture_bytes("data_header_only.csv") + b"\xff\xfe invalid\r\n"
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -161,8 +159,8 @@ def test_data_streamed_malformed_utf8_row_raises_response_error():
 
 
 def test_data_streamed_malformed_utf8_row_past_header_chunk_raises_response_error():
-    # TextIOWrapper reads about 8 KB at a time; this row tests status handling
-    # when malformed bytes reach `_capped_rows`, after header parsing.
+    # TextIOWrapper reads about 8 KB at a time, so this row makes the bad bytes arrive in
+    # `_capped_rows`, after the header.
     valid_row = read_fixture_bytes("data_single_entity.csv").splitlines()[1] + b"\r\n"
     padding = valid_row * (16 * 1024 // len(valid_row) + 1)
     body = read_fixture_bytes("data_header_only.csv") + padding + b"\xff\xfe invalid\r\n"
@@ -197,7 +195,6 @@ def test_data_streamed_malformed_utf8_row_past_header_chunk_raises_response_erro
     ids=["dataConstraints", "cubeRegions", "keyValues", "values"],
 )
 def test_availability_200_with_malformed_nested_shape_sets_upstream_status(body):
-    # Exercise each malformed level through the client to pin status attachment.
     client = _client_raising(json.dumps(body), status=200, content_type="application/json")
     with pytest.raises(SdmxResponseError) as excinfo:
         client.availability(variables=["Count_Person"], component="observationAbout")
@@ -210,8 +207,7 @@ def test_availability_200_with_malformed_nested_shape_sets_upstream_status(body)
     ids=["empty-body", "error-envelope", "data-with-no-dataConstraints"],
 )
 def test_availability_200_missing_required_field_sets_upstream_status(body):
-    # The mixer includes both fields even for empty results; missing either
-    # means a malformed response, including a 2xx error envelope.
+    # The mixer sends both fields even for empty results.
     client = _client_raising(json.dumps(body), status=200, content_type="application/json")
     with pytest.raises(SdmxResponseError, match="missing required field") as excinfo:
         client.availability(variables=["Count_Person"], component="observationAbout")
@@ -219,7 +215,7 @@ def test_availability_200_missing_required_field_sets_upstream_status(body):
 
 
 def test_availability_200_empty_golden_still_parses_successfully():
-    # Empty results retain `dataConstraints` and omit `cubeRegions`.
+    # Empty results omit `cubeRegions`.
     client = _client_raising(
         read_fixture_text("availability_time_period_empty.json"),
         status=200,
@@ -232,10 +228,9 @@ def test_availability_200_empty_golden_still_parses_successfully():
 @pytest.mark.parametrize(
     "body",
     [
-        # keyValues: null inside an include=false region -- validated (and
-        # must raise) BEFORE the include=false diagnostic ever inspects it.
+        # Must raise before the include=false diagnostic reads it.
         {"data": {"dataConstraints": [{"cubeRegions": [{"include": False, "keyValues": None}]}]}},
-        # id present and truthy, but not a string.
+        # A truthy id that is not a string.
         {
             "data": {
                 "dataConstraints": [
@@ -243,7 +238,7 @@ def test_availability_200_empty_golden_still_parses_successfully():
                 ]
             }
         },
-        # a non-string, unhashable member of values.
+        # A non-string, unhashable member.
         {
             "data": {
                 "dataConstraints": [
@@ -251,7 +246,7 @@ def test_availability_200_empty_golden_still_parses_successfully():
                 ]
             }
         },
-        # a non-string, hashable member of values, after a valid one.
+        # A non-string, hashable member after a valid one.
         {
             "data": {
                 "dataConstraints": [

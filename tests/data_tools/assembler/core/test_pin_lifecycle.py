@@ -1,6 +1,3 @@
-"""Writes pin nothing, each revision keeps its frame's
-rendering, and concurrent rebuilds."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -16,8 +13,6 @@ _CUT = {"base_content_version": "cv_plain", "minting": {"without_party_totals": 
 
 
 class _FailingRevisionStore:
-    """Wrap a revision store whose `begin_write` raises the injected error."""
-
     def __init__(self, *, inner, exc):
         self._inner = inner
         self._exc = exc
@@ -39,9 +34,6 @@ def _create(frame_store, revision_store, release_registry, intent):
         revision_store=revision_store,
         release_registry=release_registry,
     )
-
-
-# -- writes pin nothing ------------------------------------------------------------
 
 
 def test_create_and_revise_pin_nothing(frame_store, revision_store, release_registry):
@@ -80,15 +72,11 @@ def test_a_failed_revise_pins_nothing(frame_store, revision_store, release_regis
     assert frame_store.pins == ()
 
 
-# -- each revision keeps its frame's rendering ---------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("created_with", "kept"),
     [
         pytest.param(_CUT, _CUT, id="recorded"),
-        # A component created before renderings were recorded keeps none, so a draw reads
-        # its frame's records then, never those of the day of a revise.
+        # A component from before renderings were recorded keeps none.
         pytest.param(None, None, id="created_before_renderings_were_recorded"),
     ],
 )
@@ -102,7 +90,6 @@ def test_a_revise_keeps_the_rendering_the_create_recorded(
     revision_store._revisions[created.component_id][0] = dataclasses.replace(
         first, frame_rendering=created_with
     )
-    # A later fetch links a plain file under the same version, so its records now read plain.
     frame_store.put(resolved_frame=dataclasses.replace(frame, rendering=_PLAIN))
 
     write_revision(
@@ -119,9 +106,6 @@ def test_a_revise_keeps_the_rendering_the_create_recorded(
     assert [record.frame_rendering for record in stored] == [created_with, kept]
 
 
-# -- concurrent-writer rebuild --------------------------------------------------
-
-
 def test_in_transaction_rebuild_resolves_against_fresh_state_not_the_stale_pre_read(
     frame_store, revision_store, release_registry, monkeypatch
 ):
@@ -134,7 +118,6 @@ def test_in_transaction_rebuild_resolves_against_fresh_state_not_the_stale_pre_r
         release_registry=release_registry,
     )
 
-    # Commit a concurrent revise between this call's pre-read and write.
     concurrent = write_revision(
         intent={"title": "Concurrent title"},
         component_id=created.component_id,

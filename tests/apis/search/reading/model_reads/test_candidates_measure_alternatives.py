@@ -1,10 +1,3 @@
-"""Candidate responses publish measure labels and alternatives for every candidate.
-
-The elected FinancialFlow/grantEquivalent member belongs to a fixture index measure family but has no
-alternative measures. The also-plausible FinancialFlow/amount fixture is subject-only, so it does
-not fold into the elected role-bearing shape and has no measure family of its own.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -34,7 +27,6 @@ pytestmark = pytest.mark.usefixtures(
 _QUERY = "grant equivalent flows or total aid spending to Kenya"
 _KEN_DCID = "country/KEN"
 
-# Elected FinancialFlow/grantEquivalent shape.
 _POP_TYPE = "FinancialFlow"
 _MEAS_PROP = "grantEquivalent"
 _STAT_TYPE = "measuredValue"
@@ -53,19 +45,12 @@ _EXTRA_PURPOSE = "CRSPurposeCode51010"
 ROLES = ("financingProvider", "financingRecipient")
 ROLE_RECIPIENT = "financingRecipient"
 
-# Subject-only FinancialFlow/amount alternate with no measure family.
-# Shares the elected shape's populationType (FinancialFlow) but declares no
-# non-subject role, so it neither folds in as a measure sibling
-# (_shapes_are_measure_siblings) nor trips R5's population conjunct. Its
-# RealValue qualifier appears on no row of the fixture index (every row
-# there is Nominal), so its five-tuple carries no measure family at all.
+# This alternate declares no non-subject role, so it does not fold in as a measure sibling. No
+# fixture index row has its RealValue qualifier, so it has no measure family.
 _ALT_SV = (
     "Amount_FinancialFlow_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_"
     "CRSCooperationModalityA01_CRSPurposeCode51010_RealValue"
 )
-# The alt's own ->name arc value, which derive_shapes stamps onto its
-# ShapeDraft.label and build_spec leaves untouched (no measure family means no
-# measure_label to compose the wire label from).
 _ALT_SV_LABEL = "Total aid spending"
 
 
@@ -92,11 +77,6 @@ def _sv_arcs_from_real_row(dcid: str) -> dict:
 
 
 def _std_arcs(*, pop_type: str, meas_prop: str, meas_qual: str, label: str) -> dict:
-    """A subject-only StatVar's arcs: no observationProperties arc at all, so
-    facts.read_declared_roles reads its roles as ("observationAbout",) and
-    is_role_bearing reports False (see that predicate). label becomes this
-    node's ->name value, the source derive_shapes stamps ShapeDraft.label
-    from (_name_for)."""
     return {
         "typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]},
         "name": {"nodes": [{"value": label}]},
@@ -114,7 +94,6 @@ _NODES = {
         "type": "StatisticalVariable",
         "arcs": _sv_arcs_from_real_row(_RECALLED_SV),
     },
-    # Grounding reads this index-only member by name. Its node declares the flow roles.
     EXTRA_SV: {
         "label": "test index-only sibling",
         "type": "StatisticalVariable",
@@ -140,13 +119,10 @@ _DETECT = {
     }
 }
 
-# The plain alt member's own observations (graph path).
 _GRAPH_OBS = {
     f"{_ALT_SV}|{_KEN_DCID}": [{"earliestDate": "2020", "latestDate": "2020", "obsCount": 3}]
 }
 
-# Only _EXTRA_SV survives the crsPurpose bind. Kenya binds the destination.
-# No assertion uses the donor dcid.
 ROLE_NAMES = RoleNames(donor=ROLES[0], recipient=ROLES[1])
 _COVERAGE_ROWS = [(EXTRA_SV, "f1", "country/USA", _KEN_DCID, [2018, 2019, 2020])]
 
@@ -200,9 +176,7 @@ def spec_for(specs: list[Spec], sv_dcid: str) -> Spec:
 
 
 def test_the_role_bearing_candidate_publishes_a_label_and_no_real_alternatives(monkeypatch):
-    # The elected family has no measure alternatives. The subject-only shape has no family.
     result = run(monkeypatch)
-    # Both the elected and plausible members must reach the response.
     assert result.status == "candidates"
     assert len(result.specs) == 2
     assert {sv.ref.ref for spec in result.specs for sv in spec.resolved.members} == {
@@ -216,9 +190,6 @@ def test_the_role_bearing_candidate_publishes_a_label_and_no_real_alternatives(m
 
 
 def test_the_role_bearing_candidate_wire_label_names_what_the_group_shares(monkeypatch):
-    """The composed label uses the measure label and shared axes.
-    It omits each member's StatVar name.
-    """
     result = run(monkeypatch)
     crs_spec = spec_for(result.specs, EXTRA_SV)
 
@@ -229,7 +200,6 @@ def test_the_role_bearing_candidate_wire_label_names_what_the_group_shares(monke
     assert "general budget support" in label
     assert "standard grant" in label
     assert "official development assistance" in label
-    # The shared label appears once even though both axes resolve to it.
     assert label.count("general budget support") == 1
 
 
@@ -239,5 +209,4 @@ def test_the_alt_candidate_outside_any_measure_family_publishes_null_on_both_fie
 
     assert alt_spec.resolved.measure_label is None
     assert alt_spec.resolved.alternative_measures is None
-    # Without a measure family, the response keeps the StatVar name.
     assert alt_spec.resolved.shape.label == _ALT_SV_LABEL

@@ -1,8 +1,3 @@
-"""A standard query with two entities resolves definite, and its identity
-re-hashes to the returned `spec_id`. The fixed binder isolates identity
-reproduction from shape choice.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -52,8 +47,6 @@ _RESOLVE: dict = {
 
 
 class _FixedBindLLM:
-    """Elects the sole candidate shape with no constraint bindings, unconditionally."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, bindings=[], also_plausible=None), None
@@ -81,8 +74,6 @@ def _run(entities: list[str], *, obs: dict) -> RegionResult:
 
 
 def test_two_entity_part_reproduces_its_own_spec_id():
-    """Both entities reach the identity and resolved entity list, and the
-    returned identity re-hashes to its minted `spec_id`."""
     obs = {
         f"{_SV}|country/FRA": [
             {"earliestDate": "2020", "latestDate": "2020", "obsCount": 1},

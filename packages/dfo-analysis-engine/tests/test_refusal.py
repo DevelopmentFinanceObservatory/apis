@@ -1,6 +1,3 @@
-"""The engine-exception mapping for the verbs the differential cases do not cover,
-and the composite rewrite of a `stat_var_unresolved` refusal."""
-
 from __future__ import annotations
 
 import pytest
@@ -195,13 +192,11 @@ def test_a_refusal_of_two_units_says_what_the_comparison_found(
 def test_two_units_are_deflated_apart_when_only_their_stated_bases_differ(
     left: UnitRequest, right: UnitRequest, apart: bool
 ) -> None:
-    """The recipe a cell names plays no part, as in dfo-ai's analysis-mcp, so a DAC2a
-    provider-priced side and an IDS recipient-priced side get the current-prices retry."""
+    """As in dfo-ai's analysis-mcp, the recipe a cell names plays no part."""
     assert deflated_apart(left, right) is apart
 
 
 def _retry(left: object, right: object) -> str:
-    """The advice a `cross_frame_unit_mismatch` gives after the units it names."""
     message = Refusal.cross_frame_unit_mismatch(
         left_label="left", left_unit=left, right_label="right", right_unit=right
     ).message
@@ -219,9 +214,7 @@ def _retry(left: object, right: object) -> str:
 def test_a_growth_rate_side_gets_the_growth_advice_whatever_the_other_unit(
     other: object, growth_side: str
 ) -> None:
-    """No get_data binding or quotient turns a growth rate into another unit, so the
-    advice a growth beside a plain declared unit gets wins over the converted- and
-    composed-unit advice."""
+    """No binding or quotient turns a growth rate into another unit, so growth advice wins."""
     pair = ("RelativeChange", other) if growth_side == "left" else (other, "RelativeChange")
 
     assert _retry(*pair) == _retry("RelativeChange", "dcid:USDollar")

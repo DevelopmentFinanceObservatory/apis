@@ -1,11 +1,5 @@
 """Relations between the doors on a UN System answer, and what Search serves of a superseded
 provenance or an excluded series.
-
-The first half runs Search, the resubmit and the Datasets mint through real graph clients
-over one wire double of our mixer and the UN deployment (`tests.data_tools.materialise.un_deployment`),
-so each test reads the requests the doors sent. The second half runs the pipeline over the
-fake graph with a recall that returns a variable held only under `dc/base/UN_SDG` and a
-variable of an excluded UN series beside the ones the catalogue admits.
 """
 
 from __future__ import annotations
@@ -92,13 +86,10 @@ _WHO_SERIES = "undata/who/SERIES-MORT_U5_RATE"
 _WEALTH = "undataWealthQuantile"
 
 _PLACES = FakeGraph(nodes={KEN: {"label": "Kenya", "type": "Country"}}, resolve={"Kenya": KEN})
-"""The nodes our mixer holds on the wire, and the graph the entity resolver reads."""
 
 
 def _who_catalogue() -> CatalogueSnapshot:
-    """The UN tables hold the WHO series the UN deployment double serves, two variables that
-    differ by wealth quintile. `_BASE_SDG`, which our resolver recalls, is superseded and
-    stands as the first of them."""
+    """`_BASE_SDG` is superseded and stands as the first of the two WHO variables."""
 
     def quintile(code: str) -> dict[str, tuple[str, str, str]]:
         return {_WEALTH: ("Wealth quintile", f"undata/WEALTH_QUANTILE-{code}", code)}
@@ -124,7 +115,6 @@ def _who_catalogue() -> CatalogueSnapshot:
 
 
 def _our_nodes(request: httpx.Request) -> httpx.Response:
-    """Our mixer's node read, answered from `_PLACES` and the schema nodes beneath it."""
     payload = json.loads(request.content)
     prop = payload["property"]
     data: dict = {}
@@ -153,10 +143,7 @@ def _resolved(scored: Mapping[str, float]) -> httpx.Response:
 
 @dataclass
 class _Wire:
-    """Our mixer and the UN deployment behind every `httpx.Client`. The UN's indicator resolve
-    returns `un_recall` and ours `our_recall`. Our observation read holds one facet for each
-    `(variable, place)` in `our_facets`, under the provenance it names, whatever domain
-    filter the read carries. Every other read is `UnDeployments`'."""
+    """The observation read serves `our_facets` whatever domain filter it has."""
 
     deployments: UnDeployments = field(default_factory=UnDeployments)
     un_recall: dict[str, float] = field(default_factory=lambda: {UN_VARIABLE: 0.9})
@@ -188,7 +175,6 @@ class _Wire:
         return httpx.Response(200, json={"byVariable": by_variable, "facets": facets})
 
     def un_node_reads(self, since: int = 0) -> list[str]:
-        """Every dcid a node request to the UN deployment named, from request `since` on."""
         return [
             dcid
             for request in self.requests[since:]
@@ -199,8 +185,7 @@ class _Wire:
 
 @pytest.fixture
 def wire(monkeypatch: pytest.MonkeyPatch) -> _Wire:
-    """Answers every request a client sends to either deployment. A request to any other
-    host, the Datasets app under its test client among them, is sent as it would be."""
+    """Requests to other hosts, the Datasets test client's among them, are sent as usual."""
     double = _Wire()
     send = httpx.Client.send
 
@@ -238,7 +223,6 @@ def origin(wire: _Wire) -> Iterator[OriginGraphClient]:
 
 
 def _search(graph: LiveGraphClient) -> Spec:
-    """The Spec Search answers the query with at Kenya, from our pass alone."""
     llm = ElectFirstLLM()
     result = asyncio.run(
         resolve_variable(
@@ -279,9 +263,6 @@ def _resubmit(graph: LiveGraphClient, spec: Spec) -> RegionResult:
     )
 
 
-# -- a first answer and its resubmit --
-
-
 def test_a_resubmitted_un_identity_returns_the_first_answers_status_and_identity(
     live: LiveGraphClient, bind_catalogue
 ) -> None:
@@ -300,9 +281,9 @@ def test_a_resubmitted_un_identity_returns_the_first_answers_status_and_identity
 def test_a_resubmit_reads_no_node_of_its_shape_from_the_un_deployment(
     wire: _Wire, live: LiveGraphClient, bind_catalogue
 ) -> None:
-    """The resubmit runs on a client and an enumerator that have read nothing, so every node
-    it needs is one it asks for. The facet's unit is no arc of a variable, so the UN tables
-    hold no name for it and its label is the one node read the UN deployment gets."""
+    """The client and enumerator have read nothing. The facet's unit is no arc, so its label is the
+    one UN node read.
+    """
     bind_catalogue(_who_catalogue())
     spec = _search(live)
     shared_enumerator().clear()
@@ -313,22 +294,12 @@ def test_a_resubmit_reads_no_node_of_its_shape_from_the_un_deployment(
 
     assert again.status == "definite", again.no_data_reason
     assert set(wire.un_node_reads(sent)) <= {UN_UNIT}
-    # The control: the resubmit did reach the UN deployment, for its observations.
     assert {request.url.path for request in wire.requests[sent:] if request.url.host == _UN_HOST}
-
-
-# -- Search and the Datasets mint --
-
-
-# -- the members of a successor shape --
 
 
 def test_a_successor_shape_holds_the_successors_of_the_recalled_variants(
     wire: _Wire, live: LiveGraphClient, bind_catalogue
 ) -> None:
-    """Our resolver recalls two superseded age variants. The series holds a third age the
-    recall did not find: the shape's members leave it out and its taxonomy offers it, the
-    recalled ages first, with no node read on the UN deployment."""
     series, stem = "undata/who/SERIES-WIDE", "undata/who/WIDE"
     ages = ("Y0T4", "Y5T14", "Y15T24")
     successors = {f"sdg/WIDE.AGE--{age}": f"{stem}.AGE--{age}" for age in ages[:2]}
@@ -368,9 +339,6 @@ def test_a_successor_shape_holds_the_successors_of_the_recalled_variants(
     assert wire.un_node_reads() == []
 
 
-# -- a superseded provenance's data on the observation read --
-
-
 @pytest.mark.parametrize("un_system_enabled", [True, False], ids=["un-on", "un-off"])
 def test_a_facet_under_the_superseded_provenance_is_not_served_with_the_un_origin_on_or_off(
     wire: _Wire, live: LiveGraphClient, bind_catalogue, un_system_enabled: bool
@@ -381,11 +349,8 @@ def test_a_facet_under_the_superseded_provenance_is_not_served_with_the_un_origi
     served = live.observation_facets_batch([_BASE_SDG, OURS], [KEN])
 
     assert served[_BASE_SDG][KEN] == []
-    # The control: the same read serves the facet an admitted base provenance holds.
     assert [facet.provenance_id for facet in served[OURS][KEN]] == [_WDI]
 
-
-# -- the pipeline, with both refused kinds recalled --
 
 _EXCLUDED = "undata/sdg/DC_ODA_BDVDL"
 _EXCLUDED_SERIES = "undata/sdg/SERIES-DC_ODA_BDVDL"
@@ -407,9 +372,6 @@ _REFUSED = (_BASE_SDG, _EXCLUDED)
 
 
 def _refusing_catalogue(*, un_system_enabled: bool = True) -> CatalogueSnapshot:
-    """`_BASE_SDG` holds data only under `dc/base/UN_SDG` and has no successor, and
-    `_EXCLUDED` is a variable of a series the SDG agency excludes. Each sits
-    in a topic beside a variable the catalogue admits, and `_BASE_SDG` alone in another."""
     return restrictive_catalogue(
         provenances=[
             provenance_row(_WDI, BASE),
@@ -431,9 +393,6 @@ def _refusing_catalogue(*, un_system_enabled: bool = True) -> CatalogueSnapshot:
 def _recalling(
     ours: Mapping[str, float], un: Mapping[str, float], *, data: tuple[str, ...]
 ) -> FakeGraph:
-    """Each resolve returns its scored dcids, and every variable in `data` holds
-    observations at Kenya."""
-
     def leg(scored: Mapping[str, float]) -> dict:
         return {
             "svs": list(scored),
@@ -454,9 +413,9 @@ def _recalling(
 def test_a_recalled_superseded_variable_and_an_excluded_one_reach_no_part_of_the_answer(
     bind_catalogue, un_system_enabled: bool
 ) -> None:
-    """Both refused variables outscore every admitted one on their own resolve, are recalled
-    again through a topic, and hold data at Kenya. Our admitted variable holds none, so the
-    UN pass runs when the UN origin is on."""
+    """Both refused variables outscore every admitted one. Our admitted variable has no data, so the
+    UN pass runs.
+    """
     bind_catalogue(_refusing_catalogue(un_system_enabled=un_system_enabled))
     llm = ElectFirstLLM()
     graph = _recalling(
@@ -467,7 +426,6 @@ def test_a_recalled_superseded_variable_and_an_excluded_one_reach_no_part_of_the
 
     result = resolve(graph, llm=llm)
 
-    # The controls: each pass's admitted variable is on its menu, and the UN's is elected.
     assert OURS in llm.prompts[0]
     if un_system_enabled:
         assert len(llm.prompts) == 2 and SDG in llm.prompts[1]
@@ -487,9 +445,6 @@ def test_a_recalled_superseded_variable_and_an_excluded_one_reach_no_part_of_the
 def test_a_question_only_refused_variables_answer_serves_none_of_them(
     bind_catalogue, caplog, un_system_enabled: bool
 ) -> None:
-    """Our resolve recalls only refused dcids, and the UN's a refused one and `_SDG`, which
-    holds no data at Kenya. The controls: our pass ends without a shape, and with the
-    UN origin on the UN pass runs and its menu holds `_SDG`."""
     bind_catalogue(_refusing_catalogue(un_system_enabled=un_system_enabled))
     llm = ElectFirstLLM()
     graph = _recalling(
@@ -525,5 +480,4 @@ def test_no_origin_admits_or_replaces_a_superseded_or_an_excluded_variable(
     assert catalogue.admit_candidate(dcid) is None
     assert catalogue.successor(dcid) is None
     assert catalogue.data_commons(dcid) == ()
-    # The control: the topic holding an admitted variable beside the superseded one.
     assert catalogue.admit_candidate(_BASE_TOPIC) == BASE

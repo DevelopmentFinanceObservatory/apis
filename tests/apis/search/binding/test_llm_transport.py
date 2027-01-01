@@ -1,5 +1,3 @@
-"""Pins Gemini's httpx transport, retry behaviour, timeouts, and connection limits on loopback."""
-
 from __future__ import annotations
 
 import asyncio
@@ -44,8 +42,7 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# Captured at import, before the autouse `_guard_outbound_http` fixture swaps
-# the class attribute for its refusal.
+# Captured at import, before the autouse `_guard_outbound_http` fixture swaps it for its refusal.
 _REAL_ASYNC_HANDLE = httpx.AsyncHTTPTransport.handle_async_request
 # Captured at import, before `_guard_live_client_construction` swaps it for its refusal.
 _REAL_WARM = llm_module.warm
@@ -65,8 +62,6 @@ _GENERATE_BODY = json.dumps(
 
 @pytest.fixture
 def loopback_transport(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The real httpx async transport, for loopback requests only."""
-
     async def _loopback_only(self: httpx.AsyncHTTPTransport, request: httpx.Request):
         assert request.url.host == "127.0.0.1", request.url
         return await _REAL_ASYNC_HANDLE(self, request)
@@ -76,7 +71,6 @@ def loopback_transport(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def live_client_env(monkeypatch: pytest.MonkeyPatch, search_settings) -> None:
-    """A fresh module singleton, built with a key, with no cached client."""
     search_settings(gemini_api_key="test-key", llm_timeout_s=5.0)
     monkeypatch.setattr(llm_clients, "CLIENT", None)
     monkeypatch.setattr(llm_clients, "DETACHED_CLIENT", None)
@@ -88,10 +82,6 @@ def _point_at(monkeypatch: pytest.MonkeyPatch, port: int) -> None:
 
 @pytest.fixture
 def closing_listener() -> Iterator[tuple[int, list[int]]]:
-    """A listener that accepts each connection and closes it at once.
-
-    Yields the port and a list holding one entry per accepted connection.
-    """
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))
     sock.listen()
@@ -129,7 +119,6 @@ def _generate_body(text: str) -> bytes:
 
 @pytest.fixture
 def answer_listener(request: pytest.FixtureRequest) -> Iterator[int]:
-    """Answers every POST with a model reply whose text is the test's parameter."""
     body = _generate_body(request.param)
 
     class _Handler(BaseHTTPRequestHandler):
@@ -190,11 +179,10 @@ _EMPTY_VALUE_BINDING = json.dumps(
 def test_only_an_answer_the_schema_refuses_on_purpose_is_refused(
     monkeypatch: pytest.MonkeyPatch, answer_listener: int, refused: bool
 ):
-    """Gemini leaves the parsed response empty for each. A binding that names no value
-    breaks the rule the bind schema refuses on purpose (`SCHEMA_REFUSAL`) and raises
-    `LLMOutputRefused`, which a caller may answer for, with the call's usage. Any other
-    validation error, and an unreadable answer, stay an infrastructure failure, which the
-    response cache never stores."""
+    """Gemini leaves the parsed response empty for each. Only `SCHEMA_REFUSAL` raises
+    `LLMOutputRefused`; the rest stay infrastructure failures, which the response cache never
+    stores.
+    """
     _point_at(monkeypatch, answer_listener)
     llm = LLM(model="gemini-3.5-flash-lite")
     with pytest.raises(LLMInfraError, match="failed schema validation") as caught:
@@ -204,7 +192,6 @@ def test_only_an_answer_the_schema_refuses_on_purpose_is_refused(
 
 @pytest.fixture
 def keepalive_listener() -> Iterator[tuple[int, set[tuple[str, int]]]]:
-    """Answers POST requests and records one client address per keep-alive connection."""
     peers: set[tuple[str, int]] = set()
 
     class _Handler(BaseHTTPRequestHandler):
@@ -242,8 +229,7 @@ def keepalive_listener() -> Iterator[tuple[int, set[tuple[str, int]]]]:
     "live_client_env",
 )
 def test_built_clients_take_the_httpx_path():
-    """Both builders select httpx, where a default client in the same
-    environment selects aiohttp whenever google-genai can import it."""
+    """A default client selects aiohttp whenever google-genai can import it."""
     default = genai.Client(api_key="test-key", http_options=HttpOptions(timeout=5000))
     assert default._api_client._use_aiohttp() is bool(_api_client.has_aiohttp)
 
@@ -306,8 +292,6 @@ def _chunk(data: bytes) -> bytes:
 
 
 class _HoldingListener:
-    """Hold requests with whitespace chunks every 50 ms; record arrivals and disconnects."""
-
     def __init__(self) -> None:
         self.arrivals: list[float] = []
         self.disconnects: list[float] = []
@@ -358,8 +342,6 @@ class _HoldingListener:
         return _Handler
 
     def _hold(self, conn: socket.socket, wfile) -> bool:
-        """True once released; False when the client disconnects first or
-        the listener stops."""
         while not self._stop.is_set():
             if self._release.acquire(timeout=0.05):
                 return True
@@ -394,7 +376,6 @@ def holding_listener(monkeypatch: pytest.MonkeyPatch) -> Iterator[_HoldingListen
 
 
 async def _until(predicate, *, timeout: float = 2.0) -> float:
-    """Poll `predicate` until true; return the seconds it took."""
     started = time.monotonic()
     while not predicate():
         if time.monotonic() - started > timeout:
@@ -430,8 +411,6 @@ async def _cancel(task: asyncio.Task) -> None:
     "loopback_transport",
 )
 def test_cancelling_an_orphaned_leader_closes_its_connection(holding_listener: _HoldingListener):
-    """The memo leader's caller is cancelled with no follower parked, so the
-    live request is cancelled and the listener sees its connection close."""
     llm = _memo_llm()
 
     async def scenario() -> float:
@@ -457,8 +436,6 @@ def test_cancelling_an_orphaned_leader_closes_its_connection(holding_listener: _
 def test_a_parked_follower_keeps_the_leaders_connection_open(
     holding_listener: _HoldingListener,
 ):
-    """With a follower parked on the key, cancelling the leader's caller
-    leaves the request open. The follower leaving then closes it."""
     llm = _memo_llm()
     memo = llm._memo
     assert memo is not None
@@ -496,7 +473,6 @@ def _call_task(llm: LLM, prompt: str) -> asyncio.Task:
 def test_concurrent_gemini_requests_stay_within_the_cap(
     search_settings, holding_listener: _HoldingListener
 ):
-    """With a pool cap of 2, the third call waits for one of the first two."""
     search_settings(llm_max_concurrency=2)
     llm = LLM(model="gemini-3.5-flash-lite")
 
@@ -519,8 +495,6 @@ def test_concurrent_gemini_requests_stay_within_the_cap(
 
 @pytest.fixture
 def redirect_listener() -> Iterator[tuple[int, list[str]]]:
-    """Answers a POST to `/a` with a 307 to `/b`, and any other POST with a model reply. The
-    list records each POST's path."""
     paths: list[str] = []
 
     class _Handler(BaseHTTPRequestHandler):
@@ -557,8 +531,7 @@ def redirect_listener() -> Iterator[tuple[int, list[str]]]:
 
 @pytest.mark.usefixtures("loopback_transport")
 def test_a_redirected_post_is_one_sent_request(redirect_listener: tuple[int, list[str]]):
-    """The built client follows no redirect, so a call the server redirects sends one
-    request, the one its reservation covers, and counts it sent."""
+    """The reservation covers one request, so the client follows no redirect."""
     port, paths = redirect_listener
 
     async def scenario() -> tuple[int, int]:
@@ -588,8 +561,6 @@ def test_a_redirected_post_is_one_sent_request(redirect_listener: tuple[int, lis
 def test_a_wait_for_a_pool_slot_is_bounded_by_the_llm_timeout(
     search_settings, holding_listener: _HoldingListener
 ):
-    """A call queued behind a full pool waits at most SEARCH_LLM_TIMEOUT_S
-    and fails as a Gemini timeout does, with LLMInfraError."""
     search_settings(llm_max_concurrency=1, llm_timeout_s=0.5)
     llm = LLM(model="gemini-3.5-flash-lite")
 
@@ -623,8 +594,6 @@ def test_a_wait_for_a_pool_slot_is_bounded_by_the_llm_timeout(
 def test_a_cancelled_pool_waiter_leaves_the_pool_usable(
     search_settings, holding_listener: _HoldingListener
 ):
-    """A call cancelled while it waits for a pool slot gives up its place:
-    the next call takes the freed connection at once."""
     search_settings(llm_max_concurrency=1, llm_timeout_s=5.0)
     llm = LLM(model="gemini-3.5-flash-lite")
 
@@ -660,9 +629,6 @@ def test_a_cancelled_pool_waiter_leaves_the_pool_usable(
 def test_a_held_detached_call_leaves_the_served_connection_free(
     search_settings, holding_listener: _HoldingListener
 ):
-    """With one served connection and one detached, a detached call held at the listener
-    takes no served capacity: a served call started after it reaches the listener at
-    once, well inside the pool wait that would fail it."""
     search_settings(llm_max_concurrency=1, jev_shadow_max_inflight=1, llm_timeout_s=1.0)
     llm = _memo_llm()
 
@@ -689,8 +655,6 @@ def test_a_held_detached_call_leaves_the_served_connection_free(
     "live_client_env",
 )
 def test_an_api_key_llm_builds_each_client_on_its_first_call(monkeypatch: pytest.MonkeyPatch):
-    """An `LLM(api_key=...)` builds no client until a call needs one, and builds each once:
-    its stage and detached clones share the two it builds."""
     built: list[int] = []
 
     def build(api_key: str, *, max_connections: int) -> object:
@@ -723,9 +687,6 @@ def test_an_api_key_llm_builds_each_client_on_its_first_call(monkeypatch: pytest
 def test_an_api_key_override_llm_reuses_one_client(
     monkeypatch: pytest.MonkeyPatch, keepalive_listener: tuple[int, set[tuple[str, int]]]
 ):
-    """An `LLM(api_key=...)` builds its client once, so two calls on it, and
-    on its stage clone, share one pool: both reach the listener over one
-    keep-alive connection."""
     port, peers = keepalive_listener
     _point_at(monkeypatch, port)
     llm = LLM(model="gemini-3.5-flash-lite", api_key="override")
@@ -745,8 +706,6 @@ def test_an_api_key_override_llm_reuses_one_client(
 
 
 class _ScriptedModels:
-    """`client.aio.models` whose `get` raises `outcome`, or answers when it is None."""
-
     def __init__(self, outcome: Exception | None) -> None:
         self._outcome = outcome
         self.models: list[str] = []
@@ -761,7 +720,6 @@ class _ScriptedModels:
 def install_scripted_models(
     monkeypatch: pytest.MonkeyPatch, outcome: Exception | None
 ) -> _ScriptedModels:
-    """Make `llm._get_client` return a client whose models.get meets `outcome`."""
     models = _ScriptedModels(outcome)
     client = type("Client", (), {"aio": type("Aio", (), {"models": models})()})()
     monkeypatch.setattr(llm_module, "get_client", lambda: client)

@@ -1,5 +1,3 @@
-"""A refusal a surface's route raises renders at the code registry's status and is logged once."""
-
 from __future__ import annotations
 
 import logging
@@ -126,9 +124,7 @@ def test_a_server_fault_is_logged_once_on_the_request_path_with_its_traceback(
     args: tuple[str, ...],
     raised: type[BaseException],
 ) -> None:
-    """`classify_refusal` names the line of a refusal at 5xx a retry cannot clear, and the
-    platform default the line of a failure nothing classifies. Neither logs, so the platform
-    writes each once, with the failure's traceback."""
+    """Neither classifier logs, so the platform writes each failure once, with its traceback."""
     with caplog.at_level(logging.DEBUG):
         response = _client().get(path)
 

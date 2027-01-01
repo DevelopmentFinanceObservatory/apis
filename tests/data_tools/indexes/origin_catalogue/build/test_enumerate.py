@@ -1,5 +1,3 @@
-"""Tests the base variable, withheld variable and topic tables built against a fake graph."""
-
 from __future__ import annotations
 
 import json
@@ -84,13 +82,8 @@ FAST = EnumerationSettings(concurrency=1, retry_backoff_seconds=(0.0,))
 
 @dataclass
 class FakeGraph:
-    """Places, topics and observations in memory.
-
-    `existence` is the pass 1 answer per place; `facets` maps (variable,
-    place) to provenance ids. A facet read answers every facet: the mixer's
-    `filter.domains` would drop some, so a request carrying one fails. `max_pairs` answers a larger observation
-    response with an empty 500, as Cloud Run does over 32 MiB. `fail` may
-    raise for a payload before it is answered.
+    """A facet read answers every facet, so a request with `filter.domains` fails. `max_pairs`
+    answers an empty 500, as Cloud Run does over 32 MiB.
     """
 
     countries: list[str] = field(default_factory=lambda: ["country/KEN", "country/USA"])
@@ -167,9 +160,6 @@ class FakeGraph:
 
 
 def _graph(**overrides: object) -> FakeGraph:
-    """Earth, two countries, a continent, an empty UN region, NUTS 2 and two
-    US states, with WDI and Eurostat admitted, the UN SDG copy not, and CRS
-    DFO's. `Count_Phantom` is listed at the USA and has no facet."""
     graph = FakeGraph(
         children={("country/USA", "State"): ["geoId/06", "geoId/36"]},
         instances={
@@ -219,12 +209,8 @@ def _build(
 
 
 def _stats(capsys: pytest.CaptureFixture[str]) -> dict:
-    """The last `origin_catalogue_enumerated` event printed."""
     events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     return [e for e in events if e["event"] == "origin_catalogue_enumerated"][-1]
-
-
-# --- Scan places and pass 1 ---------------------------------------------------
 
 
 def test_scan_places_keep_countries_and_earth_and_drop_empty_other_places(
@@ -234,8 +220,8 @@ def test_scan_places_keep_countries_and_earth_and_drop_empty_other_places(
 
     tables = _build(graph)
 
-    # Earth first, countries by dcid (Nauru kept with no data), then the other
-    # places with data by dcid; the empty UN region and geoId/36 are dropped.
+    # Earth first, countries by dcid (Nauru kept with no data), then the other places with data by
+    # dcid; the empty UN region and geoId/36 are dropped.
     assert tables.scan_places == (
         "Earth",
         "country/KEN",
@@ -286,16 +272,12 @@ def test_pass1_splits_a_group_whose_response_is_too_large(
     assert stats["pass1"]["requests"] > 1
 
 
-# --- Pass 2 -------------------------------------------------------------------
-
-
 def test_pass2_keeps_admitted_provenances_and_sets_place_bits() -> None:
     tables = _build(_graph())
     bit = {place: 1 << i for i, place in enumerate(tables.scan_places)}
 
-    # geoId/06 lists Count_Person in pass 1 with no facet there, as the
-    # existence table over-counts, so its bit stays clear. GDP's UN SDG facet
-    # at the USA names no provenance in the table.
+    # geoId/06 lists Count_Person in pass 1 with no facet there, as the existence table over-counts,
+    # so its bit stays clear. GDP's UN SDG facet at the USA names no provenance in the table.
     assert tables.base_variables == {
         "Count_Person": BaseVariable(
             provenances=(WDI,),
@@ -324,7 +306,7 @@ series = ["Count_Person", "GDP", "Count_Persn"]
 
     tables = _build(_graph(), registry=registry)
 
-    # Eurostat also holds GDP, so GDP stays under it. WDI alone holds Count_Person.
+    # Eurostat also has GDP, so GDP stays under it. WDI alone has Count_Person.
     bit = {place: 1 << i for i, place in enumerate(tables.scan_places)}
     places = bit["country/USA"] | bit["nuts/DE11"]
     assert tables.base_variables == {"GDP": BaseVariable(provenances=(EUROSTAT,), places=places)}
@@ -341,7 +323,7 @@ def test_pass2_records_where_each_admitted_provenance_holds_data() -> None:
     tables = _build(_graph())
     bit = {place: 1 << i for i, place in enumerate(tables.scan_places)}
 
-    # WDI holds GDP at the USA only, so Eurostat alone has the NUTS region.
+    # WDI has GDP at the USA only, so Eurostat alone has the NUTS region.
     assert tables.provenance_places == {
         EUROSTAT: bit["country/USA"] | bit["nuts/DE11"],
         WDI: bit["Earth"] | bit["country/KEN"] | bit["country/USA"] | bit["africa"],
@@ -354,8 +336,7 @@ def test_pass2_withholds_a_variable_whose_facets_are_all_unadmitted(
 ) -> None:
     tables = _build(_graph())
 
-    # sdg/SH_DTH has only the UN SDG copy's facet. Count_Phantom has no facet
-    # anywhere, so it is in neither table.
+    # Count_Phantom has no facet anywhere, so it is in neither table.
     assert tables.withheld_variables == frozenset({"sdg/SH_DTH"})
     assert "Count_Phantom" not in tables.base_variables
     assert _stats(capsys)["withheld_variables"] == 1
@@ -368,8 +349,8 @@ def test_a_dfo_facet_neither_admits_nor_withholds_a_variable() -> None:
 
     tables = _build(graph)
 
-    # Amount_CRS has only DFO's facet, so it is in neither table; Amount_Mixed
-    # is withheld on its UN SDG facet.
+    # Amount_CRS has only DFO's facet, so it is in neither table; Amount_Mixed is withheld on its UN
+    # SDG facet.
     assert "Amount_CRS" not in tables.base_variables
     assert "Amount_CRS" not in tables.withheld_variables
     assert tables.withheld_variables == frozenset({"sdg/SH_DTH", "Amount_Mixed"})
@@ -444,9 +425,6 @@ def test_concurrent_build_matches_sequential() -> None:
     )
 
     assert _build(_graph(), settings=settings) == _build(_graph())
-
-
-# --- Failures -----------------------------------------------------------------
 
 
 def _fail_first(times: int, exc: Exception, *, when: Callable[[dict], bool]):
@@ -579,9 +557,6 @@ def test_settings_refuse_non_positive_values() -> None:
         EnumerationSettings(retry_backoff_seconds=())
 
 
-# --- Topic table --------------------------------------------------------------
-
-
 def _member(dcid: str, *types: str) -> dict:
     return {"dcid": dcid, "types": list(types)}
 
@@ -621,8 +596,7 @@ def _topic_graph() -> FakeGraph:
 def test_topic_table_holds_each_topics_walk_leaves(capsys: pytest.CaptureFixture[str]) -> None:
     tables = _build(_topic_graph(), settings=EnumerationSettings(concurrency=1))
 
-    # Every leaf is kept whatever its admission and with no member cap, in
-    # walk order and without repeats; Missing has no arcs and is left out.
+    # Missing has no arcs and is left out.
     assert tables.topics == {
         "dc/topic/Population": ("Count_Person",),
         "dc/topic/SdgOnly": ("sdg/SH_DTH",),
@@ -650,6 +624,5 @@ def test_walk_with_admit_skips_rejected_leaves_before_the_cap() -> None:
         admit=lambda dcid: dcid != "Amount_CRS",
     )
 
-    # TooBig keeps two of its three leaves, within the cap once Amount_CRS
-    # is rejected; the rejected leaf is dropped from Nested too.
+    # TooBig is within the cap once Amount_CRS is rejected.
     assert walked == {"dc/topic/TooBig": ["Count_Person", "GDP"], "dc/topic/Nested": ["GDP"]}

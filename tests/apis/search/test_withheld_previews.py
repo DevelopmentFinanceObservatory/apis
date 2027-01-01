@@ -1,6 +1,3 @@
-"""Which answers can have a source row that an operator named, and which previews show one
-(`search.engine.withheld_previews`)."""
-
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
@@ -40,8 +37,7 @@ _KENYA, _FRANCE = "country/KEN", "country/FRA"
 
 
 def _preview(provenance: str = "dataset") -> SpecObservations:
-    """France to Kenya in 2020 and 2021, read from `provenance`, by default a declared dataset. 2022 has no
-    value."""
+    """2022 has no value."""
     series = ObservationSeries(
         stat_var=SeriesStatVarRef(ref="dcid:SV"),
         entities=[
@@ -190,9 +186,6 @@ def test_an_answer_can_have_a_row_that_its_definition_leaves_room_for(
     entities: Mapping[str, list[str]],
     can: bool,
 ) -> None:
-    """A row over places the answer cannot serve leaves it alone, and so does one of a variable
-    that it does not serve. An answer of the row's measure that does not state its variables is
-    judged by places."""
     _listing(monkeypatch)
     row = WithheldRows("cv_a", variable, nodes=frozenset(nodes), first_period="1990")
 
@@ -254,7 +247,6 @@ def test_a_measure_rules_out_a_row_where_the_variables_are_not_known(
 
 
 def _of_france_to_every_recipient(monkeypatch: pytest.MonkeyPatch) -> Spec:
-    """A composite, whose component binds the recipients that the definition leaves open."""
     dac2a.patched_coverage(monkeypatch, dac2a.HELD)
     graph, sdmx = dac2a.materialise()
     asked = ResolveOptions(include_observations=True)
@@ -293,14 +285,14 @@ def _aid(*parties: tuple[str, str]) -> Callable[[pytest.MonkeyPatch], Spec]:
 def test_every_row_an_answer_reads_is_one_its_definition_leaves_room_for(
     monkeypatch: pytest.MonkeyPatch, answered: Callable[[pytest.MonkeyPatch], Spec]
 ) -> None:
-    """The rule reads no data, so it holds only while no read serves a place that the definition
-    does not bind, or a variable that the Spec does not state."""
+    """The rule reads no data, so it is true only while no read serves a place the definition does
+    not bind or a variable the Spec does not state.
+    """
     spec = answered(monkeypatch)
     assert spec.resolved.observations is not None
     read = [series for series in spec.resolved.observations.series if series.points]
     assert read
     for series in read:
-        # The roles the read rows have, for a variable of this world that no code index lists.
         listed = SimpleNamespace(observation_properties=tuple(e.role for e in series.entities))
         index = SimpleNamespace(statvar_by_dcid=lambda _, listed=listed: listed)
         monkeypatch.setattr(withheld_previews, "get_index", lambda index=index: index)

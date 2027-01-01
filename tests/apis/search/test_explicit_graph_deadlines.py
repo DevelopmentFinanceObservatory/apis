@@ -1,5 +1,3 @@
-"""A graph read takes the earlier of its own deadline and the request's, and no other limit."""
-
 import gc
 import json
 import time

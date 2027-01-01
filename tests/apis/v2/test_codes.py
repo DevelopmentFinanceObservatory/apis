@@ -1,6 +1,3 @@
-"""A failed job's stored body renders as the problem the synchronous refusal answers, also where
-an earlier build stored it (`dfo_apis.v2.codes`)."""
-
 from __future__ import annotations
 
 import logging
@@ -27,7 +24,7 @@ from dfo_apis.v2.codes import (
 )
 from dfo_data_tools.platform.wire.problem import ProblemSpec
 
-# What a job that an earlier build failed can hold in place of a code of the contract.
+# What a job failed by an earlier build can have instead of a contract code.
 _EARLIER = {
     "capability_unavailable": ("request_invalid", 400, "fix"),
     "collection_probe_ceiling": ("scope_too_broad", 422, "fix"),
@@ -66,8 +63,6 @@ def test_an_engine_code_reads_alike_stored_bare_and_as_the_step_problem(code: st
 
 
 def test_route_8_lists_every_code_a_refusal_or_failed_job_answers() -> None:
-    # Route 8 raises a classified refusal and a failed job's stored body as their v2 problem,
-    # and route 12 shows the same problem in the failed job's `problem` member.
     stored = (TOO_MANY_ROWS, BUILD_INTERRUPTED, INTERNAL_ERROR, VERSION_GONE)
     answered = {stored_problem(body).code for body in stored}
     answered |= {stored_problem({"code": code}).code for code in EARLIER_JOB_CODES}

@@ -1,7 +1,5 @@
 # ruff: noqa: F811 (tests take the imported fixtures by name)
-"""A takedown of a dataset whose version 1 and version 2 ids no stored row binds, against a
-migrated Postgres clone. The ids are computed from the version 1 definition
-(`identities.dataset_ids`)."""
+"""A takedown of a dataset whose version 1 and version 2 ids no stored row binds."""
 
 from __future__ import annotations
 
@@ -99,8 +97,7 @@ def _definition(shape: Mapping[str, str], *bound: tuple[str, str | None], **fiel
     }
 
 
-# One family holds a variable it reads and another shares its five-tuple. The provider is open, so
-# it has an id with party totals kept and one with them left out in each.
+# The provider is open, so each id family has party totals kept and left out.
 _OPEN = _definition(
     _FLOWS | {"measured_property": "attributedAmount"},
     ("dac2aAidType", "DAC2aAidType106"),
@@ -109,7 +106,6 @@ _OPEN = _definition(
     open_roles=["origin"],
 )
 _READ_BY_OPEN = "provenance/OECDDAC2A"
-"""The dataset the code index elects for it."""
 _SEVEN = _definition(
     _FLOWS,
     ("crsCooperationModality", None),
@@ -152,8 +148,6 @@ def _ids(definition: Mapping[str, Any]) -> frozenset[str]:
 
 
 def _of_other_families(definition: Mapping[str, Any]) -> set[str]:
-    """The version 2 ids of `definition` as a search of each source of its shape states it, less
-    those of its import."""
     rules = runtime_rules()
     families = rules.working.families_for(project_v1(definition, rules)["shape"])
     found = set()
@@ -172,7 +166,6 @@ def _cv(dataset: str, rows: str = _ROWS) -> str:
 
 
 def _posted(store, definition: Mapping[str, Any]) -> str:
-    """Store the version 1 `definition`, as a post to `/api` does."""
     spec_id = identity.spec_id_from_value(definition)
     build_deps(store).registry.register_definition(
         identity_definition=dict(definition), schema_version=1, supplied_spec_id=spec_id
@@ -188,13 +181,11 @@ def _recorded(store, dataset: str, *, cut: bool = False, rows: int = 1) -> None:
 
 
 def _stored_since(store, dataset: str, rows: str) -> None:
-    """Store a version 1 version of `dataset` with `rows`, recorded now."""
     record = _v1_record(dataset, mint_content_version(frame_sha256=rows))
     store_version(store, replace(record, frame_sha256=rows))
 
 
 def _v2_dataset(dataset: str, definition: bytes = b"") -> None:
-    """Register a version 2 id, with the canonical `definition` where a test reads it."""
     _sql(
         "INSERT INTO datasets.spec_registry (spec_id, identity_version, identity_bytes, "
         "identity_digest) VALUES (%s, '2', %s, '') ON CONFLICT DO NOTHING",
@@ -204,7 +195,6 @@ def _v2_dataset(dataset: str, definition: bytes = b"") -> None:
 
 
 def _both_totals(definition: Mapping[str, Any]) -> dict[str, str]:
-    """Register the two version 2 datasets of the version 1 `definition`, by party totals."""
     spec_id, rules = identity.spec_id_from_value(definition), runtime_rules()
     reference = Reference(key=spec_id, spec_id=spec_id, definition=dict(definition))
     base = json.loads(import_base(reference, rules.baseline, rules.baseline, dict(rules.aliases)))
@@ -218,7 +208,6 @@ def _both_totals(definition: Mapping[str, Any]) -> dict[str, str]:
 
 
 def _read_from(source: str) -> dict[str, Any]:
-    """What a version records when its rows are those of `source`."""
     return {"trace": {"facets": [{"axis": "provenance", "ref": source}]}}
 
 
@@ -246,8 +235,9 @@ def _line(lines: Sequence[Mapping[str, Any]], event: str) -> Mapping[str, Any]:
 def test_a_block_behind_api_covers_every_id_its_definition_imports_to(
     store, jobs, buckets, command, lift
 ):
-    """The ids are in no table that binds them, so a build compares the content of its dataset with
-    that of the blocked one."""
+    """No table binds the ids, so a build compares the content of its dataset with the blocked
+    one's.
+    """
     dataset, imported = _posted(store, _OPEN), sorted(_both_totals(_OPEN).values())
     _recorded(store, dataset, cut=True)
 
@@ -278,8 +268,6 @@ def test_a_dataset_of_another_family_builds_under_the_block(
 
 
 def _in_two_units(definition: Mapping[str, Any]) -> dict[str, str]:
-    """Register the version 2 dataset of `definition` in the unit of its source and in constant
-    euros."""
     unit = {"currency": "EUR", "prices": "constant", "base_year": 2022}
     datasets = {}
     for name, facets in (
@@ -296,9 +284,9 @@ def _in_two_units(definition: Mapping[str, Any]) -> dict[str, str]:
 def test_a_lift_names_every_id_that_still_withholds_the_figures(
     store, jobs, buckets, command, lift, two_ids
 ):
-    """`/v2` can give one content two ids, and no row binds them. Search shows its figures once
-    both have a version that is not withdrawn. The command names the other id until then, after a
-    build of the first too, when it finds no block of its own left to lift."""
+    """`/v2` can give one content two ids that no row binds. Search shows its figures once both have
+    a version that is not withdrawn.
+    """
     first, second = two_ids(_OPEN).values()
     for dataset in (first, second):
         _sql(
@@ -313,7 +301,6 @@ def test_a_lift_names_every_id_that_still_withholds_the_figures(
     shown_as = lookup_names(BaseIdentity.model_validate(_OPEN))
 
     def shown() -> bool:
-        """Whether Search shows the figures (`search.engine.withheld_figures`)."""
         with store.transaction() as tx:
             return shown_as.isdisjoint(withdrawn_names(read_withdrawn_datasets(tx)))
 
@@ -335,8 +322,6 @@ def test_a_lift_names_every_id_that_still_withholds_the_figures(
 
 
 def _under_every_id(definition: Mapping[str, Any]) -> dict[str, BaseIdentity]:
-    """The version 1 `definition`, and those `/v2` stores of its content: with party totals kept and
-    left out, and with the source it reads named."""
     identities = {"api": BaseIdentity.model_validate(definition)}
     source = {"provenance": {"state": "value", "ref": _READ_BY_OPEN}}
     query = {**import_search_query(dict(definition)), "party_totals": "kept"}
@@ -352,7 +337,6 @@ def _under_every_id(definition: Mapping[str, Any]) -> dict[str, BaseIdentity]:
 
 
 def _withheld(store) -> set[str]:
-    """The ways of stating `_OPEN` that Search shows no figure of."""
     with store.transaction() as tx:
         names = withdrawn_names(read_withdrawn_datasets(tx))
     stated = _under_every_id(_OPEN).items()
@@ -385,7 +369,6 @@ def test_a_takedown_in_v2_withholds_the_content_under_every_id_until_a_build(
 
 
 def _head(dataset: str, version: str, *, age: str = "0") -> None:
-    """Make `version` the one the head of `dataset` behind `/api` names, built `age` ago."""
     _sql(
         "INSERT INTO datasets.subject_head (subject_id, content_version, confirmed_at, "
         "materialised_at) VALUES (%s, %s, now(), now() - %s::interval) "
@@ -420,8 +403,9 @@ def test_a_takedown_behind_api_withholds_the_content_under_every_id_until_a_buil
 def test_a_build_under_the_id_served_now_shows_the_figures_only_while_no_block_stands(
     store, buckets, command, lift, bound
 ):
-    """An export of the code index moved the served id of a dataset, so no build writes the head of
-    the earlier id again."""
+    """An export of the code index moved the served id of a dataset, so no build writes the earlier
+    id's head again.
+    """
     earlier, now, posted = (_posted(store, each) for each in (_OPEN, _OPEN_TWICE, _OPEN_THRICE))
     for pair in [(earlier, now)] if bound == "directly" else [(posted, earlier), (posted, now)]:
         _sql(
@@ -462,8 +446,7 @@ def test_a_build_under_the_id_served_now_shows_the_figures_only_while_no_block_s
 def test_a_dataset_without_a_head_behind_api_is_withheld_until_a_newer_version(
     store, buckets, command, lift, ended_by
 ):
-    """The newest version that groups or cuts no other stands in for the head. A takedown whose
-    source is corrected needs no lift, and its lines name the dataset that has to be built."""
+    """The newest version that groups or cuts no other stands in for the head."""
     dataset, corrected = _posted(store, _OPEN), ended_by == "source-corrected"
     _recorded(store, dataset, cut=True)
     status, lines = command(buckets, f"{dataset}@{_V1}", source_corrected=corrected)
@@ -498,8 +481,8 @@ def test_a_build_on_v2_after_the_lift_shows_the_figures_of_a_dataset_behind_api(
     store, jobs, buckets, command, lift, bound
 ):
     """Version 1 has no build once it is gone, so the `/v2` dataset the id map leads to stands in
-    for its head. A version from before the takedown does not, and neither does one that is
-    withdrawn."""
+    for its head.
+    """
     dataset, posted = _posted(store, _OPEN), _posted(store, _OPEN_TWICE)
     moved = _both_totals(_OPEN)["kept"]
     if bound == "directly":
@@ -546,7 +529,6 @@ def test_a_build_on_v2_after_the_lift_shows_the_figures_of_a_dataset_behind_api(
 def test_a_later_takedown_of_another_version_of_a_dataset_behind_api_needs_a_build_after_it(
     store, jobs, buckets, command, lift
 ):
-    """The current version is closed as a match of the one named, and has no block of its own."""
     dataset, moved = _posted(store, _OPEN), _both_totals(_OPEN)["kept"]
     _mapped(dataset, moved)
     _recorded(store, dataset)
@@ -602,8 +584,6 @@ def test_a_takedown_with_the_source_corrected_asks_for_a_build_of_the_v2_dataset
 def _on_v2(
     definition: Mapping[str, Any], source: str | None = None, **stating: str
 ) -> tuple[str, BaseIdentity]:
-    """The version 2 dataset of the version 1 `definition`, registered, with `source` named or its
-    source left open, and the members of `stating` added."""
     stated = {**import_search_query(dict(definition)), **stating}
     if source is not None:
         stated = {**stated, "facets": {"provenance": {"state": "value", "ref": source}}}
@@ -618,8 +598,7 @@ def _on_v2(
 def test_a_dataset_that_names_no_source_is_taken_down_as_the_source_it_read(
     store, jobs, buckets, command, definition
 ):
-    """The definition does not say which source it reads, and its version does. The dataset that
-    names that source goes with it on every surface, and the one of another source stays."""
+    """The definition does not say which source it reads, and its version does."""
     dataset = _posted(store, definition)
     _recorded(store, dataset)
     _sql(
@@ -641,7 +620,6 @@ def test_a_dataset_that_names_no_source_is_taken_down_as_the_source_it_read(
 
 
 def _source_changed(store) -> str:
-    """The dataset of `_GROWTH`, whose version `_V1` read one source and whose latest another."""
     dataset = _posted(store, _GROWTH)
     _recorded(store, dataset)
     store_version(store, replace(_v1_record(dataset, _CUT), frame_sha256=_CUT_ROWS))
@@ -661,7 +639,7 @@ def _source_changed(store) -> str:
 
 
 def test_a_takedown_of_an_older_version_names_the_source_it_read(store, buckets, command):
-    """The latest version read another source, whose dataset holds sound figures."""
+    """The latest version read another source, whose dataset has sound figures."""
     dataset = _source_changed(store)
     (_, taken), (_, sound) = (_on_v2(_GROWTH, each) for each in (_WDI, _CENSUS))
 
@@ -711,7 +689,7 @@ def test_a_build_that_names_no_source_is_refused_by_the_block_of_the_source_it_r
 def test_a_takedown_reads_the_served_release_or_says_that_it_could_not(
     store, jobs, buckets, command, monkeypatch, _fixture_index_release, served
 ):
-    """The job binds no release of its own, and without one a content has no names to keep."""
+    """The job binds no release, and without one a content has no names to keep."""
     with bound_release(_fixture_index_release):
         dataset, (other, _) = _posted(store, _OPEN), _on_v2(_NO_FAMILY)
         _recorded(store, dataset)
@@ -729,7 +707,6 @@ def test_a_takedown_reads_the_served_release_or_says_that_it_could_not(
     with pytest.raises(ReleaseNotBound):
         _v2_build(store, jobs, other, _CORRECTED)
 
-    # A repeated takedown completes the blocks that lack names, and says which.
     _, lines = command(buckets, f"{dataset}@{_V1}")
     again = _line(lines, "datasets_version_taken_down")
     assert again["names_added"] == ([] if served else taken["blocked_datasets"])

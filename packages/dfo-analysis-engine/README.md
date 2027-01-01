@@ -1,23 +1,30 @@
 # dfo-analysis-engine
 
-`dfo-analysis-engine` computes the nine analysis verbs (`aggregate`, `compare`, `filter`, `growth`, `join`, `quotient_of`, `rank`, `share_of`, `sum_of`) over `dfo_frame_grammar.Frame` objects. It has no store, no network and no web framework. `evaluate(recipe, input_frames, policy=...)` computes a recipe tree over its root frames and returns the result frame, its `ops_`/`ocv_` pair, the latest period its rolling op-specs count from, its exclusions, its execution identity and the shape facts a caller renders. A declined call raises `AnalysisRefused`, whose `refusal` holds a stable code, retry mode, message and `fix`.
+Computes the nine analysis verbs (`aggregate`, `compare`, `filter`, `growth`, `join`, `quotient_of`, `rank`, `share_of`, `sum_of`) over `dfo_frame_grammar.Frame` objects. It has no store, no network and no web framework.
 
-## Modules
+`run.evaluate.evaluate(recipe, input_frames, policy=...)` computes a recipe tree over its root frames. A call it declines raises `AnalysisRefused`, whose `refusal` has a stable code, retry mode, message and `fix`. `evaluate` does not limit the rows of its inputs, so the caller does.
 
-| Module                                        | Responsibility                                                                                                |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `definition.lines`, `definition.periods`      | What identifies a line of each step of a derived definition, and which periods a step reads.                  |
-| `definition.values`                           | What the values of a frame are, and what a step may do with them and makes of them.                           |
-| `definition.as_input`                         | The form in which a dataset states its lines, written and read.                                               |
-| `evaluate`                                    | `evaluate`: a recipe tree over its root frames, with one latest period per tree.                             |
-| `calls`                                       | One verb call: the checks around the engine, the engine call, the result's ids and shape facts.              |
-| `anchor`                                      | The latest period of the root frames a rolling recipe reads.                                                  |
-| `refusal`                                     | Refusal codes, retry modes and messages, and the one mapping from engine exceptions to them.                 |
-| `engine`                                      | One `run_<verb>` function per verb, over Arrow tables, and the helpers they share.                            |
-| `op_spec`                                     | The pydantic op-spec of each verb.                                                                            |
-| `identity`, `execution_identity`              | The `ops_` op-spec hash, the `ocv_` content version, and the engine version they bind to.                     |
-| `artifact`, `result`, `steps`, `units`        | The result, step and unit shapes a verb reports.                                                              |
-| `rolling`, `recipe`                           | Rolling populations and the anchor key; a recipe's normal form, `normal_form_hash` and `replay_key`.          |
-| `place_type`, `time_grain`, `unit_refs`, `price_basis`, `hashed_fields`, `frame_ref` | Small pure helpers the modules above share, and `FrameRef`. |
+| Subpackage              | What it does                                                                                        |
+| ----------------------- | --------------------------------------------------------------------------------------------------- |
+| `verbs`, `paired_verbs` | One function per verb, over Arrow tables                                                            |
+| `kernel`                | What the verbs share: narrowing, units, keys, party totals and which amounts overlap                |
+| `spec`, `identity`      | The op-spec of each verb, a recipe's normal form, and the `ops_` and `ocv_` ids                     |
+| `run`                   | Calls and recipe trees: the checks around a verb, the policy, the refusals and the shape of results |
+| `definition`            | What identifies a line of a derived definition's steps, and which periods a step reads              |
+| `vocabulary`            | Small pure helpers, such as sums and units                                                          |
 
-The tests under `tests/` pin every `ops_`, `ocv_` and op-spec hash against recorded vectors, and replay a recorded set of engine cases.
+## Decisions
+
+- **Any change that can move a computed number moves a field of `ExecutionIdentity`.** The fields are the engine, frame grammar and reduction policy versions, and they are hashed into every `ocv_`, so the same version id always means the same numbers.
+- **A computed mix of units or facets is refused and never picked from.** The engine raises typed exceptions, and only `run/engine_refusals.py` turns them into refusals. Two-sided verbs resolve each side's unit and facets separately.
+- **Partial overlap is computed on the complete rows**, and the result records what was left out. This applies to two sides, and to the endpoint years of a growth.
+- **One latest period per recipe.** It is taken over the roots that a rolling step reads, before any verb runs, so a dataset joined beside them does not move it. Rolling steps that list different populations are refused.
+- **A recipe gives the same frames and ids as its verbs called one at a time** under the same policy. An `ocv_` is unique within one policy only, since the policy decides which rows a step leaves out.
+- **Members are left out of a sum after the whole is settled**, party totals and units included. Removing them first would settle another population. Later steps are judged by the rows that each verb states it read.
+- **Only a certain double count may refuse a figure.** A possible one is reported, and a search cut short says that it could not check.
+- **`SHARED_AMOUNTS_RULES` rises with any change to what is refused or cautioned as a double count.** It is stored with each result, so older checks can be told apart.
+- **Sums do not depend on the order of the rows.** `vocabulary.sums.summed_total` is the one rule, and `dfo-data-tools` uses it too.
+- **Every verb turns `-0.0` into `0.0`**, so that it cannot reach a stored frame and a later verb.
+- **`ENTITY_CAP` in `run/artifact.py` and `_ENTITY_CAP` in `kernel/common.py` must match.** They are two constants because the kernel does not import the pydantic models.
+
+The tests pin every `ops_`, `ocv_` and op-spec hash against recorded vectors.

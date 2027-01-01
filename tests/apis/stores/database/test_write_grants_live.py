@@ -1,6 +1,3 @@
-"""`write_grants`: a registration and a withdrawal of one version serialise on its advisory
-lock, so the names a withdrawn version can have are closed when the withdrawal commits."""
-
 import os
 import threading
 from collections.abc import Callable, Iterator
@@ -31,7 +28,7 @@ _RUNTIME = os.environ.get("DATASET_STORE_RUNTIME_DB_USER")
 _BASE = "cv_" + "b" * 32
 _DERIVED = "cv_" + "0" * 32
 _NAME = f"{_BASE}/job_1.1/data.csv"
-# A blocked statement is one still waiting after this long.
+# A statement still waiting after this long is blocked.
 _BLOCKED_SECONDS = 0.5
 
 
@@ -45,7 +42,6 @@ def store() -> Iterator[LiveDatasetStore]:
 
 
 def _withdraw(tx: Transaction, version_id: str = _BASE) -> None:
-    """What takedown does for one version: the version's write lock, then the withdrawal."""
     write_grants.lock_version_writes(tx, [version_id])
     v2.insert_withdrawal(tx, version_id=version_id, withdrawn_by="ops", reason="takedown")
 
@@ -53,8 +49,6 @@ def _withdraw(tx: Transaction, version_id: str = _BASE) -> None:
 def _behind_open_transaction[T](
     store: LiveDatasetStore, first: Callable[[Transaction], object], second: Callable[[], T]
 ) -> T:
-    """Run `first` in a transaction left open, start `second` in a thread, check that it
-    waits, then commit `first` and return what `second` returned."""
     result: list[T] = []
     with store.transaction() as tx:
         first(tx)
@@ -110,8 +104,6 @@ def test_a_derived_registration_is_found_by_its_input_and_refused_once_it_is_wit
 
 
 def test_a_registration_under_a_version_withdrawn_through_its_lineage_is_refused(store):
-    """`_DERIVED` reads `_BASE`, and inherits `_BASE`'s withdrawal, as the takedown of `_BASE`
-    writes it: a registration under `_DERIVED`, and one naming it as an input, is refused."""
     dataset = "spec_" + "d" * 32
     now = datetime.now(UTC)
     with store.transaction() as tx:

@@ -1,7 +1,4 @@
-"""Tests for scope-defaulted bulk observations: facet selection, dispatch, degradation, and
-bound-unit behaviour at unit and pipeline level. SDMX request construction is covered by the
-client tests.
-"""
+"""Scope-defaulted bulk observations: facet selection, dispatch, degradation and bound units."""
 
 from __future__ import annotations
 
@@ -95,9 +92,6 @@ _NODES: dict = {
     **{c: {"label": f"Country {c[-1]}"} for c in _COUNTRIES},
 }
 
-# ---------------------------------------------------------------------------
-# Direct tests for merge, ranking, and dispatch.
-# ---------------------------------------------------------------------------
 
 _GRAPH = FakeGraph(nodes=_NODES, obs={})
 _SCOPE_PLACES = tuple(_COUNTRIES)
@@ -143,9 +137,6 @@ def _run_bulk(
     )
 
 
-# Shared-facet happy path.
-
-
 def test_happy_path_five_countries_one_shared_facet():
     facets_by_entity = {
         c: [
@@ -184,9 +175,6 @@ def test_happy_path_five_countries_one_shared_facet():
 
 
 def test_a_scope_read_asked_for_served_years_refuses_without_a_read():
-    """A scope-defaulted read serves one latest point per place, which served years cannot
-    narrow, and no composite component reads one: asked for served years, it refuses as a
-    failed probe, with a warning, and reads nothing."""
     facets_by_entity = {
         c: [Facet(earliest_date="2020", latest_date="2023", obs_count=4, facet_id="F1")]
         for c in _COUNTRIES
@@ -205,8 +193,6 @@ def test_a_scope_read_asked_for_served_years_refuses_without_a_read():
 
 
 def test_bulk_path_never_calls_materialise_preview(monkeypatch):
-    """Scope-defaulted bulk observations bypass `materialise_preview`."""
-
     def _fail(*_args, **_kwargs):
         raise AssertionError("materialise_preview must not run on the bulk-scope path")
 
@@ -236,11 +222,7 @@ def test_bulk_path_never_calls_materialise_preview(monkeypatch):
     assert len(observations.series) == 5
 
 
-# --- (2) shared-facet selection ------------------------------------------
-
-
 def test_shared_facet_across_two_groups_wins_by_coverage():
-    """Facet Z wins by covering all five countries, despite lower observation counts."""
     group_x, group_y = _COUNTRIES[:3], _COUNTRIES[3:]
     facets_by_entity = {
         c: [
@@ -266,7 +248,6 @@ def test_shared_facet_across_two_groups_wins_by_coverage():
 
 
 def test_coverage_beats_depth_amended_ranking_rule():
-    """Facet P's 5/5 coverage outranks Q's 3/5 coverage and higher count."""
     facets_by_entity: dict[str, list[Facet]] = {}
     for i, c in enumerate(_COUNTRIES):
         facets = [Facet(earliest_date="2020", latest_date="2020", obs_count=1, facet_id="P")]
@@ -284,9 +265,6 @@ def test_coverage_beats_depth_amended_ranking_rule():
     assert sdmx.subject_observations_calls[0]["facet_ids"] == ["P"]
     assert len(observations.series) == 5
     assert observations.total_obs == 5  # 5 x obs_count=1, not the Q-covered 300
-
-
-# --- (3) soft union -------------------------------------------------------
 
 
 def test_soft_union_drops_places_not_carrying_the_selected_facet():
@@ -310,9 +288,6 @@ def test_soft_union_drops_places_not_carrying_the_selected_facet():
     assert "5" in warn.message
 
 
-# --- (4) request shape (engine-level dispatch args) -----------------------
-
-
 def test_dispatch_request_shape():
     facets_by_entity = {
         c: [Facet(earliest_date="2020", latest_date="2020", obs_count=1, facet_id="F1")]
@@ -333,9 +308,6 @@ def test_dispatch_request_shape():
     assert call["max_bytes"] == settings().sdmx_max_bytes
 
 
-# Unfiltered facet candidates produce no dispatch.
-
-
 def test_all_candidates_missing_facet_id_issues_zero_sdmx_calls():
     facets_by_entity = {
         c: [Facet(earliest_date="2020", latest_date="2020", obs_count=10, facet_id=None)]
@@ -350,9 +322,6 @@ def test_all_candidates_missing_facet_id_issues_zero_sdmx_calls():
     assert warn is not None
     assert warn.code == OBSERVATIONS_NO_DISPATCHABLE_FACET
     assert sdmx.subject_observations_calls == []
-
-
-# --- (6) fetch failure, no bound unit --------------------------------------
 
 
 def test_fetch_failure_delivers_coverage_without_series():
@@ -373,7 +342,7 @@ def test_fetch_failure_delivers_coverage_without_series():
     assert warn.code == OBSERVATIONS_BULK_FETCH_FAILED
 
 
-# Cap failure without a per-pair fallback.
+# Cap failure has no per-pair fallback.
 
 
 def test_cap_trip_delivers_coverage_without_series():
@@ -390,14 +359,9 @@ def test_cap_trip_delivers_coverage_without_series():
     assert observations.omitted.reason == OBSERVATIONS_BULK_FETCH_FAILED
     assert warn is not None
     assert warn.code == OBSERVATIONS_BULK_FETCH_FAILED
-    # The bulk branch returns directly and has no per-pair fallback.
-
-
-# --- (8b) dispatched fetch succeeds but returns no rows at all ------------
 
 
 def test_dispatched_fetch_returning_no_rows_at_all_is_no_points():
-    """A successful empty fetch returns `OBSERVATIONS_NO_POINTS`."""
     facets_by_entity = {
         c: [Facet(earliest_date="2020", latest_date="2020", obs_count=10, facet_id="F1")]
         for c in _COUNTRIES
@@ -411,12 +375,7 @@ def test_dispatched_fetch_returning_no_rows_at_all_is_no_points():
     assert warn is None
 
 
-# Bound-unit requests on scope-wide previews.
-
-
 def test_scope_wide_unit_request_without_an_election_withholds_preview_and_calls_no_sdmx():
-    """A bound unit request with no unit election to convert by withholds the scope-wide
-    preview before any SDMX call."""
     facets_by_entity = {
         c: [
             Facet(
@@ -455,7 +414,6 @@ def test_scope_wide_unit_request_without_an_election_withholds_preview_and_calls
     assert warn is None
     assert sdmx.subject_observations_calls == []
 
-    # Without the unit request, the same fixture reaches SDMX.
     observations, warn = build_observations_planned(
         [_SV],
         {"observationAbout": _COUNTRIES},
@@ -487,8 +445,6 @@ def _facet_selection(
 
 
 def test_scope_wide_conversion_without_materialise_clients_calls_no_sdmx():
-    """A selected EUR facet needs converting to answer a USD request, which the bulk path
-    cannot do without the materialise clients, so it makes no SDMX call."""
     facets_by_entity = {
         c: [
             Facet(
@@ -545,8 +501,6 @@ def test_scope_wide_conversion_without_materialise_clients_calls_no_sdmx():
 
 
 def test_scope_wide_unit_request_natively_satisfied_falls_through_to_bulk_path(monkeypatch):
-    """A native EUR match narrows the scope plan to CurrencyEUR before the read, so the
-    USD facet that ranks first on observation count is never dispatched."""
     facets_by_entity = {
         c: [
             Facet(
@@ -617,11 +571,7 @@ def test_scope_wide_unit_request_natively_satisfied_falls_through_to_bulk_path(m
     assert {f.unit for s in plan.served for f in s.group} == {"CurrencyEUR"}
 
 
-# Bound path with no scope.
-
-
 def test_bound_path_ceiling_unaffected_by_scope_none():
-    """With no bulk scope, the per-pair preview cap returns `OBSERVATIONS_PREVIEW_TOO_LARGE`."""
     entities = [f"country/E{i}" for i in range(observation_settings().obs_preview_max_pairs + 1)]
     observations, warn = build_observations_planned(
         [_SV],
@@ -637,9 +587,6 @@ def test_bound_path_ceiling_unaffected_by_scope_none():
     assert observations.omitted.reason == OBSERVATIONS_PREVIEW_TOO_LARGE
     assert warn is not None
     assert warn.code == OBSERVATIONS_PREVIEW_TOO_LARGE
-
-
-# Pipeline-level bound-unit and named-region behaviour.
 
 
 _DETECT_QUERY = "test bulk scope population"
@@ -691,12 +638,10 @@ def _run_pipeline(
     )
 
 
-# --- (7) a failed read beside a scope plan answers from the plan -------------
-
-
 def test_bound_unit_display_read_failure_answers_from_the_scope_probe():
-    """The scope probe confirms the elected facet at every place, so the failed latest-point read
-    is a display failure: the answer is definite with the omission and its warning, not a 503."""
+    """The probe confirms the facet everywhere, so the failed latest-point read is a display
+    failure, not a 503.
+    """
     obs = {
         f"{_SV}|{c}": [
             {
@@ -705,7 +650,6 @@ def test_bound_unit_display_read_failure_answers_from_the_scope_probe():
                 "obsCount": 10,
                 "facetId": "F1",
                 "unit": "CurrencyUSD",
-                # A provenance id lets the bound-unit check resolve its provenance axis.
                 "provenanceId": "dc/base/BulkScopeSrc",
             }
         ]
@@ -742,9 +686,6 @@ def test_bound_unit_display_read_failure_answers_from_the_scope_probe():
     assert observations.omitted is not None
     assert observations.omitted.reason == OBSERVATIONS_BULK_FETCH_FAILED
     assert any(w.code == OBSERVATIONS_BULK_FETCH_FAILED for w in result.warnings)
-
-
-# --- (9) bound (named-region) path stays byte-identical -------------------
 
 
 def test_named_region_query_never_calls_subject_observations(declare_regions):
@@ -789,9 +730,6 @@ def test_named_region_query_never_calls_subject_observations(declare_regions):
     assert sdmx.subject_observations_calls == []
 
 
-# End-to-end scope-defaulted observations.
-
-
 def test_end_to_end_scope_defaulted_definite_delivers_bulk_series():
     obs = {
         f"{_SV}|{c}": [
@@ -828,9 +766,6 @@ def test_end_to_end_scope_defaulted_definite_delivers_bulk_series():
 
 
 def test_windowed_scope_defaulted_query_delivers_coverage_without_series():
-    """A resolved window returns coverage without bulk points.
-    Such points could misstate in-window counts.
-    """
     obs = {
         f"{_SV}|{c}": [
             {"earliestDate": "2020", "latestDate": "2023", "obsCount": 10, "facetId": "F1"}
@@ -862,13 +797,9 @@ def test_windowed_scope_defaulted_query_delivers_coverage_without_series():
     assert any(w.code == OBSERVATIONS_WINDOWED_SCOPE_UNSUPPORTED for w in result.warnings)
 
 
-# Candidates must use each candidate's own default-scope data for bound-unit checks.
-
-
 _CAND_SV_A = "TEST/BulkObsCand_Population"
 _CAND_SV_B = "TEST/BulkObsCand_Household"
-# One entity more than the per-pair preview cap, so the candidate path
-# exercises the ceiling-degrade branch whatever the cap's value.
+# One entity more than the per-pair preview cap, to reach the ceiling degrade.
 _CAND_COUNTRIES = [
     f"country/CBLK{i}" for i in range(1, observation_settings().obs_preview_max_pairs + 2)
 ]
@@ -906,8 +837,6 @@ _CAND_EARTH_CHILDREN = {"Earth": {"Country": _CAND_COUNTRIES}}
 
 
 class _CandidatesUnitBindLLM:
-    """Elect the first shape and mark the second plausible."""
-
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
             return NO_RATING
@@ -924,7 +853,7 @@ def test_placeless_candidates_with_bound_unit_never_hits_per_pair_ceiling():
                 "obsCount": 10,
                 "facetId": "F1",
                 "unit": "CurrencyUSD",
-                # The unit election, like `select_facet`, refuses a facet without one.
+                # The unit election, like `select_facet`, refuses a facet without a provenance.
                 "provenanceId": "dc/base/BulkCandSource",
             }
         ]
@@ -947,7 +876,7 @@ def test_placeless_candidates_with_bound_unit_never_hits_per_pair_ceiling():
         },
         scope_availability=graph.scope_availability,
     )
-    # Declare USD as a currency so the per-candidate unit election can confirm it.
+    # Declare USD as a currency so the unit election can confirm it.
     materialise_graph, materialise_sdmx = materialise_double_from_obs(obs)
     materialise_graph._arcs = {
         "CurrencyUSD": {"typeOf": ("CurrencyUnit",)},
@@ -983,16 +912,13 @@ def test_placeless_candidates_with_bound_unit_never_hits_per_pair_ceiling():
     assert not any(w.code == OBSERVATIONS_PROBE_FAILED for w in result.warnings)
 
 
-# UN System Data Commons variables read through the origin graph client.
+# UN System Data Commons variables are read through the origin graph client.
 
 _UN_SV = "undata/who/MORT_U5_RATE.AGE--Y0T4"
 _UN_SV_B = "undata/who/MORT_U5_RATE.SEX--F"
 
 
 class _DatedGraph:
-    """Labels and node reads from `_GRAPH`; a dated facet read that answers `facets` and records
-    its calls."""
-
     def __init__(self, facets: dict[str, dict[str, list[Facet]]]) -> None:
         self._facets = facets
         self.calls: list[tuple[list[str], list[str], bool]] = []
@@ -1037,9 +963,6 @@ _SV_B = "TEST/BulkObs_PopulationFemale"
 
 
 def test_a_member_serves_no_row_where_its_own_probe_lacks_the_shared_facet():
-    """Member A holds F1 at every country. Member B holds F1 at the first country only and F2
-    elsewhere, where admission withheld F1. The scope read returns F1 rows for both members at
-    every country; B serves only where its own probe admitted F1."""
     f1 = Facet(earliest_date="2023", latest_date="2023", obs_count=10, facet_id="F1")
     f2 = Facet(earliest_date="2023", latest_date="2023", obs_count=1, facet_id="F2")
     first, *rest = _COUNTRIES
@@ -1057,7 +980,6 @@ def test_a_member_serves_no_row_where_its_own_probe_lacks_the_shared_facet():
 
     served = {(s.stat_var.ref, s.entities[0].ref) for s in observations.series}
     assert served == {(_SV, c) for c in _COUNTRIES} | {(_SV_B, first)}
-    # Each row carries its own pair's probe count.
     assert observations.total_obs == 10 * len(_COUNTRIES) + 10
 
 
@@ -1093,7 +1015,6 @@ def test_a_row_without_a_facet_id_fails_the_bulk_fetch():
 
 
 def _live_sdmx_serving(*places: str) -> LiveSdmxClient:
-    """The real client and parser over a body holding one F1 row per place."""
     body = (
         "STRUCTURE,STRUCTURE_ID,ACTION,variableMeasured,observationAbout,unit,measurementMethod,"
         "observationPeriod,provenance,TIME_PERIOD,OBS_VALUE,scalingFactor,facetId\r\n"
@@ -1128,8 +1049,6 @@ def test_a_row_without_a_place_fails_the_bulk_fetch(place: str):
 
 
 def test_the_un_branch_serves_a_member_only_where_its_own_probe_admitted_the_facet():
-    """The graph read returns FU for both UN members at every country, but the second member's
-    probe admitted FU only at the first country."""
     fu = Facet(earliest_date="2023", latest_date="2023", obs_count=1, facet_id="FU")
     first, *rest = _COUNTRIES
     graph = _DatedGraph(
@@ -1215,8 +1134,6 @@ def test_un_graph_read_failure_delivers_coverage_without_series(exc: Exception, 
 
 
 def test_shared_facet_unit_and_method_carry_their_graph_names():
-    """The unit and measurement method are labelled from the graph, so a native USD answer
-    renders "US dollar" in place of the split dcid "Currency USD"."""
     facets_by_entity = {
         c: [
             Facet(
@@ -1266,7 +1183,6 @@ def test_shared_facet_unit_and_method_carry_their_graph_names():
 def _eur_election(
     sv_dcids: list[str], *, converted: bool
 ) -> dict[str, tuple[dict[str, FacetSelection], ...]]:
-    """Each StatVar elects its euro facet, natively or as the source of a dollar conversion."""
     selection = _facet_selection(
         axis="unit",
         ref="CurrencyEUR",
@@ -1298,8 +1214,6 @@ def _scope_check(
     converted: bool,
     sdmx: FakeSdmxClient | None = None,
 ):
-    """The scope read's preview and bound-unit evidence over a scope plan of
-    `facets_by_sv_entity`, each StatVar electing its euro facet."""
     sv_dcids = list(facets_by_sv_entity)
     scope = HarnessScope(
         places=_SCOPE_PLACES,
@@ -1321,9 +1235,6 @@ def _scope_check(
 
 
 def test_converted_scope_confirms_each_statvar_from_its_own_probe_without_a_read():
-    """SV carries the elected euro facet at every place, SV_B nowhere: SV alone is confirmed,
-    from the plan, and the preview, which cannot convert without the materialise clients,
-    reads nothing."""
     sdmx = FakeSdmxClient()
     (observations, _warn), evidence = _scope_check(
         {
@@ -1341,7 +1252,6 @@ def test_converted_scope_confirms_each_statvar_from_its_own_probe_without_a_read
 
 
 def test_windowed_scope_reads_each_facet_span_against_the_window():
-    """An end date inside the window proves a point; a span wholly before it disproves one."""
     window = TimeWindow(start_year=2021, end_year=2022)
     (observations, _warn), evidence = _scope_check(
         {
@@ -1357,9 +1267,7 @@ def test_windowed_scope_reads_each_facet_span_against_the_window():
 
 
 def test_windowed_scope_straddling_span_decides_by_dated_points_or_by_its_span():
-    """A span straddling the window decides through its dated points when it carries them all,
-    and through its span otherwise, the rule every election narrows a window with
-    (`plan_series.has_points`)."""
+    """The same rule every election narrows a window with (`plan_series.has_points`)."""
     window = TimeWindow(start_year=2021, end_year=2022)
     _dated_preview, dated = _scope_check(
         {
@@ -1381,9 +1289,7 @@ def test_windowed_scope_straddling_span_decides_by_dated_points_or_by_its_span()
 
 
 def _converted_scope_run():
-    """Resolve a dollar ask over a defaulted scope whose places each hold one 2020 euro
-    point, 0.9, under a provenance the DAC recipe converts at 0.9 euros per dollar. Returns
-    the result and the scope read's SDMX double."""
+    """One 2020 euro point of 0.9 per place, converted at 0.9 euros per dollar."""
     obs = {
         f"{_SV}|{c}": [
             {
@@ -1439,8 +1345,7 @@ def _converted_scope_run():
 
 
 def test_converted_scope_defaulted_query_previews_converted_points():
-    """A converted unit over a defaulted scope converts each place's latest point: 0.9 euros
-    in 2020 at 0.9 euros per dollar is one dollar, stated in dollars with its recipe."""
+    """0.9 euros at 0.9 euros per dollar is one dollar."""
     result, sdmx = _converted_scope_run()
 
     assert result.status == "definite", (
@@ -1459,8 +1364,6 @@ def test_converted_scope_defaulted_query_previews_converted_points():
 
 
 class _FailingGraphReader:
-    """A materialise graph whose every read raises `exc`."""
-
     def __init__(self, exc: Exception) -> None:
         self._exc = exc
 
@@ -1484,9 +1387,6 @@ class _FailingGraphReader:
 def test_a_converted_scope_whose_conversion_read_fails_omits_the_preview(
     monkeypatch, exc: Exception, code: str
 ):
-    """The answer's gate passes, then the graph read the scope read's conversion makes
-    fails, or crosses the deadline. The answer still resolves, its preview omitted under
-    the failure's code with a matching warning, as a per-series read degrades."""
     monkeypatch.setattr(
         bulk_conversion,
         "conversion_graph_reader",
@@ -1517,12 +1417,9 @@ def test_a_converted_scope_whose_conversion_read_fails_omits_the_preview(
 def test_a_scope_conversion_names_the_statvars_it_leaves_out(
     convertible: tuple[str, ...], converted_places: int, elected_provenance: str
 ):
-    """SV_B declares no Nominal qualifier, so its conversion refuses. The preview names it
-    under `observations_converted_scope_unsupported`, as a warning beside SV's converted
-    series or as the omission when nothing converts, and calls no place uncovered. A unit
-    decision that elected the facet's unit under another provenance converts the read's
-    rows under the read facet's provenance, as the gate checks them
-    (`convertibility.facet_selections`)."""
+    """SV_B declares no Nominal qualifier, so its conversion refuses. A conversion runs under the
+    read facet's provenance, whatever provenance the unit decision elected the unit under.
+    """
     provenance = "dc/base/Src"
     sv_dcids = [_SV, _SV_B]
     sdmx = FakeSdmxClient(
@@ -1597,10 +1494,7 @@ def test_a_scope_conversion_names_the_statvars_it_leaves_out(
 
 
 def test_a_scope_conversion_names_a_place_whose_deflator_it_lacks():
-    """At constant 2020 dollars the deflator table holds every place's 2020 value but
-    BLK3's, so the conversion leaves out BLK3's one point. BLK3 holds data: the conversion's
-    warning names it under `deflator_missing_omitted`, and no scope-partial note counts it as
-    a place without data."""
+    """The deflator table lacks BLK3's 2020 value. BLK3 has data, so it is not a place without data."""
     omitted_place = _COUNTRIES[2]
     sdmx = FakeSdmxClient(
         subject_observations={
@@ -1667,8 +1561,7 @@ def test_a_scope_conversion_names_a_place_whose_deflator_it_lacks():
 
 
 def test_windowed_scope_defaulted_bound_unit_query_answers_definite_from_the_probe():
-    """A dated scope preview is withheld, yet each probed facet's latest observation falls inside
-    the window under the elected native unit, so the bound unit is confirmed."""
+    """A dated scope preview is withheld; the probe alone confirms the unit."""
     obs = {
         f"{_SV}|{c}": [
             {
@@ -1714,9 +1607,6 @@ def test_windowed_scope_defaulted_bound_unit_query_answers_definite_from_the_pro
 
 
 def test_scope_unit_availability_confirms_only_the_elected_unit():
-    """The StatVar's euro facet ends before the window and only its dollar facet reaches it.
-    The scope plan narrowed to the elected euro unit holds no point in the window, so the
-    StatVar is unconfirmed; electing dollars confirms it."""
     facets = {
         _SV: {
             c: [

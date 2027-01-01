@@ -1,6 +1,3 @@
-"""A tombstone reads as no object where a v2 version's files are read: the Presentation frame
-fetch answers `expired`, as for a deleted object."""
-
 from __future__ import annotations
 
 import hashlib

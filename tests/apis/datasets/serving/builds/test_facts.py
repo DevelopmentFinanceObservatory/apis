@@ -1,6 +1,3 @@
-"""A v2 version's facts (`builds.facts`) and its CSV's enrichment columns (`builds.files`), over
-frames built in memory."""
-
 from __future__ import annotations
 
 import csv
@@ -171,8 +168,6 @@ _DATASET = "spec_" + "d" * 32
 
 @dataclass
 class _CodeIndex:
-    """The members of a code index the CSV's enrichment reads."""
-
     codes: dict[str, CodeRow] = field(default_factory=dict)
     parties: dict[str, PartyRow] = field(default_factory=dict)
     constraints: dict[str, dict[str, str]] = field(default_factory=dict)
@@ -296,8 +291,7 @@ class TestSeries:
         ]
 
 
-# The CSV of `test_a_large_frame_writes_the_pinned_csv_bytes_one_slice_at_a_time`, as each chunk enriched whole
-# wrote it.
+# As each chunk enriched whole wrote the large frame's CSV.
 _LARGE_CSV_SHA256 = "dd4020b574c3c8424e7ee07c41ab0159d6a7c9722a375d85cc1c14a8519611f5"
 _METHOD_COLUMNS = ("stat_var", "recipient", "time_period", "value", "measurementMethod", "unit")
 _ESTIMATED = ContinuedSeries(method="Estimated", continues="Reported", provenance=None)
@@ -356,9 +350,6 @@ class TestUnitLabels:
 
 
 class _NamesGraph:
-    """A graph whose read of several properties answers `first` and whose read of `name` alone
-    answers `second`, or raises it. `asked` records each read's refs and properties."""
-
     def __init__(self, first: dict, second: dict | Exception) -> None:
         self.first = first
         self.second = second
@@ -385,7 +376,6 @@ class TestBuildFields:
         assert {ref: read.get("label") for ref, read in fields.items()} == {
             "country/KEN": "Kenya",
             "country/NGA": "Nigeria",
-            # Neither read names it, so it has no label and the build goes on.
             "Org_Unnamed": None,
         }
         assert [asked for asked in graph.asked if asked[1] == ("name",)] == [
@@ -400,7 +390,6 @@ class TestBuildFields:
         fields = read_build_fields(enrichment, [gdp], deadline=None)
 
         assert fields[gdp]["label"] == "GDP (constant 2015 US$)"
-        # `/api` reads the same cache.
         assert enrichment.lookup([gdp])[gdp]["label"] == "GDP (constant 2010 US$)"
 
     def test_a_composite_source_which_the_graph_lacks_has_its_declared_name(self):
@@ -514,14 +503,12 @@ class TestCsvEnrichment:
             ("country/DEU", "Germany", "DEU", "iso3166-1-alpha3"),
             ("country/DEU", "Germany", "DEU", "iso3166-1-alpha3"),
             ("country/DEU", "Germany", "DEU", "iso3166-1-alpha3"),
-            # A code the code index lists gives the publisher's code.
             ("dfo/G7", "G7", "20001", "oecd-dac"),
             ("dfo/G7", "G7", "20001", "oecd-dac"),
         ]
-        # The CSV states each variable as its bare dcid; the canonical Parquet keeps the
-        # frame grammar's prefix.
+        # The CSV states each variable as its bare dcid; the canonical Parquet keeps the frame
+        # grammar's prefix.
         assert {cell["stat_var"] for cell in cells} == {"SV_A"}
-        # The variable's graph name is read under its bare dcid.
         assert {cell["stat_var_label"] for cell in cells} == {"Aid"}
         assert set(pq.read_table(io.BytesIO(parquet)).column("stat_var").to_pylist()) == {
             "dcid:SV_A"
@@ -537,7 +524,6 @@ class TestCsvEnrichment:
             (cell["recipient_label"], cell["recipient_code"], cell["recipient_party_kind"])
             for cell in cells
         } == {("Kenya", "KEN", "party")}
-        # The canonical Parquet keeps the frame's columns, with no label.
         assert not any(column.endswith(("_label", "_code", "_kind")) for column in frame_columns)
 
     def test_other_labels_change_the_csv_and_neither_the_rows_nor_the_id(self):
@@ -559,8 +545,6 @@ class TestCsvEnrichment:
         assert {cell["provider_code"] for cell in cells} == {"", "20001"}
 
     def test_a_large_frame_writes_the_pinned_csv_bytes_one_slice_at_a_time(self, monkeypatch):
-        """A frame past one enrichment slice, with a first chunk past it too, in chunks the
-        slices do not divide. No more than one slice of rows is enriched at once."""
         enriched: list[int] = []
         fill = files_module.fill_lookup_columns
 
@@ -591,7 +575,6 @@ class TestCsvEnrichment:
         )
 
         assert files["csv"].sha256 == _LARGE_CSV_SHA256
-        # The named Parquet and the CSV each read the frame once.
         assert sum(enriched) == 2 * len(rows)
         assert max(enriched) == ENRICHMENT_SLICE_ROWS
 
@@ -638,15 +621,11 @@ _FLOW_PARTIES = {
 
 
 class _Lookup:
-    """The graph fields of every node, as `EnrichmentLookup.lookup` returns them."""
-
     def lookup(self, refs, *, deadline=None):
         return {ref: _FLOW_FIELDS.get(ref, {}) for ref in refs}
 
 
 def _v1_default_enrichment() -> dict[str, list[str]]:
-    """The cells a v1 mint's `options.enrichment: "default"` gives the flow rows: its
-    columns resolved against the frame's roles and rendered as a frame-layout file."""
     roles = ("financingProvider", "financingRecipient")
     columns = with_default_enrichment(None, roles=roles)
     assert columns is not None
@@ -680,8 +659,7 @@ def _v1_default_enrichment() -> dict[str, list[str]]:
     ids=["graph-roles", "bare-roles"],
 )
 def test_the_csv_has_each_place_roles_v1_type_kind_class_and_whole_cells(provider, recipient):
-    """A frame's flow roles get v1's default enrichment of their graph property, so a
-    `recipient` column has the cells a v1 mint gives `financingRecipient`."""
+    """So a `recipient` column has the cells a v1 mint gives `financingRecipient`."""
     renamed = {"financingProvider": provider, "financingRecipient": recipient}
     columns = tuple(renamed.get(column, column) for column in _FLOW_COLUMNS)
     client = FakeGCSClient()
@@ -756,8 +734,6 @@ _BROKEN_DOWN = {
 
 
 def _named_rows(chunks, **enrichment) -> tuple[list[dict], dict[str, str]]:
-    """The rows of the named Parquet of `chunks`, which its CSV states too, and the codebook's
-    label of each code."""
     files = encode_version_files(
         chunks,
         enrichment=CsvEnrichment(code_index=load_index(INDEX_FIXTURE), **enrichment),
@@ -932,8 +908,7 @@ def test_the_csv_of_a_dac2a_version_is_the_one_the_quickstart_reads():
 _FRAME_VECTOR = (
     importlib.resources.files("dfo_frame_grammar") / "vectors/frame/frame-basic-single-row.json"
 )
-# The `cv_` of the vector's rows under `_DATASET`, computed before served files stated bare
-# dcids and code systems.
+# Computed before served files stated bare dcids and code systems.
 _PINNED_VERSION_ID = "cv_34aa538b562b0646d618ea43fcd04da1"
 
 

@@ -1,5 +1,3 @@
-"""These tests use the real offline resolver and a call-recording GraphLookup fake."""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -10,11 +8,7 @@ from dfo_data_tools.indexes.entity_resolution.shared import SharedResolver
 
 
 class FakeGraphLookup:
-    """In-memory GraphLookup with recorded calls and deadlines.
-
-    `nodes` supplies arcs and names; `arcs` maps (arc, name) to dcids. Missing nodes return
-    None, missing resolutions return [], and names combine `name` then `alternateName`.
-    """
+    """Missing nodes return None and missing resolutions []."""
 
     def __init__(
         self,
@@ -75,5 +69,4 @@ class FakeGraphLookup:
 
 @pytest.fixture(scope="session")
 def shared_resolver(_shared_resolvekit_pack: SharedResolver) -> SharedResolver:
-    """The session-scoped composed SharedResolver."""
     return _shared_resolvekit_pack

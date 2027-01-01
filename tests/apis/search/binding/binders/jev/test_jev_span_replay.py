@@ -1,19 +1,9 @@
-"""Recorded Jev binds replayed through the pure assembly: the span rule on real answers.
+"""Recorded Jev binds (`jev-1.13.0`, against dev) replayed through the pure assembly: the span rule
+on real answers. The menu is rebuilt as the one shape the recordings elect, so the replay reads
+the question ids, positions and taxonomy the bind did.
 
-Each file under tests/fixtures/jev/span is one bind of one query, recorded against dev's
-graph and catalogue with `jev-1.13.0`: the variable phrase, the elected shape's listed
-slots with the values each asks about in question order, both rounds' answers of each run
-(``span|`` answers included, the elected shape renumbered to menu shape 0), and the complete
-member population the bind read for the shape (`jev.member_population`), None where the
-bind asked no span round. A slot's ``offered`` is the elected shape's own taxonomy where
-it differs from the union (a sole option's one value, or the union less a value the shape
-does not offer), and ``fixed`` the value the menu fixed (`bind._QualifierMenu.fixed`).
-``recorded_drafts`` are the drafts the recording's binder returned. They follow the rule
-under test for DPPG 2020's fourth run and PCBK's fourth, and an earlier span rule for the
-other runs, so the replays assert the drafts in `_SPANNED`.
-
-The menu is rebuilt as the one shape the recordings elect, so the replay reads the same
-question ids, positions and taxonomy the recorded bind did.
+`recorded_drafts` follow the rule under test only for DPPG 2020's fourth run and PCBK's fourth, so
+the replays assert `_SPANNED`.
 """
 
 from __future__ import annotations
@@ -61,8 +51,6 @@ def _prop(slot: str) -> Prop:
 
 
 def recorded_menu(record: dict[str, Any]) -> JevMenu:
-    """The menu of the recorded bind: its elected shape alone, with each slot's values in
-    the order the recorded questions asked them."""
     slots = [(_prop(s["slot"]), s) for s in record["slots"]]
     props = [p for p, _s in slots]
     union = {p: [v["dcid"] for v in s["values"]] for p, s in slots}
@@ -112,8 +100,6 @@ def recorded_answers(run: dict[str, Any]) -> JevAnswers:
 
 
 def replay(record: dict[str, Any], run: dict[str, Any]) -> tuple[dict[str, list[str]], Confidence]:
-    """The values each slot's named draft binds (`election.mentioned_drafts`'s evidence) once
-    the run's answers are assembled over the recorded population."""
     population = record["population"]
     output, conf = assemble(
         recorded_menu(record),
@@ -137,14 +123,13 @@ _AO = {"financialPositionType": ["AmountOutstanding"]}
 _PPG = {"guaranteeStatus": ["PublicOrPubliclyGuaranteed"]}
 
 _SPANNED = {
-    # "debt stocks" is the measure's, so amount outstanding is measure-worded and stays because
-    # members hold it with PPG. The public-sector debtor's "public" loses to PPG's words.
+    # "debt stocks" is the measure's, so amount outstanding stays as measure-worded. The debtor's
+    # "public" loses to PPG's words.
     "kenya_words": {**_AO, **_PPG},
     "dppg_kenya": {**_AO, **_PPG},
     "dppg_kenya_2020": {**_AO, **_PPG},
-    # Jev reads the whole phrase as the measure and gives "public" to the public-sector
-    # debtor and "publicly guaranteed" to the narrower status, each at a higher probability
-    # than PPG's four words. Those four are PPG's label, so PPG holds them.
+    # Jev gives "public" and "publicly guaranteed" higher probabilities than PPG's four words, but
+    # those are PPG's label.
     "ppg_kenya_ghana": _PPG,
     # "private sector" names the debtor (w 1.8) and the private creditors (w -0.1).
     "dpng_zambia": {
@@ -152,23 +137,21 @@ _SPANNED = {
         "guaranteeStatus": ["NotPubliclyGuaranteed"],
         "idsDebtorType": ["IDSDebtorTypePrivateSector"],
     },
-    # The loan's "debt" is the measure's, and no member holds a loan beside commercial banks.
+    # The loan's "debt" is the measure's, and no member pairs a loan with commercial banks.
     "pcbk_bangladesh": {**_AO, "idsCreditorType": ["IDSCreditorTypePCBK"]},
-    # "loans" is the measure's word. The finance type stays because members pair a health
-    # purpose with a debt instrument.
+    # "loans" is the measure's word. The finance type stays because members pair a health purpose
+    # with a debt instrument.
     "health_loans": {
         "crsPurpose": ["CRSPurposeCode120"],
         "crsTypeOfFinance": ["CRSTypeOfFinance420"],
     },
-    # Two typed values in words of their own stay though no member holds them together.
-    # Amount outstanding's "debt" is the measure's whole span, so it is worded and stays
-    # beside them; the engine refuses on what the user wrote.
+    # Both typed values stay though no member has them together: the engine refuses on what the user
+    # wrote.
     "public_sector_ppg": {**_AO, "idsDebtorType": ["IDSDebtorTypePS"], **_PPG},
 }
 
-# DPPG 2020's round-three run scores "publicly guaranteed" at 0.66 above `part` with
-# "several" at 0.81, so the guarantee status is drafted as a set. The claim's words lie
-# within PPG's "public or publicly guaranteed", so PPG keeps them and the claim drops.
+# The guarantee status is drafted as a set, and its claimed words lie within PPG's label, so PPG
+# keeps them.
 
 _RUNS = [
     pytest.param(name, k, id=f"{name}-run{k}")
@@ -211,8 +194,6 @@ def test_a_bind_naming_one_slot_asks_no_span_round_and_keeps_its_drafts(name: st
 
 @pytest.mark.parametrize("name", list(_SPANNED))
 def test_the_recorded_span_round_asks_what_the_rebuilt_menu_asks(name: str):
-    """The rebuilt menu reads the recorded answers as the recorded bind did: its span round
-    asks exactly the span questions each run answered."""
     record = _record(name)
 
     for run in record["runs"]:

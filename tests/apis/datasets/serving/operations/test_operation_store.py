@@ -1,6 +1,3 @@
-"""Tests the rules and the maintenance statements over `datasets.operation`
-(`serving.operations.store`) against the SQLite-backed `FakeOperationDatasetStore`."""
-
 from __future__ import annotations
 
 import math
@@ -25,9 +22,10 @@ _STAMP = "cov_stamp_1"
 
 
 def test_the_operation_deadline_default_lets_every_delivery_wait_out_a_full_backlog_and_run():
-    """The queue's locals in `infra`: 3 attempts, a 180 s backoff (a job's lease plus
-    60 s skew) and 4 concurrent dispatches. A change to the backlog max, the lease or the
-    dispatch deadline moves the deadline, so this fails until the default follows."""
+    """The queue settings in `infra`: 3 attempts, a 180 s backoff (a job's lease plus 60 s skew) and
+    4 concurrent dispatches. A change to the backlog max, lease or dispatch deadline fails this
+    until the default follows.
+    """
     settings = DatasetsBuildSettings()
     dispatch_concurrency = 4
     backoff = JOB_LEASE_SECONDS + 60
@@ -119,8 +117,6 @@ def test_delete_terminal_keeps_a_failed_file_job_while_its_version_row_exists() 
     ],
 )
 def test_the_fake_rewrites_every_interval_the_store_writes(seconds: float) -> None:
-    """`now_minus` writes fixed point whatever the value, so the SQLite fake's rewrite of it
-    leaves no interval arithmetic behind."""
     rewritten = _to_sqlite_paramstyle(now_minus(seconds))
 
     assert rewritten.startswith("seconds_before(clock.t, ")

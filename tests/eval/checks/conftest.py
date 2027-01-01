@@ -1,10 +1,5 @@
-"""Recorded answers, the served answer schema, and case builders for the check tests.
-
-Answers are the sentence panel golden (`tests/fixtures/sentence_panel`) as the route projects
-them (`dfo_apis.v2.answer.projection.project_named`). `panel_datasets` answers each dataset an
-answer names with the definition the projection gives it, as `GET /v2/datasets/{id}` does, and
-`panel_members` the StatVars the golden stores beside it (`sentence_facts`), as the records
-read does. `redefine` names a dataset with another definition.
+"""Recorded answers (the sentence panel golden), the served answer schema and case builders for the
+check tests.
 """
 
 from __future__ import annotations
@@ -44,9 +39,8 @@ FAMILIES = {
         shape={"population_type": "FinancialFlow", "measurement_qualifier": "Nominal"},
         fixed={"financialFlowType": "Disbursement", "nettingBasis": "Gross"},
     ),
-    # crs.disbursement_gross's shape and slots with StatVar pins, or under another dataset:
-    # the "unserved" pins name a StatVar crs-032 does not serve, "served" one it does, and
-    # the unconfirmed family's slots are unconfirmed.
+    # crs.disbursement_gross's shape with StatVar pins or another dataset: "unserved" pins a
+    # `StatVar` crs-032 does not serve.
     "crs.disbursement_unserved": Family(
         origin="dfo",
         dataset="provenance/OECDCreditorReportingSystem",
@@ -129,9 +123,7 @@ FAMILIES = {
 CONTEXT = ProjectionContext(release="9" * 64, as_of=date(2026, 12, 14))
 
 DEFINITIONS: dict[str, dict[str, Any]] = {}
-"""The public definition of every dataset an answer here names, by id."""
 MEMBERS: dict[str, list[str]] = {}
-"""The StatVars each of those datasets serves, by id."""
 
 
 @functools.cache
@@ -173,25 +165,20 @@ def _projected(row_id: str) -> dict[str, Any]:
 
 
 def panel(row_id: str) -> dict[str, Any]:
-    """The recorded answer for a sentence-panel query."""
     return copy.deepcopy(_projected(row_id))
 
 
 def panel_datasets(dataset_id: str) -> dict[str, Any]:
-    """The public dataset document of a dataset an answer here names."""
     return {"id": dataset_id, "kind": "base", "definition": DEFINITIONS[dataset_id]}
 
 
 def panel_members(dataset_id: str, definition: Mapping[str, Any]) -> list[str]:
-    """The StatVars a dataset an answer here names serves."""
     return MEMBERS[dataset_id]
 
 
 def redefine(
     named: dict[str, Any], *, members: list[str] | None = None, **changes: Any
 ) -> dict[str, Any]:
-    """Point `named`, a part or a candidate, at a new dataset: the one it names with `changes`
-    to its definition, serving `members` when given."""
     source = named["dataset"]["id"]
     dataset_id = f"spec_built_{len(DEFINITIONS)}"
     DEFINITIONS[dataset_id] = {**copy.deepcopy(DEFINITIONS[source]), **changes}
@@ -213,13 +200,11 @@ def _contract() -> dict[str, Any]:
 
 
 def answer_contract() -> dict[str, Any]:
-    """The served OpenAPI document, to change."""
     return copy.deepcopy(_contract())
 
 
 class PanelCatalogue:
-    """An origin catalogue in which `dc/base/` sources are base Data Commons and every other
-    source is DFO's."""
+    """`dc/base/` sources are base Data Commons and all others DFO's."""
 
     def provenance(self, node: str) -> Any:
         origin = "base" if node.startswith("dc/base/") else "dfo"
@@ -227,18 +212,15 @@ class PanelCatalogue:
 
 
 def failing_members(dataset_id: str, definition: Mapping[str, Any]) -> list[str]:
-    """A records read that fails."""
     request = httpx.Request("GET", f"http://app/v2/datasets/{dataset_id}")
     raise httpx.HTTPStatusError("404", request=request, response=httpx.Response(404))
 
 
 def refusing_members(dataset_id: str, definition: Mapping[str, Any]) -> list[str]:
-    """A records read that refuses every dataset as one whose members do not resolve."""
     raise MembersRefused(code="member_not_resolvable", detail=f"{dataset_id} did not resolve")
 
 
 def panel_context(**fields: Any) -> ScoreContext:
-    """The context that scores a recorded answer, with `fields` replaced."""
     return ScoreContext(
         **{
             "schema": WireSchema.from_openapi(_contract()),

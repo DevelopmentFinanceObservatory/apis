@@ -1,8 +1,4 @@
-"""UN System Data Commons rows read through the graph reader the served search app builds:
-`LiveGraphClient.from_search_settings`, as `_open_search_deps` builds it. It returns the
-origin client's UN reader, so a UN preview and an answer electing a UN series read rows
-through it, embedded in a buffered answer and in the streamed answer's trailing observations
-event."""
+"""UN System rows are read through the graph client the served search app builds."""
 
 from __future__ import annotations
 
@@ -67,7 +63,6 @@ def deployments() -> UnDeployments:
 def served_graph(
     deployments: UnDeployments, search_settings, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[LiveGraphClient]:
-    """The served app's graph client, with both deployments answered by `deployments`."""
     search_settings(
         graph_base=OURS_API.removesuffix("/core/api"),
         un_graph_base_url=UN_API,
@@ -150,7 +145,6 @@ def _un_answer_graph() -> FakeGraph:
             _OURS_VARIABLE: _sv_node(_OURS_VARIABLE, population_type="Person"),
             UN_VARIABLE: _sv_node(UN_VARIABLE, population_type=f"{UN_VARIABLE}/series"),
         },
-        # Resolve reads the facet the UN deployment serves the preview.
         obs={
             f"{UN_VARIABLE}|{_KEN}": [
                 {

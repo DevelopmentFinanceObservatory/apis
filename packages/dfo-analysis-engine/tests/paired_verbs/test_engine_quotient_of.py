@@ -1,8 +1,3 @@
-"""`run_quotient_of`: the composed unit each pair of sides writes, the
-intersect-and-record period policy, keyed pairing, the zero-denominator
-exclusion, determinism, and every refusal condition.
-"""
-
 from __future__ import annotations
 
 import random
@@ -39,7 +34,6 @@ def _series(
     place: str = "dcid:country/KEN",
     **extra: object,
 ) -> Frame:
-    """One place's observations: one row per period of `values`."""
     return Frame.build(
         role_keys=["observationAbout"],
         rows=[
@@ -63,7 +57,7 @@ def _keyed(
     *,
     unit: UnitCell | None = None,
 ) -> Frame:
-    """One observation group per value of `column`: `values` maps each to its periods."""
+    """`values` maps each value of `column` to its periods."""
     return Frame.build(
         role_keys=[column],
         rows=[
@@ -103,20 +97,15 @@ def _rows(result: QuotientOfResult) -> list[dict[str, object]]:
 
 
 def _cells(frame: Frame, column: str) -> set[tuple[object, object]]:
-    """The (key, period) cells `frame` has under `column`."""
     key, period = frame.columns.index(column), frame.columns.index("time_period")
     return {(row[key], row[period]) for row in frame.rows}
 
 
 def _records(result: QuotientOfResult, reason: str) -> dict[str | None, ExclusionRecord]:
-    """The result's exclusion records under `reason`, by side."""
     records = [record for record in result.exclusions.records if record.reason == reason]
     by_side = {record.side: record for record in records}
     assert len(by_side) == len(records)
     return by_side
-
-
-# Units -----------------------------------------------------------------------
 
 
 def test_a_unit_over_a_unitless_count_writes_the_composed_unit_on_every_row() -> None:
@@ -232,12 +221,8 @@ def test_unitless_rows_on_a_unit_bearing_side_are_excluded_and_recorded() -> Non
     assert record.entities == {"donor": ("dcid:B",)}
 
 
-# Facets ----------------------------------------------------------------------
-
-
 def test_sides_from_two_datasets_over_unequal_spans_divide_the_shared_periods() -> None:
-    """The shape measured on dev: debt service 1970 to 2024 from one
-    provenance over population 1960 to 2025 from another."""
+    """Debt service from one provenance over population from another, with unequal spans."""
     debt_service = _series(
         "dcid:DebtService",
         {str(year): float(year) for year in range(1970, 2025)},
@@ -286,9 +271,6 @@ def test_a_facet_both_sides_agree_on_is_carried_and_a_one_sided_one_warns() -> N
     (warning,) = result.warnings
     assert "'measurementMethod'" in warning
     assert "numerator" in warning
-
-
-# Periods ---------------------------------------------------------------------
 
 
 def test_sides_sharing_no_period_refuse_with_both_sides_periods() -> None:
@@ -384,9 +366,6 @@ def test_a_period_one_side_lacks_is_recorded_with_its_side() -> None:
     assert result.denominator_coverage_fraction == 1 / 3
 
 
-# Zero denominator ------------------------------------------------------------
-
-
 def test_a_zero_denominator_cell_is_excluded_and_recorded() -> None:
     result = _run(
         _series(GDP, {"2020": 10.0, "2021": 20.0, "2022": 30.0}),
@@ -428,9 +407,6 @@ def test_every_matched_cell_having_a_zero_denominator_refuses() -> None:
 
     assert exc_info.value.time_periods == ("2020", "2021")
     assert exc_info.value.cell_count == 2
-
-
-# Keys ------------------------------------------------------------------------
 
 
 def _aid_by_recipient() -> Frame:
@@ -497,7 +473,7 @@ def test_a_numerator_key_with_no_denominator_group_is_dropped_and_recorded() -> 
     record = _records(result, "unmatched_key")["numerator"]
     assert record.row_count == 2
     assert record.entities == {"recipient": ("dcid:country/UGA",)}
-    # The dropped key's periods are no part of either side's coverage.
+    # The dropped key's periods count in neither side's coverage.
     assert result.numerator_periods == ("2020",)
     assert _records(result, "period_unmatched") == {}
 
@@ -544,8 +520,8 @@ def test_a_keyed_numerator_with_no_denominator_by_divides_every_key_by_the_one_t
         ("dcid:B", "2020", 1.0),
     ]
     assert {entry.denominator_value for entry in result.period_quotients} == {50.0, 60.0}
-    # The pooled 2021 total serves provider A, so provider B lacking 2021 leaves
-    # nothing unmatched on the denominator's side.
+    # The pooled 2021 total serves provider A, so provider B lacking 2021 leaves nothing unmatched
+    # on the denominator's side.
     assert _records(result, "period_unmatched") == {}
 
 
@@ -581,9 +557,9 @@ def test_a_key_sharing_no_period_with_its_group_is_dropped_while_others_compute(
 
 
 def test_a_key_whose_every_matched_cell_has_a_zero_denominator_is_a_dropped_key() -> None:
-    """Tanzania pairs and shares its period, and its one cell has a zero
-    denominator, so it has no row. Kenya loses one cell of two and keeps its
-    key."""
+    """Tanzania shares its period but its one denominator is zero, so it has no row. Kenya loses one
+    cell of two and keeps its key.
+    """
     aid = _keyed(
         AID,
         "recipient",
@@ -675,9 +651,9 @@ def test_every_key_having_a_zero_denominator_refuses() -> None:
 def test_keyed_coverage_is_the_share_of_cells_each_side_matched(
     population: Frame, denominator_by: dict[str, str] | None, expected: tuple[float, float]
 ) -> None:
-    """Both numerator keys have data in 2020 and 2021. A period one key lacks a
-    denominator for is uncovered there, whichever other key matches it, and
-    a pooled group's period counts once however many keys divide by it."""
+    """A period one key lacks a denominator for is uncovered there, and a pooled group's period
+    counts once however many keys divide by it.
+    """
     aid = _keyed(
         AID, "recipient", {"A": {"2020": 1.0, "2021": 2.0}, "B": {"2020": 3.0, "2021": 4.0}}
     )
@@ -692,9 +668,9 @@ def test_keyed_coverage_is_the_share_of_cells_each_side_matched(
 
 
 def test_periods_one_side_alone_holds_are_named_under_each_key_that_has_rows() -> None:
-    """El Salvador's GDP starts two years after its population and Honduras
-    has a GDP year its population lacks. Guatemala matches throughout, and
-    Chad, which does not share any period, is a dropped key and is named as one."""
+    """El Salvador's GDP starts after its population, Honduras has a GDP year its population lacks,
+    and Chad shares no period, so it is a dropped key.
+    """
     gdp = _keyed(
         GDP,
         "recipient",
@@ -734,9 +710,6 @@ def test_periods_one_side_alone_holds_are_named_under_each_key_that_has_rows() -
     un_keyed = _run(_series(GDP, {"1960": 1.0, "1961": 1.0}), _series(POPULATION, {"1960": 2.0}))
 
     assert un_keyed.numerator_only_periods == ()
-
-
-# Determinism and non-finite results --------------------------------------------
 
 
 def test_the_result_is_independent_of_input_row_order() -> None:

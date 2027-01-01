@@ -1,5 +1,3 @@
-"""The shapes `MintOptions` and `Scope` accept, and the schemas they state."""
-
 from __future__ import annotations
 
 import pytest

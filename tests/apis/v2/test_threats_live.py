@@ -1,9 +1,3 @@
-"""What the whole service does when a caller tries to use up what others share, to count as
-somebody else, or to put words where another reader takes them for the service's own, and what is
-left of a figure after a takedown. The service is the one `create_app` composes, over migrated
-Postgres clones. `deploy/README.md` ("Security checks and their tests") lists each defence with
-all of its tests."""
-
 from __future__ import annotations
 
 import os
@@ -61,8 +55,6 @@ _QUESTIONS = [question for question in READINGS if question.endswith(("Kenya", "
 
 
 class MeteredLLM(QuestionLLM):
-    """The recorded bank, reserving before each call as the live client does. `calls` counts them."""
-
     def __init__(self) -> None:
         super().__init__()
         self.calls = 0
@@ -77,7 +69,6 @@ class MeteredLLM(QuestionLLM):
 
 @pytest.fixture
 def issuer() -> Issuer:
-    """Names the account of a key that has no limit of its own."""
     return Issuer(KeyedAccount(key_id="key-1", account="website-user"))
 
 
@@ -88,8 +79,7 @@ def model() -> MeteredLLM:
 
 @pytest.fixture
 def component_store(presentation, store, monkeypatch) -> Iterator[object]:
-    """The live component store. It comes before the service, which reads the withdrawn datasets
-    from the test's database and keeps no set of them between two answers."""
+    """Comes before the service, which reads the withdrawn datasets from the test's database."""
     monkeypatch.setenv("DATASET_STORE_RUNTIME_DB_USER", "unused-by-the-test-pool")
     monkeypatch.setattr(withdrawn_datasets, "shared_pool", lambda: store.connections)
     monkeypatch.setattr(withdrawn_datasets, "close_shared_pool", lambda: None)
@@ -108,9 +98,6 @@ def _ask(client: TestClient, question: str, headers: dict[str, str]) -> Any:
     return client.post(_RESOLVE, json={"question": question}, headers=headers)
 
 
-# One caller cannot use up the model spend of everyone
-
-
 @pytest.mark.parametrize(
     ("spender", "stopped", "served"),
     [
@@ -122,7 +109,7 @@ def _ask(client: TestClient, question: str, headers: dict[str, str]) -> Any:
 def test_a_caller_that_spends_its_share_leaves_the_other_share(
     client, store, monkeypatch, spender, stopped, served
 ) -> None:
-    # Room in each share for one answer and not for two.
+    # Room in each share for one answer and not two.
     monkeypatch.setenv("DFO_SPEND_CEILING_USD", "0.4")
     monkeypatch.setenv("DFO_SPEND_ANONYMOUS_SHARE", "0.5")
     monkeypatch.setenv("DFO_SPEND_ANONYMOUS_HOURLY_FRACTION", "1")
@@ -138,9 +125,6 @@ def test_a_caller_that_spends_its_share_leaves_the_other_share(
         assert _ask(client, _QUESTIONS[-1], headers).status_code == 200
 
 
-# A caller cannot fake its address
-
-
 def test_a_client_that_writes_addresses_keeps_one_count(client, store) -> None:
     path = "/v2/datasets/spec2_none/options?axis=unit"
     for written in ("192.0.2.1", "192.0.2.2", "192.0.2.3, 192.0.2.4"):
@@ -149,11 +133,7 @@ def test_a_client_that_writes_addresses_keeps_one_count(client, store) -> None:
     assert edge._counts(store) == {(public_edge._CLIENT, "read-heavy"): 3}
 
 
-# A reader can tell the words of a caller from those of the service
-
-
 def _places(body: object, words: str, at: str = "") -> set[str]:
-    """The members of `body` that hold `words`, each as its path without array places."""
     if isinstance(body, dict):
         named = {f"{at}/{key} (name)" for key in body if words in key}
         return named.union(*(_places(value, words, f"{at}/{key}") for key, value in body.items()))
@@ -198,8 +178,6 @@ def test_the_words_of_a_component_stay_in_its_title_and_text(
     table = client.get(chart.headers["location"] + "?format=csv", headers=_ELSEWHERE)
     assert table.status_code == 200 and words not in table.text
 
-
-# A withdrawn figure is served nowhere and cannot be built again
 
 _FIGURE = re.compile(r"\b[12]000\.0\b")
 

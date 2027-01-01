@@ -1,10 +1,3 @@
-"""Tests CSV byte parity across chunk splits for bare pivots, groupby-then-pivot, and a
-non-outermost pivot index.
-
-The groupby collapse streams first. Pivots handle rows whose index values recur in
-non-adjacent chunks. A split render cuts the frame into one-row chunks (`_RESHAPE_CHUNK_ROWS`).
-"""
-
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Sequence
@@ -40,7 +33,6 @@ _CONTENT_VERSION = "sha256:" + "0" * 64
 
 
 def _split(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Every render after this cuts its frame into one-row chunks."""
     monkeypatch.setattr(render_module, "RESHAPE_CHUNK_ROWS", 1)
 
 
@@ -78,8 +70,6 @@ def _render(
     return rendered, artifact_store.fetch(rendered.artifact.url)
 
 
-# --- Fixture 1: a bare pivot (no groupby at all). ---------------------------
-
 _BARE_COLUMNS = ("stat_var", "recipient", "time_period", "value")
 _BARE_ROWS = (
     ("dcid:MalariaGrantDisbursements", "country/KEN", "2020", 10.0),
@@ -105,10 +95,6 @@ def test_a_bare_pivot_matches_across_a_one_chunk_and_a_three_chunk_split(monkeyp
 
 
 def test_a_bare_pivot_never_builds_a_concatenated_frame_chunks(monkeypatch):
-    """With no enrichment request, `_stream_bare_pivot` bypasses concatenation.
-    The patched `from_chunks` raises if rendering calls it.
-    """
-
     def _refuse(*_args: object, **_kwargs: object) -> ConcatenatedFrameChunks:
         raise AssertionError(
             "a bare pivot must never build a ConcatenatedFrameChunks over the raw rows"
@@ -149,7 +135,6 @@ def test_a_stored_profile_over_the_cell_cap_refuses_before_reading_the_second_ch
         format="csv", bundle=False, pivot=PivotOptions(index="recipient", columns="time_period")
     )
 
-    # Two recipients by three output columns is six cells.
     with pytest.raises(PivotOverCellCapError) as excinfo:
         _render(
             chunks,
@@ -180,8 +165,6 @@ def test_a_non_unique_bare_pivot_names_the_stored_varying_column():
 
     assert excinfo.value.varying == (("stat_var", 2),)
 
-
-# --- Fixture 2: groupby (streamed collapse) then pivot. ---------------------
 
 _STAMP = IndexStamp(
     graph_endpoint="https://example.test/core/api",
@@ -222,11 +205,8 @@ _FINANCE_LOAN = CodeRow(
     parent=None,
 )
 
-# Two declared-summable axes, matching `test_render_groupby_streaming_e2e
-# .py`'s own fixture: `by=["crsPurpose"]` then collapses `crsTypeOfFinance`
-# (the axis NOT named in `by`), merging SV_A/SV_B (same purpose, differing
-# finance) into one row -- keeping `stat_var_crsPurpose` unique per
-# recipient, exactly what the pivot below needs.
+# `by=["crsPurpose"]` collapses `crsTypeOfFinance`, merging `SV_A` and `SV_B`, which keeps
+# `stat_var_crsPurpose` unique per recipient as the pivot needs.
 _DECLARATIONS = (
     CodeSystemDeclaration(
         code_system="crsPurpose",
@@ -272,11 +252,8 @@ _INDEX = CodeIndex(
 )
 
 _GROUPBY_COLUMNS = ("stat_var", "recipient", "time_period", "value", "unit", "provenance")
-# One recipient only (matching `test_render_groupby_streaming_e2e.py`'s own
-# fixture): every resolved StatVar contributes a row for it, so the
-# population check raises no `missing_members` refusal. In `row_sort_key`
-# order (stat_var first, then role columns, then time_period): every
-# `SV_A` row precedes every `SV_B` row, which precedes every `SV_C` row.
+# One recipient, so every resolved `StatVar` has a row for it and the population check passes. Rows
+# are in `row_sort_key` order.
 _GROUPBY_ROWS = (
     ("dcid:SV_A", "country/KEN", "2022", 10.0, "USD", "p1"),
     ("dcid:SV_B", "country/KEN", "2022", 5.0, "USD", "p1"),
@@ -324,10 +301,8 @@ def test_a_groupby_then_pivot_matches_across_a_one_chunk_and_a_three_chunk_split
     assert "15.0" in body  # SV_A + SV_B merged under crsPurpose=health for KEN
 
 
-# --- Fixture 3: a pivot indexed by a non-outermost sort column. -------------
-
-# `row_sort_key` orders by `stat_var`, role columns, and `time_period`.
-# A time period can recur after another StatVar's rows, so pivoting must handle non-adjacent rows.
+# `row_sort_key` orders by `stat_var`, role columns and `time_period`, so a period can recur after
+# another `StatVar`'s rows and pivoting must handle non-adjacent rows.
 _NON_OUTERMOST_COLUMNS = ("stat_var", "recipient", "time_period", "value")
 _NON_OUTERMOST_ROWS = (
     ("dcid:StatVarAlpha", "country/KEN", "2020", 1.0),
@@ -360,8 +335,6 @@ def test_a_pivot_whose_index_is_not_the_outermost_sort_column_matches_across_chu
 
 
 def test_a_render_given_a_code_index_and_no_facts_stamp_refuses_at_entry() -> None:
-    """A render that decodes under a code index keys the move facts it may read by the caller's
-    facts stamp, so a call naming an index and no stamp raises before it reads a frame."""
     read: list[object] = []
 
     def chunks() -> Iterator[Frame]:

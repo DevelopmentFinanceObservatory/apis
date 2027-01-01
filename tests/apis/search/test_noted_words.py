@@ -1,14 +1,8 @@
-"""A word a table notes (`DatasetDeclaration.noted_words`) is read on a part answering from
-that table, and the answer states the note as a ``slot_defaulted`` warning
-(`phase_rank_bind.dataset_noted_words`, `pipeline._stating_noted_words`).
+"""A word a table notes (`DatasetDeclaration.noted_words`) is read on a part answering from that
+table, and the answer states the note.
 
-The index and graph are those of `test_recall_reading_families`, with ONE's climate
-finance table noting "aid", "ODA" and "official development assistance", and the CRS the
-house default for a recipient, as the packaged index declares. The test index gives the
-CRS no reader for "aid" (the packaged index reads it through the CRS flow type's declared
-default), so a CRS part still refuses on the word: the climate table's note reads on its
-own shapes alone. The binder nominates every menu shape beside its pick, as Jev pools
-them, so the house policies weigh the CRS wherever the family election keeps it.
+The test index gives the CRS no reader for "aid", unlike the packaged one, so a CRS part refuses on
+the word. The binder nominates every menu shape, as Jev pools them.
 """
 
 from __future__ import annotations
@@ -82,9 +76,6 @@ _DATASETS = (
         noted_words=tuple(NotedWord(word=word, note=_NOTE) for word in _NOTED),
     ),
 )
-# A CRS ODA row and the CRS flow type it holds, which reads "ODA" and, tied with DAC1's
-# aid type, "official development assistance", so the CRS family records the flow type on
-# the climate table's five-tuple.
 _ODA_FLOW = CodeRow(
     dcid="CRSTypeOfFlow10",
     code_system="crsTypeOfFlow",
@@ -102,9 +93,6 @@ _ROWS_WITH_ODA = (*ROWS, _CRS_ODA_AGRICULTURE)
 
 
 class _ElectNominating(GeminiBinder):
-    """The Gemini binder electing the menu shape that holds StatVar `dcid` and nominating
-    every other menu shape, so each joins the pool the house policies narrow."""
-
     def __init__(self, dcid: str) -> None:
         self._dcid = dcid
 
@@ -120,8 +108,6 @@ class _ElectNominating(GeminiBinder):
 
 
 class _Fixed:
-    """Answers the bind call with `reply`."""
-
     def __init__(self, reply) -> None:
         self._reply = reply
 
@@ -201,14 +187,9 @@ def _notes(result) -> list[str]:
     ],
 )
 def test_aid_on_the_climate_table_is_read_and_its_note_stated(query, variable, entities, answers):
-    """Recall finds the CRS and the climate family beside it, as the dev graph's resolve
-    recalls a climate finance family for "adaptation aid from Germany in 2022", and the
-    answer reads "aid" on the climate table and states its note. "ODA" and
-    "official development assistance" name a CRS flow type the climate rows lack. The
-    climate family reads its noted word beside "climate", so the CRS, which reads the word
-    alone, leaves at the family election and the recipient house default never reaches it
-    (`phase_rank_bind._phrases_reader`), and the CRS family's record of the flow type
-    refuses nothing (`phase_rank_bind._rival_held_qualifiers`)."""
+    """The dev graph's resolve recalls a climate family beside the CRS like this. The CRS leaves at
+    the family election, so the recipient house default never reaches it.
+    """
     recalled = ((CRS_HEALTH.dcid, 0.8), (CLIMATE_TOTAL.dcid, 0.7))
     result = _resolve(query, variable, recalled, CLIMATE_TOTAL.dcid, entities)
 
@@ -240,10 +221,6 @@ def test_aid_on_the_climate_table_is_read_and_its_note_stated(query, variable, e
     ],
 )
 def test_a_table_noting_no_word_answers_as_before(query, variable, recalled, entities, status):
-    """DAC1 answers "ODA" and the CRS keeps "health aid", and neither states the note. The
-    CRS part refuses on "aid", as it does with no table noting the word. The DAC1 answer's
-    `asked` records "oda", the word of its question the climate table notes, so a switch to
-    that table states its note."""
     result = _resolve(query, variable, ((recalled, 0.8),), recalled, entities)
 
     assert result.status == status, result
@@ -254,9 +231,6 @@ def test_a_table_noting_no_word_answers_as_before(query, variable, recalled, ent
 
 
 _DAC2A = "provenance/OECDDAC2A"
-# ONE's climate finance table beside a rival family of its five-tuple: DAC2a's imputed
-# multilateral line on `attributedAmount`, as the packaged index holds them, and the CRS on
-# `amount` where both tables hold a purpose.
 _IMPUTED_AID_TYPE = CodeRow(
     dcid="DAC2aAidType106",
     code_system="dac2aAidType",
@@ -314,11 +288,6 @@ _HEALTH = {"crsPurpose": _BASIC_HEALTH.dcid}
     ],
 )
 def test_a_noted_word_beside_phrases_a_rival_reads_keeps_every_family(query, climate, rival):
-    """The climate table reads every phrase of its own codes that its rival reads, and no
-    other: the measure "attributed to donors", the measure words "commitments" and
-    "attributed to donors", or the purpose "basic health". Its noted "aid" then reads
-    nothing beside that rival, so the family election keeps both on the bind menu
-    (`bound_values.elect_five_tuple_family`)."""
     rows = (*ROWS, climate, rival)
     recalled = ((climate.dcid, 0.8), (rival.dcid, 0.8))
     index = families_index(
@@ -365,11 +334,6 @@ _CLIMATE_AID = "climate aid to Kenya"
 
 
 def _climate_aid_shared(*, oecd_opt_in: bool, one_notes: bool = True, oecd_notes: bool = True):
-    """The test index with ONE's climate finance total published by the OECD's
-    climate-related development finance too, which notes "aid" in its own words, its rows,
-    and the coverage records of each row's every dataset, from Germany, to Kenya where the
-    row declares a recipient, in 2021. Unless `one_notes`, ONE's table states "aid" of its
-    rows and notes no word; unless `oecd_notes`, the OECD's table notes no word."""
     shared = dataclasses.replace(CLIMATE_TOTAL, datasets=(CLIMATE, _OECD_CLIMATE))
     rows = tuple(shared if row is CLIMATE_TOTAL else row for row in _ROWS_WITH_ODA)
     oecd = dataclasses.replace(
@@ -470,14 +434,6 @@ def test_a_first_answer_states_the_notes_of_the_tables_it_serves(
     notes: list[str],
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """ "climate aid to Kenya" elects the climate finance total, which ONE and the OECD
-    both publish, each noting "aid" in its own words. With the OECD's table not opt-in,
-    the answer binds ONE's provenance and states ONE's note alone, the one table it
-    serves. Where the OECD's table notes no word, the coverage rule still reads "aid",
-    since ONE's table notes it (`phase_rank_bind._noted_words_read`), so the answer states
-    ONE's note and no `query_qualifier_dropped` on the word. Where ONE's table notes no word
-    and the OECD's is opt-in, no table it serves has a note. A part asking for a year
-    neither table covers refuses no_observations, and a refusal states no note."""
     shared, rows, index, records, role_names = _climate_aid_shared(
         oecd_opt_in=oecd_opt_in, one_notes=one_notes, oecd_notes=oecd_notes
     )
@@ -504,8 +460,6 @@ def test_a_first_answer_states_the_notes_of_the_tables_it_serves(
 
 
 _OTHER_CLIMATE = "provenance/OtherClimateFinance"
-# Another publisher's climate finance on its own population type, a reading beside ONE's
-# that the binder nominates. It reads "aid" as a word its rows state, with no note.
 _OTHER_CLIMATE_TOTAL = dataclasses.replace(
     flow("TESTFIXTURE/Noted/OtherClimateTotal", {"climatePolicyObjective": TOTAL}, CLIMATE),
     population_type="ClimateFinancePledge",
@@ -514,9 +468,6 @@ _OTHER_CLIMATE_TOTAL = dataclasses.replace(
 
 
 def _noted_word_candidates(other_notes: tuple[NotedWord, ...] = ()):
-    """ "climate aid to Kenya" answered as candidates, ONE's climate finance noting "aid"
-    and another publisher's stating it and noting `other_notes`, and the rows and graph it
-    was answered over. The caller serves the index for the door's own reads."""
     rows = (*_ROWS_WITH_ODA, _OTHER_CLIMATE_TOTAL)
     other = dataclasses.replace(
         dataset(CLIMATE, 3),
@@ -544,7 +495,6 @@ def _noted_word_candidates(other_notes: tuple[NotedWord, ...] = ()):
 
 
 def _reading_of(result, dcid: str) -> str:
-    """The spec_id of the reading of `result` serving StatVar `dcid`."""
     (spec_id,) = (
         spec.spec_id
         for spec in result.specs
@@ -566,11 +516,6 @@ _OTHER_NOTE = "The other publisher counts pledges as well as disbursements."
 def test_a_candidates_part_states_a_note_on_the_reading_it_is_true_of(
     other_notes: bool, monkeypatch: pytest.MonkeyPatch
 ):
-    """ "climate aid to Kenya" offers ONE's climate finance, which notes "aid", beside
-    another publisher's, whose rows state the word. The note is stated under ONE's reading
-    alone, so the other reading carries no note. Where
-    the other publisher notes "climate", a word of the question ONE's table does not
-    note, its reading states its own note under its spec_id."""
     index, records, recipient, graph = _noted_word_candidates(
         (NotedWord(word="climate", note=_OTHER_NOTE),) if other_notes else ()
     )
@@ -621,8 +566,6 @@ def test_a_candidates_part_states_a_note_on_the_reading_it_is_true_of(
 def test_a_definite_answer_states_each_note_once_however_many_specs_serve_it(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A definite answer whose two specs are each served from a dataset noting "aid"
-    states the note once, unscoped, as one part."""
     note = Warning(code=SLOT_DEFAULTED, severity="warn", message="Counts OOF as well as ODA.")
     monkeypatch.setattr(pipeline, "question_noted_words", lambda _state: ("aid",))
     monkeypatch.setattr(pipeline, "noted_warnings", lambda _spec, _words, spec_id: [note])

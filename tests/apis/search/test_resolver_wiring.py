@@ -1,5 +1,3 @@
-"""Pins entity resolution, place expansion, and one resolver call per request."""
-
 from __future__ import annotations
 
 import asyncio
@@ -46,12 +44,11 @@ _GDP_NODE = {
     },
 }
 
-# The graph names a provenance on every facet it serves; `select_facet` refuses one without.
+# `select_facet` refuses a facet with no provenance.
 _SOURCE = "dc/base/PlaceFixture"
 
 
 def test_kenya_resolves_to_country_ken_and_the_response_carries_it():
-    """The pipeline resolves Kenya to `country/KEN`."""
     req = ResolveRequest(input=RawTextInput(query="fertility rate in Kenya"))
     result = asyncio.run(
         resolve_async(
@@ -68,9 +65,9 @@ def test_kenya_resolves_to_country_ken_and_the_response_carries_it():
 
 
 def test_africa_resolves_and_expands_to_its_member_countries():
-    """Africa resolves to `africa`, whose node holds no observation, so the Spec binds the
-    54 countries the membership policy holds for it, and none its graph containment alone
-    holds, such as Réunion. Its coverage counts those that hold data."""
+    """Africa's node has no observation, so the Spec binds the policy's 54 countries and none its
+    graph containment alone includes, such as Réunion.
+    """
     obs = {
         f"{_GDP_SV}|country/KEN": [
             {"earliestDate": "2020", "latestDate": "2020", "obsCount": 1, "provenanceId": _SOURCE}
@@ -121,7 +118,6 @@ def test_africa_resolves_and_expands_to_its_member_countries():
 
 
 def test_dcid_absent_from_graph_node_table_yields_entity_not_resolved():
-    """A resolvekit match absent from the graph fails as `entity_not_resolved`."""
     graph = FakeGraph(nodes={}, obs={}, detect={}, resolve={}, places={})
     result: RegionResult = asyncio.run(
         resolve_variable(
@@ -145,7 +141,6 @@ def test_dcid_absent_from_graph_node_table_yields_entity_not_resolved():
 
 
 def test_lagos_resolves_to_a_place_other_kind_and_admission_lets_it_through():
-    """The bare-arc City match is admitted on `observationAbout` and reaches materialisation."""
     graph = FakeGraph(
         nodes={"city/Lagos": {"label": "Lagos", "type": "City", "arcs": {}}, _GDP_SV: _GDP_NODE},
         obs={
@@ -185,7 +180,6 @@ def test_lagos_resolves_to_a_place_other_kind_and_admission_lets_it_through():
 
 
 def test_two_variable_legs_naming_the_same_entities_resolve_in_one_call():
-    """Resolve one deduplicated entity list once for both variables."""
     fake_graph = FakeGraph()
     resolver = make_resolver(fake_graph)
     resolve_calls: list[list[str]] = []
@@ -193,7 +187,6 @@ def test_two_variable_legs_naming_the_same_entities_resolve_in_one_call():
     _original_resolve = resolver.resolve
 
     async def _tracked_resolve(texts, **kwargs):
-        # The parser path's name-correction read (`near_matches`) is a read of its own.
         if not kwargs.get("near_matches"):
             resolve_calls.append(list(texts))
         return await _original_resolve(texts, **kwargs)

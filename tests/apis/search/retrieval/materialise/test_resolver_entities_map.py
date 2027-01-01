@@ -1,5 +1,3 @@
-"""Pins standard resolution from the first `observationAbout` entity and the empty-entity path."""
-
 from __future__ import annotations
 
 import pytest
@@ -74,7 +72,6 @@ class TestStandardResolverEntitiesMap:
         assert result.sv_dcids == ["sv_a"]
 
     def test_empty_entities_map_is_the_no_entity_bare_coverage_path(self):
-        """An empty entity map uses bare coverage without a place probe."""
         shape = _standard_shape(["sv_a"])
 
         result = standard_resolve(
@@ -91,8 +88,6 @@ class TestStandardResolverEntitiesMap:
 
 
 class TestBoundaryHelperMatchesReplacedLiterals:
-    """Subject shapes use `observationAbout`. Directional shapes map places to declared roles."""
-
     def test_standard_places_stay_on_the_subject_key(self):
         shape = _standard_shape(["sv_a"])
         graph = _obs_graph("sv_a", "country/KEN", 1)
@@ -112,7 +107,6 @@ class TestBoundaryHelperMatchesReplacedLiterals:
         assert result.sv_dcids == ["sv_a"]
 
     def test_standard_promote_places_a_posted_subject_on_the_destination_role(self):
-        """A role-bearing StatVar maps the posted subject ref to its recipient role."""
         sv_dcid = "Count_Person_RoleBearingStandardPromote"
         nodes = {
             sv_dcid: {
@@ -150,7 +144,6 @@ class TestBoundaryHelperMatchesReplacedLiterals:
         assert region.no_data_reason == "no_observations"
 
     def test_standard_promote_labels_the_placed_entity_directional(self, monkeypatch):
-        """A role-bearing StatVar labels the posted place as `destination`."""
         sv_dcid = "Count_Person_RoleBearingStandardPromoteLabelled"
         nodes = {
             sv_dcid: {
@@ -194,7 +187,6 @@ class TestBoundaryHelperMatchesReplacedLiterals:
         assert roles_by_ref == {"country/KEN": "destination"}
 
     def test_standard_promote_refuses_a_posted_subject_on_an_unplaceable_role(self):
-        """A subject ref cannot map to a declared role outside the axis vocabulary."""
         sv_dcid = "Count_Person_UnplaceableRoleStandardPromote"
         nodes = {
             sv_dcid: {

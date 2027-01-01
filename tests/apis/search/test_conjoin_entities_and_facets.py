@@ -1,5 +1,5 @@
-"""Tests same-shape merge rules for identities, entities, windows, and facet state.
-Merges refuse groups whose members differ on more than one identity constraint.
+"""Same-shape merge rules for identities, entities, windows and facet state. A merge refuses members
+differing on more than one identity constraint.
 """
 
 from __future__ import annotations
@@ -95,8 +95,6 @@ def _spec_with_facet(
     facet_bindings: dict,
     open_roles: tuple[RoleAxis, ...] = (),
 ):
-    """Like _spec, but with a door-posted facet binding (definition.identity.facets) and
-    open roles, the concrete cases a same-shape merge must compare and carry forward."""
     return build_spec(
         identity_version="spec1",
         composite=None,
@@ -123,9 +121,7 @@ def _spec_with_resolved_facets(
     facet_options: list | None = None,
     unit_lexicon_version: str | None = None,
 ):
-    """Build a spec with resolved facet state, distinct from posted identity facets.
-    State `unit_lexicon_version` after `build_spec`.
-    """
+    """`unit_lexicon_version` is stated after `build_spec`."""
     spec = build_spec(
         identity_version="spec1",
         composite=None,
@@ -155,7 +151,6 @@ def _with_declaration_version(spec, version: str):
 
 
 def _spec_with_scope(spec, member_dcids: list[str]):
-    """Install a defaulted observationAbout scope on a conjoin test Spec."""
     scope = ResolvedScope(
         axis="observationAbout",
         members=[
@@ -170,7 +165,6 @@ _RECIPIENT_PROP = "DevelopmentFinanceRecipient"
 
 
 def _recipient_only_shape() -> Shape:
-    """A recipient where-slot whose identity is carried in `entities`."""
     return Shape(
         shape_id="recipient_only_test_shape",
         label="Test recipient-only shape",
@@ -222,7 +216,7 @@ def _directional_entity(dcid: str, role_prop: str, axis: str) -> Entity:
 def _where_bound_spec_with_provider(
     shape: Shape, recipient_dcid: str, provider_dcid: str, sv_dcid: str
 ):
-    """Add a provider entity, which has no slot on this recipient-only shape."""
+    """The provider entity has no slot on this recipient-only shape."""
     where_slot = Slot(
         key=SlotKey(axis="where", property=_gr(_RECIPIENT_PROP), label="recipient"),
         binding=BindingValue(value=SlotValue(ref=_gr(recipient_dcid), value_kind="entity")),
@@ -254,23 +248,17 @@ def _directional_member(
     variable_text: str,
     earliest_index: int,
 ) -> RegionResult:
-    """Build a recipient-slot member with a provider entity outside its slots.
-    The merge gate must catch disagreements in both identity buckets.
-    """
+    """The provider entity is outside the slots, so the merge gate must check both identity buckets."""
     spec = _where_bound_spec_with_provider(
         _recipient_only_shape(), recipient_dcid, provider_dcid, sv_dcid
     )
     return region_result(spec, variable_text, earliest_index=earliest_index)
 
 
-# ---------------------------------------------------------------------------
-# collapse_same_shape — entity union and identity-entities
-# ---------------------------------------------------------------------------
-
-
 def test_collapse_same_shape_refuses_merge_with_disjoint_resolved_scopes():
-    """Each defaulted scope belongs to its own StatVar; collapse must not
-    union StatVars while retaining only the first member's scope."""
+    """Each defaulted scope belongs to its StatVar, so a union must not keep the first's scope
+    alone.
+    """
     spec_a = _spec_with_scope(
         _spec(PERSON_SHAPE, "ValA", sv_dcid="sv_a"),
         ["country/AAA"],
@@ -289,7 +277,6 @@ def test_collapse_same_shape_refuses_merge_with_disjoint_resolved_scopes():
 
 
 def test_collapse_same_shape_merges_with_identical_resolved_scopes():
-    """The scope gate preserves normal collapse when every member agrees."""
     member_dcids = ["country/AAA", "country/BBB"]
     spec_a = _spec_with_scope(_spec(PERSON_SHAPE, "ValA", sv_dcid="sv_a"), member_dcids)
     spec_b = _spec_with_scope(_spec(PERSON_SHAPE, "ValB", sv_dcid="sv_b"), member_dcids)
@@ -304,9 +291,6 @@ def test_collapse_same_shape_merges_with_identical_resolved_scopes():
 
 
 def test_collapse_same_shape_where_axis_merge_distinct_from_base():
-    """A recipient merge unions identity entities because `where` is absent from identity slots.
-    The merged ID must differ from each single-recipient ID.
-    """
     shape = _recipient_only_shape()
     spec_kenya = _where_bound_spec(shape, "country/KEN", "sv_kenya")
     spec_ethiopia = _where_bound_spec(shape, "country/ETH", "sv_ethiopia")
@@ -329,9 +313,6 @@ def test_collapse_same_shape_where_axis_merge_distinct_from_base():
 
 
 def test_collapse_same_shape_unions_entities():
-    """A recipient merge must union the members' resolved entities.
-    `where` is absent from identity slots, so each recipient contributes to identity.
-    """
     shape = _recipient_only_shape()
     spec_a = _where_bound_spec(shape, "country/KEN", "sv_a")
     spec_b = _where_bound_spec(shape, "country/ETH", "sv_b")
@@ -348,7 +329,6 @@ def test_collapse_same_shape_unions_entities():
 
 
 def _stating_unserved(spec, *dcids: str):
-    """`spec` stating each of `dcids` unserved as its subject."""
     pairs = tuple(("observationAbout", dcid) for dcid in dcids)
     return spec.model_copy(update={"resolved": spec.resolved.stating_unserved(pairs)})
 
@@ -365,11 +345,6 @@ def _stating_unserved(spec, *dcids: str):
 def test_a_merged_answer_states_the_places_no_part_serves(
     unserved_by_part: tuple[tuple[str, ...], tuple[str, ...]], unserved: tuple[str, ...]
 ) -> None:
-    """Two parts naming Kenya and Ghana merge on their constraint value. Each part states
-    Ghana unserved in an `entity_unavailable` departure on the where token when neither
-    part's series serves it, and nothing once one part serves it. Its sentence carries no
-    note either way."""
-
     def places() -> list[Entity]:
         return [
             Entity(ref=GraphRef(ref=dcid, label=label), role=EntityRoleSubject())
@@ -417,9 +392,6 @@ def test_a_merged_answer_states_the_places_no_part_serves(
     ids=["no_part_serves_it", "the_other_part_serves_it"],
 )
 def test_a_merged_answer_names_the_members_no_part_serves(sv_b: str, named: list[str]) -> None:
-    """Two parts merge on their constraint value, the first leaving out `sv_Left`. The
-    merged answer names it in a `member_unavailable` departure while no part serves it, and
-    names none once the second part's member is `sv_Left`."""
     left = GraphRef(ref="sv_Left", label="Left flow")
     first = _spec(PERSON_SHAPE, "ValA", sv_dcid="sv_ValA")
     first = first.model_copy(update={"resolved": first.resolved.stating_unserved_members((left,))})
@@ -444,7 +416,6 @@ def test_a_merged_answer_names_the_members_no_part_serves(sv_b: str, named: list
 
 
 def test_collapse_same_shape_refuses_merge_when_dcid_flips_role():
-    """A dcid changing from recipient to provider changes two identity buckets and blocks merging."""
     shape = _recipient_only_shape()
     spec_a = _where_bound_spec_with_provider(shape, "country/KEN", "country/XYZ", "sv_a")
     spec_b = _where_bound_spec_with_provider(shape, "country/ETH", "country/KEN", "sv_b")
@@ -459,9 +430,6 @@ def test_collapse_same_shape_refuses_merge_when_dcid_flips_role():
 
 
 def test_collapse_same_shape_refuses_merge_with_different_donors():
-    """Different donors and recipients change two identity buckets.
-    The merge refuses the cross-product.
-    """
     r_us = _directional_member("country/USA", "country/KEN", "sv_us", "var US", 0)
     r_fr = _directional_member("country/FRA", "country/ETH", "sv_fr", "var FR", 1)
 
@@ -473,41 +441,25 @@ def test_collapse_same_shape_refuses_merge_with_different_donors():
 
 
 def test_collapse_same_shape_refuses_directional_reversal():
-    """Opposite donor-recipient pairs over the same four countries produce distinct identities.
-    Each group differs on both the recipient slot and provider entity, so both merges refuse.
-    """
-    # Group A: donor differs between the two members (USA vs France); the
-    # where-axis recipient is still the merge's one differing SLOT.
     r_a1 = _directional_member("country/USA", "country/ETH", "sv_a1", "var A1", 0)
     r_a2 = _directional_member("country/FRA", "country/KEN", "sv_a2", "var A2", 1)
 
-    # Group B: the exact reversal -- same four countries, donor and
-    # recipient swapped in both pairs.
     r_b1 = _directional_member("country/ETH", "country/USA", "sv_b1", "var B1", 0)
     r_b2 = _directional_member("country/KEN", "country/FRA", "sv_b2", "var B2", 1)
 
     effective_a, residual_a = collapse_same_shape([r_a1, r_a2], identity_version="spec1")
     effective_b, residual_b = collapse_same_shape([r_b1, r_b2], identity_version="spec1")
 
-    # Refused, not merged: first member kept verbatim, second goes to residual.
     assert residual_a == [("var A2", 1)]
     assert residual_b == [("var B2", 1)]
     assert effective_a == [r_a1]
     assert effective_b == [r_b1]
 
-    # Two opposite donor/recipient stories must not mint the same identity.
     assert effective_a[0].spec.spec_id != effective_b[0].spec.spec_id
 
 
 def test_collapse_same_shape_refuses_merge_when_entity_flips_role():
-    """An entity that is the RECIPIENT in one member and the PROVIDER in
-    another must refuse the merge outright -- the sharpest form of the
-    cross-product risk: merging "A's aid to B" with "B's aid to C" would
-    otherwise yield provider {A}, recipient {B, C}, silently dropping B's
-    provider role from the merged identity.
-    """
     r_1 = _directional_member("country/AAA", "country/BBB", "sv_1", "var 1", 0)
-    # country/BBB flips from recipient (member 1) to provider (member 2).
     r_2 = _directional_member("country/BBB", "country/CCC", "sv_2", "var 2", 1)
 
     effective, residual = collapse_same_shape([r_1, r_2], identity_version="spec1")
@@ -518,10 +470,7 @@ def test_collapse_same_shape_refuses_merge_when_entity_flips_role():
 
 
 def test_collapse_same_shape_reversed_provider_recipient_stays_distinct():
-    """Opposite provider-recipient identities stay distinct when resolved entities share one subject.
-    `identity_entities` carries the direction omitted from `resolved.entities`. A member's
-    named group survives the merge on the role its identity binds the group's members on.
-    """
+    """`identity_entities` has the direction that `resolved.entities` omits."""
     usa_to_eth = [
         _directional_entity("country/USA", "provider", "origin"),
         _directional_entity("country/ETH", "recipient", "destination"),
@@ -595,9 +544,7 @@ def test_collapse_same_shape_reversed_provider_recipient_stays_distinct():
 
 
 def test_collapse_same_shape_divergent_entities_on_non_where_axis_stays_residual():
-    """A value-slot and entity difference cannot collapse into a value-place cross-product.
-    `where` is absent from identity slots, so entity identity is checked separately.
-    """
+    """`where` is absent from identity slots, so entity identity is checked separately."""
     kenya = [_directional_entity("country/KEN", _RECIPIENT_PROP, "destination")]
     ethiopia = [_directional_entity("country/ETH", _RECIPIENT_PROP, "destination")]
 
@@ -629,14 +576,12 @@ def test_collapse_same_shape_divergent_entities_on_non_where_axis_stays_residual
 
     effective, residual = collapse_same_shape([r_a, r_b], identity_version="spec1")
 
-    # Divergent entities on a non-where axis: residual, NOT a merged BindingSet.
     assert len(effective) == 1
     assert effective[0] is r_a
     assert residual == [("var B", 1)]
 
 
 def test_collapse_same_shape_window_survives_merge():
-    """The merged spec keeps the requested window in its identity and trace."""
     window = TimeWindow(start_year=2015, end_year=2020)
     spec_a = build_spec(
         identity_version="spec1",
@@ -692,10 +637,7 @@ def test_collapse_same_shape_window_survives_merge():
 
 
 def test_collapse_same_shape_refuses_merge_on_window_disagreement():
-    """Different requested windows refuse the merge so one member's dates cannot govern both.
-
-    The merge refuses instead of raising, which would turn the response into a 500.
-    """
+    """The merge refuses and does not raise, which would turn the response into a 500."""
     window_a = TimeWindow(start_year=2015, end_year=2020)
     window_b = TimeWindow(start_year=2018, end_year=2020)
     spec_a = build_spec(
@@ -747,12 +689,7 @@ def test_collapse_same_shape_refuses_merge_on_window_disagreement():
 
 
 def test_combine_regions_keeps_window_refusal_parts_and_effective_regions_distinct():
-    """A same-five-tuple window refusal keeps each visible part and its own RegionResult.
-
-    `collapse_same_shape` alone determines that this group is not mergeable.
-    The combiner must not replace the refused member's response or effective
-    region with the first member just because they share a five-tuple.
-    """
+    """The combiner must not replace a refused member's response with the first member's."""
     window_a = TimeWindow(start_year=2015, end_year=2020)
     window_b = TimeWindow(start_year=2018, end_year=2020)
     spec_a = build_spec(
@@ -815,16 +752,7 @@ def test_combine_regions_keeps_window_refusal_parts_and_effective_regions_distin
     assert effective[1] is r_b
 
 
-# ---------------------------------------------------------------------------
-# collapse_same_shape — facet identity (definition.identity.facets)
-# ---------------------------------------------------------------------------
-
-
 def test_collapse_same_shape_same_facets_merge_carries_facets_forward():
-    """Two members bound to the identical unit facet merge, and the merged
-    spec's identity carries that facet forward -- both in
-    definition.identity.facets and in a spec_id distinct from the same merge
-    with no facet bound at all, proving the facet actually fed the hash."""
     unit_facets = {"unit": IdentityBindingValue(ref="unit/USDollar")}
     spec_a = _spec_with_facet(PERSON_SHAPE, "ValA", "sv_a", unit_facets)
     spec_b = _spec_with_facet(PERSON_SHAPE, "ValB", "sv_b", unit_facets)
@@ -851,10 +779,6 @@ def test_collapse_same_shape_same_facets_merge_carries_facets_forward():
 
 
 def test_collapse_same_shape_refuses_merge_on_differing_facets():
-    """Two members bound to DIFFERENT unit facets must not merge -- collapsing
-    them would erase one member's own facet constraint under a single merged
-    identity that names only one of the two units actually asked for. Both
-    members survive separately, same as any other eligibility refusal."""
     facets_a = {"unit": IdentityBindingValue(ref="unit/USDollar")}
     facets_b = {"unit": IdentityBindingValue(ref="unit/Euro")}
     spec_a = _spec_with_facet(PERSON_SHAPE, "ValA", "sv_a", facets_a)
@@ -881,8 +805,6 @@ def test_collapse_same_shape_refuses_merge_on_differing_facets():
 def test_collapse_same_shape_merges_only_members_asking_the_same_open_roles(
     open_a, open_b, merged_open_roles
 ):
-    """The merged identity states one set of open roles for the group, so members that
-    ask different ones stay apart, and members that ask the same carry them forward."""
     r_a = region_result(
         _spec_with_facet(PERSON_SHAPE, "ValA", "sv_a", {}, open_roles=open_a),
         "var A",
@@ -906,9 +828,6 @@ def test_collapse_same_shape_merges_only_members_asking_the_same_open_roles(
 
 
 def test_collapse_same_shape_merges_when_neither_member_has_facets():
-    """When no member carries a facet binding, the merge proceeds exactly as
-    before and the merged identity carries no facets member -- the facet
-    eligibility gate must not affect the no-facets case."""
     spec_a = _spec(PERSON_SHAPE, "ValA")
     spec_b = _spec(PERSON_SHAPE, "ValB")
     r_a = region_result(spec_a, "var A", earliest_index=0)
@@ -921,14 +840,7 @@ def test_collapse_same_shape_merges_when_neither_member_has_facets():
     assert effective[0].spec.definition.identity.facets is None
 
 
-# ---------------------------------------------------------------------------
-# collapse_same_shape — resolved facet state (resolved.facets,
-# resolved.facet_options, resolved.unit_lexicon_version)
-# ---------------------------------------------------------------------------
-
-
 def test_collapse_same_shape_same_resolved_facets_merge_carries_state_forward():
-    """Equal facets merge, and the merged Spec keeps its lexicon version."""
     resolved_facets = {"unit": ResolvedFacet(basis="bound", ref="unit/USDollar", label="US Dollar")}
     spec_a = _spec_with_resolved_facets(
         PERSON_SHAPE, "ValA", "sv_a", resolved_facets, None, "lexicon_v1"
@@ -975,8 +887,7 @@ def _unit_facet(unit: str) -> dict:
     }
 
 
-# Each member's StatVar carries US dollars and one currency of its own, so only US dollars is
-# a unit every merged StatVar carries.
+# Only US dollars is a unit every merged StatVar has.
 _MERGE_GRAPH = FakeGraph(
     obs={
         f"sv_a|{_KEN}": [_unit_facet("unit/USDollar"), _unit_facet("unit/Euro")],
@@ -996,8 +907,6 @@ def _member(constraint_val: str, sv_dcid: str, units: tuple[str, ...], index: in
 
 
 def test_merged_facet_options_offer_only_what_a_pin_on_the_merged_spec_serves():
-    """Each member offers its own currency, but the merged spec answers for both StatVars,
-    so a pin on either currency is refused and only US dollars is offered."""
     r_a = _member("ValA", "sv_a", ("unit/USDollar", "unit/Euro"), 0)
     r_b = _member("ValB", "sv_b", ("unit/USDollar", "unit/Yen"), 1)
 
@@ -1032,8 +941,6 @@ def test_merged_facet_options_offer_only_what_a_pin_on_the_merged_spec_serves():
 
 
 def test_a_merged_probe_reads_every_members_places_and_elected_units():
-    """`merge_facet_probes` unions the members' entities per role and their elected units per
-    StatVar, so the merged spec's options are judged over every place and every election."""
     usd = {
         "unit": IdentityFacetValueRequest(
             request=IdentityUnitRequest(currency="USD", prices="current")
@@ -1072,7 +979,7 @@ def test_a_merged_probe_reads_every_members_places_and_elected_units():
         "sv_b": frozenset({"unit/Yen"}),
     }
 
-    # A where-merge of one StatVar at Kenya and Ethiopia: only Ethiopia carries yen.
+    # Only Ethiopia has yen.
     where_merge = merge_facet_probes(
         [_probe("sv_x", _KEN), _probe("sv_x", "country/ETH")], years=None
     )
@@ -1084,7 +991,7 @@ def test_a_merged_probe_reads_every_members_places_and_elected_units():
     )
     assert _options(where_merge, where_graph)["unit"] == ["unit/USDollar", "unit/Yen"]
 
-    # Two StatVars at Kenya under a US dollar request, each electing its own native unit.
+    # Each StatVar elects its native unit under a US dollar request.
     usd_merge = merge_facet_probes(
         [_probe("sv_a", _KEN, "unit/Euro"), _probe("sv_b", _KEN, "unit/Yen")], years=None
     )
@@ -1111,7 +1018,6 @@ class _FacetReadFailingGraph(FakeGraph):
 
 
 def test_a_failed_merged_facet_read_warns_on_the_merged_spec():
-    """The merged spec's facet options cannot be read, so its warning names that spec."""
     r_a = _member("ValA", "sv_a", ("unit/USDollar", "unit/Euro"), 0)
     r_b = _member("ValB", "sv_b", ("unit/USDollar", "unit/Yen"), 1)
 
@@ -1135,9 +1041,7 @@ def test_a_failed_merged_facet_read_warns_on_the_merged_spec():
 def test_a_multi_variable_answer_offers_the_merged_facet_options(
     timed_out: bool, monkeypatch: pytest.MonkeyPatch
 ):
-    """The multi-variable entry merges the two members and reads the merged spec's facet
-    options, so the answer offers US dollars, the one currency both StatVars serve. A
-    fan-out that timed out lists no sources, since its deadline is spent."""
+    """A fan-out that timed out lists no sources, since its deadline is spent."""
     listed: list[int] = []
 
     def _listing(response: Any, regions: Any, **kwargs: Any) -> Any:
@@ -1172,7 +1076,7 @@ def test_a_multi_variable_answer_offers_the_merged_facet_options(
             graph=_MERGE_GRAPH,
             start_ms=0,
             params=params,
-            # The members preview nothing, so the merge reads through none of them.
+            # The members preview nothing.
             preview_reads=ComponentReads(
                 identity_version="spec1",
                 graph=_MERGE_GRAPH,
@@ -1202,7 +1106,6 @@ def test_a_multi_variable_answer_offers_the_merged_facet_options(
 
 
 def test_collapse_same_shape_refuses_merge_on_differing_resolved_facets():
-    """Different resolved facets block merging even when both identity facet sets are empty."""
     facets_a = {"unit": ResolvedFacet(basis="bound", ref="unit/USDollar", label="US Dollar")}
     facets_b = {"unit": ResolvedFacet(basis="bound", ref="unit/Euro", label="Euro")}
     spec_a = _spec_with_resolved_facets(PERSON_SHAPE, "ValA", "sv_a", facets_a)
@@ -1218,7 +1121,6 @@ def test_collapse_same_shape_refuses_merge_on_differing_resolved_facets():
 
 
 def test_collapse_same_shape_refuses_merge_on_differing_unit_lexicon_version():
-    """A differing unit lexicon version blocks merging because the lexicon build is process-wide."""
     facets = {"unit": ResolvedFacet(basis="bound", ref="unit/USDollar", label="US Dollar")}
     spec_a = _spec_with_resolved_facets(
         PERSON_SHAPE, "ValA", "sv_a", facets, unit_lexicon_version="lexicon_v1"
@@ -1237,7 +1139,6 @@ def test_collapse_same_shape_refuses_merge_on_differing_unit_lexicon_version():
 
 
 def test_collapse_same_shape_merges_declaration_version_onto_merged_spec():
-    """The merged Spec keeps the declaration version shared by both members."""
     spec_a = _spec(PERSON_SHAPE, "ValA", "sv_a")
     spec_a = _with_declaration_version(spec_a, "index_v1")
     spec_b = _spec(PERSON_SHAPE, "ValB", "sv_b")
@@ -1253,7 +1154,6 @@ def test_collapse_same_shape_merges_declaration_version_onto_merged_spec():
 
 
 def test_collapse_same_shape_refuses_merge_on_differing_declaration_version():
-    """The process-wide code index must have one declaration version for every member."""
     spec_a = _spec(PERSON_SHAPE, "ValA", "sv_a")
     spec_a = _with_declaration_version(spec_a, "index_v1")
     spec_b = _spec(PERSON_SHAPE, "ValB", "sv_b")
@@ -1269,7 +1169,6 @@ def test_collapse_same_shape_refuses_merge_on_differing_declaration_version():
 
 
 def test_collapse_same_shape_merge_preserves_slot_expansion():
-    """The merge replaces only the slot binding; its expansion metadata must survive."""
     expansion = Expansion(added=[GraphRef(ref="added/x", label="X")])
     spec_a = _spec(PERSON_SHAPE, "ValA", "sv_a")
     patched_slots = [
@@ -1298,7 +1197,6 @@ def test_collapse_same_shape_merge_preserves_slot_expansion():
 
 
 def test_collapse_same_shape_no_resolved_facet_state_merge_unchanged():
-    """Members without resolved facet state still merge with empty defaults."""
     spec_a = _spec(PERSON_SHAPE, "ValA")
     spec_b = _spec(PERSON_SHAPE, "ValB")
     r_a = region_result(spec_a, "var A", earliest_index=0)
@@ -1316,9 +1214,6 @@ def test_collapse_same_shape_no_resolved_facet_state_merge_unchanged():
 
 
 def test_collapse_same_shape_merges_differing_fallback_resolved_facets():
-    """Different fallback picks merge because each applies to its own series.
-    The merged facet records `selection="per_series"` instead of one member's pick.
-    """
     facets_a = {
         "measurementMethod": ResolvedFacet(basis="fallback", ref="method/A", label="Method A"),
         "unit": ResolvedFacet(basis="fallback", ref="CurrencyUSD"),
@@ -1346,7 +1241,6 @@ def test_collapse_same_shape_merges_differing_fallback_resolved_facets():
 
 
 def test_collapse_same_shape_refuses_merge_on_differing_bound_facets_but_not_fallback():
-    """A bound-facet mismatch blocks merging, regardless of fallback differences."""
     facets_a = {
         "unit": ResolvedFacet(basis="bound", ref="unit/USDollar", label="US Dollar"),
         "measurementMethod": ResolvedFacet(basis="fallback", ref="method/A", label="Method A"),
@@ -1368,7 +1262,6 @@ def test_collapse_same_shape_refuses_merge_on_differing_bound_facets_but_not_fal
 
 
 def test_collapse_same_shape_merge_outcome_invariant_to_facet_population():
-    """Observation enrichment must not change merge eligibility or the resulting BindingSet."""
     facets_a = {
         "measurementMethod": ResolvedFacet(basis="fallback", ref="method/A", label="Method A")
     }

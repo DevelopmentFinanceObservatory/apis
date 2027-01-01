@@ -1,7 +1,4 @@
-"""Issue #968: resubmits preserve posted unbound and set bindings.
-
-The fixture uses two real flow members with ODA and private-finance flow codes.
-"""
+"""Resubmits preserve posted unbound and set bindings (#968)."""
 
 from __future__ import annotations
 
@@ -151,7 +148,6 @@ def _base_slots(flow_slot: Slot) -> list[Slot]:
 
 
 def _resolve(slots: list[Slot], *, monkeypatch):
-    # Facet confirmation uses coverage rows for both SDMX observations.
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
         [(dcid, "f1", "country/USA", _KEN, [2020]) for dcid in (_ODA_SV, _PRIVATE_DEV_FINANCE_SV)],
@@ -179,7 +175,6 @@ def _resolve(slots: list[Slot], *, monkeypatch):
 
 
 def test_an_unbound_flow_slot_on_a_grants_family_stays_unbound(monkeypatch):
-    """A posted unbound flow slot stays open instead of taking the ODA default."""
     region = _resolve(_base_slots(_unbound_slot("crsTypeOfFlow")), monkeypatch=monkeypatch)
 
     assert region.status == "definite", region.no_data_reason
@@ -194,7 +189,6 @@ def test_an_unbound_flow_slot_on_a_grants_family_stays_unbound(monkeypatch):
 
 
 def test_a_posted_flow_type_set_on_a_grants_family_stays_the_posted_set(monkeypatch):
-    """A posted set of ODA and private-finance codes remains unchanged."""
     region = _resolve(
         _base_slots(_set_slot("crsTypeOfFlow", "CRSTypeOfFlow10", "CRSTypeOfFlow30")),
         monkeypatch=monkeypatch,

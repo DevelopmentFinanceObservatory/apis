@@ -1,6 +1,6 @@
-"""Pins the breakdown reader (`phase_rank_bind._open_breakdown_slots`): a phrase asking for
-a slot's values side by side opens that slot as a ``requested_all`` claim, ahead of the
-partition binding that would otherwise bind it from recall."""
+"""A phrase asking for a slot's values side by side opens that slot as a `requested_all` claim,
+ahead of the partition binding that would bind it from recall.
+"""
 
 from __future__ import annotations
 
@@ -39,8 +39,6 @@ _QUINTILES = {
     "undata/WEALTH-Q5": "Highest quintile",
 }
 
-# A recall-sourced shape whose graph labels carry each value's property name, as the
-# graph adds it to tell code lists apart.
 _SHAPE = ShapeDraft(
     shape_id="undata/sdg/series-mortality",
     label="Under-five mortality",
@@ -82,7 +80,6 @@ _OPEN = [
 
 
 def _opened(bindings: list[SlotBindingDraft]) -> dict[str, str | None]:
-    """Each slot `bindings` open as ``requested_all``, with its phrase."""
     return {
         b.property_dcid: b.requested_all_phrase
         for b in bindings
@@ -198,7 +195,6 @@ def test_a_slot_the_bindings_leave_out_is_added_open():
 
 
 def test_an_index_sourced_slot_reads_its_declared_name():
-    """ "by sector" names the CRS purpose slot by its declared plain name."""
     shape = ShapeDraft(
         shape_id="financialflow_amount_measuredvalue_nominal",
         label="Financial flows",
@@ -217,7 +213,6 @@ def test_an_index_sourced_slot_reads_its_declared_name():
     assert _opened(bindings) == {"crsPurpose": "by sector"}
 
 
-# A held family of under-five mortality with no total: one member per wealth quintile.
 _PROVENANCE = "dc/base/UNSDG"
 
 
@@ -245,9 +240,6 @@ def _resolve_mortality(
     binder: Binder | None = None,
     entity_words: dict[str, str] | None = None,
 ):
-    """Resolve `variable` in Kenya over the held family of one under-five mortality member
-    per wealth quintile, recall scoring only the highest quintile and the binder leaving the
-    wealth slot open, with the bind's `dropped` phrases and the request's `entity_words`."""
     from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
     from search.engine.region.pipeline import resolve_variable
     from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
@@ -316,11 +308,7 @@ def _resolve_mortality(
 
 
 def test_the_reader_opens_the_slot_before_recall_binds_it(bind_catalogue):
-    """ "under-five mortality by wealth quintile in Kenya", where recall scores only the
-    highest quintile and the binder leaves the slot open. Without the reader the partition
-    binding (`bind_partition_values`) binds the slot to that one quintile, since every
-    member states one and the scored member is unanimous. The reader runs first, so the
-    slot stays open and the part serves every quintile."""
+    """Without the reader, `bind_partition_values` binds the slot to the one scored quintile."""
     region = _resolve_mortality(
         bind_catalogue, "under-five mortality", dropped=["by wealth quintile"]
     )
@@ -348,11 +336,6 @@ def test_the_reader_opens_the_slot_before_recall_binds_it(bind_catalogue):
     ],
 )
 def test_the_words_of_an_opened_slot_phrase_are_read(bind_catalogue, variable, entity_words, asked):
-    """The answer serves every value of the slot a breakdown phrase opens, so the coverage
-    rule reads the phrase's words and the binder rates none of them: "quintile", which no
-    member's name holds, stays off the stated-words read. A word outside the phrase that
-    no reader reads, "rural", is still rated. The request's own words for an entity
-    ("Kenyan" for Kenya) are the entity's, so the binder rates none of them either."""
     binder = RatingBinder(GeminiBinder())
 
     region = _resolve_mortality(

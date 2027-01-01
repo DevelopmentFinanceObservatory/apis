@@ -1,5 +1,3 @@
-"""What the parsed door hands `resolve_variable` for a part (`interpreted.InterpretedPart`)."""
-
 from __future__ import annotations
 
 from typing import Any
@@ -18,8 +16,6 @@ from dfo_apis.search.models.request import (
 from search.engine.region.result import RegionResult
 from tests.apis.search.support._harness import offline_resolve
 
-# A part carrying coded and dropped qualifiers (a method, a grant type, an edition), a negated
-# qualifier, a quantity, a posted unit, and scope words in its measure.
 _PART = ParsedPart(
     variable_text="net bilateral aid per person",
     entities=[ParsedEntity(text="Kenya")],
@@ -28,9 +24,7 @@ _PART = ParsedPart(
     unit=ParsedUnit(currency="USD"),
 )
 
-# Inputs that say how the leg runs, not what it reads: the request's clients and options, the
-# event sink, the step timing, and the entities resolved ahead of the leg, which a one-part
-# request resolves inside it.
+# Inputs that say how the leg runs, not what it reads.
 _RUN_ONLY = {
     "graph",
     "resolver",
@@ -48,8 +42,6 @@ _RUN_ONLY = {
 
 
 def _resolve_variable_inputs(request: ResolveRequest) -> tuple[dict[str, Any], Any]:
-    """The inputs the one leg of `request` hands `resolve_variable`, which answers no data,
-    and the part the response states for it."""
     seen: list[dict[str, Any]] = []
 
     async def spy(variable: str, **kwargs: Any) -> RegionResult:
@@ -73,8 +65,6 @@ def _resolve_variable_inputs(request: ResolveRequest) -> tuple[dict[str, Any], A
 
 
 def test_a_parsed_part_hands_every_field_to_its_leg() -> None:
-    """The part's qualifiers, exclusions, quantity and unit reading reach the leg, and the part
-    the response states restates them."""
     inputs, part = _resolve_variable_inputs(ResolveRequest(input=ParsedInput(parts=[_PART])))
 
     assert part.restatement is not None

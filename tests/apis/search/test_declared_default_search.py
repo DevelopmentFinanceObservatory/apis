@@ -1,7 +1,6 @@
-"""A StatVar whose graph declares a default facet is answered under that default: the answer's
-read plan elects the declared value where a candidate carries it, as a mint of its Spec
-does (`retrieval.facet_policy`, `read_plan.in_elected_datasets`), and nothing on the Search
-path refuses it."""
+"""A StatVar whose graph declares a default facet is answered under it, as a mint of its Spec is
+(`retrieval.facet_policy`).
+"""
 
 from __future__ import annotations
 
@@ -62,10 +61,9 @@ _FULL_VALUE = "OECDClimateFinanceFullValue"
 
 
 def _resolve_declaring(monkeypatch, declared: str | None, *, unread: bool = False):
-    """The measure-elected grant-equivalent answer to Kenya, whose CRS member holds its flows
-    from the United States under two methods, the full value from 2010 and ONE Data's
-    weighting from 2018, and declares `declared` its default method in the graph. With
-    `unread` the graph fails the read of that declaration."""
+    """The CRS member has two methods, the full value from 2010 and ONE Data's weighting from 2018.
+    With `unread` the declaration read fails.
+    """
     sv = measure_election.EXTRA_SV
     index = patch_coverage(
         monkeypatch,
@@ -129,9 +127,7 @@ def _resolve_declaring(monkeypatch, declared: str | None, *, unread: bool = Fals
 def test_a_role_answer_serves_the_method_its_member_declares(
     monkeypatch, declared: str | None, basis: str, ref: str
 ) -> None:
-    """Ranking alone serves the full value, which holds more years. Declaring ONE Data's
-    weighting, the answer serves it and names the declaration as its basis; declaring a
-    method no facet carries, it serves the ranking's one method."""
+    """Ranking alone serves the full value, which has more years."""
     result = _resolve_declaring(monkeypatch, declared)
 
     assert result.status == "definite"
@@ -140,15 +136,14 @@ def test_a_role_answer_serves_the_method_its_member_declares(
 
 
 def test_a_declaration_the_graph_fails_to_read_fails_the_resolve(monkeypatch) -> None:
-    """The graph fails the read of the member's declaration. The resolve raises the graph's
-    error: an answer under the ranking's method would name a Spec whose mint, reading the
-    declaration once the graph answers, serves ONE Data's weighting."""
+    """An answer under the ranking's method would name a Spec whose mint serves ONE Data's
+    weighting.
+    """
     with pytest.raises(GraphInfraError):
         _resolve_declaring(monkeypatch, _ONE_WEIGHTING, unread=True)
 
 
-# The declared method's facet ends in 2000; another provenance's Estimated projection
-# covers 2020 to 2032, so 2027 holds a projected point only.
+# The declared method's facet ends in 2000, so 2027 has a projected point only.
 _RECORDED_AND_PROJECTED = {
     f"{_FERTILITY}|country/KEN": [
         {
@@ -189,7 +184,6 @@ _FERTILITY_IN_2027 = {
 
 
 def test_the_live_client_passes_the_graphs_policy_through(monkeypatch) -> None:
-    """The live client reports what its graph client declares."""
     client = LiveGraphClient(base="http://fake")
     monkeypatch.setattr(client._client, "default_facet_policy", lambda **_: _POLICY)
     assert client.default_facet_policy(stat_var="dcid:Count_Person", axis="unit") == _POLICY
@@ -204,11 +198,7 @@ def _stat_vars_and_axes() -> list[tuple[str, str]]:
 
 
 def test_a_graph_declaring_no_default_returns_no_policy_and_one_declaring_returns_it() -> None:
-    """The recording proxy and every fake built without policies
-    return no policy; the same wrappers over a graph given a
-    policy, and the fakes given one, return it. The live clients read the graph's
-    `defaultMeasurementMethod` arc (`tests/data_tools/indexes/origin_catalogue/serving/test_graph.py`,
-    `tests/data_tools/datacommons/graph/test_client_default_facet_policy.py`)."""
+    """The live clients read the graph's `defaultMeasurementMethod` arc."""
     silent = [
         _RecordingGraph(FakeGraph(), nodes={}, obs={}, detect={}, resolve={}),
         FakeGraph(),

@@ -1,5 +1,3 @@
-"""Test the materialise SDMX client's observation-read cache over a counting transport."""
-
 from __future__ import annotations
 
 import weakref
@@ -36,8 +34,6 @@ class _ConsumerError(Exception):
 
 
 def _read(client, *, consume: str = "all") -> pa.Table | None:
-    """Read once: `all` drains the stream, `none` leaves it unread, `raise` fails after the
-    first batch."""
     with client.stream_data_batches(
         variables=["Count_Person"],
         entities={"observationAbout": ["country/KEN"]},
@@ -104,8 +100,6 @@ def test_second_identical_read_reuses_only_a_complete_read_of_the_same_generatio
 def test_a_read_past_the_entry_cap_releases_its_kept_batches_before_the_next_is_read(
     monkeypatch, search_settings
 ) -> None:
-    """Each batch the source yields after the cap trips finds every batch before the one in
-    flight already freed, so an oversized read never holds more than one batch."""
     batch_bytes = pa.record_batch({"v": list(range(1000))}).nbytes
     search_settings(materialise_sdmx_cache_max_entry_bytes=batch_bytes * 3 // 2)
     yielded: list[weakref.ref[pa.RecordBatch]] = []
@@ -141,8 +135,9 @@ def test_a_read_past_the_entry_cap_releases_its_kept_batches_before_the_next_is_
 def test_empty_reads_are_charged_so_the_byte_budget_bounds_the_entry_count(
     monkeypatch, search_settings
 ) -> None:
-    """A read yielding no batches holds no Arrow bytes, yet its entry still costs its key and
-    the cache's bookkeeping, so distinct empty reads evict each other under the budget."""
+    """An empty read has no Arrow bytes but its entry is still charged, so empty reads evict each
+    other.
+    """
     max_bytes = 16 * 1024
     search_settings(
         materialise_sdmx_cache_max_bytes=max_bytes,

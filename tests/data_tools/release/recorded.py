@@ -1,15 +1,8 @@
-"""The recorded `RawInputs` of `tests/fixtures/graph_release/raw_inputs/raw_inputs.json`, the
-platform parts built from them, and the inputs that build the slice's DFO parts.
+"""The recorded `RawInputs`, the platform parts built from them and the inputs that build the
+slice's DFO parts.
 
-`SLICE_DECLARATIONS` cuts the declarations to what the twenty-variable slice holds: the CRS
-dataset through `crsTypeOfFlow`, the only code enum the slice read, the imputed multilateral
-dataset whose variables that enum also reaches, no stated or party words the slice's measured
-properties cannot back, and no listed dataset, so the slice's code index loads. The slice reads
-no party nodes, so `slice_platform_parts` adds its CRS rows' parties as dev's Spanner holds
-them: two by `typeOf` and `name` edges, one country as a placeholder `Node` row an edge names,
-and one country not at all. `SLICE_BASE_PARTIES` answers those two countries and the imputed
-dataset's donors as the mixer does. `recorded_dfo_arcs` reads the slice's DFO arc table as the
-origin catalogue job reads it from Spanner.
+`SLICE_DECLARATIONS` is cut to what the slice has, so its code index loads. Parties the slice never
+read are added by `slice_platform_parts` and `SLICE_BASE_PARTIES`.
 """
 
 from __future__ import annotations
@@ -117,15 +110,10 @@ RELEASE_PARTIES: Final[Mapping[str, tuple[str, str]]] = {
     "AsianDevelopmentBank": ("Asian Development Bank", "Organization"),
     "DACAsiaUnallocated": ("Asia, regional", "DACRecipientUnallocatedByCountry"),
 }
-"""The slice's parties the release holds, by `typeOf` and `name` edges: name and type."""
-
 PLACEHOLDER_PARTY: Final[str] = "country/KGZ"
-"""A country DFO's Spanner holds only as a placeholder `Node` row (its dcid as name, typed
-`Thing`), there because an edge names it."""
+"""A country Spanner has only as a placeholder `Node` row, because an edge names it."""
 
 UNHELD_PARTY: Final[str] = "country/TJK"
-"""A country with no `Node` row, which therefore no kept edge names."""
-
 MIXER_PARTIES: Final[Mapping[str, dict[str, tuple[str, ...]]]] = {
     "country/KGZ": {
         "typeOf": ("Country",),
@@ -165,13 +153,10 @@ MIXER_PARTIES: Final[Mapping[str, dict[str, tuple[str, ...]]]] = {
         )
     },
 }
-"""The slice's parties only the mixer answers: the CRS rows' two countries and the imputed
-dataset's donors."""
 
 
 class NoEntityPopulation:
-    """A graph double's `node_subjects` that types no node as an entity population, for a
-    double that answers `read_base_parties` otherwise."""
+    """For a graph double that answers `read_base_parties` otherwise."""
 
     def node_subjects(
         self,
@@ -187,9 +172,6 @@ class NoEntityPopulation:
 
 
 class RecordedMixer(NoEntityPopulation):
-    """Answers `node_arcs_many` from `MIXER_PARTIES`, `None` for any other dcid, and each entity
-    population with no node."""
-
     def __init__(self) -> None:
         self.calls: list[tuple[str, ...]] = []
 
@@ -213,8 +195,6 @@ _PROVENANCE: Final[str] = "provenance/DFOOntology"
 
 @cache
 def slice_platform_parts() -> PlatformParts:
-    """`platform_parts` with `RELEASE_PARTIES` held by `typeOf` and `name` edges, and
-    `PLACEHOLDER_PARTY` as a placeholder `Node` row the first of them names."""
     parts = platform_parts()
     nodes: list[tuple[str, str | None, list[str], str | None]] = []
     edges: list[tuple[str, str, str, str]] = []
@@ -258,12 +238,10 @@ def slice_platform_parts() -> PlatformParts:
 
 
 def recorded_dfo_arcs(into: ArcTablesBuilder) -> DfoArcs:
-    """Holds in `into`'s `dfo` table the recorded slice's DFO variables, read by
-    `dfo_data_tools.indexes.origin_catalogue.build.arc_reads.read_dfo_arcs` as the catalogue job reads them: `dfo_edges_sql`
-    answered from the recorded `Edge` and `Node` rows, the variables with observations from the
-    recorded series, and the mixer's answer for each target Spanner holds no row for from the
-    authored rows, which were recorded from that answer (`dfo_data_tools.release.parts.authored`)."""
-    # Imported here: test modules, which `tests.data_tools.release.support` callers need not load.
+    """Reads the slice's DFO arcs as the catalogue job does. Targets Spanner has no row for are
+    answered from the authored rows, recorded from the mixer.
+    """
+    # Imported here so `tests.data_tools.release.support` callers need not load test modules.
     from tests.data_tools.indexes.origin_catalogue.build.test_job import (
         SPANNER_EDGES,
         FakeGraph,
@@ -302,14 +280,14 @@ def recorded_dfo_arcs(into: ArcTablesBuilder) -> DfoArcs:
 IATI: Final[str] = "dataset/InternationalAidTransparencyInitiative"
 IATI_MEMBER: Final[str] = "provenance/IATIPublisherProbe"
 IATI_VARIABLE: Final[str] = "Amount_IATIProbe"
-"""The IATI StatVar `iati_platform_parts` adds: a copy of one of the slice's CRS StatVars that
-also binds `iatiTransactionType`, so the CRS spine reaches it through its shared flow code."""
+"""A copy of a CRS `StatVar` that also binds `iatiTransactionType`, reached by the CRS spine through
+its flow code.
+"""
 PROVISIONAL_TRANSACTION_TYPE: Final[str] = "dc/provisional/IATITransactionTypeProbe"
 
 
 def slice_declarations_with_iati() -> Declarations:
-    """`SLICE_DECLARATIONS` with IATI declared as `DECLARATIONS` declares it: its dataset, its
-    `iatiTransactionType` system and its place in `crsTypeOfFlow`'s listing."""
+    """IATI declared as `DECLARATIONS` declares it."""
     (iati,) = [dataset for dataset in DECLARATIONS.datasets if dataset.id == IATI]
     (transaction_type,) = [
         config
@@ -330,11 +308,9 @@ def slice_declarations_with_iati() -> Declarations:
 
 
 def iati_platform_parts(*, observed: bool) -> PlatformParts:
-    """`slice_platform_parts` with an IATI `Dataset` node, its member `IATI_MEMBER` and
-    `IATI_VARIABLE`. With `observed`, the variable binds transaction type 3 and the member
-    publishes it: every series of the CRS variable it copies, again under the member's facet.
-    Without, it binds `PROVISIONAL_TRANSACTION_TYPE`, a `ProvisionalNode`, and no series
-    measures it."""
+    """With `observed`, the member publishes `IATI_VARIABLE`; without, it binds
+    `PROVISIONAL_TRANSACTION_TYPE` and no series measures it.
+    """
     parts = slice_platform_parts()
     facets = parts.facets.to_pylist()
     (crs_facet,) = [row for row in facets if row["provenance"] == _CRS]

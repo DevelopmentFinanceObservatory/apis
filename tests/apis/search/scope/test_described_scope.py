@@ -1,11 +1,5 @@
-"""A dataset minted under a scope option other than its axis's first preference describes
-with that option active, under its own id, through the engine's describe entry and route 4's
-`base`.
-
-The datasets are switches of `test_basis` and `test_provider` answers: aid from the United
-States counted on net flows where the convention counts grant equivalents, and its health aid
-to Kenya counted on bilateral flows alone where the named donor's total counts the inclusive
-scope, and the reverse.
+"""A dataset minted under a scope option other than its axis's first preference describes with that
+option active, under a separate id.
 """
 
 from __future__ import annotations
@@ -58,8 +52,6 @@ pytestmark = pytest.mark.usefixtures(
 
 
 def _stored(spec: Spec) -> StoredDefinition:
-    """`spec`'s definition as the registry stores it, at the identity version it was minted
-    under: a version 2 definition in its public form."""
     document = spec.definition.identity.model_dump(mode="json", exclude_none=True)
     version_2 = document.get("identity_version") == 2
     recomputed = recompute_identity(edits.public_of(document) if version_2 else document)
@@ -75,8 +67,6 @@ def _stored(spec: Spec) -> StoredDefinition:
 
 
 def _described(stored: StoredDefinition, graph: FakeGraph) -> DefinitePart:
-    """The engine describe entry's part for `stored`, read as the registry gives it
-    (`registry_projection`), with no model call."""
     read = runtime.registry_projection(dict(stored.identity), stored.identity_version)
     request = DescribeRequest(
         input=DescribeInput(
@@ -105,7 +95,6 @@ def _version_2() -> Iterator[None]:
 
 
 def _route_4(stored: StoredDefinition, graph: FakeGraph) -> dict[str, Any]:
-    """Route 4's one part for `{"base": stored.spec_id}`."""
     cell = SearchDepsCell()
     cell.set(
         search_deps(
@@ -132,8 +121,6 @@ def _route_4(stored: StoredDefinition, graph: FakeGraph) -> dict[str, Any]:
 
 
 def _assert_describes(spec: Spec, axis: str, option_id: str, graph: FakeGraph) -> None:
-    """`spec`, stored, describes under its id with its members and `option_id` active on
-    `axis`, through the describe entry and route 4."""
     stored = _stored(spec)
 
     part = _described(stored, graph)
@@ -229,7 +216,6 @@ def bound_to(ref: str) -> dict[str, str]:
 
 
 def with_slots(document: dict[str, Any], **bindings: dict[str, str]) -> dict[str, Any]:
-    """`document` with each slot of `bindings` replaced, or added where it has none."""
     slots = {slot["property"]: slot["binding"] for slot in document["slots"]} | bindings
     return document | {
         "slots": [{"property": prop, "binding": slots[prop]} for prop in sorted(slots)]
@@ -240,7 +226,6 @@ IMPUTED = imputed_education_aid_identity(source=IMPUTED_PROVENANCE)
 
 
 def imputed_world(monkeypatch: pytest.MonkeyPatch) -> FakeGraph:
-    """Every member of the imputed table for the United States and Kenya."""
     members = tuple(row.dcid for row in get_index().statvars if IMPUTED_PROVENANCE in row.datasets)
     flow = RoleNames(donor="financingProvider", recipient="financingRecipient")
     patch_coverage(
@@ -267,7 +252,6 @@ def stored_version_1(document: dict[str, Any]) -> StoredDefinition:
 def test_a_definition_with_a_slot_open_that_its_dataset_fixes_describes_under_its_id(
     monkeypatch: pytest.MonkeyPatch, slot: str
 ):
-    """The answer states the one value every row of the imputed table holds."""
     stored = stored_version_1(with_slots(IMPUTED, **{slot: UNBOUND}))
     answered = _route_4(stored, imputed_world(monkeypatch))
     assert answered["status"] == "definite"

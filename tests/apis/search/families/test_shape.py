@@ -1,9 +1,3 @@
-"""Tests for shape.py: is_role_bearing, is_un_shape and role_names_by_axis.
-
-Verifies the declared-roles gate is_role_bearing reads and the flow-axis
-placement role_names_by_axis performs.
-"""
-
 import pytest
 
 from dfo_apis.search.families.shape import (

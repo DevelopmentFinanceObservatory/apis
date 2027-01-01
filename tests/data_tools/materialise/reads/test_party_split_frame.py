@@ -1,10 +1,3 @@
-"""The two counts an open role's split states (`dfo_data_tools.indexes.code_index.views.party_kinds.party_split`) agree with the frame
-the default download holds and with what a ranking counts there, over DAC2a's recipients in
-the packaged code index: its member count is the distinct members on the frame's column
-that are no totals, and its party count, the member count less the residual members, is
-how many entities `rank` ranks, since a ranking leaves the residual lines out
-(`party_residual`)."""
-
 from __future__ import annotations
 
 import io
@@ -34,7 +27,6 @@ def test_member_count_is_the_frame_s_members_and_its_parties_are_what_rank_count
         )
         for member in members
     }
-    # The recorded index declares each kind the counts read.
     assert [kinds[m] for m in members] == ["party"] * 3 + ["residual"] * 2 + ["total"]
     table = pa.table(
         {

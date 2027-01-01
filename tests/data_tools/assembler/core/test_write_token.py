@@ -1,5 +1,3 @@
-"""The write token of a share: its form, its digest, and the request it keys."""
-
 from __future__ import annotations
 
 import hashlib
@@ -17,9 +15,6 @@ from dfo_data_tools.assembler.core.write_token import (
 )
 
 _TOKEN = "shw_" + "Ab3-_" * 4 + "Zz"
-
-
-# -- the token a client sends -------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -52,9 +47,6 @@ def test_minted_tokens_differ_and_have_the_form_a_client_may_send():
     assert require_client_write_token(first, prefix=SHARE_WRITE_TOKEN_PREFIX) == first
 
 
-# -- the digest the store keeps -----------------------------------------------
-
-
 def test_a_token_matches_only_its_own_sha256_digest():
     digest = write_token_digest(_TOKEN)
 
@@ -70,9 +62,6 @@ def test_a_token_matches_only_its_own_sha256_digest():
 )
 def test_a_missing_token_or_digest_never_matches(presented, stored_digest):
     assert not write_token_matches(presented=presented, stored_digest=stored_digest)
-
-
-# -- the request a token keys -------------------------------------------------
 
 
 def test_a_request_outside_i_json_is_refused_at_its_pointer():

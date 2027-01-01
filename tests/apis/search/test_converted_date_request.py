@@ -1,8 +1,6 @@
-"""A conversion that omits rows settles the window's opt-in again (`facets.plan_answer`), and
-every door takes the settled request back, so the identity states the opt-in of the answer
-it serves: a fresh request (`phase_answer._install_filtered_answer`), a resubmit
-(`definition_ground._convert_narrowed_answer`) and each candidate
-(`candidate_grounding._prepare_candidate_context`)."""
+"""A conversion that omits rows settles the window's opt-in again, on every door, so the identity
+states the opt-in of the answer it serves.
+"""
 
 from __future__ import annotations
 
@@ -42,7 +40,7 @@ _OPTED_IN = DateRequest(
     latest=False,
     reads_held=_HELD,
 )
-# The converted answer's plan holds no partial run, so its window settles none.
+# The converted answer's plan has no partial run, so its window settles none.
 _SETTLED = DateRequest(
     window=TimeWindow(start_year=2020, end_year=2025), latest=False, reads_held=_HELD
 )
@@ -116,9 +114,9 @@ def test_a_resubmit_states_the_converted_answers_request(monkeypatch: pytest.Mon
 def test_a_rate_gap_narrows_the_answer_unless_a_stored_definition_names_its_years(
     monkeypatch: pytest.MonkeyPatch, stored: dict[str, Any], narrowed: bool
 ) -> None:
-    """The id of a stored definition names every year of its window, so its description is
-    refused at the conversion, as its build is, and never becomes another dataset's. A
-    composite is minted as itself. A posted one of version 1 narrows, as `/api` answers it."""
+    """A stored definition's id names every year of its window, so it is refused rather than
+    narrowed. A posted one of version 1 narrows.
+    """
     state = _promoted()
     state.inp = cast(
         DefinitionPayload,
@@ -153,9 +151,6 @@ def test_a_rate_gap_narrows_the_answer_unless_a_stored_definition_names_its_year
 def test_an_answer_narrows_only_to_a_period_holding_every_year_its_composite_serves(
     monkeypatch, limited_by, composite_years, preview_years, narrowed
 ):
-    """The composite's identity keeps the posted window, so each year it serves must lie in the
-    period. A missing deflator leaves out single rows, so it cuts no previewed year of a
-    component either."""
     state = _promoted()
     if composite_years is not None:
         state.composite = cast(Any, SimpleNamespace(years=composite_years))

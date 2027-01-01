@@ -1,6 +1,3 @@
-"""The conversions an answer offers (`ResolvedSpec.unit_conversion`) and the catalogue they
-come from. The catalogue loads once from the graph and the conversion tables, then reads from memory."""
-
 from __future__ import annotations
 
 import logging
@@ -114,9 +111,9 @@ def _years(first: int, last: int) -> frozenset[int]:
 
 
 def _tables(first: int) -> RecipeTables:
-    """Rates for euros, quetzales and US dollars over 1960 to 2031, but quetzales only
-    from 1980 and euros missing 2022, under a deflator with actual values from `first` to
-    2025, Germany's from 1970 and the fallback's from `first`."""
+    """Quetzales start in 1980 and euros lack 2022; the deflators have actual values from `first` to
+    2025.
+    """
     return RecipeTables(
         rate_years={
             "EUR": _years(1960, 2031) - {2022},
@@ -193,8 +190,6 @@ def pair_plan(
     provenance: str = CRS,
     unit: str = "CurrencyUSD",
 ) -> PairPlan:
-    """A plan serving one series per role tuple, each with one point a year over `served`
-    in `unit`, the facet's native unit."""
     years = tuple(str(year) for year in range(served[0], served[1] + 1))
     facet = Facet(
         obs_count=len(years),
@@ -226,7 +221,7 @@ def _offer(spec: Spec, members=None, plans: tuple[ReadPlan, ...] = ()):
 @pytest.mark.parametrize(
     ("provenance", "first_year", "roles", "entity"),
     [
-        # Guatemala has no row in the deflator table, so it reads the DAC fallback's.
+        # Guatemala has no deflator row, so it reads the DAC fallback's.
         (CRS, 1960, ("observationAbout",), "country/GTM"),
         # Debt deflates by the debtor's prices.
         (_IDS, 1980, ("financingRecipient",), "country/DEU"),
@@ -250,7 +245,6 @@ def test_a_flow_under_a_recipe_offers_its_tables_currencies_and_years(
             constant_years=served,
             base_year_min=2023,
             base_year_max=2025,
-            # The rates that miss 2022 bound no base year on either side of it.
             base_years=[year for year in range(first_year, 2026) if year != 2022],
             current_shown=_run(1990, 2021),
             constant_shown=served,
@@ -282,8 +276,6 @@ def test_a_flow_under_a_recipe_offers_its_tables_currencies_and_years(
 
 
 class _CountedYears(Mapping[str, frozenset[int]]):
-    """Year sets by key that count the passes over all of them, as a union makes."""
-
     def __init__(self, held: Mapping[str, frozenset[int]]) -> None:
         self._held = held
         self.passes = 0
@@ -300,7 +292,6 @@ class _CountedYears(Mapping[str, frozenset[int]]):
 
 
 def test_an_offer_unions_the_deflator_years_as_often_for_three_currencies_as_for_one(monkeypatch):
-    """Neither the tables' deflator years nor the served entities' depend on the currency."""
     availability_of = ConversionAvailability.of
     entity_years: list[_CountedYears] = []
 
@@ -339,8 +330,6 @@ def test_an_offer_unions_the_deflator_years_as_often_for_three_currencies_as_for
 
 
 def test_a_currency_whose_rates_start_after_the_served_years_offers_the_years_they_cover():
-    """CRS aid to Guatemala runs from 1976 and the quetzal's rates from 1980, so a
-    current-price request in quetzales shows 1980 to 2024."""
     plan = pair_plan((1976, 2024), (("observationAbout", "country/GTM"),))
     offer = _offer(_usd(served=(1976, 2024)), plans=(plan,))
     assert offer is not None
@@ -364,9 +353,9 @@ def test_a_currency_whose_rates_start_after_the_served_years_offers_the_years_th
     ids=["none", "start", "middle", "end", "several"],
 )
 def test_an_offer_names_every_year_its_rates_lack(missing, shown):
-    """The years outside the run at current prices divide into those with a rate and those
-    without, and a build refuses only the second. Constant prices read the target's rate in
-    the base year alone, so they lack none."""
+    """A build refuses only a year without a rate. Constant prices read the target's rate in the
+    base year alone.
+    """
     tables = _tables(1960)
     rates = {**tables.rate_years, "EUR": _years(1960, 2025) - set(missing)}
     catalogue = replace(
@@ -388,9 +377,7 @@ def test_an_offer_names_every_year_its_rates_lack(missing, shown):
 
 
 def test_rows_in_the_currency_asked_lack_no_rate_at_current_prices():
-    """Debt in dollars runs from 1970 and the dollar's rates from 1980. A build in current
-    dollars reads no rate, so it keeps every year, and constant prices read the dollar's rate
-    in each. The years version 1 states stay the table's."""
+    """A current-dollar build of dollar debt reads no rate, and constant prices do."""
     tables = _tables(1960)
     rates = {**tables.rate_years, "USD": _years(1980, 2031)}
     catalogue = replace(
@@ -414,8 +401,7 @@ def test_rows_in_the_currency_asked_lack_no_rate_at_current_prices():
 
 @pytest.mark.parametrize("latest", [False, True])
 def test_a_year_without_a_row_is_not_one_without_a_rate(latest):
-    """A survey of 2000 and 2010 to 2024 has no row in 2005, so a build reads no rate there.
-    Under `latest` it reads each series' own last year: 2022 and 2024, and none in 2023."""
+    """Under `latest` a build reads each series' last year."""
     missing = {2023} if latest else {2005}
     tables = _tables(1960)
     rates = {**tables.rate_years, "EUR": _years(1960, 2031) - missing}
@@ -488,9 +474,7 @@ def test_the_window_offered_holds_the_most_years_with_rows(rows, lacking, window
 )
 @pytest.mark.parametrize("prices", ["current", "constant"])
 def test_the_menu_and_the_refusal_offer_one_window_that_has_rows(prices, dates, window):
-    """Rows of 1990, 2010 and 2012 and no rate in 1990 and 2010: the longest run of years with
-    a rate, 1991 to 2009, has no row. Constant prices read the dollar's rate in each year.
-    Without the row of 2012 no year converts, so neither menu lists the price basis."""
+    """The longest run of years with a rate, 1991 to 2009, has no row."""
     lacking = "EUR" if prices == "current" else "USD"
     tables = _tables(1960)
     rates = {**tables.rate_years, "EUR": _years(1960, 2031)}
@@ -554,8 +538,9 @@ def test_the_menu_and_the_refusal_offer_one_window_that_has_rows(prices, dates, 
 
 
 def test_a_refusal_never_names_the_base_year_it_refuses():
-    """France alone has rows, and its deflator lacks 2023. Germany's has 2023 and the years of
-    the rows, which leaves the base year accepted for the entities together."""
+    """France's deflator lacks 2023; Germany's has it, which leaves the base year accepted for the
+    two together.
+    """
     tables = replace(
         _tables(1960),
         deflator_years={
@@ -583,7 +568,7 @@ def test_a_refusal_never_names_the_base_year_it_refuses():
 
 
 def test_a_version_1_answer_states_none_of_what_a_conversion_lacks():
-    """Only the projection of `/v2` reads them, from a dump under `ROW_IDENTITY_CONTEXT`."""
+    """Only the `/v2` projection reads them, from a dump under `ROW_IDENTITY_CONTEXT`."""
     refused = NoData(reason="rate_coverage_gap", message="No data.", rate_gap={"unrated": {}})
     narrowed = Departure(
         code="year_unavailable", binding_ref="when:", text="Fewer years.", by_conversion=True
@@ -594,9 +579,7 @@ def test_a_version_1_answer_states_none_of_what_a_conversion_lacks():
 
 
 def test_a_base_year_that_leaves_no_entity_a_row_is_not_accepted():
-    """France's deflator ends before the served years and Germany's starts in 2000. A build
-    at a base year before 2000 would keep neither's rows, so the menu leaves it out. The
-    range every version 1 answer states is the union of both."""
+    """A base year before 2000 would keep neither country's rows."""
     tables = replace(
         _tables(1960),
         deflator_years={"country/DEU": _years(2000, 2025), "country/FRA": _years(1960, 1999)},
@@ -631,9 +614,6 @@ def test_a_base_year_that_leaves_no_entity_a_row_is_not_accepted():
 def test_the_menu_the_question_and_the_build_accept_the_same_base_years(
     provenance, population, role, recipe_id
 ):
-    """Euros lack a rate in 2022 and 2024. Each base year the menu lists converts under the
-    check a build runs, each one it leaves out refuses there, and a question reads the same
-    list from its plan."""
     rates = {**_tables(1960).rate_years, "EUR": _years(1960, 2031) - {2022, 2024}}
     tables = replace(_tables(1960), rate_years=rates)
     catalogue = replace(CATALOGUE, tables={**CATALOGUE.tables, recipe_id: tables})
@@ -700,7 +680,7 @@ _GERMAN_AID = pair_plan((1965, 2024), (("financingProvider", "country/DEU"),))
 _DONORS_AID = pair_plan(
     (1965, 2024),
     (("financingProvider", "country/DEU"),),
-    # France has no row in the deflator table, so it reads the DAC fallback's, from 1960.
+    # France has no deflator row, so it reads the DAC fallback's.
     (("financingProvider", "country/FRA"),),
 )
 
@@ -717,10 +697,9 @@ _DONORS_AID = pair_plan(
 def test_constant_years_and_base_years_follow_the_donor_whose_deflator_holds_them(
     entities, plan, first
 ):
-    """Germany's deflator starts in 1970, so German aid from 1965 converts at constant
-    prices from 1970, in a base year from 1970. With France among the donors, whose
-    fallback deflator runs from 1960, Germany's earlier rows are left out and France's
-    convert: the run starts in 1965, the first served year, and the base years in 1960."""
+    """With France among the donors, whose fallback deflator runs from 1960, Germany's rows before
+    1970 are left out.
+    """
     first_year, first_base_year = first
     offer = _offer(
         _usd(entities=entities, served=(1965, 2024)), offer_members(roles=_DONORS), (plan,)
@@ -734,10 +713,7 @@ def test_constant_years_and_base_years_follow_the_donor_whose_deflator_holds_the
 
 
 def test_a_native_currency_without_rates_in_a_served_year_offers_the_years_it_has():
-    """IDS debt service runs from 1970 and its tables' dollar rates from 1980. Every
-    conversion divides by the dollar's rate in each year, so every price basis shows 1980
-    to 2024. A unit request the dollar series serve natively leaves their rows in dollars,
-    so the offer it then states still divides by the dollar's rates."""
+    """Every conversion divides by the dollar's rate, even for natively served dollar rows."""
     offers = [
         unit_conversion(spec, members=_IDS_MEMBERS, plans=(_IDS_PLAN,), catalogue=_IDS_CATALOGUE)
         for spec in (_usd(_IDS, served=(1970, 2024)), requested(_usd(_IDS, served=(1970, 2024))))
@@ -763,14 +739,11 @@ _IDS_CATALOGUE = ConversionCatalogue(
     national_currencies=CATALOGUE.national_currencies,
     default_base_year=2024,
 )
-"""IDS tables whose euro rates run from 1960 and dollar rates from 1980."""
 _IDS_PLAN = pair_plan((1970, 2024), (("financingRecipient", "country/GTM"),), provenance=_IDS)
 _IDS_MEMBERS = offer_members(roles=("financingRecipient",))
 
 
 def requested(spec: Spec, request: IdentityUnitRequest | None = None) -> Spec:
-    """`spec` with its identity binding its unit through `request`, current US dollars by
-    default."""
     request = request or IdentityUnitRequest(currency="USD", prices="current")
     identity = spec.definition.identity.model_copy(
         update={"facets": {"unit": IdentityFacetValueRequest(request=request)}}
@@ -793,16 +766,13 @@ _INR_CATALOGUE = ConversionCatalogue(
     national_currencies={"country/IND": "INR"},
     default_base_year=2024,
 )
-"""IMF tables holding rupee and dollar rates, and India's deflator."""
 _INR_PLAN = pair_plan(
     (1990, 2024), (("observationAbout", "country/IND"),), provenance=_WEO, unit="INR"
 )
 
 
 def test_a_bare_iso_code_unit_offers_and_counts_its_conversions():
-    """India's nominal GDP is served in the base Data Commons unit `INR`, which the unit
-    registry reads as rupees: the answer offers its tables' currencies, a current-price
-    rupee request leaves its counts alone, and a dollar request counts the rows it keeps."""
+    """The unit registry reads the Data Commons unit `INR` as rupees."""
     spec = _spec(
         facets={
             "unit": ResolvedFacet(basis="fallback", ref="INR", currency="INR"),
@@ -888,11 +858,6 @@ _GTM_GDP = pair_plan(
 def test_request_rate_years_are_the_years_every_rate_the_request_reads_is_held(
     plan, currency, catalogue, years
 ):
-    """Converting India's rupee GDP into dollars reads the rupee and dollar rates, held from
-    1980 to 2030. A current-price rupee request reads none and bounds no year. A conversion
-    the counts cannot read (no catalogue, no recipe, a unit outside the currencies, a role the
-    members do not declare, or a role whose entities no currency names) leaves the years
-    undecided."""
     request = IdentityUnitRequest(currency=currency, prices="current")
     facets = {"unit": IdentityFacetValueRequest(request=request)}
 
@@ -909,9 +874,6 @@ def test_request_rate_years_are_the_years_every_rate_the_request_reads_is_held(
 def test_request_rate_years_at_constant_prices_read_the_targets_rate_in_the_base_year(
     base_year, years
 ):
-    """A constant-price euro request reads the dollar rate in each year and the euro rate in
-    the base year alone, so the euro table's missing 2022 bounds no year unless it is the
-    base year, which then leaves no year to convert."""
     plan = pair_plan((1990, 2024), (("observationAbout", "country/GTM"),))
     request = IdentityUnitRequest(currency="EUR", prices="constant", base_year=base_year)
     facets = {"unit": IdentityFacetValueRequest(request=request)}
@@ -920,8 +882,7 @@ def test_request_rate_years_at_constant_prices_read_the_targets_rate_in_the_base
 
 
 def test_request_rate_years_read_every_served_currency_and_the_one_the_request_names():
-    """A dollar request over a series served in quetzales and one served in dollars reads
-    the quetzal rate, held from 1980, though the dollar series converts to itself."""
+    """The dollar series converts to itself, yet the quetzal rate still bounds the years."""
     quetzales = pair_plan((1990, 2024), (("observationAbout", "country/GTM"),), unit="CurrencyGTQ")
     dollars = pair_plan((1990, 2024), (("observationAbout", "country/DEU"),))
     plan = PairPlan(
@@ -945,11 +906,7 @@ def test_request_rate_years_read_every_served_currency_and_the_one_the_request_n
     ],
 )
 def test_request_rate_years_of_a_bulk_plan_read_the_lead_s_key_as_the_door_does(currency, years):
-    """A bulk read converts its members under the lead's unit and provenance
-    (`rate_years.served_keys`), as the door does, though a second member's selection serves
-    a facet in euros. A dollar request is natively satisfied and bounds no year, and a
-    quetzal request reads the dollar and quetzal rates alone, so the euro table's missing
-    2022 bounds none."""
+    """A bulk read converts its members under the lead's unit and provenance, as the door does."""
     pair = (("financingRecipient", "country/GTM"),)
     candidates = {
         facet_id: role_candidate(
@@ -979,8 +936,6 @@ def test_request_rate_years_of_a_bulk_plan_read_the_lead_s_key_as_the_door_does(
 
 
 def test_a_converted_answer_still_offers_conversion():
-    """An answer already in constant 2024 euros offers the same conversions, from the
-    dollars its series are served in."""
     request = IdentityUnitRequest(currency="EUR", prices="constant", base_year=2024)
     spec = _spec(
         facets={"unit": ResolvedFacet(basis="bound", ref="CurrencyEUR", currency="EUR")},
@@ -992,12 +947,7 @@ def test_a_converted_answer_still_offers_conversion():
     assert _offer(spec) is None, "a unit request leaves the native currency to the plan"
 
 
-# --- The conversion accepts every offer -------------------------------------------------
-
-
 def _rate_tables(catalogue: ConversionCatalogue, recipe_id: str) -> tuple[RateTable, RateTable]:
-    """The exchange-rate and deflator tables behind `catalogue`'s `recipe_id` tables, with
-    an actual value in every year they hold."""
     recipe = RECIPE_BODIES[recipe_id]
     tables = catalogue.tables[recipe_id]
     rates = [
@@ -1052,9 +1002,6 @@ def _rate_tables(catalogue: ConversionCatalogue, recipe_id: str) -> tuple[RateTa
 def test_the_conversion_accepts_every_year_and_base_year_the_offer_states(
     spec, members, plan, catalogue, recipe_id, donors
 ):
-    """Each offered currency, price basis and base year converts every row the offer's
-    years hold, at every entity the plan serves on the deflator role, under the check a
-    conversion runs (`require_conversion_coverage`)."""
     offer = unit_conversion(spec, members=members, plans=(plan,), catalogue=catalogue)
     assert offer is not None
     recipe = RECIPE_BODIES[recipe_id]
@@ -1117,8 +1064,7 @@ def test_no_recipe_offers_nothing(spec: Spec, members):
 
 
 def test_a_composite_offers_the_recipe_its_component_tables_share():
-    """A composite answer's provenance facet names the composite, which names no recipe; its
-    component tables do, and they share one."""
+    """A composite names no recipe; its component tables do, and they share one."""
     composite = DECLARED_COMPOSITES[CRS_INCLUSIVE]
     catalogue = ConversionCatalogue(
         recipes=MappingProxyType(
@@ -1150,7 +1096,6 @@ def test_a_role_bound_to_one_entity_offers_its_national_currency():
 
 
 def test_a_role_currency_the_offer_leaves_out_is_absent():
-    """A currency with no rate in any base year or served year is no offer to name."""
     tables = RecipeTables(
         rate_years={"EUR": _years(1960, 1970), "USD": _years(1960, 2031)},
         deflator_years={},
@@ -1171,7 +1116,6 @@ def test_a_role_currency_the_offer_leaves_out_is_absent():
 
 
 def test_a_role_bound_to_a_group_offers_no_currency():
-    """The 27 EU members are no single entity to name a currency for, so origin is absent."""
     members = [_entity_from(f"country/{code}", code) for code in ("DEU", "FRA", "ITA")]
     offer = _offer(_usd(entities=[*members, _entity_to("country/GTM", "Guatemala")]))
     assert offer is not None
@@ -1211,9 +1155,6 @@ def test_an_answer_offers_nothing_without_a_bound_catalogue():
 def test_an_offer_states_whose_prices_deflate_it_from_its_members_declared_roles(
     provenance: str, member_roles: tuple[tuple[str, ...], ...], expected: str | None
 ):
-    """The basis follows the served recipe and the deflator role each member declares under
-    it (`resolve_deflator_role`), the role the conversion deflates by, so members on roles
-    of two bases state none."""
     population = "EconomicProduction" if provenance == _WEO else "FinancialFlow"
     members = [
         member for roles in member_roles for member in offer_members(population, roles=roles)
@@ -1238,8 +1179,6 @@ def test_an_offer_states_whose_prices_deflate_it_from_its_members_declared_roles
     ],
 )
 def test_a_currency_answer_warns_while_no_catalogue_is_loaded(spec: Spec, bound, warns):
-    """A null offer from an app that has loaded no catalogue reflects a missing load, so the
-    part says so."""
     with bound_conversion_catalogue(bound):
         warning = conversion_unavailable_warning(spec)
     assert (warning.code if warning is not None else None) == (
@@ -1254,10 +1193,6 @@ def test_no_warning_outside_a_request_scope():
 @pytest.mark.parametrize("status", ["definite", "candidates"])
 @pytest.mark.parametrize(("bound", "warns"), [(None, True), (CATALOGUE, False)])
 def test_a_dollar_part_carries_the_warning_while_no_catalogue_is_loaded(bound, warns, status):
-    """The part assembled for a dollar answer, or for a set of dollar readings, each of which
-    states its own offer, as the app's request scope binds the service's catalogue or,
-    before any load succeeds, none."""
-
     def dollars(constraint: str) -> Spec:
         spec = conjoin_spec(PERSON_SHAPE, constraint)
         unit = ResolvedFacet(basis="fallback", ref="CurrencyUSD", currency="USD")
@@ -1279,14 +1214,7 @@ def test_a_dollar_part_carries_the_warning_while_no_catalogue_is_loaded(bound, w
     assert ("unit_conversion_unavailable" in codes) is warns
 
 
-# --- Loading the catalogue -------------------------------------------------------------
-
-
 class _Graph:
-    """A graph holding the recipe each provenance or Dataset names, the Datasets each
-    provenance is part of, the conversion tables' refresh date and base year, and the
-    currency units with the places they serve. `extra` adds or replaces nodes."""
-
     _CURRENCIES: ClassVar[dict[str, tuple[str, ...]]] = {
         "CurrencyEUR": ("country/DEU", "country/FRA", "country/MNE"),
         "CurrencyGTQ": ("country/GTM",),
@@ -1352,9 +1280,7 @@ def _table(kind, stat_var: str, provenance: str, rows: list[tuple[str, int, str]
 
 
 def _cache() -> RateTableCache:
-    """Every recipe's tables: rates for US dollars, euros, quetzales, and Zimbabwe gold,
-    which no unit request accepts; deflators with actual values from 1960 to 2025 and a
-    projection for 2026."""
+    """No unit request accepts Zimbabwe gold."""
     cache = RateTableCache()
     for recipe in RECIPE_BODIES.values():
         rates = [(f"Currency{code}", 2020, "actual") for code in ("USD", "EUR", "GTQ", "ZWG")]
@@ -1430,8 +1356,6 @@ def test_a_provenance_in_two_datasets_takes_the_first_ones_recipe_as_the_materia
 def test_a_declared_dataset_converts_under_the_recipe_the_materialiser_resolves_for_it(
     dataset: tuple[str, ...], north: tuple[str, ...], south: tuple[str, ...], recipe: str | None
 ):
-    """An answer cites a declared dataset by its id, which the catalogue keys its node's
-    recipe under, and reads its members' when the node names none, as a mint of it does."""
     from tests.data_tools.materialise._ledger import LEDGER, NORTH, SOUTH, bound_ledger_index
 
     def node(types: str, recipes: tuple[str, ...], **arcs: tuple[str, ...]):
@@ -1461,15 +1385,15 @@ def test_a_declared_dataset_converts_under_the_recipe_the_materialiser_resolves_
 @pytest.mark.parametrize(
     "extra",
     [
-        # The provenance names two recipes: the materialiser refuses it, so the catalogue
-        # offers none rather than its Dataset's.
+        # The provenance names two recipes: the materialiser refuses it, so none is offered rather
+        # than its Dataset's.
         {
             _IN_DATASET: {
                 "isPartOf": (_DATASET,),
                 "conversionRecipe": ("ConversionRecipeDAC", "ConversionRecipeIMF"),
             }
         },
-        # Its first Dataset names a recipe this deployment has no body for.
+        # This deployment has no body for its first Dataset's recipe.
         {
             "dc/d/Ghost": {"typeOf": ("Dataset",), "conversionRecipe": ("recipe/Ghost",)},
             _IN_DATASET: {"isPartOf": ("dc/d/Ghost", _DATASET)},
@@ -1493,8 +1417,8 @@ def test_the_catalogue_holds_the_tables_accepted_currencies_and_actual_years():
         base_year_max=2025,
     )
     assert catalogue.default_base_year == 2024
-    # Guatemala has a national currency and no deflator row: a constant-price answer that
-    # leaves out its rows still names it.
+    # Guatemala has no deflator row, yet a constant-price answer leaving out its rows still names
+    # it.
     assert dict(catalogue.entity_names) == {
         "DACCountriesTotal": "DAC countries, total",
         "country/GTM": "Guatemala",
@@ -1509,15 +1433,11 @@ def test_a_place_two_currencies_name_has_no_national_currency():
     }
 
 
-# --- The loading service ---------------------------------------------------------------
-
-
 def _service() -> ConversionCatalogueService:
     return ConversionCatalogueService(retry_delays_s=(0.01,))
 
 
 def _until_loaded(service: ConversionCatalogueService, catalogue: ConversionCatalogue) -> bool:
-    """Whether `service` publishes `catalogue` within five seconds."""
     for _ in range(500):
         if service.snapshot() is catalogue:
             return True
@@ -1535,12 +1455,12 @@ def test_a_failed_load_logs_an_error_and_is_retried_until_one_succeeds(caplog):
             raise RuntimeError("graph unavailable")
         return CATALOGUE
 
-    # The app's `search` logger may stop propagating, so attach the capture directly.
+    # The `search` logger may stop propagating, so attach the capture directly.
     logger = logging.getLogger("dfo_apis.search.retrieval.units.conversion_catalogue")
     logger.addHandler(caplog.handler)
     try:
         service.start(flaky)
-        # The first load ends, failed, without waiting out its bound.
+        # A failed first load ends without waiting out its bound.
         assert not service.wait_first_load(5)
         assert _until_loaded(service, CATALOGUE)
     finally:
@@ -1567,8 +1487,6 @@ def test_a_failed_reload_keeps_the_loaded_catalogue():
 
 
 def test_a_reload_requested_during_a_load_runs_after_it_and_the_newest_wins():
-    """The first load blocks. Two reloads requested meanwhile run once, after it, so the
-    catalogue it publishes is the newest generation's."""
     service = _service()
     release = threading.Event()
     running = threading.Event()

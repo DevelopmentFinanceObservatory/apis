@@ -1,5 +1,3 @@
-"""Pins `CoverageSummary`, the per-variable facet fold `CoverageIndex` builds at load."""
-
 from __future__ import annotations
 
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
@@ -54,13 +52,11 @@ def test_a_variable_summary_folds_each_facet_of_the_index() -> None:
     )
     assert (summary.first_year, summary.last_year, summary.observations) == (2018, 2023, 11)
     assert summary.provenances == {"provenance/OECDCreditorReportingSystem"}
-    # V4 has role names but no rows; an unknown variable has neither.
     assert index.facet_summary.variable(V4) is None
     assert index.facet_summary.variable("NoSuchVariable") is None
 
 
 def test_facet_spans_agree_with_the_summary_for_every_variable() -> None:
-    """The summary and `facet_spans` with no binding read the same rows."""
     index = build_test_index()
     variables = [V1, V2, V3, V5]
 
@@ -113,9 +109,9 @@ def test_party_counts_split_the_union_of_facets_by_code_index_kind() -> None:
     summary = index.facet_summary.variable("V-a")
 
     assert summary is not None
-    # KEN sits in both facets and counts once; ZWE is not listed in the code index. A private
-    # donor is a party, and counts again among the private ones; the private donors' total reads
-    # the private class and is not a private party.
+    # KEN sits in both facets and counts once; ZWE is not in the code index. A private donor is a
+    # party and counts again among the private ones; the private donors' total is not a private
+    # party.
     assert summary.party_counts(parties=parties) == {
         "donor": PartyCounts(parties=3, private=1, totals=1),
         "recipient": PartyCounts(parties=1, totals=1, residual=1, unclassified=1),
@@ -128,8 +124,7 @@ def test_party_counts_split_the_union_of_facets_by_code_index_kind() -> None:
 
 
 def test_a_party_with_a_kind_per_dataset_counts_once_under_its_own_figures() -> None:
-    """The IMF trust funds are a party in the CRS and a total in DAC2A. Across both datasets, and
-    in a facet with no provenance, they count once, as a party; in DAC2A alone, as a total."""
+    """The IMF trust funds are a party in the CRS and a total in DAC2A."""
     crs, dac2a = "provenance/OECDCreditorReportingSystem", "provenance/OECDDAC2A"
     trust_funds = "IMFConcessionalTrustFunds"
     table, horizon = coverage_table(
@@ -168,8 +163,6 @@ def test_a_party_with_a_kind_per_dataset_counts_once_under_its_own_figures() -> 
 
 
 def test_a_party_counts_under_its_kind_on_each_role_s_axis() -> None:
-    """A party published as a donor in A, where it is a party, and as a recipient in B, where it
-    is a total, counts as a party among the donors and a total among the recipients."""
     mixed = "MixedParty"
     table, horizon = coverage_table(
         [("V-a", "f-1", mixed, KEN, [2020]), ("V-a", "f-1", FRA, mixed, [2020])]
@@ -195,9 +188,9 @@ def test_a_party_counts_under_its_kind_on_each_role_s_axis() -> None:
 
 
 def test_a_party_held_where_no_dataset_publishes_it_on_the_axis_counts_unclassified() -> None:
-    """A coverage build newer than the index can hold a party in a dataset the index does not
-    list it in on that axis. A party with a kind per dataset then counts unclassified there,
-    and borrows no kind from the dataset that does publish it."""
+    """A coverage build newer than the index can have a party in a dataset the index does not list
+    it in. It then borrows no kind from another dataset.
+    """
     mixed = "MixedParty"
     table, horizon = coverage_table([("V-a", "f-b", mixed, KEN, [2020])])
     index = CoverageIndex(
@@ -247,8 +240,6 @@ def test_a_one_role_variable_has_no_parties_in_the_role_it_lacks() -> None:
 
 
 def test_rows_out_of_order_fold_into_one_entry_per_facet() -> None:
-    """Rows interleaving variables and facets fold as the index groups them, and a facet
-    the build gives no metadata reads as all `None`."""
     table, horizon = coverage_table(
         [
             ("V-b", "f-2", FRA, KEN, [2019]),

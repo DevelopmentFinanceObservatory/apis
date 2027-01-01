@@ -1,5 +1,3 @@
-"""Tests for the warning-code and input-door allowlist."""
-
 from typing import get_args
 
 from dfo_apis.search.models.terms.vocab import EntryPath
@@ -52,8 +50,7 @@ def test_role_scope_defaulted_on_dataset_resubmit_is_accepted():
 
 
 def test_stated_choice_not_applied_is_assertable_on_parsed_alone():
-    """The parsed door posts the part, so the stated scope warning follows from its words;
-    on raw_text the part depends on extraction."""
+    """The parsed door posts the part; on raw_text the part depends on extraction."""
     expect = {"definite": {"warnings": ["stated_choice_not_applied"]}}
     assert warning_violations(_case("parsed-case", "parsed", expect)) == []
     (violation,) = warning_violations(_case("raw-case", "raw_text", expect))
@@ -82,6 +79,6 @@ def test_check_cases_collects_violations_across_the_list():
 
 
 def test_default_not_declared_is_not_assertable_because_completion_never_emits_it():
-    """Unit completion reads declared sources and refuses when they are absent."""
+    """Unit completion refuses when declared sources are absent."""
     case = _case("dead-warning", "parsed", {"definite": {"warnings": ["default_not_declared"]}})
     assert len(warning_violations(case)) == 1

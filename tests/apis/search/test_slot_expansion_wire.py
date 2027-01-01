@@ -1,6 +1,3 @@
-"""Test expansion and summability metadata on resolved specs, resubmits, and nearest-real
-results."""
-
 from __future__ import annotations
 
 import pytest
@@ -75,9 +72,6 @@ def _binding(prop: str, values: list[str], *, kind: str = "value") -> SlotBindin
     )
 
 
-# Shared expansion and declaration-version helpers.
-
-
 def test_apply_slot_expansions_patches_the_matching_slot():
     slot = value_slot("how", "crsPurpose", "crsPurpose", _HEALTH)
     expansions = slot_expansions([_binding("crsPurpose", [_HEALTH])])
@@ -87,7 +81,6 @@ def test_apply_slot_expansions_patches_the_matching_slot():
 
 
 def test_apply_slot_expansions_is_a_no_op_when_expansions_is_empty():
-    """An empty expansion map returns the original list object."""
     slots = [value_slot("how", "crsTypeOfFlow", "crsTypeOfFlow", _FLOW_GRANT)]
     result = apply_slot_expansions(slots, {})
     assert result is slots
@@ -102,7 +95,6 @@ def test_apply_slot_expansions_leaves_a_non_matching_slot_untouched():
 
 
 def test_apply_slot_expansions_leaves_a_property_less_slot_untouched():
-    """Property-less slots remain unchanged."""
     slot = Slot(key=SlotKey(axis="where", property=None, label="where"), binding=BindingUnbound())
     expansions = slot_expansions([_binding("crsPurpose", [_HEALTH])])
     (result,) = apply_slot_expansions([slot], expansions)
@@ -121,7 +113,6 @@ def test_apply_declaration_version_states_the_index_hash():
 
 
 def test_apply_declaration_version_is_a_no_op_when_nothing_of_this_kind_happened():
-    """A resolution with no expansion has no declaration version."""
     from tests.apis.search.support._builders import conjoin_spec, shape_five_tuple
 
     shape = shape_five_tuple("EconomicActivity", "amount")
@@ -133,8 +124,9 @@ def test_apply_declaration_version_is_a_no_op_when_nothing_of_this_kind_happened
 
 
 def test_apply_declaration_version_stamps_a_plain_spec_the_index_resolves():
-    """An identity that binds no code-system property still takes its members from the
-    index, where the dataset declarations elect its family."""
+    """No code-system property is bound, yet the index's dataset declarations still elect the
+    family.
+    """
     declared = get_index().declarations
     slots = [
         unbound_slot("how", slot["property"], slot["property"])
@@ -167,8 +159,6 @@ def test_apply_declaration_version_stamps_a_plain_spec_the_index_resolves():
 
     assert stamped.resolved.declaration_version == get_index().stamp.content_hash
 
-
-# Check expansion fields on the resubmit response.
 
 _CRS_SV = "TESTFIXTURE/L5c/FinancingFlow"
 _DESTINATION = "country/KEN"
@@ -225,8 +215,6 @@ def _crs_identity(*, crs_purpose_binding: IdentityBindingValue | IdentityBinding
         requested_window=IdentityWindowAll(),
     )
 
-
-# Nearest-real results include metadata for bindings that remain bound.
 
 _NR_POP_TYPE = "TestNRExpandPopType"
 _NR_MEAS_PROP = "testNRExpandMeasure"
@@ -307,7 +295,6 @@ def _nr_crs_purpose_binding(values: list[str]) -> SlotBindingDraft:
 
 class TestNearestRealWiresBothFields:
     def test_relaxing_a_different_binding_still_carries_the_untouched_crs_slots_expansion(self):
-        """Relaxing prop_b leaves Health bound, so expansion and version metadata remain."""
         bindings = [_nr_prop_b_binding([_NR_VAL_B1]), _nr_crs_purpose_binding([_HEALTH])]
         suggestions, warnings, _reads, _presence = _suggest_nearest_real(
             identity_version="spec1",
@@ -345,7 +332,6 @@ class TestNearestRealWiresBothFields:
         assert resolved.declaration_version == get_index().stamp.content_hash
 
     def test_relaxing_the_crs_binding_itself_carries_neither_field(self):
-        """Relaxing crsPurpose removes its expansion and declaration-version metadata."""
         bindings = [
             _nr_crs_purpose_binding([_HEALTH]),
             _nr_prop_b_binding([_NR_VAL_B1]),
@@ -381,16 +367,13 @@ class TestNearestRealWiresBothFields:
         assert resolved.declaration_version is None
 
 
-# The dataset the coverage fixture records the member's facets under.
 _TEST_PROVENANCE = FIXTURE_PROVENANCE
 
 
 def _index_carrying_the_fixture_family(*, member_crs_purpose: str) -> CodeIndex:
-    """The fixture index plus the fixture StatVar, in a dataset that reads absence as zero.
-
-    The fixture family is one row, so its five-tuple would pin `crsPurpose` and the
-    canonical identity would unbind the bound slot (`canonical_identity`). The pin is
-    dropped, since a real CRS family holds many purposes."""
+    """The one-row family would pin `crsPurpose` and `canonical_identity` would unbind the slot, so
+    the pin is dropped.
+    """
     index = get_index()
     row = StatVarRow(
         dcid=_CRS_SV,

@@ -1,5 +1,3 @@
-"""Test role-bearing confirmation, open-axis discovery, and declared-role refresh."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -45,7 +43,7 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# TESTFIXTURE/ is reserved for tests and absent from production StatVar ids.
+# `TESTFIXTURE/` is reserved for tests and absent from production ids.
 _SV_DCID = "TESTFIXTURE/RoleBearingResolve/Flow"
 _CREDITOR_DEBTOR_ROLE_NAMES = RoleNames(donor="creditor", recipient="debtor")
 _YEARS = [2018, 2019, 2020]
@@ -58,13 +56,11 @@ def _patch_coverage_snapshot(
     role_names: dict,
     facet_metadata: dict | None = None,
 ) -> CoverageSnapshot:
-    """Patch coverage service bindings and return a snapshot over the same index."""
     index = patch_coverage(monkeypatch, rows, role_names=role_names, facet_metadata=facet_metadata)
     return FakeCoverageService(index).snapshot()
 
 
 def _facet(obs_count: int) -> Facet:
-    """Build an indexable facet with one dated point and caller-supplied summary fields."""
     return Facet(
         earliest_date="2010",
         latest_date="2020",
@@ -76,7 +72,6 @@ def _facet(obs_count: int) -> Facet:
 
 
 def _role_arcs(declared_roles: tuple[str, ...] | None) -> dict:
-    """Build member arcs consistent with the shape's declared roles."""
     arcs: dict = {
         "populationType": {"nodes": [{"dcid": "EconomicActivity"}]},
         "measuredProperty": {"nodes": [{"dcid": "amount"}]},
@@ -89,7 +84,6 @@ def _role_arcs(declared_roles: tuple[str, ...] | None) -> dict:
 
 
 def _shape(*, declared_roles: tuple[str, ...] | None) -> ShapeDraft:
-    """Build a synthetic shape whose role-bearing status comes from declared_roles."""
     return ShapeDraft(
         shape_id="test_role_bearing_resolve_shape",
         label="test flow",
@@ -106,7 +100,6 @@ def _shape(*, declared_roles: tuple[str, ...] | None) -> ShapeDraft:
 
 
 def test_declared_names_key_the_facet_grouping(monkeypatch):
-    """Coverage confirms the bound entities without an SDMX request."""
     shape = _shape(declared_roles=("creditor", "debtor"))
     coverage = _patch_coverage_snapshot(
         monkeypatch,
@@ -133,7 +126,6 @@ def test_declared_names_key_the_facet_grouping(monkeypatch):
 
 
 def test_materialise_confirms_against_every_named_destination(monkeypatch):
-    """Both named destinations confirm and contribute their distinct facet counts."""
     shape = _shape(declared_roles=("creditor", "debtor"))
     coverage = _patch_coverage_snapshot(
         monkeypatch,
@@ -158,16 +150,13 @@ def test_materialise_confirms_against_every_named_destination(monkeypatch):
     assert isinstance(result, Materialised)
     assert result.sv_dcids == [_SV_DCID]
     assert result.destination_confirmed == {_SV_DCID}
-    # Both destinations' facets reached the confirmed answer.
     confirmed_facets = result.facets_by_sv[_SV_DCID] if result.facets_by_sv else []
     assert {f.obs_count for f in confirmed_facets} == {2, 3}
     assert sum(f.obs_count for f in confirmed_facets) == 5
-    # Coverage and preview both include the two named destinations.
     assert result.coverage.observation_count == 5
 
 
 def test_materialise_headline_reflects_both_named_destinations(monkeypatch):
-    """The headline uses Uganda's 2020 count."""
     shape = _shape(declared_roles=("creditor", "debtor"))
     coverage = _patch_coverage_snapshot(
         monkeypatch,
@@ -193,16 +182,14 @@ def test_materialise_headline_reflects_both_named_destinations(monkeypatch):
     assert result.headline is not None
     assert result.headline.year == 2020
     assert result.headline.year_named is False  # no date_request passed
-    # Only Uganda's series carries an observation in 2020.
+    # Only Uganda's series has a 2020 observation.
     assert result.headline.observations == 1
     assert result.headline.series == 1
     assert result.headline.role_counts == {"creditor": 1, "debtor": 1}
 
 
 def test_materialise_windowed_to_a_year_with_no_data_reports_no_data(monkeypatch):
-    """A 2015 request against a 2020-2024 facet returns the carrier for data outside the
-    years read: no point in 2015, data at the place in 2020 to 2024, whose facets the
-    carrier keeps so the answer names the span the series runs."""
+    """The carrier keeps the out-of-window facets so the answer can name the span the series runs."""
     shape = _shape(declared_roles=("creditor", "debtor"))
     coverage = _patch_coverage_snapshot(
         monkeypatch,
@@ -234,7 +221,6 @@ def test_materialise_windowed_to_a_year_with_no_data_reports_no_data(monkeypatch
 
 
 def test_materialise_windowed_to_a_year_with_data_reports_the_exact_count(monkeypatch):
-    """A 2022 request reports one windowed observation from the five-point facet."""
     shape = _shape(declared_roles=("creditor", "debtor"))
     coverage = _patch_coverage_snapshot(
         monkeypatch,
@@ -266,7 +252,6 @@ def test_materialise_windowed_to_a_year_with_data_reports_the_exact_count(monkey
 
 
 def test_materialise_windowed_count_sums_across_donor_recipient_rows_sharing_a_facet(monkeypatch):
-    """Windowed counts sum both destinations' rows sharing facet_id f1."""
     shape = _shape(declared_roles=("creditor", "debtor"))
     coverage = _patch_coverage_snapshot(
         monkeypatch,
@@ -294,12 +279,10 @@ def test_materialise_windowed_count_sums_across_donor_recipient_rows_sharing_a_f
 
     assert isinstance(result, Materialised)
     assert isinstance(result.coverage, CoverageExact)
-    # Both rows carry 2021 and 2022, for 4 observations total.
     assert result.coverage.observation_count == 4
 
 
 def test_materialise_confirms_when_only_the_second_named_origin_has_data(monkeypatch):
-    """Both origins reach one coverage lookup. Only the second has data."""
     shape = _shape(declared_roles=("creditor", "debtor"))
     origins = ["country/FRA", "country/USA"]
     coverage = _patch_coverage_snapshot(
@@ -324,7 +307,6 @@ def test_materialise_confirms_when_only_the_second_named_origin_has_data(monkeyp
 
 
 def test_no_matching_coverage_reads_no_sdmx_series(monkeypatch):
-    """No matching coverage returns an unavailable carrier without an SDMX request."""
     shape = _shape(declared_roles=("creditor", "debtor"))
     coverage = _patch_coverage_snapshot(monkeypatch, [], role_names={})
     sdmx = FakeSdmxClient(observations={})
@@ -348,8 +330,6 @@ def test_no_matching_coverage_reads_no_sdmx_series(monkeypatch):
 
 
 def test_a_shape_declaring_no_role_is_refused_before_any_read():
-    """Graph confirmation serves role-bearing shapes alone; a declaration-free shape resolves
-    through `standard.standard_resolve`, so it is refused before any graph or SDMX read."""
     shape = _shape(declared_roles=None)
     sdmx = FakeSdmxClient(observations={})
 
@@ -368,7 +348,6 @@ def test_a_shape_declaring_no_role_is_refused_before_any_read():
 
 
 def test_unplaceable_declared_roles_refuse_role_incompatible():
-    """An unplaceable beneficiaryOrganisation role returns role_incompatible without SDMX calls."""
     shape = _shape(declared_roles=("beneficiaryOrganisation",))
     sdmx = FakeSdmxClient(observations={})
 
@@ -389,7 +368,6 @@ def test_unplaceable_declared_roles_refuse_role_incompatible():
 
 
 def test_materialise_forks_on_the_declaration_alone():
-    """Declared roles select coverage. A declaration-free shape confirms through graph facets."""
     role_bearing = _shape(declared_roles=("creditor", "debtor"))
     non_role_bearing = _shape(declared_roles=None)
     sdmx = FakeSdmxClient(observations={})
@@ -424,10 +402,6 @@ def test_materialise_forks_on_the_declaration_alone():
 
 
 def test_materialise_reads_entities_by_the_declared_names():
-    """Declared creditor/debtor keys resolve.
-
-    Provider/recipient keys return variable_not_resolved.
-    """
     shape = _shape(declared_roles=("creditor", "debtor"))
     role_tuple: tuple[tuple[str, str], ...] = (
         ("creditor", "country/FRA"),
@@ -464,8 +438,6 @@ def test_materialise_reads_entities_by_the_declared_names():
     assert wrongly_keyed.reason == "variable_not_resolved"
 
 
-# Check filtered members on the zero-data carrier.
-
 _ROLE_PROP = "prop:purpose"
 _SV_MATCH = "TESTFIXTURE/RoleBearingResolve/Match"
 _SV_MISMATCH = "TESTFIXTURE/RoleBearingResolve/Mismatch"
@@ -474,7 +446,6 @@ _SV_GENERAL = "TESTFIXTURE/RoleBearingResolve/General"
 
 
 def _flow_arcs(constraints: dict[str, str]) -> dict:
-    """Build role-bearing member arcs with the supplied constraint values."""
     arcs: dict = {
         "populationType": {"nodes": [{"dcid": "EconomicActivity"}]},
         "measuredProperty": {"nodes": [{"dcid": "amount"}]},
@@ -489,7 +460,6 @@ def _flow_arcs(constraints: dict[str, str]) -> dict:
 
 
 def test_no_data_draft_sv_dcids_excludes_constraint_mismatched_members():
-    """The zero-data carrier contains only the member matching the bound purpose."""
     shape = ShapeDraft(
         shape_id="test_role_bearing_resolve_constraint_shape",
         label="aid flow",
@@ -500,7 +470,7 @@ def test_no_data_draft_sv_dcids_excludes_constraint_mismatched_members():
         meas_denom_dcid=None,
         slot_keys=(),
         sv_arc_facts={
-            # Put the mismatch first so raw dict order exposes a filtering regression.
+            # The mismatch comes first so raw dict order exposes a filtering regression.
             _SV_MISMATCH: _flow_arcs({_ROLE_PROP: "Loan"}),
             _SV_MATCH: _flow_arcs({_ROLE_PROP: "Grant"}),
         },
@@ -538,10 +508,7 @@ _MODALITY_PROP = "prop:modality"
 
 
 def test_no_data_draft_sv_dcids_preserves_specificity_order(monkeypatch):
-    """The zero-data carrier represents the member with fewer unbound constraints.
-
-    Neither member's constraint keys contain the other's, so both survive the antichain.
-    """
+    """Neither member's constraint keys contain the other's, so both survive the antichain."""
     shape = ShapeDraft(
         shape_id="test_role_bearing_resolve_specificity_shape",
         label="aid flow",
@@ -552,7 +519,7 @@ def test_no_data_draft_sv_dcids_preserves_specificity_order(monkeypatch):
         meas_denom_dcid=None,
         slot_keys=(),
         sv_arc_facts={
-            # Put the less specific member first to test sorted output.
+            # The less specific member comes first to test sorted output.
             _SV_GENERAL: _flow_arcs(
                 {_ROLE_PROP: "Grant", _EXTRA_PROP: "Concessional", _CHANNEL_PROP: "Bilateral"}
             ),
@@ -619,8 +586,7 @@ def test_no_data_draft_sv_dcids_preserves_specificity_order(monkeypatch):
 
 
 def test_member_refining_another_over_an_unbound_constraint_is_dropped(monkeypatch):
-    """Admission applies the mint's antichain: a member whose constraint keys strictly
-    contain another's, the extra key read as an aggregate, gives way to it."""
+    """A member whose constraint keys strictly contain another's gives way to it."""
     shape = ShapeDraft(
         shape_id="test_role_bearing_resolve_antichain_shape",
         label="aid flow",
@@ -668,16 +634,12 @@ def test_member_refining_another_over_an_unbound_constraint_is_dropped(monkeypat
     assert result.sv_dcids == [_SV_SPECIFIC]
 
 
-# Count members admitted by bound constraints.
-
 _GENDER_PROP = "prop:gender"
 _SV_FEMALE = "TESTFIXTURE/RoleBearingResolve/PopulationFemale"
 _SV_MALE = "TESTFIXTURE/RoleBearingResolve/PopulationMale"
 
 
 def _gendered_shape() -> ShapeDraft:
-    """Two role-bearing SVs sharing one five-tuple, Female and Male, each
-    asserting a different value of the same constraint property."""
     return ShapeDraft(
         shape_id="test_role_bearing_resolve_admitted_shape",
         label="test population flow",
@@ -697,7 +659,6 @@ def _gendered_shape() -> ShapeDraft:
 
 
 def test_admitted_counts_the_bindings_admitted_population_named_destination(monkeypatch):
-    """#895. binding gender=Female admits one member from the Female/Male pair."""
     shape = _gendered_shape()
     bindings = [
         SlotBindingDraft(
@@ -729,7 +690,6 @@ def test_admitted_counts_the_bindings_admitted_population_named_destination(monk
 
 
 def test_admitted_counts_the_bindings_admitted_population_discovered_scope(monkeypatch):
-    """#895. open-axis discovery also counts only the Female member admitted by the binding."""
     shape = _gendered_shape()
     bindings = [
         SlotBindingDraft(
@@ -763,9 +723,6 @@ def test_admitted_counts_the_bindings_admitted_population_discovered_scope(monke
     assert result.population.confirmed == 1
 
 
-# Count confirmed members in the variables dimension.
-
-
 def test_named_destination_resolve_reports_the_shapes_own_member_count(monkeypatch):
     """The fixture index lacks this shape, so its one confirmed member is counted."""
     shape = _shape(declared_roles=("creditor", "debtor"))
@@ -794,7 +751,6 @@ def test_named_destination_resolve_reports_the_shapes_own_member_count(monkeypat
 
 
 def test_no_break_collects_every_destination_confirmed_member(monkeypatch):
-    """#893. retain all 3 destination-confirmed members and count all 3 as confirmed."""
     sv_a, sv_b, sv_c = (
         "TESTFIXTURE/RoleBearingResolve/PopA",
         "TESTFIXTURE/RoleBearingResolve/PopB",
@@ -846,8 +802,6 @@ def test_no_break_collects_every_destination_confirmed_member(monkeypatch):
     assert result.population.confirmed == len(result.sv_dcids)
 
 
-# Declared-role refresh shares the resolve deadline and reports timeouts.
-
 _SV_INDEX = "TESTFIXTURE/RoleBearingResolve/IndexMember"
 
 _STAMP = IndexStamp(
@@ -859,7 +813,6 @@ _STAMP = IndexStamp(
 
 
 def _index_sourced_shape() -> ShapeDraft:
-    """Build a shape whose member population comes from the fixture index."""
     return ShapeDraft(
         shape_id="test_role_bearing_resolve_index_sourced_shape",
         label="test flow",
@@ -898,14 +851,11 @@ def _index_carrying_the_shape() -> CodeIndex:
 
 
 class _TimingOutGraph(FakeGraph):
-    """Raise TimeoutError during the declared-role refresh."""
-
     def node_observation_properties_batch(self, dcids: list[str]) -> dict[str, tuple[str, ...]]:
         raise TimeoutError("simulated declared-role refresh deadline elapsed")
 
 
 def test_a_refresh_that_times_out_keeps_frozen_rows_and_reports_unverified(monkeypatch) -> None:
-    """A refresh timeout keeps indexed rows and marks role declarations unverified."""
     monkeypatch.setattr(bound_values_module, "get_index", _index_carrying_the_shape)
     monkeypatch.setattr(measure_election, "get_index", _index_carrying_the_shape)
     monkeypatch.setattr(measure_families, "get_index", _index_carrying_the_shape)
@@ -936,8 +886,6 @@ def test_a_refresh_that_times_out_keeps_frozen_rows_and_reports_unverified(monke
 
 
 class _DeadlineRecordingGraph(FakeGraph):
-    """Record the deadline scope active during node_observation_properties_batch."""
-
     def __init__(self, *, nodes: dict) -> None:
         super().__init__(nodes=nodes, obs={}, detect={}, resolve={})
         self.observed_deadlines: list[float | None] = []
@@ -950,7 +898,6 @@ class _DeadlineRecordingGraph(FakeGraph):
 def test_the_refresh_opens_a_deadline_scope_matching_the_callers_own_deadline(
     monkeypatch,
 ) -> None:
-    """Declared-role refresh receives graph_confirm_resolve's absolute deadline."""
     monkeypatch.setattr(bound_values_module, "get_index", _index_carrying_the_shape)
     monkeypatch.setattr(measure_election, "get_index", _index_carrying_the_shape)
     monkeypatch.setattr(measure_families, "get_index", _index_carrying_the_shape)
@@ -984,8 +931,6 @@ def test_the_refresh_opens_a_deadline_scope_matching_the_callers_own_deadline(
     assert graph.observed_deadlines == [555.5]
 
 
-# An open axis reaches the index election whatever roles the recalled shape declares.
-
 _SV_INDEX_TOTAL = "TESTFIXTURE/RoleBearingResolve/IndexTotal"
 _SV_INDEX_BY_CREDITOR = "TESTFIXTURE/RoleBearingResolve/IndexTotalByCreditor"
 _DEBTOR_ONLY_ROLE_NAMES = RoleNames(donor=None, recipient="debtor")
@@ -1010,7 +955,6 @@ def _index_of(*rows: StatVarRow) -> CodeIndex:
 
 
 def _recalled_total_shape() -> ShapeDraft:
-    """The shape recall gives when it holds only the debtor-only total."""
     return ShapeDraft(
         shape_id="test_role_bearing_resolve_recalled_total_shape",
         label="test flow",
@@ -1050,10 +994,9 @@ def _recalled_total_shape() -> ShapeDraft:
 def test_an_open_creditor_elects_from_the_index_family_beyond_the_recalled_shape(
     monkeypatch, rows, elected, open_axes
 ) -> None:
-    """Recall holds only the debtor-only total, so the recalled shape declares no creditor
-    role. The index family decides the members, and the open creditor joins its election.
-    A by-creditor twin there displaces the total and the answer serves the creditor axis,
-    and a family with no such twin answers the total and serves no open axis."""
+    """Recall holds only the debtor-only total, but the open creditor joins the index family's
+    election.
+    """
     monkeypatch.setattr(bound_values_module, "get_index", lambda: _index_of(*rows))
     monkeypatch.setattr(measure_election, "get_index", lambda: _index_of(*rows))
     monkeypatch.setattr(measure_families, "get_index", lambda: _index_of(*rows))
@@ -1090,15 +1033,13 @@ def test_an_open_creditor_elects_from_the_index_family_beyond_the_recalled_shape
     assert result.open_axes == open_axes
 
 
-# Nearest-real relaxation passes its deadline to the declared-role refresh.
-
 _SV_NEAREST_REAL_INDEX = "TESTFIXTURE/RoleBearingResolve/NearestRealIndexMember"
 _NEAREST_REAL_PROP = "TestNearestRealConstraintProp"
 _NEAREST_REAL_VAL = "TestNearestRealConstraintValue"
 
 
 def _index_sourced_role_bearing_shape_with_binding() -> ShapeDraft:
-    """Add a bound constraint so nearest-real relaxation probes this shape."""
+    """A bound constraint makes nearest-real relaxation probe this shape."""
     return ShapeDraft(
         shape_id="test_role_bearing_resolve_nearest_real_index_sourced_shape",
         label="test flow",
@@ -1152,8 +1093,6 @@ _NEAREST_REAL_BINDINGS = [
 
 
 def _relax_the_role_bearing_shape(monkeypatch, *, dropped: tuple[tuple[str, str], ...] = ()):
-    """What the probe suggests for a shape with a creditor and a debtor at an answer's Kenya,
-    whose subject reading dropped the directions `dropped`, its warnings, and its graph."""
     monkeypatch.setattr(bound_values_module, "get_index", _index_carrying_the_nearest_real_shape)
     monkeypatch.setattr(measure_election, "get_index", _index_carrying_the_nearest_real_shape)
     monkeypatch.setattr(measure_families, "get_index", _index_carrying_the_nearest_real_shape)
@@ -1203,7 +1142,6 @@ def _relax_the_role_bearing_shape(monkeypatch, *, dropped: tuple[tuple[str, str]
 
 
 def test_the_nearest_real_relaxation_probe_carries_the_caller_own_deadline(monkeypatch) -> None:
-    """Nearest-real refresh uses the caller's deadline of 777.5."""
     suggestions, warnings, graph = _relax_the_role_bearing_shape(monkeypatch)
     assert warnings == []
     assert len(suggestions) == 1
@@ -1216,8 +1154,7 @@ def test_the_nearest_real_relaxation_probe_carries_the_caller_own_deadline(monke
 def test_a_relaxation_reads_no_stated_origin_as_its_destination(
     monkeypatch, axis: str, offered: list[tuple[str, str]]
 ) -> None:
-    """The answer's shape read Kenya as its subject, and the relaxed query's walk returned a
-    shape with flow roles, whose read takes the subject as the destination and names it there."""
+    """A flow-role shape reads the subject as the destination."""
     suggestions, _warnings, _graph = _relax_the_role_bearing_shape(
         monkeypatch, dropped=(("Kenya", axis),)
     )

@@ -1,6 +1,3 @@
-"""Reading a version's stored frame from its links, and naming it where its record has no frame
-hash (`renditions.linked_stored_frame`, `renditions.stored_frame_sha256`)."""
-
 from __future__ import annotations
 
 import io
@@ -91,8 +88,7 @@ def _passed_over(caplog: pytest.LogCaptureFixture) -> list[dict[str, object]]:
 
 
 def test_a_frame_past_retention_is_named_by_the_hash_of_its_held_copy() -> None:
-    """A partial frame1 document's digest is not its frame's hash, so the document is read while
-    its object is held, whatever its age."""
+    """A partial frame1 document's digest is not its frame's hash, so the held copy is read."""
     store = _artifact_store()
     data = partial_frame1_document(_frame1_document())
     digest = store.put(data, tier=Tier.working).digest
@@ -109,9 +105,6 @@ def test_a_frame_past_retention_is_named_by_the_hash_of_its_held_copy() -> None:
 def test_an_unreadable_copy_is_passed_over_for_one_that_reads(
     unreadable: str, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """The frame is read from the first linked copy that reads: past a pinned object that does
-    not hash to its digest, or a canonical frame that does not decode, each logged as a WARNING
-    that names it."""
     store = _artifact_store()
     digest = store.put(partial_frame1_document(_frame1_document()), tier=Tier.working).digest
     links = [_link(digest, FRAME1_MEDIA_TYPE)]
@@ -159,8 +152,6 @@ def test_a_frame_whose_only_copy_does_not_decode_is_unreadable(
 
 
 def test_a_frame_whose_object_is_gone_is_named_by_its_frame1_digest() -> None:
-    """With no bytes left to read, a whole frame1 document's digest is the hash of the rows it
-    held, and a pair with no frame1 document has no hash."""
     gone = "sha256:" + frame_sha256(_FRAME)
     store = _artifact_store()
 

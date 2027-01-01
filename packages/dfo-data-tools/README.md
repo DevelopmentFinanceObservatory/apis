@@ -1,207 +1,74 @@
 # dfo-data-tools
 
-`dfo-data-tools` provides dataset materialisation pipelines, Data Commons SDMX integration, Statistical Variable member enumeration, presentation assembly primitives, and shared platform wire structures.
+The domain logic that the services and jobs of this repository share. HTTP routes and storage are in `src/`.
 
-Application services, storage persistence adapters, and HTTP route handlers reside in the repository root packages. `dfo-data-tools` contains domain logic, protocol clients, and wire models.
+| Subpackage    | What it does                                                                                                               |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `platform`    | Problem documents, error codes, request deadlines, telemetry, caches, and the publication of artifacts                     |
+| `datacommons` | Clients of the Data Commons mixer: `sdmx` for observations, `graph` for nodes                                              |
+| `indexes`     | The in-memory indexes the services answer from, and the origin catalogue job ([runbook](../../deploy/origin-catalogue.md)) |
+| `materialise` | Reads observations, chooses facets, converts units and builds frames, then reshapes and exports them                       |
+| `description` | The words of a description, composed from the recorded facts                                                               |
+| `assembler`   | Resolves a component's intent against a frame and draws its payload                                                        |
+| `release`     | The graph release: its format, the jobs that build and verify it, and the service that serves it                           |
 
-## Modules
+## Decisions
 
-| Subpackage                   | Responsibility                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dfo_data_tools.platform`    | Shared wire protocol definitions (`wire`: RFC 9457 problem details, error code catalogues and validation diagnostics), request trace propagation (`telemetry`), declared vocabulary (`vocabulary`), artifact publication (`publication`) and process-wide graph generation tracking (`generation`). Optional ASGI application bootstrapping resides in `dfo_data_tools.platform.web.app`.                                                                     |
-| `dfo_data_tools.datacommons` | Clients for the Data Commons mixer: `sdmx` is a typed, read-only client for the SDMX REST endpoints (`/data`, `/availability`), and `graph` holds `GraphClient` for the `/v2/node`, `/v2/observation` and `/v2/resolve` endpoints, shared by `dfo_data_tools.materialise`, `graph_api`, `datasets_api`, `presentation_api` and `search.engine`. `GraphClient` satisfies `dfo_data_tools.materialise.reads.graph.GraphReader` directly.                        |
-| `dfo_data_tools.indexes`     | The in-memory indexes the services read: `code_index` (classification codes and the StatVars they constrain, from a graph release's code index document), `statvar_members` (member enumeration from structural 5-tuples and slot bindings), `entity_resolution` (free text to a graph-confirmed dcid and kind), `series_coverage` (the coverage index), `skills_index` (`AgentSkill` nodes), `origin_catalogue`, `source_facts`, `unit_words` and `binding`. |
-| `dfo_data_tools.materialise` | Builds `dfo_frame_grammar.Frame` objects from SDMX observations and graph metadata, mints content versions, reshapes frame layouts, computes summary statistics, and exports distribution formats.                                                                                                                                                                                                                                                            |
-| `dfo_data_tools.description` | Descriptions of dataset versions, computed results and cards: the record's facts and evidence (`records`), the vocabulary a description is worded from (`words`) and the composer that joins them (`text`).                                                                                                                                                                                                                                                   |
-| `dfo_data_tools.assembler`   | Visual presentation assembler that resolves component intents against frame schemas, validates catalogue constraints, performs data binding, and mints stable series identifiers.                                                                                                                                                                                                                                                                             |
-| `dfo_data_tools.release`     | The graph release: its format (`format`), the parts a release holds (`parts`), the jobs that build, verify and rebuild it (`jobs`) and the service that serves it (`serving`).                                                                                                                                                                                                                                                                                |
+Reads from the graph:
 
-## Graph Generation
+- **Only a read of one node alone proves that it has nothing.** A batch read can drop an arc or a node depending on which others share it, so an empty answer from a batch is read again singly.
+- **A 403 page from the UN front door is a refused request and no outage.** The graph client halves such a read and tries the parts.
+- **A read shared by several requests runs detached from any one's deadline.** Each caller bounds only its wait, so one impatient caller cannot fail the others.
+- **One request reads one graph release and one catalogue.** They are bound in context variables, which do not cross `ThreadPoolExecutor.submit`, so work given to a pool runs under a copied context.
 
-Every graph-derived cache in this repo keys its entries on a `dfo_data_tools.platform.generation.stamp.GenerationStamp`, captured once before computing an entry. The stamp's `key` is the Cloud Run service's current serving revision (its `trafficStatuses`, joined with `+` when more than one carries live traffic), or the literal string `"unknown"` when that revision cannot be read. The stamp's `max_age_s` sets that entry's lifetime: `GRAPH_CACHE_MAX_AGE_SECONDS` (default and maximum 86400, 24h, the lifetime of a UN read) while the generation is known, `GRAPH_CACHE_UNKNOWN_GENERATION_MAX_AGE_SECONDS` (default 3600, 1h) while it is unknown. A token change clears every cache registered against the shared `GraphGeneration` provider exactly once. An unreadable token degrades to the short-lived unknown generation, and the request is still served, under a tighter cache lifetime, when the Admin API is unreachable or misconfigured.
+Caches:
 
-`DFO_GRAPH_GENERATION_SERVICE` names the Cloud Run service (`projects/<p>/locations/<r>/services/<s>`) read through the Cloud Run Admin API v2. `DFO_GRAPH_GENERATION` overrides it with a fixed token and makes no HTTP call at all, for a local graph mirror with no Cloud Run service of its own. Neither set makes every cache run under the unknown generation for the process's whole lifetime, logged once as a startup warning. `DFO_GRAPH_GENERATION_FOLLOWS_RELEASE=true` makes the token the bound graph release's `dc_serving_revision` instead: caches clear when a release with another revision is about to serve, and no stamp reads the Admin API, which the provider then reads only at startup and when Graph stages a swap.
+- **A cache of graph data keys on the graph's generation.** The generation is the serving revision of our mixer, and a new one clears every cache. When it cannot be read, requests are still served and entries live for a shorter time. A cache built without a `generation` provider behaves as if it were unknown. [docs/reference.md](../../docs/reference.md) lists the settings.
+- **A cache keyed on a release's `content_key` must not contain manifest values outside the views**, such as the release id or the read time, because two releases can share the key.
+- **Background work runs only while a request is open**, since Cloud Run gives an idle instance no CPU. Polling is therefore triggered by requests.
 
-Every cache constructor defaults to `dfo_data_tools.platform.generation.provider.UNKNOWN_GENERATION`, so a caller that passes no `generation` behaves as "unknown, 1h". `dfo_data_tools.platform.generation.fake.FakeGeneration` is the public test double: `FakeGeneration(token="gen-a")` starts known, `advance(new_token)` fires every registered cache's `clear()` exactly the way the real provider does, and `set_unknown()` degrades the display without touching what a later `advance()` compares against.
+Datasets and facts:
 
-## Frame Materialisation
+- **Search and a build use one facet election (`rank_pool`)**, so an answer and a build of its definition under the same window read the same facet.
+- **Search and a build walk a variable's members under the same limits** and digest the same family.
+- **A row's provenance is its dataset's id from the read on.** The member that reported it is in `reporting_organisation`. Facts recorded for a member are read for a dataset only through `indexes/source_facts/member_folds.py`.
+- **A figure is admitted for a variable and a provenance together**, since a source can be admitted while one of its series is excluded.
+- **A composite provenance is never read as a dataset.** Every reader derives its component identities first.
 
-`dfo_data_tools.materialise.run.pipeline` fetches SDMX-CSV responses through `dfo_data_tools.datacommons.sdmx.client.SdmxClient.stream_data_batches`, which parses the wire body with `pyarrow`'s CSV reader into `pyarrow.RecordBatch`es under one observation table contract (`dfo_data_tools.datacommons.sdmx.results.observation_schema`). Every column is a `string`. The wire's `NotApplicable` sentinel maps to null for dimension and role columns, an empty cell maps to null for role and attribute columns, and an empty `OBS_VALUE` stays `""`.
+Frames and output:
 
-Every filter between fetch and frame build runs as a columnar operation over those batches: window bounds, facet selection, origin admission at each row's place, and observed-value validity (`dfo_data_tools.materialise.frames.columnar`), and duplicate-facet collapse (`dfo_data_tools.materialise.frames.facet_collapse.collapse_duplicate_identity_facets_table`). `dfo_data_tools.materialise.frames.frame_build.build_frame_from_table` builds the `dfo_frame_grammar.Frame` once from the filtered table.
+- **Frames keep the grammar's column names, and only the writer renames them**, so a change of layout moves no content version.
+- **Two implementations sum rows, and they must agree** on outputs and refusals: `groupby_sum` and the fold over codes in `groupby_codes.py`. Raise `SUM_FOLD_VERSION` when the rules for refusing a sum change, because records of refused sums key on it.
+- **Writing a component pins no frame**, and neither does drawing it on another one.
 
-## Core vs. Optional Extras
+Contracts with other repositories:
 
-The base install carries `pydantic`, `pydantic-settings`, `dfo-spec-kit-frame-grammar[arrow]` (which brings `pyarrow`), `dfo-spec-kit-components`, `cachetools`, `jsonschema`, and `rfc8785`. With no extras, `dfo_data_tools.assembler`, `dfo_data_tools.platform` (except `dfo_data_tools.platform.web.app` and `dfo_data_tools.platform.web.version`), `dfo_data_tools.indexes.statvar_members`, and `dfo_data_tools.indexes.code_index` import. Every other module needs an extra:
+- **Caller keys must match the website's.** `address_key`, `account_key` and `fold_address` in `platform/wire/caller.py` compute what the website computes, and the pattern of MCP client names there must match dfo-ai's `common.caller.MCP_CLIENT_NAME`.
+- **The eval gate runs `release/jobs/rebuild.py` inside older checkouts.** It imports little and reads newer names with `getattr`.
 
-| Extra        | Dependencies                                                                                      | Enables                                                                                                                                                                                                                                                                                                                                         |
-| ------------ | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sdmx`       | `httpx>=0.28.1`, `pyarrow>=18`                                                                    | `dfo_data_tools.datacommons.sdmx`, `dfo_data_tools.datacommons.graph`, `dfo_data_tools.materialise` (every submodule except `dfo_data_tools.materialise.output.formats`, since the package imports `dfo_data_tools.datacommons.graph` on load), and `dfo_data_tools.indexes.skills_index`.                                                      |
-| `formats`    | `dfo-data-tools[sdmx]`, `openpyxl>=3.1.5`                                                         | `dfo_data_tools.materialise.output.formats` (`write_csv`, `write_excel`, `write_parquet`, `write_frame1`). The module imports `openpyxl` on load, so every format writer needs this extra.                                                                                                                                                      |
-| `surface`    | `fastapi>=0.138`, `starlette`, `uvicorn`                                                          | `dfo_data_tools.platform.web.app` (`Surface`, `create_app`) and `dfo_data_tools.platform.web.version`.                                                                                                                                                                                                                                          |
-| `generation` | `httpx>=0.28.1`, `google-auth[requests]>=2.55`                                                    | `dfo_data_tools.platform.generation`, including `dfo_data_tools.platform.generation.source.CloudRunGenerationSource`, which reads the Cloud Run Admin API with Application Default Credentials.                                                                                                                                                 |
-| `resolve`    | `resolvekit==0.1.13`, `dfo-data-tools[generation]`                                                | `dfo_data_tools.indexes.entity_resolution`.                                                                                                                                                                                                                                                                                                     |
-| `coverage`   | `numpy>=2.0`, `google-cloud-storage>=2.18`, `google-cloud-bigquery>=3.27`, `dfo-data-tools[sdmx]` | `dfo_data_tools.indexes.series_coverage`: the in-memory index (`dfo_data_tools.indexes.series_coverage.index`) needs `numpy`, `gs://` artifact reads (`dfo_data_tools.platform.publication.uri`) need `google-cloud-storage`, and the origin catalogue job (`dfo_data_tools.indexes.origin_catalogue.build.job`) needs `google-cloud-bigquery`. |
+Other:
 
-```bash
-# SDMX reads, graph reads, and frame materialisation
-uv add "dfo-data-tools[sdmx]"
+- **Job output never has a row's values**, nor an id that opens a share, a component or a conversation. Jobs state errors only through `platform/telemetry/job_output.py`.
+- **Compression and the unfinished-body guard have a fixed place among the middleware.** `BaseHTTPMiddleware` re-emits every response as a stream, so compression goes inside every such layer and the guard outside.
 
-# The same, plus CSV, Excel, Parquet, and frame1 export
-uv add "dfo-data-tools[formats]"
+## Install
 
-# FastAPI application surface
-uv add "dfo-data-tools[surface]"
-
-# Every extra
-uv add "dfo-data-tools[sdmx,formats,surface,generation,resolve,coverage]"
-```
-
-## Import Boundaries
-
-Modules separate network-dependent operations from offline data transformations. Consumers select entry points according to execution constraints.
-
-### Network-Touching Operations
-
-These operations require network connectivity or active client sessions to upstream Data Commons instances. Each names the extra it needs:
-
-- **SDMX Ingestion** (`sdmx`): `dfo_data_tools.datacommons.sdmx.client.SdmxClient` performs HTTP queries against Data Commons mixer endpoints.
-- **Pipeline Execution** (`sdmx`): `dfo_data_tools.materialise.run.pipeline` functions (`materialise_spec`, `materialise_preview`, `materialise_group`) orchestrate SDMX queries, entity graph resolution, and revision verification.
-- **Live Graph Resolution** (`sdmx`): `dfo_data_tools.datacommons.graph.client.GraphClient` queries remote graph endpoints, and `dfo_data_tools.indexes.statvar_members.cache.MemberEnumerator` does the same when given a `GraphClient` as its reader. `dfo_data_tools.indexes.statvar_members` itself imports without extras.
-- **Graph Generation Read** (`generation`): `dfo_data_tools.platform.generation.source.CloudRunGenerationSource` reads the Data Commons Cloud Run service's own serving revision through the Cloud Run Admin API v2, on a request-triggered background thread.
-
-## Cache Freshness Against a Graph Change
-
-`dfo_data_tools.indexes.entity_resolution.resolver.EntityResolver` and `dfo_data_tools.indexes.entity_resolution.admission.Admission` (the `resolve` extra) are two of the caches keyed on a `dfo_data_tools.platform.generation.stamp.GenerationStamp`. Each takes a `generation: dfo_data_tools.platform.generation.protocol.GenerationProvider = dfo_data_tools.platform.generation.provider.UNKNOWN_GENERATION` keyword, captures a `GenerationStamp` once per `resolve()`/`admits()` call, and keys its own cache entries on that stamp: `EntityResolver` for confirmed resolutions, `Admission` for a role property's `rangeIncludes` set and a class's `subClassOf` parents. An uninjected instance keys and expires every entry under the "unknown" stamp.
-
-The example below materialises one frame through `dfo_data_tools.datacommons.sdmx`, `dfo_data_tools.datacommons.graph`, and `dfo_data_tools.materialise`, which all need the `sdmx` extra.
-
-```python
-from dfo_data_tools.datacommons.graph.client import GraphClient
-from dfo_data_tools.datacommons.sdmx.client import SdmxClient
-from dfo_data_tools.materialise.run.pipeline import materialise_spec
-from dfo_data_tools.materialise.run.request import MaterialisationRequest
-from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
-
-sdmx_client = SdmxClient(base_url="https://datacommons.one.org/core/api")
-graph_reader = GraphClient(base_url="https://datacommons.one.org/core/api")
-
-request = MaterialisationRequest(
-    stat_var="dcid:Count_Person",
-    role_bindings={"observationAbout": ["country/KEN", "country/NGA"]},
-    declared_roles=("observationAbout",),
-    facet_bindings={},
-    window=RequestedWindow(kind="all"),
-)
-
-result = materialise_spec(
-    request=request,
-    sdmx=sdmx_client,
-    graph=graph_reader,
-    materialiser_build="v1",
-    capability_version="2026-08",
-)
-```
-
-### Offline Frame Manipulation
-
-These operations execute in memory on `Frame` instances or schema structures without network or disk I/O. The `dfo_data_tools.materialise` modules need the `sdmx` extra, and `dfo_data_tools.materialise.output.formats` needs `formats`; `dfo_data_tools.platform` and `dfo_data_tools.assembler` need no extra:
-
-- **Content Versioning**: `dfo_data_tools.materialise.frames.content_version.mint_version` hashes a canonical `Frame` into its content version.
-- **Reshaping**: `dfo_data_tools.materialise.output.reshape` (`groupby_sum`, `select_columns`) and `dfo_data_tools.materialise.output.pivot` (`decode_columns`, `enrich_columns`, `pivot`, `apply_reshapes`) provide structural transforms.
-- **Summary Statistics**: `dfo_data_tools.materialise.frames.statistics.compute_series_statistics_table` computes per-series observation metrics columnar, into the `series-statistics/1` Arrow schema; `SeriesStatisticsSink` streams the result to a Parquet build (`SeriesStatisticsFile`, `data`/`series_count`).
-- **Format Serialization**: `dfo_data_tools.materialise.output.formats` serialises frames and reshaped tables (`write_csv`, `write_excel`, `write_parquet`, `write_frame1`).
-- **Wire Vocabulary**: `dfo_data_tools.platform.wire.problem`, `dfo_data_tools.platform.wire.codes`, `dfo_data_tools.platform.telemetry.trace`, and `dfo_data_tools.platform.wire.validation` format responses and trace state.
-- **Frame Assembly**: `dfo_data_tools.assembler.core.frame_view`, `dfo_data_tools.assembler.intents.bind`, `dfo_data_tools.assembler.intents.resolve`, and `dfo_data_tools.assembler.core.series_id` operate on static frame structures.
-
-```python
-import io
-
-from dfo_frame_grammar import Frame
-from dfo_data_tools.materialise.frames.content_version import mint_version
-from dfo_data_tools.materialise.output.formats import Rendering, write_parquet
-from dfo_data_tools.materialise.output.pivot import PivotPlan, ReshapePlan, apply_reshapes
-from dfo_data_tools.materialise.frames.statistics import (
-    SeriesStatisticsSink,
-    compute_series_statistics_table,
-)
-
-frame = Frame.build(
-    role_keys=["observationAbout"],
-    rows=[
-        {
-            "stat_var": "dcid:Count_Person",
-            "observationAbout": "country/KEN",
-            "time_period": "2020",
-            "value": 50000000.0,
-        },
-        {
-            "stat_var": "dcid:Count_Person",
-            "observationAbout": "country/NGA",
-            "time_period": "2020",
-            "value": 200000000.0,
-        },
-    ],
-)
-
-# Compute series statistics on a canonical Frame and stream them to a
-# series-statistics/1 Parquet build
-statistics_sink = SeriesStatisticsSink(continuing=None)
-statistics_sink.write(compute_series_statistics_table(frame))
-statistics_file = statistics_sink.finish()  # .data (bytes), .series_count (int)
-
-# Mint the content version from the canonical frame alone
-version = mint_version(frame)
-
-# Apply reshape operations to convert frame into a wide table
-reshape_plan = ReshapePlan(
-    pivot=PivotPlan(index="observationAbout", columns="time_period", column_cap=100, cell_cap=1000)
-)
-table, warnings = apply_reshapes(frame, plan=reshape_plan)
-
-# Write the table as Parquet into any sink with `write(data) -> int`
-# (dfo_data_tools.materialise.output.formats needs the formats extra)
-sink = io.BytesIO()
-artifact = write_parquet([table], rendering=Rendering(), sink=sink)  # .digest, .size_bytes
-parquet_bytes = sink.getvalue()
-```
-
-## Installation
-
-### Workspace Dependency (Internal Packages)
-
-Within the `dfo-apis` workspace, the root project references `dfo-data-tools` via `[tool.uv.sources]` and selects extras per root extra. Its `datasets` extra, for example:
-
-```toml
-[project]
-name = "dfo-apis"
-dependencies = [
-    "dfo-data-tools",
-]
-
-[project.optional-dependencies]
-datasets = [
-    "dfo-data-tools[formats,coverage,sdmx]",
-]
-
-[tool.uv.sources]
-dfo-data-tools = { workspace = true }
-```
-
-### Git Subdirectory Dependency (External Repositories)
-
-External packages depend on `dfo-data-tools` by referencing the git repository and subdirectory. The `sdmx` and `formats` extras cover the SDMX, graph, materialisation, and export imports documented above:
-
-```toml
-[project]
-dependencies = [
-    "dfo-data-tools[sdmx,formats] @ git+https://github.com/DevelopmentFinanceObservatory/apis.git@<commit-or-tag>#subdirectory=packages/dfo-data-tools",
-]
-```
-
-Transitive dependencies (`dfo-spec-kit-frame-grammar` and `dfo-spec-kit-components`) resolve via git sources declared in `[tool.uv.sources]`. Use `uv` for workspace and lockfile management:
+The package is a workspace member here. From another repository, install it from git with the extras you need, and pin every package of this repository to one commit ([contract README](../../contract/README.md#install)):
 
 ```bash
-uv lock
-uv sync
+uv add "dfo-data-tools[sdmx,formats] @ git+https://github.com/DevelopmentFinanceObservatory/apis.git@<rev>#subdirectory=packages/dfo-data-tools"
 ```
+
+| Extra           | Enables                                                                             |
+| --------------- | ----------------------------------------------------------------------------------- |
+| `sdmx`          | `datacommons`, `materialise` and `indexes.skills_index`                             |
+| `formats`       | `materialise.output.formats`, which writes CSV, Excel, Parquet and canonical frames |
+| `surface`       | `platform.web.app` and `platform.web.version`, the FastAPI parts                    |
+| `generation`    | `platform.generation`                                                               |
+| `resolve`       | `indexes.entity_resolution`                                                         |
+| `coverage`      | `indexes.series_coverage`, `gs://` artifacts and the origin catalogue job           |
+| `graph-release` | The jobs that build a graph release from Spanner                                    |
+
+Without an extra, `assembler`, the rest of `platform` and the `code_index` and `statvar_members` indexes import.
+
+Reading observations (`materialise.run.pipeline`) also needs a graph release bound to the call, which names the dataset of each provenance.

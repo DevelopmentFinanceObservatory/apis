@@ -1,5 +1,3 @@
-"""The capability document states the member walk's ceiling as the settings give it."""
-
 from __future__ import annotations
 
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings

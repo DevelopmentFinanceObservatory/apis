@@ -1,7 +1,3 @@
-"""The output digest against the client contract's `output-digest` vectors, each frame built
-through the frame grammar as the runner holds it, and the names it gives the variables the
-runner's operations write."""
-
 from __future__ import annotations
 
 import json
@@ -73,9 +69,8 @@ def test_a_quotient_names_its_variable_as_the_contract_vector_does() -> None:
 
 
 def test_a_deep_chain_of_minting_steps_names_each_variable_in_35_characters() -> None:
-    # 31 steps over 32 roots fit the 64-node bound. A name that held its inputs' names as text
-    # would double with each step and pass gigabytes here. Each step adds a root, since a share
-    # of a share refuses (`quotient_of_side_unit_unsupported`).
+    # 31 steps over 32 roots fit the 64-node bound. Names holding their inputs' names as text would
+    # double each step. Each step adds a root, since a share of a share refuses.
     tree: object = dataset(AID, AID_V1)
     for _ in range(31):
         tree = step(
@@ -120,7 +115,7 @@ def test_a_quotient_and_a_filter_then_the_quotient_keeping_its_rows_share_a_dige
 
 
 def test_a_quotient_with_its_sides_swapped_holds_another_digest() -> None:
-    # Both sides hold the same values under two variables, so only the names tell them apart.
+    # Same values, so only names tell the sides apart.
     frames = {
         (AID, AID_V1): aid_frame(),
         (POPULATION, POPULATION_V1): aid_frame(stat_var="dcid:Amount_OOF"),

@@ -1,5 +1,3 @@
-"""Which rows the daily second read of the capped place lists renews, leaves and deletes."""
-
 from __future__ import annotations
 
 from collections.abc import Iterator
@@ -24,8 +22,9 @@ _OURS, _UN = "ours", "un"
 
 
 class _Reader:
-    """Answers by the name of the series: `long…` passes the cap, `short…` fits, `down…` answers
-    HTTP 500, `slow…` runs out of time and `refused…` answers HTTP 403."""
+    """Answers by the series name: `long` passes the cap, `short` fits, `down` answers HTTP 500,
+    `slow` times out and `refused` answers HTTP 403.
+    """
 
     def availability_values(self, *, variables: list[str], **_: object) -> list[str]:
         [name] = variables

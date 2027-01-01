@@ -1,5 +1,3 @@
-"""The analysis planner resolves labels and synonyms against its code index."""
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -12,8 +10,8 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from tests.apis.datasets._groupby_index_doubles import _hierarchical_code_index
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 
-# The purpose labels fragility-finance filters `stat_var_crsPurpose` by (the website's
-# fragility-finance `_data/live.json` `purposes`), and hiv-financing's loans filter.
+# The purpose labels that the website's fragility-finance and hiv-financing pages filter
+# `stat_var_crsPurpose` by.
 _FRAGILITY_PURPOSES = (
     "emergency food assistance",
     "immediate post-emergency reconstruction and rehabilitation",
@@ -62,7 +60,6 @@ def _sent(step: StepNode) -> list[str]:
 
 
 def _sharing(index: CodeIndex, *, synonym: str | None = None, label: str | None = None):
-    """`index` with both test-axis codes given `synonym` or the one `label`."""
     codes = tuple(
         replace(
             row,
@@ -80,7 +77,6 @@ def _sharing(index: CodeIndex, *, synonym: str | None = None, label: str | None 
 
 
 def test_a_label_matched_exactly_wins_over_a_synonym() -> None:
-    """A text that is one code's label and another code's synonym names the labelled code."""
     index = _hierarchical_code_index()
     codes = tuple(
         replace(row, synonyms=("Axis value A",)) if row.dcid == "TestAxisB" else row
@@ -105,7 +101,6 @@ def test_a_label_matched_exactly_wins_over_a_synonym() -> None:
         # The label goes beside the dcid, so a frame whose cells held labels still matches.
         (["TestAxisA"], ["TestAxisA", "Axis value A"]),
         (["B", "TestAxisB"], ["TestAxisB", "Axis value B"]),
-        # A value naming no code of the axis stays as given.
         (["Z", "TestAxisA"], ["Z", "TestAxisA", "Axis value A"]),
     ],
 )
@@ -118,7 +113,7 @@ def test_a_value_naming_one_code_goes_as_its_dcid_and_label(
 
 
 def test_a_code_whose_label_another_code_shares_goes_as_its_dcid_alone() -> None:
-    """Both codes hold one label, so the label would also match the other code's old cells."""
+    """Both codes have one label, so the label would also match the other code's old cells."""
     index = _sharing(_hierarchical_code_index(), label="One label")
 
     assert _sent(resolved_breakdown_values(_step("testAxis", ["A"]), index)) == ["TestAxisA"]
@@ -141,9 +136,7 @@ def test_a_value_on_another_column_stays_as_given(column: str) -> None:
 def test_the_website_filter_labels_each_name_one_code_of_the_recorded_index(
     column: str, label: str
 ) -> None:
-    """Each label the website's pages filter by names one code of the code index recorded from
-    dev, the index the suite's release serves, so it resolves to that code's dcid and its own
-    label."""
+    """The recorded index is the one from dev that the suite's release serves."""
     step = resolved_breakdown_values(_step(column, [label]), load_index(INDEX_FIXTURE))
 
     dcid, sent_label = _sent(step)

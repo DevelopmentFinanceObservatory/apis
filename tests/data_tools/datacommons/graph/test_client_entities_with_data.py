@@ -1,5 +1,3 @@
-"""Tests batched entity presence reads, variable chunking, early exit, and empty inputs."""
-
 import httpx
 import pytest
 
@@ -7,13 +5,8 @@ from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.datacommons.graph.transport import GraphTransport
 
-# ---------------------------------------------------------------------------
-# entities_with_data
-# ---------------------------------------------------------------------------
-
 
 def test_entities_with_data_posts_presence_only_select(monkeypatch) -> None:
-    """The POST body uses the lean entity+variable select with explicit entity.dcids."""
     seen_bodies: list[dict] = []
 
     def fake_post(self, path, payload, *, deadline=None):
@@ -36,10 +29,6 @@ def test_entities_with_data_posts_presence_only_select(monkeypatch) -> None:
 
 
 def test_entities_with_data_union_keeps_a_single_variable_member(monkeypatch) -> None:
-    """A candidate present for only ONE of several requested variables still
-    qualifies -- union, not intersection. country/USA has data for sv/A
-    alone and must survive; country/ZZZ has data for neither and must not."""
-
     def fake_post(self, path, payload, *, deadline=None):
         return {
             "byVariable": {
@@ -82,25 +71,14 @@ def test_entities_with_data_raises_on_upstream_error(monkeypatch) -> None:
         client.entities_with_data(["sv/GDP"], ["country/GTM"])
 
 
-# ---------------------------------------------------------------------------
-# entities_with_data chunking over variable_dcids (a server-derived options
-# population can run to several thousand StatVars; see
-# entities_with_data_variable_chunk_size)
-# ---------------------------------------------------------------------------
-
-
 def test_entities_with_data_chunks_variable_dcids(monkeypatch) -> None:
-    """More variable_dcids than the chunk size issues one POST per chunk,
-    each naming the FULL entity_dcids list (entity_dcids is never chunked
-    here), and the results union across chunks."""
     seen_bodies: list[dict] = []
 
     entity_for_var = {"sv/0": "e0", "sv/1": "e1", "sv/2": "e2"}
 
     def fake_post(self, path, payload, *, deadline=None):
         seen_bodies.append(payload)
-        # Each variable alone has data for one distinct entity, so every
-        # chunk must be read for the full union to assemble.
+        # Each variable has data for a different entity, so every chunk must be read.
         by_variable = {}
         for var in payload["variable"]["dcids"]:
             entity = entity_for_var.get(var)
@@ -113,23 +91,18 @@ def test_entities_with_data_chunks_variable_dcids(monkeypatch) -> None:
 
     result = client.entities_with_data(["sv/0", "sv/1", "sv/2"], ["e0", "e1", "e2", "e3"])
 
-    # ceil(3 variable_dcids / chunk size 2) == 2 POSTs.
     assert len(seen_bodies) == 2
     assert seen_bodies[0]["variable"] == {"dcids": ["sv/0", "sv/1"]}
     assert seen_bodies[1]["variable"] == {"dcids": ["sv/2"]}
-    # entity_dcids is posted in full on every chunk, never sliced.
     assert all(b["entity"] == {"dcids": ["e0", "e1", "e2", "e3"]} for b in seen_bodies)
     assert result == ["e0", "e1", "e2"]
 
 
 def test_entities_with_data_stops_early_once_every_entity_is_present(monkeypatch) -> None:
-    """Once the union already covers every entity_dcids member, a later chunk
-    is never requested -- union is monotonic, so it can add nothing more."""
     seen_bodies: list[dict] = []
 
     def fake_post(self, path, payload, *, deadline=None):
         seen_bodies.append(payload)
-        # The very first chunk (sv/0) already covers both candidates.
         return {"byVariable": {"sv/0": {"byEntity": {"e0": {}, "e1": {}}}}}
 
     monkeypatch.setattr(GraphTransport, "post", fake_post)
@@ -142,9 +115,6 @@ def test_entities_with_data_stops_early_once_every_entity_is_present(monkeypatch
 
 
 def test_entities_with_data_max_bytes_bounds_each_chunk(monkeypatch) -> None:
-    """max_bytes reaches every chunk's own post_capped_bytes call; a trip on
-    one chunk raises GraphCapExceededError without a prior chunk's result
-    being discarded silently -- the exception propagates instead."""
     seen_max_bytes: list[int | None] = []
 
     def fake_post_capped_bytes(self, path, payload, *, max_bytes, deadline=None):
@@ -165,13 +135,7 @@ def test_entities_with_data_max_bytes_bounds_each_chunk(monkeypatch) -> None:
     assert seen_max_bytes == [4096, 4096]
 
 
-# ---------------------------------------------------------------------------
-# entities_with_data_by_variable
-# ---------------------------------------------------------------------------
-
-
 def test_entities_with_data_by_variable_posts_presence_only_select(monkeypatch) -> None:
-    """The POST body uses the same lean entity+variable select with explicit entity.dcids."""
     seen_bodies: list[dict] = []
 
     def fake_post(self, path, payload, *, deadline=None):
@@ -196,9 +160,6 @@ def test_entities_with_data_by_variable_posts_presence_only_select(monkeypatch) 
 
 
 def test_entities_with_data_by_variable_keeps_variables_apart(monkeypatch) -> None:
-    """A candidate present for only one of several requested variables still
-    appears under that variable's own key, never merged or dropped."""
-
     def fake_post(self, path, payload, *, deadline=None):
         return {
             "byVariable": {

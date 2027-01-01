@@ -1,6 +1,4 @@
-"""Pins composed sentence fields and text across entry paths and HTTP transports, for parts
-that are unresolved or disagree.
-"""
+"""Composed sentence fields across entry paths and transports, for parts unresolved or disagreeing."""
 
 from __future__ import annotations
 
@@ -33,7 +31,6 @@ pytestmark = pytest.mark.usefixtures(
     "_scripted_readings",
 )
 
-# The reading of each raw-text query the tests post; bind answers from the recorded bank.
 _READINGS = {
     "total population India": target(measures=["total population"], entities=["India"]),
     "population and GDP in Brazil": target(measures=["population", "GDP"], entities=["Brazil"]),
@@ -48,12 +45,11 @@ _READINGS = {
 
 @pytest.fixture
 def _scripted_readings(monkeypatch):
-    """Answer the fallback read of each query in `_READINGS` with its reading."""
+    """Answers the fallback read."""
     script_readings(monkeypatch, _READINGS)
 
 
 def _parse_sse(body: str) -> list[tuple[str, dict]]:
-    """Return SSE event names and decoded data, skipping ping comments."""
     frames: list[tuple[str, dict]] = []
     event_type: str | None = None
     for line in body.splitlines():
@@ -67,13 +63,10 @@ def _parse_sse(body: str) -> list[tuple[str, dict]]:
     return frames
 
 
-# One test per ResolveResponse construction site funnelling through
-# make_response: raw_text N=1, raw_text N>=2, a describe, and the three
-# single-part no-data shortcuts.
+# One test per construction site that funnels through `make_response`.
 
 
 def test_quick_no_data_shortcut_envelope_sentence():
-    """The unreachable `_quick_no_data` fallback carries the envelope sentence."""
     response = _quick_no_data(
         reason="variable_not_resolved", query="", engine_build="test", start_ms=now_ms()
     )
@@ -82,7 +75,6 @@ def test_quick_no_data_shortcut_envelope_sentence():
 
 
 def test_single_part_no_data_still_names_variable_in_full_standalone_sentence():
-    """A single no-data part mirrors its own sentence, retaining the full variable name."""
     part = build_no_data_part(
         "variable_not_resolved",
         variable_text="unemployment rate",
@@ -107,17 +99,6 @@ def test_single_part_no_data_still_names_variable_in_full_standalone_sentence():
 
 
 def test_raw_text_three_variable_composed_sentence_names_middle_variable_once():
-    """Reuses test_parts_shape.py's own "population and left-handedness and
-    birth rate in Ethiopia" fixture (test_three_variable_query_middle_fails):
-    population (index 0) resolves definite, left-handedness (index 1) is
-    genuinely unresolved (variable_not_resolved, one of
-    composed_variable_outcome's five reasons), and birth rate (index 2) lands on
-    candidates. The composed sentence names an unresolved variable exactly
-    once: its own slot token carries the bare variable_text, framed by the
-    reason's own (prefix, suffix) pair, which states the outcome without
-    repeating the term. The variable appears once.
-    The sibling CandidatesPart names its variable once too, as the slot before its
-    count of readings."""
     fake_llm = llm_with_reading(MIDDLE_FAILS_VARIABLES, ["Ethiopia"])
     result = offline_resolve(
         make_request(MIDDLE_FAILS_QUERY),
@@ -127,8 +108,6 @@ def test_raw_text_three_variable_composed_sentence_names_middle_variable_once():
     assert result.rendered_sentence.lower().count("left-handedness") == 1
     assert "Birth rate has 2 readings." in result.rendered_sentence
 
-
-# Goldens: "population and birth rate in Ethiopia", the disagree/unresolved case
 
 _ETHIOPIA_REQUEST = {
     "input": {"kind": "raw_text", "query": "population and birth rate in Ethiopia"},
@@ -143,8 +122,7 @@ _ETHIOPIA_RENDERED_SENTENCE = (
 )
 
 
-# Golden: "population and fertility rate in Brazil" -- both parts definite,
-# "where" happens to agree while "when"/"source" do not
+# Both definite; "where" agrees, "when" and "source" do not.
 
 _FERTILITY_BRAZIL_REQUEST = {
     "input": {"kind": "raw_text", "query": "population and fertility rate in Brazil"},

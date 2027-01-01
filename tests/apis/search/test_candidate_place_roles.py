@@ -1,16 +1,9 @@
-"""Each candidate binds the query's places to its own shape's roles.
+"""Each candidate binds the query's places to the roles of its shape, and is materialised, grounded
+and probed over its place context.
 
-The elected shape, every alternate and a re-elected sibling bind through
-`place_roles.bind_place_roles`. A subject-only alternate beside a role-bearing elected shape
-binds the places on `observationAbout`; a role-bearing alternate beside a subject-only one
-binds them on its one required role; a subject-only sibling re-elected from a role-bearing
-shape with no data at the place answers under its own roles and probes its own places; an
-alternate whose roles the places cannot bind is dropped. Each candidate is materialised,
-grounded and probed over its own place context, and reports the place warnings that differ
-from the shape in play's, stamped with its spec id. The fixtures mirror the dev graph's
-"Gross national income (current US$) of Ghana": the IDS series declares
-`financingRecipient`, its by-creditor twin also declares `financingProvider`, and the World
-Bank PPP series declares no role.
+The fixtures copy the dev graph's "Gross national income (current US$) of Ghana": the IDS series
+declares `financingRecipient`, its by-creditor twin also `financingProvider`, and the World Bank PPP
+series no role.
 """
 
 from __future__ import annotations
@@ -143,8 +136,8 @@ def _economic_activity_arcs(
     return arcs
 
 
-# The IDS series reads at a price basis off the declared default one, so a question naming
-# none leaves the price basis open and GNI PPP is a rival beside it (status rule 2(a)).
+# Off the declared default price basis, so a question naming none leaves GNI PPP a rival (status
+# rule 2(a)).
 _IDS_QUALIFIER = "CurrentPricesScenario"
 
 NODES = {
@@ -191,8 +184,6 @@ def _graph(query: str, order: list[str], scores: list[float]) -> FakeGraph:
 
 
 class _ElectFirstWithAlternate:
-    """Elects the first shape on the menu and names the second as also plausible."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, bindings=[], also_plausible=[1]), None
@@ -237,7 +228,6 @@ def _options_graph(
     roles: tuple[str, ...] = (),
     facet_id: str,
 ) -> FakeGraphReader:
-    """A materialise graph serving one StatVar's population and its facet at Ghana."""
     arcs = {
         stat_var: {
             "typeOf": ("StatisticalVariable",),
@@ -289,8 +279,6 @@ def _ids_options_graph() -> FakeGraphReader:
 
 
 class _ElectFirstOnly:
-    """Elects the first shape on the menu and names no alternate."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, bindings=[], also_plausible=[]), None
@@ -321,8 +309,6 @@ _MIXED_NODES = {
 
 
 def _mixed_graph() -> FakeGraph:
-    """GNI PPP with data at Ghana and Norway, beside an IDS shape grouping a recipient-only
-    member with a provider-and-recipient twin."""
     return FakeGraph(
         nodes=_MIXED_NODES,
         obs={
@@ -349,7 +335,6 @@ def _mixed_graph() -> FakeGraph:
 
 
 def _resolve_mixed():
-    """Resolve the mixed query with the IDS shape elected and data only at the United States."""
     coverage = FakeCoverageService(
         build_coverage_index(
             [
@@ -388,8 +373,6 @@ def _resolve_mixed():
 def _resolve_electing_first(
     query: str, entities: list[str], *, graph: FakeGraph, coverage_rows: list, role_names: dict
 ):
-    """Resolve `query` with the first shape elected, no alternate named and door roles read
-    from the query's prepositions."""
     coverage = FakeCoverageService(build_coverage_index(coverage_rows, role_names=role_names))
     return asyncio.run(
         resolve_variable(
@@ -435,7 +418,6 @@ _NORDIA_ROWS = [
     (_GNI_IDS_BY_CREDITOR, "f_ids", _NORDIA, _GHA, _YEARS),
     (_GNI_IDS, "f_ids", "", _GHA, _YEARS),
 ]
-# Rows that leave the IDS shape without data at Ghana.
 _ELSEWHERE_ROWS = [
     (_GNI_IDS, "f_ids", "", _USA, _YEARS),
     (_GNI_IDS_BY_CREDITOR, "f_ids", _USA, _USA, _YEARS),
@@ -447,9 +429,9 @@ _NORDIA_MEMBERS = ["country/DNK", "country/NOR", "country/SWE"]
 
 @pytest.fixture
 def _regions(declare_regions):
-    """Search reads Nordia's members from the membership policy, and the served release's
-    code index lists Nordia as a provider in IDS, so the provider role takes its node
-    (`role_kinds.role_takes`) as a resubmit of it does."""
+    """The code index lists Nordia as an IDS provider, so the provider role takes its node, as a
+    resubmit does.
+    """
     declare_regions({_NORDIA: _NORDIA_MEMBERS})
     index = copy.copy(get_index())
     index.parties = {
@@ -465,12 +447,9 @@ def _regions(declare_regions):
 
 
 def _nordia_graph(order: list[str], scores: list[float], query: str = _NORDIA_QUERY) -> FakeGraph:
-    """Nordia, a continent of three countries the provider role admits, beside Ghana. The
-    IDS shape binds Ghana as recipient and Nordia as provider, as Nordia's node where it
-    holds rows as Ghana's provider (two places) and otherwise as its three members (four
-    places). GNI PPP
-    holds no observation at Nordia's node, so it binds Ghana and Nordia's three members as
-    its subjects, four places."""
+    """The IDS shape binds Nordia's node where it has rows as Ghana's provider (two places), else
+    its three members (four places). GNI PPP has nothing at the node, so it binds four places.
+    """
     members = _NORDIA_MEMBERS
     return FakeGraph(
         nodes={
@@ -529,7 +508,6 @@ def _served_members(result) -> list[list[str]]:
 
 
 def _places_bound(result) -> list[int]:
-    """The dcids each served spec binds, distinct per role and summed over its roles."""
     return [
         sum(len(set(dcids)) for dcids in spec.definition.identity.entities.values())
         for spec in result.specs
@@ -552,12 +530,10 @@ _BOTH_SHAPES = [[_GNI_IDS_BY_CREDITOR], [GNI_PPP]]
 def test_alternate_over_the_place_bound_is_dropped_and_the_elected_shape_served(
     search_settings, bound, status, served, operations
 ) -> None:
-    """The elected IDS shape binds two places and its alternate GNI PPP four. Under the
-    default bound both are offered: the alternate binds Nordia's members because its own read
-    finds no data at Nordia's node. Under a bound of three the alternate is dropped whole,
-    the elected shape is served, and no spec binds more places than the bound. A rank of the
-    recipients needs both flow ends, which GNI PPP's one subject slot cannot hold, so it is
-    no alternate under any bound (`place_roles.without_open_axis_gaps`)."""
+    """GNI PPP binds Nordia's members because its read finds no data at Nordia's node. A rank of the
+    recipients needs both flow ends, which its one subject slot cannot have
+    (`place_roles.without_open_axis_gaps`).
+    """
     if bound is not None:
         search_settings(max_child_places=bound)
     result = _resolve_nordia(
@@ -579,7 +555,6 @@ _GNI_REMITTED_BY_CREDITOR = "Amount_RemittanceActivity_GrossNationalIncome_ByCre
 
 
 def _population_arcs(population: str, roles: tuple[str, ...] = ()) -> dict:
-    """The current-price GNI arcs over another population, a semantically distinct reading."""
     return {
         **_economic_activity_arcs(
             "Nominal", {"economicActivityType": "GrossNationalIncome"}, roles
@@ -589,7 +564,6 @@ def _population_arcs(population: str, roles: tuple[str, ...] = ()) -> dict:
 
 
 def _admissions(monkeypatch) -> list[Any]:
-    """Record each candidate admission (`_AlternatesAdmission`) the request makes."""
     real = candidate_admission.admit_alternates
     seen: list[Any] = []
 
@@ -605,10 +579,6 @@ def _admissions(monkeypatch) -> list[Any]:
 def test_an_alternate_over_the_place_bound_is_not_reported_read_and_empty(
     monkeypatch, search_settings
 ) -> None:
-    """The alternate GNI PPP, read at four places over a bound of three, is dropped unread:
-    admission lists it neither as admitted nor as rejected, so no alternate counts as
-    evaluated, and the elected shape is served down the single-shape path with its
-    `options` step."""
     search_settings(max_child_places=3)
     admissions = _admissions(monkeypatch)
     result = _resolve_nordia(
@@ -634,11 +604,6 @@ def test_an_alternate_over_the_place_bound_is_not_reported_read_and_empty(
 def test_an_elected_shape_with_no_data_at_a_node_binds_the_members_before_reelection(
     search_settings, bound, status, reason, served
 ) -> None:
-    """The elected IDS shape has no data at Ghana from Nordia's node, so it binds Nordia's
-    three members beside Ghana. Under the default bound it has no data there either, and
-    GNI PPP, a subject-only reading, answers for no role-bearing shape (status rule 1), so
-    the part refuses. Under a bound of three the elected shape's four places are over the
-    bound."""
     if bound is not None:
         search_settings(max_child_places=bound)
     result = _resolve_nordia(
@@ -654,11 +619,6 @@ def test_an_elected_shape_with_no_data_at_a_node_binds_the_members_before_reelec
 
 
 def test_reelection_sibling_over_the_place_bound_is_dropped(search_settings) -> None:
-    """Elected GNI PPP holds no data at Norway or at Nordia's members, three subjects in
-    all since Norway is one of them. A rank over the providers asks for Nordia's members
-    on its sibling the IDS shape too, which binds Norway as recipient and those three as
-    providers: four places, over a bound of three before any read. The sibling is dropped
-    and the elected shape keeps its own no-data answer."""
     search_settings(max_child_places=3)
     query = "gross national income of Norway from Nordia"
 
@@ -678,9 +638,6 @@ def test_reelection_sibling_over_the_place_bound_is_dropped(search_settings) -> 
 
 
 def test_elected_shape_over_the_place_bound_is_not_reelected(search_settings) -> None:
-    """Elected GNI PPP is read at four places, over a bound of three, and answers
-    `entity_set_too_large`. The IDS shape holds data within the bound and is not elected
-    in its place."""
     search_settings(max_child_places=3)
     result = _resolve_nordia(
         [GNI_PPP, _GNI_IDS, _GNI_IDS_BY_CREDITOR],
@@ -695,9 +652,6 @@ def test_elected_shape_over_the_place_bound_is_not_reelected(search_settings) ->
 
 
 def test_placeless_role_bearing_shape_takes_no_default_scope() -> None:
-    """With no place named, the elected IDS series is role-bearing, so its probe scope stays
-    open: the answer carries no place_scope_defaulted warning and Earth's countries are
-    never enumerated for a default scope."""
     query = "gross national income"
     enumerated: list[tuple[list[str], str]] = []
 
@@ -724,9 +678,6 @@ def test_placeless_role_bearing_shape_takes_no_default_scope() -> None:
 
 
 def test_alternate_whose_role_cannot_take_the_place_is_dropped() -> None:
-    """Norway named as the origin binds as GNI PPP's subject, but the IDS series declares
-    only a recipient, so it declares no role on the axis the query directs Norway to and is
-    no candidate (`lacks_query_axis`): it never reaches bind, so no binding of it fails."""
     query = "gross national income from Norway"
     graph = _graph(query, [GNI_PPP, _GNI_IDS], [0.75, 0.74])
     graph_obs = {
@@ -820,11 +771,9 @@ def _door_role(axis: str, name: str = "Kenya") -> DoorRole:
 
 
 def _state_naming(variable: str, party: str | None, axis: str = "destination") -> ResolveState:
-    """A state whose `variable` names one party on `axis`: a country or an organisation
-    that resolves to its kind, a region or a group of countries, a group of countries whose
-    own node is an organisation the recipient role admits, as the EU's, or no party. As on
-    the dev graph, the recipient role admits no continent, so a region reads at its members
-    or its total."""
+    """A `variable` naming one party on `axis`. As on the dev graph, the recipient role admits no
+    continent.
+    """
     state = _state(names_and_roles={}, places={})
     state.variable = variable
     if party is None:
@@ -857,7 +806,7 @@ def _state_naming(variable: str, party: str | None, axis: str = "destination") -
     return state
 
 
-# The aid type each DAC2 table's series hold, which reads "ODA" on DAC2a and "OOF" on DAC2b.
+# The aid type reads "ODA" on DAC2a and "OOF" on DAC2b.
 _AID_TYPES = {
     "OECDDAC2A": {"dac2aAidType": "DAC2aAidType206"},
     "OECDDAC2B": {"dac2bAidType": "DAC2bAidType972"},
@@ -865,8 +814,6 @@ _AID_TYPES = {
 
 
 def _flow_shape(provenance: str, measured_property: str = "amount") -> ShapeDraft:
-    """A financial flow shape declaring both flow roles, answered from `provenance`, with
-    the aid type slot of a DAC2 table."""
     roles = ("financingProvider", "financingRecipient")
     return dataclasses.replace(
         _shape_for(_economic_activity_arcs("Nominal", _AID_TYPES.get(provenance, {}), roles)),
@@ -983,13 +930,10 @@ def _flow_shape(provenance: str, measured_property: str = "amount") -> ShapeDraf
 def test_a_dataset_states_a_word_where_the_parts_party_is_of_the_kind_it_names(
     provenance, measured_property, variable, party, axis, stated
 ) -> None:
-    """The CRS states "bilateral" of every `amount` row. DAC2a and DAC2b state it of `amount`
-    rows whose recipient is a country, or a region or group of countries, and not where the
-    part names an organisation, a group that can settle at an organisation node, or leaves
-    the recipient open. No table states it of an
-    attributed amount. The part states the word where it modifies the measure: a negated
-    or excluded occurrence, and one past a function word or a separator, is no statement.
-    A resubmit gives no state and reads none."""
+    """The CRS states "bilateral" of every `amount` row, DAC2a and DAC2b only where the recipient is
+    a country or a region of countries. A negated, excluded or separated word is no statement,
+    and a resubmit reads none.
+    """
     state = _state_naming(variable, party, axis)
     shape = _flow_shape(provenance, measured_property)
 
@@ -1002,8 +946,6 @@ _FRA = "country/FRA"
 
 
 def _with_multilaterals(state: ResolveState) -> ResolveState:
-    """`state` holding the place set intake reads for the party "multilateral" names on
-    DAC2a and DAC2b (`ResolveState.party_sets`)."""
     state.party_sets = {
         _MULTILATERALS: PlaceSet(
             name="multilaterals (DAC)",
@@ -1015,7 +957,6 @@ def _with_multilaterals(state: ResolveState) -> ResolveState:
 
 
 def _naming_france_as_provider(state: ResolveState) -> ResolveState:
-    """`state` with France named as the provider beside its own places."""
     state.place_sets = {**state.place_sets, **place_sets({"France": _FRA})}
     state.entities = ["France", *state.entities]
     state.entity_roles = {**state.entity_roles, "France": [_door_role("origin", "France")]}
@@ -1148,13 +1089,9 @@ def _naming_france_as_provider(state: ResolveState) -> ResolveState:
 def test_a_word_names_a_party_where_every_dataset_declares_it_and_its_axis_is_unnamed(
     datasets, measured_property, variable, recipient, change, held
 ) -> None:
-    """DAC2a and DAC2b name `DACMultilaterals` the provider of an `amount` row to a country
-    where the part states "multilateral". The shape binds the party as its provider, beside
-    the recipient the part names, when every dataset it answers from declares the word, the
-    recipient is a country or a region of countries, and the provider axis is unnamed: no
-    place, no operation across it, and no request for its every member, on a shape that
-    declares it. The word then reads as stated. A part intake read no party set for binds
-    none."""
+    """The word binds a party where every dataset the shape answers from declares it and the
+    provider axis is unnamed.
+    """
     state = _with_multilaterals(_state_naming(variable, recipient))
     if change == "named-provider":
         _naming_france_as_provider(state)
@@ -1205,13 +1142,9 @@ def test_a_word_names_a_party_where_every_dataset_declares_it_and_its_axis_is_un
 def test_intake_reads_the_party_of_a_word_stated_on_an_unnamed_axis(
     variable, change, words, caplog
 ):
-    """Recall searches without each word the part states on an axis the request leaves
-    unnamed, by the door's directions alone, and intake reads its party's node type in one
-    graph read, naming the set by the index's label. A part stating none reads nothing:
-    one naming no recipient for the word's `where`, and "contributions to multilateral
-    organisations", where the word follows a preposition, and one the pipeline reads
-    without party words (`ResolveState.party_words_off`). A declared party the graph gives
-    no type gets no set, and the read is logged with its dcid and noted as degraded."""
+    """Recall searches without a word stated on an unnamed axis, and intake reads the party's node
+    type in one graph read. A failed type read is noted as degraded.
+    """
     state = _state_naming(variable, None if change == "no-recipient" else "country")
     if change == "named-provider":
         _naming_france_as_provider(state)
@@ -1247,9 +1180,9 @@ _IMPUTED = "ONEImputedMultilateralSectors"
 
 
 def _debt_shape(creditor: str | None) -> ShapeDraft:
-    """A by-creditor debt series of a table the index does not declare, whose one member
-    holds the creditor type `creditor`, a value the graph labels and the code index does
-    not know."""
+    """A by-creditor series whose creditor type is labelled by the graph and unknown to the code
+    index.
+    """
     roles = ("financingProvider", "financingRecipient")
     constraints = {} if creditor is None else {"creditorType": "TestCreditorType"}
     return dataclasses.replace(
@@ -1332,13 +1265,9 @@ _DAC2A_ODA = "Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
 def test_a_party_reading_stands_where_a_binding_shape_reads_all_any_other_reads(
     variable, creditor, readings, kept
 ) -> None:
-    """Of the shapes recall offers "multilateral ... to Kenya", a DAC2a shape binds the
-    multilaterals total as its provider and so reads the word. Where it reads every phrase
-    the others read, it alone is the pool. The reading is withdrawn (`kept` is `None`) where
-    a CRS shape reads a sector DAC2a does not, where the word stands beside one DAC2a does
-    not read so no shape binds, and where another shape reads the word as a value of its
-    own: by a graph label, as a World Bank IDS creditor type, or in a phrase of its codes,
-    as the imputed multilateral aid type. A part with no party set keeps every shape."""
+    """The party reading is withdrawn (`kept` is `None`) where another shape reads a phrase the
+    binding shapes do not, or reads the word as a separate value.
+    """
     state = _with_multilaterals(_state_naming(variable, "country"))
     if creditor == "no-party-set":
         state.party_sets = {}
@@ -1363,8 +1292,6 @@ def test_a_party_reading_stands_where_a_binding_shape_reads_all_any_other_reads(
 
 
 def test_a_pinned_recipient_keeps_its_kind() -> None:
-    """A pinned place's set is named by its graph label and its resolution by the caller's
-    text, so the set's kind is read by its node."""
     state = _state_naming("bilateral ODA", "country")
     (resolution,) = state.rcl.resolutions.values()
     state.rcl = Recall(candidates=[], resolutions={"KEN": resolution})
@@ -1373,9 +1300,6 @@ def test_a_pinned_recipient_keeps_its_kind() -> None:
 
 
 def test_a_part_holding_no_declared_word_binds_no_place(monkeypatch) -> None:
-    """DAC2a's stated word depends on the part's recipient, which is read from the places
-    only when the part holds the word."""
-
     def refuse(*_: object, **__: object) -> None:
         raise AssertionError("bound the part's places")
 
@@ -1416,7 +1340,6 @@ def test_a_part_holding_no_declared_word_binds_no_place(monkeypatch) -> None:
     ],
 )
 def test_places_a_shape_cannot_take_refuse(roles, names_and_roles, places, refusal) -> None:
-    """Each refusal the elected shape answers as no-data drops an alternate instead."""
     shape = _shape_for(_economic_activity_arcs("Nominal", {}, roles))
     state = _state(
         names_and_roles={
@@ -1429,8 +1352,6 @@ def test_places_a_shape_cannot_take_refuse(roles, names_and_roles, places, refus
 
 
 def _index_member_shape(dcid: str) -> ShapeDraft:
-    """The shape `derive_shapes` builds when recall confirms the fixture index row `dcid`
-    alone, with the roles and constraints the row declares."""
     row = next(r for r in get_index().statvars if r.dcid == dcid)
     arcs = {
         "typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]},
@@ -1508,12 +1429,9 @@ def _index_member_shape(dcid: str) -> ShapeDraft:
 def test_an_index_shape_binds_the_party_its_family_datasets_declare(
     variable, member, providers
 ) -> None:
-    """Before candidacy stamps its datasets, a shape recall confirmed from the fixture
-    index answers from the datasets publishing its family: DAC2a's binds the multilaterals
-    total as the provider of "multilateral ODA to Kenya", DAC2b's of "multilateral OOF to
-    Kenya", and the CRS's none. The word names the party only beside words the shape reads
-    (`place_roles._beside_words_read`): a DAC2b shape reads no "ODA", and no DAC2a shape
-    reads "development" or "education"."""
+    """The word names the party only beside words the shape reads: a DAC2b shape reads no "ODA", and
+    no DAC2a shape reads "development" or "education".
+    """
     state = _with_multilaterals(_state_naming(variable, "country"))
 
     assignment = bind_place_roles(state, _index_member_shape(member))
@@ -1545,10 +1463,9 @@ def test_an_index_shape_binds_the_party_its_family_datasets_declare(
     ],
 )
 def test_an_index_shape_declares_the_axes_its_dataset_declares(member, lacks) -> None:
-    """ "aid to Kenya" needs the recipient. DAC1 holds one on two flows that are twins of no
-    provider total, so it declares none (`family_declares_roles`) and the DAC1 shape lacks
-    the axis whichever member recall confirmed. The CRS shape, whose rows read with nothing
-    bound hold a recipient, does not."""
+    """DAC1 declares no recipient (`family_declares_roles`), so its shape lacks the axis whichever
+    member recall confirmed.
+    """
     state = _state(
         names_and_roles={"Kenya": [_door_role("destination")]}, places={"Kenya": "country/KEN"}
     )
@@ -1565,7 +1482,6 @@ _PRIVATE_FINANCE_MOBILISED = "Test_AmountMobilised_Provider"
 
 
 def _un_series_node(series: str, name: str) -> dict:
-    """A UN series' one variable, whose population type is the series."""
     return {
         "label": name,
         "type": "StatisticalVariable",
@@ -1602,11 +1518,9 @@ def _un_series_shape(series: str) -> ShapeDraft:
 def test_a_one_way_series_lacks_the_flow_end_its_declared_side_opposes(
     series: str, axes: tuple[str, ...], lacks: bool
 ) -> None:
-    """A UN series declares the end of a one-way flow its place sits on (the origin
-    registry's `side`): climate finance provided sits on the provider, receipts of mobilised
-    private finance on the recipient. A query that directs its places only to the other
-    end asks for an axis the series cannot hold. One naming both ends keeps the binder's
-    reading, and an undeclared series lacks no axis."""
+    """A UN series declares the end of a one-way flow its place sits on (the origin registry's
+    `side`).
+    """
     places = dict(list({"Kenya": "country/KEN", "Norway": _NOR}.items())[: len(axes)])
     state = _state(
         names_and_roles={
@@ -1643,7 +1557,7 @@ _DAC2A_PER_CAPITA = f"{_DAC2A_AMOUNT}_AsAFractionOf_Count_Person"
             _DAC1_GNI_SHARE, ("destination",), True, True, id="donor-share-for-a-recipient"
         ),
         pytest.param(_DAC2A_GNI_SHARE, ("origin", "destination"), True, False, id="both-ends"),
-        # "ODA per capita from Norway": DAC2a divides by the recipient's population.
+        # DAC2a divides by the recipient's population.
         pytest.param(
             _DAC2A_PER_CAPITA, ("origin",), True, True, id="recipient-per-capita-for-a-donor"
         ),
@@ -1654,11 +1568,10 @@ _DAC2A_PER_CAPITA = f"{_DAC2A_AMOUNT}_AsAFractionOf_Count_Person"
 def test_a_ratio_lacks_the_flow_end_whose_total_it_does_not_divide_by(
     monkeypatch, member: str, axes: tuple[str, ...], declared: bool, lacks: bool
 ) -> None:
-    """DAC1 states ODA as a share of the donor's GNI and DAC2a as a share of the
-    recipient's (`DatasetDeclaration.ratio_base_axis`). A query whose places sit only on
-    the other end asks for a ratio the shape does not hold: "ODA as a share of GNI from
-    Norway" asks for Norway's own GNI. DAC2a with no base declared, and an amount of a
-    dataset that declares one, lack no axis by it."""
+    """DAC1 divides ODA by the donor's GNI and DAC2a by the recipient's
+    (`DatasetDeclaration.ratio_base_axis`), so "ODA as a share of GNI from Norway" asks for
+    Norway's GNI.
+    """
     if not declared:
         datasets = get_index().datasets
         monkeypatch.setitem(
@@ -1678,8 +1591,6 @@ def test_a_ratio_lacks_the_flow_end_whose_total_it_does_not_divide_by(
 def _resolve_directed(
     query: str, nodes: dict[str, dict], order: list[str], place: str, dcid: str, axis: str
 ):
-    """Resolve `query` over `nodes`, recall returning `order` and `place` resolving to
-    `dcid` on `axis`, every variable holding data at `dcid`."""
     graph = FakeGraph(
         nodes={**nodes, dcid: {"label": place, "type": "Country"}},
         obs={
@@ -1719,10 +1630,6 @@ def _resolve_directed(
 def test_climate_finance_to_a_recipient_refuses_on_the_provider_side_series(
     series: str, status: str, reason: str | None
 ) -> None:
-    """ "climate finance to Bangladesh": the only climate finance measure is the SDG series
-    of finance provided, which has no recipients, so the part refuses `role_incompatible`
-    in place of reading Bangladesh as a provider. A series with no declared side still
-    binds Bangladesh as its subject and discloses the dropped direction."""
     variable = series.replace("SERIES-", "")
     nodes = {variable: _un_series_node(series, "Total climate-specific financial support provided")}
 
@@ -1735,10 +1642,7 @@ def test_climate_finance_to_a_recipient_refuses_on_the_provider_side_series(
 
 
 def test_private_finance_mobilised_by_a_provider_elects_the_provider_side_measure() -> None:
-    """ "private sector mobilised by Japan's aid": the SDG series of mobilised private finance
-    received by developing countries recalls first, and the binder elects the first shape on
-    its menu. The series sits on the recipient, so it leaves the menu and the measure that
-    declares a provider is elected."""
+    """The SDG series recalls first but sits on the recipient, so it leaves the menu."""
     variable = _MOBILISED_RECEIPTS.replace("SERIES-", "")
     nodes = {
         variable: _un_series_node(
@@ -1817,11 +1721,9 @@ _GHA_KEN_GROUP = {"Africa": [_GHA, "country/KEN"]}
 def test_an_operation_over_one_flow_axis_places_an_undirected_place(
     roles, over, place, elected_origin, bound
 ) -> None:
-    """A rank over one flow axis of a two-role shape leaves that axis open, and a single
-    place takes the other axis (`settle_undirected_axis`), also on an alternate whose
-    elected shape bound the place on the ranked axis. A group can scope the ranked axis
-    ("top recipients of aid in Africa") or name the other ("top creditors of external debt
-    of Africa"), so the elected shape cannot tell its axis."""
+    """A group can scope the ranked axis ("top recipients of aid in Africa") or name the other, so
+    the elected shape cannot tell its axis (`settle_undirected_axis`).
+    """
     shape = _shape_for(_economic_activity_arcs("Nominal", {}, roles))
     groups = _GHA_KEN_GROUP if place in _GHA_KEN_GROUP else {}
     places = {place: "country/KEN"} if not groups else {}
@@ -1853,9 +1755,6 @@ def test_an_operation_over_one_flow_axis_places_an_undirected_place(
 
 
 def test_a_region_beside_a_rank_over_one_flow_axis_is_read_as_a_group() -> None:
-    """A continent named with no direction holds members, so a rank over the recipients
-    does not send it to the origin axis as it does a single place: like a group it can
-    scope the ranked axis or name the other."""
     shape = _shape_for(
         _economic_activity_arcs("Nominal", {}, ("financingProvider", "financingRecipient"))
     )
@@ -1872,8 +1771,6 @@ _DEU = "country/DEU"
 
 
 def _low_income_and_germany(entities: list[str], roles: dict[str, str]) -> ResolveState:
-    """A state naming low income countries, a group of Ghana and Kenya, and Germany, in the
-    order of `entities`, each name of `roles` with that direction."""
     state = _state(names_and_roles={}, places={})
     state.entities = entities
     state.place_sets = place_sets({"Germany": _DEU}, groups={_LOW_INCOME: [_GHA, _KEN]})
@@ -1889,12 +1786,9 @@ def _low_income_and_germany(entities: list[str], roles: dict[str, str]) -> Resol
 def test_a_group_named_first_without_a_direction_takes_the_axis_its_partner_leaves_free(
     optional,
 ) -> None:
-    """ "Low income countries budget support from Germany" names Germany as the donor and the
-    group with no direction. A shape declaring both flow axes leaves the group the recipient
-    side, where Germany's aid to Ghana is held (`undirected.settle_undirected_axis`), so
-    every shape binds the places as "Germany budget support to low income countries"
-    does. A shape requiring the donor alone does the same: Germany holds the donor side, so
-    the required role places the group on no side and the free one settles it."""
+    """ "Low income countries budget support from Germany": the group takes the recipient side, where
+    Germany's aid to Ghana is held.
+    """
     shape = dataclasses.replace(
         _shape_for(
             _economic_activity_arcs("Nominal", {}, ("financingProvider", "financingRecipient"))
@@ -1931,10 +1825,6 @@ def test_a_group_named_first_without_a_direction_takes_the_axis_its_partner_leav
 def test_a_group_without_a_direction_reads_as_its_members_on_the_open_side_it_fills(
     open_axes, reading
 ) -> None:
-    """A part that asks for every recipient and names a group with no direction asks for the
-    group's members, as the group directed to the recipient side with its members asked for.
-    A group on the other side keeps its own reading, so aid to low income countries by donor
-    can bind their total, and so does a group where both sides are open."""
     shape = _shape_for(
         _economic_activity_arcs("Nominal", {}, ("financingProvider", "financingRecipient"))
     )
@@ -2013,13 +1903,9 @@ def _germany_beside_low_income_recipients() -> ResolveState:
 def test_the_settling_rule_and_the_one_required_role_order_an_undirected_place(
     optional, rule, state_for, axis
 ) -> None:
-    """A rule the query's own structure settles, a rank over the other axis ("top 10
-    debtors of China") or a directed partner on the other axis ("Germany budget support to
-    low income countries"), places the place on a shape requiring one role. A rule read from
-    data, coverage or a declaration, comes after that role: "Germany external debt stocks"
-    settles Germany as a creditor by coverage, and a debt total that requires the debtor
-    and declares an optional creditor reads Germany as the debtor. A shape whose recalled
-    members all declare both roles requires both and takes the settled axis."""
+    """A rule from the query's structure places the place before the one required role does; a rule
+    read from data or a declaration comes after it.
+    """
     shape = dataclasses.replace(
         _shape_for(
             _economic_activity_arcs("Nominal", {}, ("financingProvider", "financingRecipient"))
@@ -2038,9 +1924,6 @@ def test_the_settling_rule_and_the_one_required_role_order_an_undirected_place(
 
 
 def test_a_group_beside_a_rank_and_no_directed_place_settles_no_axis() -> None:
-    """ "Top recipients of aid in Africa" names no place with a direction, so no partner
-    leaves Africa a side, no dataset declares the group a provider and the empty coverage
-    holds no series: the direction stays open."""
     shape = _shape_for(
         _economic_activity_arcs("Nominal", {}, ("financingProvider", "financingRecipient"))
     )
@@ -2104,14 +1987,9 @@ _KOREA_GIVES_AND_RECEIVES = ((_DEU, _KOR), (_KOR, _GHA))
 def test_a_declared_provider_takes_the_side_a_rank_over_one_flow_axis_leaves_free(
     monkeypatch: pytest.MonkeyPatch, operations, held, settled, korea_on
 ) -> None:
-    """DAC2a declares Korea a provider (`undirected.declared_providers`). "Korea's top
-    donors" ranks the donors, so the rank takes the donor side and Korea reads as the
-    recipient (the operation rule), as "top donors to Korea" does, whether or not the
-    coverage holds Korea's aid received: the declaration never puts Korea on the axis the
-    rank runs over. With no operation the coverage reads first: where only Korea's aid
-    received holds a series in the part's years, Korea is the recipient ("Korea total aid in
-    1980"). The declaration breaks a coverage tie, and reads
-    Korea as the donor where both sides or neither hold a series."""
+    """The provider declaration never puts Korea on the ranked axis. Coverage reads first with no
+    operation; the declaration only breaks a tie.
+    """
     monkeypatch.setattr(
         undirected, "shape_part_datasets", lambda shape, index: ("provenance/OECDDAC2A",)
     )
@@ -2138,10 +2016,9 @@ def test_a_declared_provider_takes_the_side_a_rank_over_one_flow_axis_leaves_fre
 
 
 def test_a_rank_over_donors_settles_the_recipient_beside_donor_totals_alone() -> None:
-    """Recall finds only DAC1's donor totals for "Korea's top donors", which declare the
-    donor axis alone. The rank still reads Korea as the recipient, so the house policies
-    ask a recipient question and move the election to a dataset that holds Korea there,
-    while a donor total keeps reading Korea on the one role it requires."""
+    """DAC1's donor totals declare the donor axis alone, yet the rank still reads Korea as
+    recipient.
+    """
     donor_totals = _shape_for(_economic_activity_arcs("Nominal", {}, ("financingProvider",)))
     state = _state(names_and_roles={}, places={"Korea": _KOR})
     state.entities = ["Korea"]
@@ -2174,10 +2051,9 @@ def test_a_rank_over_donors_settles_the_recipient_beside_donor_totals_alone() ->
 def test_a_set_settles_by_declaration_only_where_one_dataset_declares_every_place(
     monkeypatch: pytest.MonkeyPatch, declared, settled
 ) -> None:
-    """A group named without a direction, with no coverage either way, reads as the provider
-    only where one dataset declares each of its places a provider, and the reading carries
-    that dataset alone: the answer's `direction_inferred` text says it lists the group among
-    its providers."""
+    """The `direction_inferred` text lists the group among one dataset's providers, so one dataset
+    must declare every place.
+    """
     monkeypatch.setattr(
         undirected, "shape_part_datasets", lambda shape, index: ("provenance/A", "provenance/B")
     )
@@ -2197,9 +2073,6 @@ def test_a_set_settles_by_declaration_only_where_one_dataset_declares_every_plac
 
 
 class _ProvenanceNameGraph:
-    """Answers the provenance name read, or fails it with `fail`, and records whether each
-    read ran on a thread with a running event loop."""
-
     def __init__(self, fail: bool) -> None:
         self.fail = fail
         self.on_loop: list[bool] = []
@@ -2223,8 +2096,9 @@ class _ProvenanceNameGraph:
 def test_a_declaration_reading_names_its_dataset_off_the_event_loop(
     monkeypatch: pytest.MonkeyPatch, fail, listed_by, lost
 ) -> None:
-    """The dataset a declaration reading cites is named by a graph read that runs off the
-    event loop. A failed read names the dataset by its dcid and bars caching the answer."""
+    """The dataset's name is a graph read that must run off the event loop; a failed one bars
+    caching.
+    """
     monkeypatch.setattr(phase_place_materialise, "shape_part_datasets", lambda shape, index: ())
     graph = _ProvenanceNameGraph(fail)
     state = _state(names_and_roles={}, places={})
@@ -2242,8 +2116,6 @@ _FLOWS_MEMBER = "Test_PlaceRolesShape"
 
 
 def _germany_and_france() -> ResolveState:
-    """ "Aid from Germany and France" read with the list's cue on Germany alone: Germany the
-    donor, France named without a direction."""
     state = _state(names_and_roles={}, places={})
     state.entities = ["Germany", "France"]
     state.place_sets = place_sets({"Germany": _DEU, "France": _FRA})
@@ -2310,15 +2182,9 @@ def test_the_complement_rule_settles_a_side_only_where_the_place_holds_data_ther
     datasets: tuple[str, ...],
     settled,
 ) -> None:
-    """The complement rule places a place named without a direction on the side the part
-    leaves free only where the coverage read finds a series with it there. An extraction
-    that drops a list's cue reads "aid from Germany and France" with France undirected, and
-    France, which receives no aid from Germany here, is not read as a recipient. Nor is it
-    read as a donor where DAC2a declares it a provider, since Germany holds the donor side:
-    the declaration chooses only among the open axes. The direction stays open, and the
-    shape still offers France as the recipient (`direction_assignments`). Where Germany's
-    aid to France is held, and for "Korea's top donors" and "Low income countries budget
-    support from Germany", a rule settles the free side."""
+    """France, which receives no aid from Germany here, must not be read as a recipient, nor as a
+    donor on DAC2a's declaration, since Germany has that side.
+    """
     monkeypatch.setattr(undirected, "shape_part_datasets", lambda shape, index: datasets)
     shape = _shape_for(
         _economic_activity_arcs("Nominal", {}, ("financingProvider", "financingRecipient"))
@@ -2336,8 +2202,6 @@ def test_the_complement_rule_settles_a_side_only_where_the_place_holds_data_ther
 
 
 def _flows_coverage(donor: str, recipient: str, *more: tuple[str, str]) -> CoverageSnapshot:
-    """Coverage holding a flows series from `donor` to `recipient`, and one for each further
-    donor and recipient pair of `more`."""
     return FakeCoverageService(
         build_coverage_index(
             [
@@ -2395,8 +2259,6 @@ def _flows_coverage(donor: str, recipient: str, *more: tuple[str, str]) -> Cover
 def test_subject_shapes_are_refused_only_when_both_resolved_flow_ends_are_named(
     names_and_roles, resolved, role_bearing_outranks, refused
 ) -> None:
-    """The predicate that drops subject-only shapes from election matches the binder's
-    refusal of every subject-only shape."""
     state = _state(
         names_and_roles={
             name: [_door_role(axis) for axis in axes] for name, axes in names_and_roles.items()
@@ -2429,8 +2291,6 @@ _ACTIVITY_SOURCE = SlotBindingDraft(
     ],
 )
 def test_elected_shape_drops_a_model_emitted_entity_only_where_binding(places, expected) -> None:
-    """The elected shape's where slot holds only the places it binds: a model-emitted where
-    binding without a property gives way to the resolved place, or is dropped with none."""
     state = _state(names_and_roles={}, places=places)
     state.rcl = cast(Any, SimpleNamespace(resolutions={}))
     state.shape_draft = _shape_for(
@@ -2452,9 +2312,7 @@ def test_elected_shape_drops_a_model_emitted_entity_only_where_binding(places, e
 
 
 def test_placeless_election_reads_presence_for_its_flagged_alternates_too() -> None:
-    """With no place named, one presence read covers elected GNI PPP and its flagged Atlas
-    alternate, and the state keeps it for candidate admission. GNI PPP takes the default
-    scope of its own StatVar, Ghana, and its scope warning is installed with it."""
+    """GNI PPP takes the default scope of its StatVar, Ghana, and its scope warning."""
     atlas = "Amount_EconomicActivity_GrossNationalIncome_AtlasMethod"
     nodes = {
         GNI_PPP: NODES[GNI_PPP],
@@ -2486,8 +2344,7 @@ def test_placeless_election_reads_presence_for_its_flagged_alternates_too() -> N
     state.bind_result = elected_reply(0, bindings=[], also_plausible=[1])
     state.elected_index = 0
     state.query_place_roles = bind_place_roles(state, state.shape_draft)
-    # No install has run, so the part as it stands is the one the election entered with,
-    # which the alternate's settling reads (`ResolveState.pre_election`).
+    # The alternate's settling reads the part as the election entered it.
     state.pre_election = state
 
     assert asyncio.run(_phase_place_bindings(state)) is None
@@ -2509,9 +2366,6 @@ def test_placeless_election_reads_presence_for_its_flagged_alternates_too() -> N
     "order", [[_GNI_IDS, GNI_PPP], [GNI_PPP, _GNI_IDS]], ids=["ids_elected", "ppp_elected"]
 )
 def test_each_candidates_read_plan_reads_its_own_place_role(monkeypatch, order) -> None:
-    """Whichever shape is elected, each candidate's read plan, the one its coverage and
-    preview read, keys Ghana on that candidate's own role: the IDS series' recipient, GNI
-    PPP's subject."""
     plans: dict[str, ReadPlan | None] = {}
     real = candidate_collapse.ground_candidates
 
@@ -2538,9 +2392,6 @@ def test_each_candidates_read_plan_reads_its_own_place_role(monkeypatch, order) 
 
 
 def _scenario_candidates(monkeypatch, scenario_id: str, search_settings, **changes: Any):
-    """Resolve a first-answer scenario, with `changes` to it, recording where each alternate
-    is materialised and each grounded candidate's spec, probe entities, place context and
-    bulk read."""
     scenario = dataclasses.replace(scenarios.SCENARIOS[scenario_id], **changes)
     scenarios.patch_settings(scenario, search_settings)
     materialised: dict[str, tuple[list[str] | None, dict[str, list[str]]]] = {}
@@ -2588,12 +2439,9 @@ def _place_warnings(result) -> list[tuple[str, str | None]]:
 def test_subject_alternate_beside_discovered_recipients_is_probed_at_its_own_place(
     monkeypatch, search_settings, scenario_id, status
 ) -> None:
-    """For "gross national income from Norway", the by-creditor IDS series discovers its
-    recipients. GNI PPP reads Norway as its subject, so its availability is read at Norway,
-    never at those recipients: it is offered where it has data at Norway, and where it has
-    data only at a recipient it has none where the question asks and is never read
-    (status rule 2). Offered, it is materialised and grounded at Norway and reports the
-    direction it dropped, stamped with its spec id."""
+    """GNI PPP reads Norway as its subject, so its availability is read at Norway, never at the IDS
+    series' discovered recipients.
+    """
     result, materialised, grounded = _scenario_candidates(monkeypatch, scenario_id, search_settings)
 
     assert result.status == status, result
@@ -2612,10 +2460,6 @@ def test_subject_alternate_beside_discovered_recipients_is_probed_at_its_own_pla
 def test_subject_alternate_beside_a_role_bearing_election_is_probed_over_every_place_it_binds(
     monkeypatch, search_settings
 ) -> None:
-    """For "gross national income of Ghana from Norway", GNI PPP reads both places as its
-    subject beside the IDS series that binds Ghana as recipient and Norway as provider. It is
-    materialised and grounded over both, its coverage counts both countries, and it reports
-    the direction it dropped, stamped with its spec id."""
     result, materialised, grounded = _scenario_candidates(
         monkeypatch, "income-role-bearing-elected-subject-alternate-at-both", search_settings
     )
@@ -2636,10 +2480,7 @@ def test_subject_alternate_beside_a_role_bearing_election_is_probed_over_every_p
 def test_placeless_subject_alternate_beside_a_role_bearing_election_takes_a_default_scope(
     monkeypatch, search_settings
 ) -> None:
-    """With no place named, GNI PPP beside the elected IDS series is probed over the default
-    scope a presence read gives it (Ghana), not over the IDS series' discovered recipient,
-    and is offered with its own scope warning stamped with its spec id. The elected shape's
-    role scope warning stays unstamped."""
+    """GNI PPP's default scope comes from a presence read, not from the IDS series' recipients."""
     result, materialised, grounded = _scenario_candidates(
         monkeypatch, "placeless-role-bearing-elected-subject-alternate", search_settings
     )
@@ -2679,8 +2520,6 @@ def test_only_an_offered_alternate_s_countries_fallback_keeps_the_answer_uncache
 def test_placeless_subject_alternate_reads_its_default_scope_in_bulk(
     monkeypatch, search_settings
 ) -> None:
-    """GNI PPP's default scope beside the elected IDS series holds two countries, so its
-    preview reads the scope in bulk; the IDS series' own places read per pair."""
     result, _, grounded = _scenario_candidates(
         monkeypatch,
         "placeless-role-bearing-elected-subject-alternate",
@@ -2696,9 +2535,6 @@ def test_placeless_subject_alternate_reads_its_default_scope_in_bulk(
 def test_each_candidates_slot_option_probe_binds_its_own_entities(
     monkeypatch, search_settings
 ) -> None:
-    """Slot-option probes bind each candidate's own entities: GNI PPP both places as
-    its subject, and the IDS shape, narrowed to its by-creditor member since the query binds
-    both roles, Ghana as recipient and Norway as provider."""
     probes: dict[str, dict[str, list[str]]] = {}
 
     def _probe(shape, _bindings, options, *, entities, **_: Any):
@@ -2726,9 +2562,6 @@ def test_each_candidates_slot_option_probe_binds_its_own_entities(
 def test_a_candidate_whose_place_warnings_match_the_shape_in_play_adds_none(
     monkeypatch, search_settings
 ) -> None:
-    """With no place named, the flagged count's default scope holds other countries than the
-    elected count's, in the same mode, so its scope warning equals the one already shown and
-    nothing is stamped."""
     result, materialised, _ = _scenario_candidates(
         monkeypatch, "placeless-flagged-alternate-elsewhere", search_settings
     )
@@ -2739,7 +2572,6 @@ def test_a_candidate_whose_place_warnings_match_the_shape_in_play_adds_none(
 
 
 def _request_spans(monkeypatch, scenario_id: str, search_settings) -> VirtualRequests:
-    """The requests of one scenario's resolve, each with its span on a virtual clock."""
     scenario = scenarios.SCENARIOS[scenario_id]
     scenarios.patch_settings(scenario, search_settings)
     requests = VirtualRequests()
@@ -2758,10 +2590,7 @@ def _request_spans(monkeypatch, scenario_id: str, search_settings) -> VirtualReq
 def test_placeless_alternate_presence_read_runs_beside_the_elected_materialisation(
     monkeypatch, search_settings
 ) -> None:
-    """GNI PPP's default scope needs Earth's countries and an availability read beside the
-    elected, role-bearing IDS series. The countries are listed before the elected shape is
-    materialised, beside its walk, and the availability read starts with that
-    materialisation, so neither adds a step in series."""
+    """Neither read may add a step in series."""
     spans = _request_spans(
         monkeypatch,
         "placeless-role-bearing-elected-subject-alternate-at-recipient",
@@ -2778,9 +2607,6 @@ def test_placeless_alternate_presence_read_runs_beside_the_elected_materialisati
 def test_a_placeless_election_reads_its_siblings_presence_in_its_own_read(
     monkeypatch, search_settings
 ) -> None:
-    """The estimated count's StatVar rides the elected count's scope read, whose
-    availability reads end before the elected count is materialised, so a zero-observation
-    re-election reads no scope of its own and adds no step in series."""
     reads = _availability_reads(monkeypatch)
     spans = _request_spans(monkeypatch, "placeless-reelect-adopt", search_settings)
 
@@ -2793,9 +2619,6 @@ def test_a_placeless_election_reads_its_siblings_presence_in_its_own_read(
 def test_placeless_siblings_with_separate_default_scopes_are_read_side_by_side(
     monkeypatch, search_settings
 ) -> None:
-    """The estimated and the projected count hold data in different countries, so each is
-    probed over its own default scope. Their facet reads start together, so a second scope
-    adds no step in series."""
     spans = _request_spans(monkeypatch, "placeless-reelect-two-siblings-apart", search_settings)
 
     estimated_start, _ = spans.first("observation_facets_batch", [scenarios.MORT_EST])
@@ -2804,7 +2627,6 @@ def test_placeless_siblings_with_separate_default_scopes_are_read_side_by_side(
 
 
 def _availability_reads(monkeypatch) -> list[str]:
-    """Record the StatVar of each default-scope availability read, in call order."""
     real = ScopeAvailability.availability_values
     reads: list[str] = []
 
@@ -2819,10 +2641,7 @@ def _availability_reads(monkeypatch) -> list[str]:
 def _place_checks(
     monkeypatch, stat_vars: Collection[str], on_check: Callable[[], None]
 ) -> tuple[list[list[str]], list[str]]:
-    """Run `on_check` in each default-scope check of listed places (`node_arcs_many` over
-    `typeOf`) that covers a place one of `stat_vars` holds data at. Returns the StatVars whose
-    places each such check covered and the thread each ran on: the thread that reads the
-    scope, once the availability reads it waits for have answered."""
+    """Returns the StatVars each check covered and the thread it ran on."""
     real = FakeGraph.node_arcs_many
     checks: list[list[str]] = []
     threads: list[str] = []
@@ -2849,9 +2668,6 @@ def _presence_reads_failing_for(
     error: type[Exception] = GraphInfraError,
     beside: Collection[str] = (),
 ) -> list[list[str]]:
-    """Fail each default-scope check of listed places covering `stat_var`, or a StatVar its
-    scope is read `beside`, with `error`, and return the StatVars each such check covered."""
-
     def _fail() -> None:
         raise error(message)
 
@@ -2862,10 +2678,6 @@ def _presence_reads_failing_for(
 def test_no_presence_read_is_made_for_an_alternate_the_admission_guards_reject(
     monkeypatch,
 ) -> None:
-    """With no place named, the IDS series is elected beside a flagged mortality count that
-    reads another population as its subject, which the admission guards reject. No
-    presence read names it, so a read that would fail for it cannot fail the request, and
-    the IDS series answers as it does without the alternate."""
     reads = _presence_reads_failing_for(
         monkeypatch, scenarios.MORT, "the mortality count's presence read failed"
     )
@@ -2890,15 +2702,13 @@ def test_no_presence_read_is_made_for_an_alternate_the_admission_guards_reject(
 @pytest.mark.parametrize(
     ("scenario_id", "read", "status"),
     [
-        # The elected count holds data, so re-election does not run.
+        # The elected count has data, so re-election does not run.
         ("placeless-definite-beside-sibling", [scenarios.MORT, scenarios.MORT_EST], "definite"),
     ],
 )
 def test_no_presence_read_is_made_for_a_shape_the_answer_does_not_reach(
     monkeypatch, search_settings, scenario_id, read, status
 ) -> None:
-    """The siblings ride the elected shape's scope read. When the answer does not reach
-    them, no other availability read is sent."""
     with monkeypatch.context() as patch:
         reads = _availability_reads(patch)
         _request_spans(patch, scenario_id, search_settings)
@@ -2909,11 +2719,7 @@ def test_no_presence_read_is_made_for_a_shape_the_answer_does_not_reach(
 
 
 def test_more_requests_than_walk_workers_keep_every_alternate_evaluated(monkeypatch) -> None:
-    """Four requests run at once over one walk worker, each walk taking a while. Every walk
-    waits its turn in the walk pool's queue: each request offers GNI PPP beside the IDS
-    series, as one request alone does, none states `alternates_unevaluated`, every walk runs
-    on the walk pool and every presence read on the presence reads' pool, and none on the
-    default executor."""
+    """Four requests share one walk worker: each walk queues, and none runs on the default executor."""
     _await_a_free_alternates_presence_pool()
     scenario = scenarios.SCENARIOS["placeless-role-bearing-elected-subject-alternate"]
     alone = scenarios.resolve(scenario)
@@ -2962,17 +2768,14 @@ def test_more_requests_than_walk_workers_keep_every_alternate_evaluated(monkeypa
 
 
 def _stalling_presence_reads(monkeypatch, stat_var: str) -> tuple[threading.Event, list[str]]:
-    """Make every default-scope check of listed places covering `stat_var` wait until the
-    returned event is set, recording the thread each one runs on. The check runs on the
-    thread that reads the scope, so a stalled check holds that thread."""
+    """The check runs on the thread that reads the scope, so a stalled check has that thread."""
     release = threading.Event()
     _checks, threads = _place_checks(monkeypatch, {stat_var}, release.wait)
     return release, threads
 
 
 def _await_a_free_alternates_presence_pool() -> None:
-    """Wait until every worker of the alternates' presence pool is free, as a read an
-    earlier test released finishes."""
+    """A read an earlier test released may still be finishing."""
     slots = phase_place_materialise._ALTERNATES_SLOTS
     workers = phase_place_materialise._ALTERNATES_WORKERS
     for _ in range(workers):
@@ -2984,14 +2787,9 @@ def _await_a_free_alternates_presence_pool() -> None:
 def test_a_stalled_alternates_presence_read_holds_no_worker_required_work_runs_on(
     monkeypatch, caplog
 ) -> None:
-    """On an event loop whose default executor has two workers, requests electing the IDS
-    series with no place named start the presence read GNI PPP needs beside its
-    materialisation until every worker of the alternates' pool holds one, and the presence
-    source stalls. Two more such requests then find no worker free, at the start or at
-    candidate admission: they make no read and answer with the IDS series alone, stating
-    that another reading was not evaluated. A request naming Kenya answers too. Every alternate's read runs on the alternates' pool, none on
-    the default executor. Once the source answers, the first requests answer as well and
-    the pool is free again."""
+    """Stalled presence reads fill the alternates' pool, and none may have the default executor's
+    two workers, which required work runs on.
+    """
     _await_a_free_alternates_presence_pool()
     release, threads = _stalling_presence_reads(monkeypatch, scenarios.PPP)
     workers = phase_place_materialise._ALTERNATES_WORKERS
@@ -3045,13 +2843,11 @@ def test_a_stalled_alternates_presence_read_holds_no_worker_required_work_runs_o
 def test_an_alternates_presence_read_the_answer_does_not_reach_is_not_waited_for(
     monkeypatch,
 ) -> None:
-    """The IDS series' materialisation fails while the presence read GNI PPP would need is
-    stalled. The failure reaches the caller at once: nothing waits for the read."""
     _await_a_free_alternates_presence_pool()
     release, threads = _stalling_presence_reads(monkeypatch, scenarios.PPP)
 
     def _fails(*args: Any, **kwargs: Any) -> Any:
-        # Fail only once the presence read holds its thread, so the read is in flight.
+        # Fail only once the presence read is in flight.
         deadline = time.monotonic() + 5
         while not threads and time.monotonic() < deadline:
             time.sleep(0.01)
@@ -3075,8 +2871,7 @@ def test_an_alternates_presence_read_the_answer_does_not_reach_is_not_waited_for
 
 
 def _alternates_presence_workers_busy(monkeypatch, *, refusals: int | None) -> None:
-    """Find no worker of the alternates' pool free for the first `refusals` presence reads,
-    or for every presence read when `refusals` is `None`."""
+    """`refusals=None` refuses every presence read."""
     real = phase_place_materialise._submit_alternates_read
     left = [refusals]
 
@@ -3098,14 +2893,11 @@ _REASONS = ("no_capacity", "upstream_error", "timed_out")
 def _alternates_presence_read_incomplete(
     monkeypatch, reason: str, stat_var: str, *, beside: Collection[str] = ()
 ) -> list[list[str]]:
-    """Keep the presence read naming `stat_var` from completing, for `reason`: no worker of
-    the alternates' pool is free, the presence source fails, or it times out. Returns the
-    presence reads sent."""
     if reason == "no_capacity":
         _alternates_presence_workers_busy(monkeypatch, refusals=None)
         return _presence_reads_failing_for(monkeypatch, stat_var, "no read is made for it")
-    # A check the request's deadline cuts ends the scope read in a timeout; a check past its
-    # own window would fall back to countries instead.
+    # A check the request's deadline cuts ends in a timeout; one past its window would fall back to
+    # countries.
     error = TimeoutError if reason == "timed_out" else GraphInfraError
     return _presence_reads_failing_for(
         monkeypatch, stat_var, f"{reason}: the read", error=error, beside=beside
@@ -3120,9 +2912,6 @@ _UNEVALUATED_CAUSES = {
 
 
 def _states_unevaluated(result: Any, reason: str) -> bool:
-    """Whether the answer states, once and in plain words, that another reading of the
-    question was not evaluated (`alternates_unevaluated`), giving the cause `reason` stands
-    for."""
     stated = [
         (w.severity, w.message) for w in result.warnings if w.code == "alternates_unevaluated"
     ]
@@ -3139,8 +2928,6 @@ def _states_unevaluated(result: Any, reason: str) -> bool:
 
 
 def _admission_reasons(monkeypatch) -> list[dict[int, str]]:
-    """Record, for each candidate admission, the reason each unevaluated alternate carries
-    on the admission result (`_AlternatesAdmission.unevaluated`)."""
     real = candidate_admission.admit_alternates
     reasons: list[dict[int, str]] = []
 
@@ -3154,7 +2941,6 @@ def _admission_reasons(monkeypatch) -> list[dict[int, str]]:
 
 
 def _without_unevaluated(projection: dict[str, Any]) -> dict[str, Any]:
-    """`projection` without its `alternates_unevaluated` warning."""
     warnings = [w for w in projection["warnings"] if w[0] != "alternates_unevaluated"]
     return {**projection, "warnings": warnings}
 
@@ -3162,11 +2948,6 @@ def _without_unevaluated(projection: dict[str, Any]) -> dict[str, Any]:
 def test_with_no_alternates_presence_worker_free_at_the_start_admission_reads_on_the_pool(
     monkeypatch, search_settings
 ) -> None:
-    """With no worker of the alternates' presence pool free beside the IDS series'
-    materialisation, the read GNI PPP needs is not started there. A worker is free by
-    candidate admission, which makes the read once on that pool, never on the default
-    executor: Earth's countries were listed beside the elected shape's walk, so its presence
-    read adds one step in series, and the answer is the one given with a worker free."""
     scenario_id = "placeless-role-bearing-elected-subject-alternate"
     with monkeypatch.context() as patch:
         free = _request_spans(patch, scenario_id, search_settings)
@@ -3188,7 +2969,6 @@ def test_with_no_alternates_presence_worker_free_at_the_start_admission_reads_on
 
 
 def _untraced(value: Any) -> Any:
-    """`value` without the resolve traces it holds, which count every shape recalled."""
     if isinstance(value, dict):
         return {key: _untraced(item) for key, item in value.items() if key != "trace"}
     if isinstance(value, list):
@@ -3208,7 +2988,7 @@ def _untraced(value: Any) -> Any:
             scenarios.SCENARIOS["placeless-role-bearing-elected-subject-alternate-at-recipient"],
             scenarios.SCENARIOS["placeless-role-bearing-definite"],
         ),
-        # The IDS series holds no data.
+        # The IDS series has no data.
         (
             scenarios.Scenario(
                 scenarios.GNI,
@@ -3226,11 +3006,6 @@ def _untraced(value: Any) -> Any:
 def test_an_unevaluated_alternate_leaves_the_elected_answer_standing_and_stated(
     monkeypatch, scenario, without_alternate, reason
 ) -> None:
-    """The presence read GNI PPP needs does not complete: no worker of the alternates' pool
-    is free, the presence source fails, or it times out. The answer is the one
-    given when only the IDS series is found, with `alternates_unevaluated` added. The
-    admission result carries the reason; PPP is not offered, the answer is marked as leaving
-    an alternate out, and a read that failed is not sent again."""
     reads = _alternates_presence_read_incomplete(monkeypatch, reason, scenarios.PPP)
     reasons = _admission_reasons(monkeypatch)
 
@@ -3247,9 +3022,6 @@ def test_an_unevaluated_alternate_leaves_the_elected_answer_standing_and_stated(
 
 
 class _GniRequestLLM(scenarios.Bind):
-    """Extracts "gross national income" naming no place, then elects the IDS series and
-    flags GNI PPP."""
-
     def __init__(self) -> None:
         super().__init__(0, (1,))
 
@@ -3262,9 +3034,6 @@ class _GniRequestLLM(scenarios.Bind):
 def _resolve_gni_request(
     monkeypatch, cache: ResponseCache | None, *, trace_id: str = "0" * 32
 ) -> ResolveResponse:
-    """Resolve the raw query "gross national income" through `resolve_async` over the graph
-    of `placeless-role-bearing-elected-subject-alternate`, with `trace_id` bound as the app
-    binds a request's."""
     scenario = scenarios.SCENARIOS["placeless-role-bearing-elected-subject-alternate"]
     patch_coverage(monkeypatch, scenario.coverage_rows, role_names=scenarios.ROLE_NAMES)
     graph = FakeGraph(
@@ -3302,8 +3071,6 @@ def _resolve_gni_request(
 
 
 def _untimed_parts(response: ResolveResponse) -> list[dict[str, Any]]:
-    """The response's parts without the step timings they and their traces hold, which vary
-    between runs."""
     return scenarios.without_timings(
         [part.model_dump(mode="json", exclude={"timing_ms"}) for part in response.parts]
     )
@@ -3313,11 +3080,6 @@ def _untimed_parts(response: ResolveResponse) -> list[dict[str, Any]]:
 def test_an_answer_that_left_an_alternate_unevaluated_is_not_cached(
     monkeypatch, caplog, reason
 ) -> None:
-    """The presence read GNI PPP needs does not complete, so the raw query "gross national
-    income" answers with the IDS series alone and states `alternates_unevaluated`. The log
-    line naming the unevaluated shape carries the reason and the request's trace id. That answer is not stored: the next identical request, with the read
-    completing, misses the cache and answers with both GNI series, as a request made
-    without the cache does."""
     _await_a_free_alternates_presence_pool()
     cache = ResponseCache()
     trace_id = "1" * 32
@@ -3341,9 +3103,6 @@ def test_an_answer_that_left_an_alternate_unevaluated_is_not_cached(
 
 
 def test_an_answer_that_left_no_alternate_out_is_cached(monkeypatch) -> None:
-    """With a worker of the alternates' presence pool free, the raw query "gross national
-    income" answers with both GNI series and the answer is stored: the next identical
-    request is served from the cache, even with no worker free."""
     _await_a_free_alternates_presence_pool()
     cache = ResponseCache()
     answered = _resolve_gni_request(monkeypatch, cache)
@@ -3358,9 +3117,6 @@ def test_an_answer_that_left_no_alternate_out_is_cached(monkeypatch) -> None:
 
 @pytest.mark.parametrize("left_unevaluated", [True, False])
 def test_every_pass_result_states_an_unevaluated_alternate_or_nothing(left_unevaluated) -> None:
-    """A pass's result, a capped alternate's refusal included, states
-    `alternates_unevaluated` exactly when the pass left an alternate unevaluated, and is
-    left out of the cache exactly then."""
     refusal = pipeline.RegionResult(
         variable_text="gross national income",
         status="unsupported",
@@ -3382,9 +3138,6 @@ def test_every_pass_result_states_an_unevaluated_alternate_or_nothing(left_uneva
 
 
 def test_a_failed_presence_read_the_elected_shape_needs_fails_the_request(monkeypatch) -> None:
-    """With no place named, the elected mortality count takes its default scope from its own
-    scope read. That read is required: a graph failure of its check of listed places
-    reaches the caller as a graph error and no answer is served."""
     reads = _presence_reads_failing_for(
         monkeypatch, scenarios.MORT, "the elected shape's presence read failed"
     )
@@ -3395,12 +3148,9 @@ def test_a_failed_presence_read_the_elected_shape_needs_fails_the_request(monkey
 
 
 def test_a_re_election_menu_is_materialised_once(monkeypatch, search_settings) -> None:
-    """Re-election offers the estimated and the projected count in place of the empty
-    elected one; the flagged alternate rides on no refusal, since the siblings answer
-    (status rule 1). Candidate admission takes both siblings as re-election materialised
-    them and materialises nothing more, so each offered shape is materialised once and each
-    sibling's facets are read twice: once by re-election and once for the facet options its
-    candidate offers."""
+    """Each offered shape is materialised once, and each sibling's facets are read twice: by
+    re-election and for its candidate's facet options.
+    """
     scenario_id = "placeless-reelect-menu-beside-flagged-alternate-together"
     materialised: list[str] = []
     real_materialise = candidates.materialise
@@ -3424,11 +3174,9 @@ def test_a_re_election_menu_is_materialised_once(monkeypatch, search_settings) -
 def test_a_role_bearing_elected_shape_reads_no_presence_for_its_siblings(
     monkeypatch, search_settings
 ) -> None:
-    """A role-bearing elected shape on a query naming no place discovers its scope. At the
-    declared default price basis, its subject-only siblings differ from it only on that
-    closed axis and on role class, so they are neither rivals nor stand-ins (status rules 1
-    and 2): no presence read and no listing of Earth's countries is sent for them, with or
-    without data on the elected shape."""
+    """At the default price basis the subject-only siblings are neither rivals nor stand-ins (status
+    rules 1 and 2), so nothing is read for them.
+    """
     nominal_ids = scenarios.sv(
         scenarios.NODES[scenarios.IDS]["label"],
         scenarios.income_arcs(
@@ -3455,8 +3203,6 @@ class _Captured(Exception):
 
 
 def test_each_option_probe_of_a_lone_candidate_binds_its_own_entities(monkeypatch) -> None:
-    """Slot-option enrichment and entity options of a candidate bind the entities of its own
-    place context, not those of the shape in play."""
     own = {"observationAbout": [_GHA, _NOR]}
     spec = SimpleNamespace(
         spec_id="spec_ppp",

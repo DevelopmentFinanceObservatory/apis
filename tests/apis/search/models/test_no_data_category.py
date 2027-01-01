@@ -1,10 +1,3 @@
-"""Checks `NoData.category` derivation, the resolution order for every reason code, and
-the election over it (`elect_no_data_reason`).
-
-The table includes currency conversion's `rate_coverage_gap` and distinguishes unresolved entities
-from absent data, including codes whose names contain `_not_`.
-"""
-
 from __future__ import annotations
 
 import ast
@@ -23,7 +16,6 @@ from dfo_apis.search.models.terms.vocab import (
 
 _SRC = Path(__file__).resolve().parents[4] / "src"
 
-# code -> expected category, covering every NoDataReason value.
 _CATEGORY_BY_REASON: dict[NoDataReason, str] = {
     "source_not_resolved": "unresolved",
     "source_ambiguous": "unresolved",
@@ -54,8 +46,6 @@ def test_category_derivation_probe_table():
 
 
 def test_category_is_derived_not_settable():
-    """A caller-supplied category is always overwritten by the validator, so no
-    constructor call can produce a contradictory pair."""
     no_data = NoData(reason="entity_not_resolved", category="absent")  # type: ignore[arg-type]
     assert no_data.category == "unresolved"
 
@@ -69,16 +59,12 @@ def test_resolution_order_covers_every_reason_exactly_once():
 
 
 def test_resolution_order_role_position():
-    """The two role-compatibility codes sit at the role position, per contract."""
     role_index = NO_DATA_RESOLUTION_ORDER.index("role_not_resolved")
     assert NO_DATA_RESOLUTION_ORDER[role_index + 1] == "role_incompatible"
     assert NO_DATA_RESOLUTION_ORDER[role_index + 2] == "role_signature_incompatible"
 
 
 def test_resolution_order_entity_position():
-    """entity_ambiguous, entity_set_too_large and entity_role_not_admitted sit
-    directly after entity_not_resolved, in that order, per contract: the four
-    run by how far the entity got."""
     entity_index = NO_DATA_RESOLUTION_ORDER.index("entity_not_resolved")
     assert NO_DATA_RESOLUTION_ORDER[entity_index + 1] == "entity_ambiguous"
     assert NO_DATA_RESOLUTION_ORDER[entity_index + 2] == "entity_set_too_large"
@@ -86,16 +72,11 @@ def test_resolution_order_entity_position():
 
 
 def test_resolution_order_slice_position():
-    """binding_mismatch sits directly after no_matching_slice, per contract."""
     slice_index = NO_DATA_RESOLUTION_ORDER.index("no_matching_slice")
     assert NO_DATA_RESOLUTION_ORDER[slice_index + 1] == "binding_mismatch"
 
 
 def test_resolution_order_currency_conversion_position():
-    """rate_coverage_gap, currency-conversion's own no_data reason, sits
-    directly after unit_not_resolved. recipe_not_declared, the other
-    currency-conversion code, maps to unsupported_code rather than no_data_reason
-    on the text doors and does not appear in this order."""
     unit_index = NO_DATA_RESOLUTION_ORDER.index("unit_not_resolved")
     assert NO_DATA_RESOLUTION_ORDER[unit_index + 1] == "rate_coverage_gap"
 
@@ -119,7 +100,6 @@ def test_election_refuses_no_reason_and_an_unknown_one(reasons):
 
 
 def _literals(node: ast.expr | None) -> Iterator[str]:
-    """The string literals `node` can evaluate to, through conditional expressions."""
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         yield node.value
     elif isinstance(node, ast.IfExp):
@@ -132,8 +112,6 @@ def _names_reason(annotation: ast.expr | None) -> bool:
 
 
 def _reason_inputs(tree: ast.Module) -> Iterator[tuple[str, int | None, str]]:
-    """Each callable's parameters and dataclass fields annotated `NoDataReason`, as
-    (callable name, positional index or None, keyword)."""
     for node in ast.walk(tree):
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
             positional = [*node.args.posonlyargs, *node.args.args]
@@ -157,11 +135,6 @@ def _reason_inputs(tree: ast.Module) -> Iterator[tuple[str, int | None, str]]:
 
 
 def _minted_reasons() -> list[tuple[str, int, str]]:
-    """Every string literal `src` hands a `NoDataReason` parameter, field, default or
-    return, as (file, line, literal): the reasons the code mints, found through the types
-    of the no-data constructors (`ResolveState.no_data`, `NoDataDraft`, `RegionResult`)
-    and of every other callable that takes or returns a reason, plus the values of the
-    engine's narrower `...Reason` literal aliases."""
     trees = {str(path): ast.parse(path.read_text()) for path in sorted(_SRC.rglob("*.py"))}
     takes: dict[str, list[tuple[int | None, str]]] = {}
     for tree in trees.values():
@@ -177,8 +150,8 @@ def _minted_reasons() -> list[tuple[str, int, str]]:
                 and isinstance(node.value, ast.Subscript)
                 and ast.unparse(node.value.value) == "Literal"
             ):
-                # A narrower reason vocabulary, such as `SourceRefusalReason`, whose values
-                # reach a `NoDataReason` field through an attribute.
+                # A narrower reason vocabulary, whose values reach a `NoDataReason` field through an
+                # attribute.
                 values = node.value.slice
                 elements = values.elts if isinstance(values, ast.Tuple) else [values]
                 found.extend((path, node.lineno, v) for e in elements for v in _literals(e))
@@ -211,9 +184,7 @@ def _minted_reasons() -> list[tuple[str, int, str]]:
 
 
 def test_every_minted_reason_is_in_the_resolution_order():
-    """Every reason a check mints has a rank, so `elect_no_data_reason` can elect it."""
     found = _minted_reasons()
-    # The scan reaches the entity check and the engine's other refusals.
     assert {"entity_not_resolved", "entity_ambiguous", "entity_set_too_large"} <= {
         value for _path, _line, value in found
     }

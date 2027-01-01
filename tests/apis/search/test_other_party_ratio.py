@@ -1,9 +1,5 @@
-"""A ratio asked over one party's total where every reading held divides by the other's.
-
-DAC2a states ODA per head of the recipient's population (`DatasetDeclaration.ratio_base_axis`),
-so it holds no ODA per person in Sweden. The part refuses, says what is held, and offers it
-as requests that answer. Each case posts a parsed part to the composed search app over
-offline doubles and reads the answer route 4 projects from it.
+"""A ratio asked over one party's total where every reading divides by the other's: DAC2a has no ODA
+per person in Sweden, so the part refuses and offers what is held.
 """
 
 from __future__ import annotations
@@ -36,7 +32,6 @@ _PER_PERSON = {"form": "per_person"}
 
 
 def _node(series: str) -> dict:
-    """The graph node of the index row `series`, with no denominator arc on a total."""
     node = _index_row_node(series)
     if series != _PER_CAPITA:
         del node["arcs"]["measurementDenominator"]
@@ -44,8 +39,6 @@ def _node(series: str) -> dict:
 
 
 class _NearestLLM:
-    """Declines every reading of the menu and names the first refused one as nearest."""
-
     async def generate_structured(self, *, prompt, system, schema):
         reply = schema(
             chosen_shape_index=0, ask="no reading is per person", nearest_refused_index=0

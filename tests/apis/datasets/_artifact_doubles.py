@@ -1,7 +1,3 @@
-"""Artifact-store doubles for datasets API tests.
-`FakeArtifactStore` stores objects in memory; `RecordingArtifactStore` captures live-store inputs.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -28,11 +24,6 @@ from dfo_apis.stores.artifacts.store import (
 
 
 class _BufferedSink(io.BytesIO):
-    """Buffer `open_put` bytes and attach the `StoredArtifact` after commit.
-
-    `BytesIO` supplies the sink methods; this class adds result storage.
-    """
-
     def __init__(self) -> None:
         super().__init__()
         self._result: StoredArtifact | None = None
@@ -47,12 +38,6 @@ class _BufferedSink(io.BytesIO):
 
 
 class FakeArtifactStore:
-    """Store bytes by digest and tier, with fake URLs resolved by `fetch`. `gets` records reads.
-
-    Signed response type and disposition are recorded per tier and digest, and `signings` records
-    each signing call's digest, tier, object name and ttl. No GCS signing occurs.
-    """
-
     def __init__(self) -> None:
         self._objects: dict[tuple[str, str], bytes] = {}
         self.signed_headers: dict[tuple[Tier, str], tuple[str, str]] = {}
@@ -81,7 +66,6 @@ class FakeArtifactStore:
         sink._set_result(self.put(sink.getvalue(), tier=tier))
 
     def get(self, *, artifact_digest: str, tier: Tier) -> bytes:
-        """The stored bytes; each read is recorded in `gets`."""
         self.gets.append((artifact_digest, tier))
         key = (artifact_digest, tier.value)
         if key not in self._objects:
@@ -111,7 +95,6 @@ class FakeArtifactStore:
         return (digest, tier.value) in self._objects
 
     def location(self, digest: str, *, tier: Tier) -> ArtifactLocation | None:
-        """The fake location; each read is recorded in `locations`."""
         self.locations.append((digest, tier))
         if (digest, tier.value) not in self._objects:
             return None
@@ -147,13 +130,10 @@ class FakeArtifactStore:
         return frozenset(digest for digest, tier_value in self._objects if tier_value == tier.value)
 
     def deferred(self, batch: InventoryBatch) -> ArtifactStore:
-        """This store: it records no inventory, so a write owes no row."""
         return self
 
     def fetch(self, url: str) -> bytes:
-        """The bytes behind a signed fake URL, or behind a manifest's stable download link
-        (`/api/datasets/{id}/{content_version}/files/{digest}`), read from the pinned tier when
-        it holds them and the working tier otherwise."""
+        """A stable download link is read from the pinned tier first, then the working tier."""
         prefix = "fake://artifact/"
         if not url.startswith(prefix):
             assert "/files/" in url, f"not a fake artifact URL or download link: {url!r}"
@@ -165,19 +145,14 @@ class FakeArtifactStore:
 
 
 class RecordingArtifactStore:
-    """Capture `LiveArtifactStore` bucket and inventory arguments without creating a GCS client."""
-
     def __init__(self, *, buckets: Mapping[Tier, str], inventory: ArtifactInventory) -> None:
         self.buckets = buckets
         self.inventory = inventory
 
     def named_objects(self, tier: Tier) -> GcsNamedObjects:
-        """The named-object access to `tier`'s bucket: a client-less stand-in that serves
-        construction and reads nothing."""
         return GcsNamedObjects(client=None, bucket=self.buckets[tier], tier=tier.value)  # type: ignore[arg-type]
 
     def named_copies(self, *, source: Tier, target: Tier) -> GcsNamedCopies:
-        """The copies between two buckets, as client-less a stand-in as `named_objects`."""
         return GcsNamedCopies(
             client=None,  # type: ignore[arg-type]
             source=self.buckets[source],

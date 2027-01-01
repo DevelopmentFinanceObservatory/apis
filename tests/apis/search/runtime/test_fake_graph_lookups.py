@@ -1,5 +1,3 @@
-"""Tests FakeGraph node, entity, and place lookups against fixtures and injected data."""
-
 import pytest
 
 from dfo_apis.search.runtime.errors import GraphInfraError
@@ -108,12 +106,7 @@ def test_raise_on_call_node_arcs_many() -> None:
         g.node_arcs_many(["africa"], properties=("typeOf", "name"))
 
 
-# Place-resolution fixtures cover UNGeoRegion and ContinentalUnion.
-
-
 def test_resolve_by_arc_ungeoregion_from_shared_fixture() -> None:
-    """ "Southern Africa" resolves via the UNGeoRegion rung -- a covered type
-    in dfo_data_tools.indexes.entity_resolution.graph's own fallback ladder."""
     g = FakeGraph()
     assert g.resolve_by_arc(["Southern Africa"], arc=_UNGEOREGION_ARC) == {
         "Southern Africa": ["SouthernAfrica"]
@@ -121,7 +114,6 @@ def test_resolve_by_arc_ungeoregion_from_shared_fixture() -> None:
 
 
 def test_resolve_by_arc_exact_dcid_text_for_ungeoregion() -> None:
-    """The fixture resolves a UNGeoRegion by display name and dcid."""
     g = FakeGraph()
     assert g.resolve_by_arc(["SouthernAfrica"], arc=_UNGEOREGION_ARC) == {
         "SouthernAfrica": ["SouthernAfrica"]
@@ -132,18 +124,13 @@ def test_resolve_by_arc_exact_dcid_text_for_ungeoregion() -> None:
 
 
 def test_resolve_by_arc_continentalunion_is_not_covered() -> None:
-    """ "European Union" is a real graph node (ContinentalUnion), but that
-    type has no dedicated rung in the fallback ladder -- the Continent and
-    UNGeoRegion rungs both miss it."""
+    """ContinentalUnion has no separate rung in the fallback ladder."""
     g = FakeGraph()
     assert g.resolve_by_arc(["European Union"], arc=_CONTINENT_ARC) == {"European Union": []}
     assert g.resolve_by_arc(["European Union"], arc=_UNGEOREGION_ARC) == {"European Union": []}
 
 
 def test_resolve_by_arc_bare_arc_finds_continentalunion() -> None:
-    """The bare, unconstrained rung finds "European Union" even though the
-    typed rungs cannot -- positive evidence of a real node whose type this
-    ladder does not carry a dedicated rung for."""
     g = FakeGraph()
     assert g.resolve_by_arc(["European Union"], arc=_BARE_ARC) == {
         "European Union": ["EuropeanUnion"]
@@ -151,14 +138,11 @@ def test_resolve_by_arc_bare_arc_finds_continentalunion() -> None:
 
 
 def test_resolve_by_arc_bare_arc_unknown_name_returns_empty_list() -> None:
-    """A name absent from every fixture table misses the bare rung too --
-    nothing in the graph matches it at all."""
     g = FakeGraph()
     assert g.resolve_by_arc(["Republic of Atlantis"], arc=_BARE_ARC) == {"Republic of Atlantis": []}
 
 
 def test_child_places_ungeoregion_from_shared_fixture() -> None:
-    """The shared fixture holds SouthernAfrica's real `Country` children."""
     g = FakeGraph()
     assert g.child_places_batch(["SouthernAfrica"], "Country") == {
         "SouthernAfrica": [
@@ -172,7 +156,6 @@ def test_child_places_ungeoregion_from_shared_fixture() -> None:
 
 
 def test_child_places_of_a_region_with_no_children_from_shared_fixture() -> None:
-    """A region the shared fixture gives no `Country` child lists none."""
     g = FakeGraph()
     (dcid,) = g.resolve_by_arc(["Empty Region"], arc=_UNGEOREGION_ARC)["Empty Region"]
     assert g.child_places_batch([dcid], "Country") == {dcid: []}
@@ -205,13 +188,10 @@ def test_raise_on_call_lookup_methods(lookup) -> None:
 
 
 def test_node_arcs_batch_present_and_absent() -> None:
-    """Batch fetch returns arcs for a present dcid and None for an absent dcid."""
     g = FakeGraph()
     result = g.node_arcs_batch(["country/KEN", "totally/made/up"])
-    # Present dcid returns arcs dict
     assert result["country/KEN"] is not None
     assert "typeOf" in result["country/KEN"]
-    # The absent dcid remains a key with value None.
     assert "totally/made/up" in result
     assert result["totally/made/up"] is None
 
@@ -223,7 +203,6 @@ _ROLE_BEARING_DCID = (
 
 
 def test_node_observation_properties_batch_derives_tuple_from_recorded_arcs() -> None:
-    """Derive role names from the recorded `observationProperties` arc."""
     g = FakeGraph()
     result = g.node_observation_properties_batch([_ROLE_BEARING_DCID])
     assert result == {_ROLE_BEARING_DCID: ("financingProvider", "financingRecipient")}
@@ -236,14 +215,12 @@ def test_node_observation_properties_batch_unknown_dcid_returns_empty_tuple() ->
 
 
 def test_node_observation_properties_batch_present_node_without_arc_returns_empty_tuple() -> None:
-    """A present standard StatVar without role arcs returns an empty tuple."""
     g = FakeGraph()
     result = g.node_observation_properties_batch(["measuredValue"])
     assert result == {"measuredValue": ()}
 
 
 def test_per_test_injection_overrides_file() -> None:
-    """Explicit dictionaries replace the shared fixture data."""
     node_arcs = {"typeOf": {"nodes": [{"dcid": "Thing"}]}}
     g = FakeGraph(
         nodes={"my/Node": {"label": "My Node", "type": "Thing", "arcs": node_arcs}},

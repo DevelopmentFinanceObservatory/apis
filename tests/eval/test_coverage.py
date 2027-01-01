@@ -1,5 +1,3 @@
-"""`search.eval.coverage`: the items a case carries, core coverage gaps and redundant core."""
-
 from __future__ import annotations
 
 from typing import Any
@@ -14,7 +12,7 @@ def _case(case_id: str, *, tier: str = "full", **tags: Any) -> Case:
         "query": f"query {case_id}",
         "why": "A test case.",
         "expect": {"definite": {"measure": {"stat_vars": ["Count_Person"]}}},
-        # A tagged case tags its door, as the case model requires.
+        # The case model requires a tagged case to tag its door.
         "tags": {"door": "raw_text"} | tags if tags else tags,
     }
     if tier == "core":

@@ -1,9 +1,4 @@
-"""Tests for the description record builders, over versions the Datasets fixtures mint, and for
-the description of a computed version's record.
-
-A mint record is built from a version's stored facts, its series figures and the code index. Each
-record round-trips through `describe_version` into a description the kit's schema accepts.
-"""
+"""The description record builders, over versions the Datasets fixtures mint and computed versions."""
 
 from __future__ import annotations
 
@@ -118,8 +113,7 @@ _FIXTURE_STAMP = CodeIndexStamp(
 
 
 def _bound_stamp() -> CodeIndexStamp:
-    """`_FIXTURE_STAMP` as a mint under the bound release stores it: the code index's lineage
-    is the release's read time."""
+    """A mint under the bound release stores the release's read time as the code index's lineage."""
     return _FIXTURE_STAMP.model_copy(update={"exported_at": current_release().exported_at})
 
 
@@ -127,9 +121,6 @@ _TITLE = "Amount of development finance to Kenya by test axis"
 
 
 def _figures(*, series: int = 2, roles: tuple[RoleFigure, ...] | None = None) -> SeriesFigures:
-    """The family fixture's figures: one year, every series reaching it, no method classed.
-    Its one recipient, which the definition binds, is held by both variables unless `roles`
-    replaces it."""
     return SeriesFigures(
         series=series,
         span=("2020", "2020"),
@@ -158,7 +149,6 @@ def _version(manifest: Mapping[str, Any], **facts: Any) -> VersionRecord:
 
 @cache
 def _family_manifests() -> tuple[dict[str, Any], dict[str, Any]]:
-    """The recorded raw and collapsed manifests of the offline family mint."""
     fixture = Path(__file__).resolve().parents[2] / "fixtures" / "family_manifests.json"
     documents = json.loads(fixture.read_text())
     return documents["raw"], documents["collapsed"]
@@ -183,12 +173,7 @@ def _with_trace(manifest: Mapping[str, Any], **members: Any) -> dict[str, Any]:
     return {**manifest["trace"], **members}
 
 
-# Mint
-
-
 def family_raw_bound(binding: Mapping[str, Any] | None) -> dict[str, Any]:
-    """The family fixture's raw mint, its test axis bound by `binding` in place of the set of
-    both its members when `binding` is given."""
     manifest = _family_raw()
     if binding is not None:
         (slot,) = manifest["definition"]["identity"]["slots"]
@@ -207,8 +192,9 @@ STAMPED_BINDINGS = [
 def test_a_record_is_stamped_the_lowest_schema_version_that_describes_it(
     binding: Mapping[str, Any] | None, stamp: int
 ) -> None:
-    """Version 1 lacks `within_set`, so only a record narrowing a dimension to a set is
-    stamped 2, and an image of version 1 reads every other record."""
+    """Version 1 lacks `within_set`, so only a record narrowing a dimension to a set is stamped 2,
+    and an image of version 1 reads every other record.
+    """
     assert _mint(family_raw_bound(binding)).schema_version == stamp
 
 
@@ -305,8 +291,6 @@ def test_a_mint_record_of_variables_the_index_does_not_hold_has_what_the_definit
 
 
 def test_a_mint_record_of_variables_the_index_does_not_hold_lists_its_open_roles() -> None:
-    """A role the definition binds to several entities varies, though the index holds none
-    of the variables to derive constraint dimensions through."""
     manifest = _family_raw()
     trace = _with_trace(
         manifest,
@@ -560,10 +544,6 @@ def test_a_source_chosen_over_disagreeing_candidates_is_a_step_naming_the_rankin
     continuations: list[dict[str, Any]] | None,
     others: list[dict[str, str]],
 ) -> None:
-    """The others are the trace's non-elected candidates in rank order, by bare dcid; a
-    candidate carrying no value on the axis names nothing. Each continuation of the chosen
-    series by the same source's estimates is a step after the choice, naming the method and
-    the periods it supplies; a trace without one writes none."""
     manifest = _family_raw()
     facets = copy.deepcopy(manifest["trace"]["facets"])
     facets[0]["selection_reason"] = "most_observations_over_disagreement"
@@ -600,9 +580,6 @@ def test_a_source_chosen_over_disagreeing_candidates_is_a_step_naming_the_rankin
 
 
 def test_a_unit_stated_where_the_source_states_none_is_one_state_unit_step() -> None:
-    """Each unit the mint wrote where the source states none is one `state_unit` step per
-    unit, reason and `statType`, however many variables it was written for, after the
-    continuations; the record validates against the descriptions schema."""
     manifest = _family_raw()
     stated = {
         "unit": "Percent",
@@ -645,8 +622,6 @@ def test_a_unit_stated_where_the_source_states_none_is_one_state_unit_step() -> 
 def _converted(
     manifest: dict[str, Any], *, projected: int, left_out: list[dict[str, object]] | None = None
 ) -> dict[str, Any]:
-    """`manifest` as converted into constant 2023 US dollars from euros, leaving out what
-    `left_out` counts."""
     manifest["definition"]["identity"]["facets"] = {
         "unit": {
             "state": "value",
@@ -724,8 +699,9 @@ def test_a_conversion_is_a_step_and_its_estimates_and_gaps_are_caveats(
     codes: list[str],
     caveats: list[CaveatFact],
 ) -> None:
-    """A conversion step counts what the trace says it left out, by reason; a trace from
-    before conversions counted it leaves only the gap its warnings name."""
+    """A trace from before conversions counted what they left out has only the gap its warnings
+    name.
+    """
     manifest = _converted(_family_raw(), projected=projected, left_out=left_out)
     warnings = [*manifest["warnings"], *({"code": code, "severity": "warn"} for code in codes)]
 
@@ -921,8 +897,6 @@ def test_a_mint_that_found_its_version_recorded_cites_and_dates_as_the_stored_ro
 
 
 def test_a_set_binding_names_its_codes_in_the_version_title() -> None:
-    """The fixture's definition binds the test axis to the set of A and B, so its title names
-    both codes."""
     record = with_labels(
         _mint(_family_raw()),
         {"TestAxisA": "Axis value A", "TestAxisB": "Axis value B", "country/KEN": "Kenya"},
@@ -958,9 +932,6 @@ def test_a_set_binding_names_its_codes_in_the_version_title() -> None:
 
 
 def test_a_record_whose_own_steps_are_unknown_serves_the_sum_known_to_follow_them() -> None:
-    """A stored record of a summed version can hold its sum after steps that are unknown. The
-    description serves the sum with the version's own steps as a gap, and cites the summed figures
-    as processed by the DFO."""
     record = _mint(_family_raw()).model_copy(
         update={
             "steps": None,
@@ -979,11 +950,7 @@ def test_a_record_whose_own_steps_are_unknown_serves_the_sum_known_to_follow_the
     assert "processed by" in served["cite"]["text"]
 
 
-# A computed version
-
-
 def _computed(steps: list[dict[str, object]] | None) -> DescriptionRecord:
-    """The record of a one-row frame computed from `NUMERATOR` and `DENOMINATOR`."""
     return computed_description(
         build_frame(
             role_keys=["recipient"],
@@ -1025,8 +992,6 @@ def _figures_row(stat_var: int, provider: int, period: int, **facet: object) -> 
 
 
 def _mixed_rows() -> list[dict[str, object]]:
-    """Groups of one to eight rows: reported series that estimates continue, series under a
-    second unit or source, one-row series, and rows with no method or source."""
     rows = []
     for stat_var in range(3):
         for provider in range(4):
@@ -1063,9 +1028,9 @@ def _mixed_rows() -> list[dict[str, object]]:
 def test_figures_folded_over_series_slices_equal_one_pass_over_the_frame(
     rows: list[dict[str, object]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Slices of three rows cut a frame only between `(stat_var, role cells)` groups, so no
-    series and no continuation spans two slices, and the figures equal those of the whole
-    frame, in the same order."""
+    """Slices cut a frame only between `(stat_var, role cells)` groups, so no series or continuation
+    spans two.
+    """
     frame = build_frame(role_keys=("financingProvider", "financingRecipient"), rows=rows)
     lineage = FrameLineage(input_content_versions=[OCV], continuations=_CONTINUING)
     whole = SeriesStatisticsSink(continuing=continued_series_of_entries(_CONTINUING))
@@ -1094,10 +1059,6 @@ def test_series_slices_follow_group_runs_and_fold_as_a_whole_frame(
     caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Slices are cut at group starts only, whatever the order of the groups, and a group
-    longer than a slice stays whole. A frame in which a group appears in two runs is one
-    slice with one warning carrying the event name and the row count. The figures equal a
-    whole-frame fold in every case."""
     rows = [_figures_row(0, 0, period) for period in range(5)] + [
         _figures_row(0, provider, 0) for provider in range(1, 5)
     ]
@@ -1117,8 +1078,6 @@ def test_series_slices_follow_group_runs_and_fold_as_a_whole_frame(
     assert warnings == ([{"event": FIGURES_UNORDERED_EVENT, "rows": 9}] if warned else [])
     assert figures == whole.finish().figures
 
-
-# Warning destinations
 
 _WARNING_ROWS = [
     ("revision_unavailable", "gap", "freshness.source_release"),
@@ -1160,9 +1119,6 @@ def test_the_destinations_cover_every_datasets_warning_code() -> None:
     assert set(WARNING_DESTINATIONS) == {code for code, _, _ in _WARNING_ROWS}
 
 
-# Labels
-
-
 def test_labels_are_kept_for_the_refs_the_facts_name_on_the_day_they_were_read() -> None:
     record = _mint(_family_raw())
     read = datetime.date(2026, 10, 11)
@@ -1187,7 +1143,6 @@ def test_labels_are_kept_for_the_refs_the_facts_name_on_the_day_they_were_read()
     assert again == labelled
 
 
-# The definition of gross ODA disbursements to Kenya by donor, as Search mints it.
 _ODA_VARIABLE = "Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
 _ODA_TO_KENYA = {
     "shape": {
@@ -1211,10 +1166,9 @@ _ODA_TO_KENYA = {
 
 
 def test_a_definitions_shape_names_its_measure_through_the_fixture_indexes() -> None:
-    """Over the fixture code and measure indexes, the record keeps the shape the measure
-    partition is keyed on, so the title names the measure. The `dacTypeOfFinance` slot the
-    definition leaves open, which its one variable does not declare, varies over nothing and
-    is not served."""
+    """The `dacTypeOfFinance` slot, which the one variable does not declare, varies over nothing and
+    is not served.
+    """
     manifest = _family_raw()
     trace = _with_trace(
         manifest,
@@ -1280,8 +1234,8 @@ def test_a_definitions_shape_names_its_measure_through_the_fixture_indexes() -> 
     )
 
 
-# The e2e's base Data Commons definitions, as Search mints them: no measure label or noun
-# covers their shapes, and each resolved one variable.
+# The e2e's base Data Commons definitions: no measure label or noun covers their shapes, and each
+# resolved one variable.
 _POPULATION_OF_KENYA = {
     "shape": {
         "kind": "statvar_schema",
@@ -1378,9 +1332,6 @@ def test_a_base_variables_title_leads_with_its_label(
     labels: dict[str, str],
     title: str | None,
 ) -> None:
-    """A definition no measure label or noun covers that resolved one variable is titled by
-    that variable's graph label, with the place it fixes; without the label the title is a
-    gap."""
     manifest = _family_raw()
     trace = _with_trace(
         manifest,
@@ -1434,17 +1385,12 @@ def test_a_base_variables_title_leads_with_its_label(
 def test_a_ref_a_step_names_outside_its_inputs_is_a_named_ref(
     member: str, value: dict[str, object], ref: str
 ) -> None:
-    """Its label is read with the others, so the unit's denominator and the entity a side
-    holds or is narrowed to are worded."""
     steps = quotient_steps()
     steps[2][member] = value
 
     record = _computed(steps)
 
     assert ref in named_refs(record)
-
-
-# Units
 
 
 @pytest.mark.parametrize(
@@ -1471,9 +1417,6 @@ def test_a_unit_cell_becomes_a_stored_unit_by_bare_dcid(
     cell: str | dict[str, object] | None, unit: object
 ) -> None:
     assert unit_from_cell(cell) == unit
-
-
-# Round trip through the composer
 
 
 @cache
@@ -1509,9 +1452,6 @@ def test_a_mint_record_is_described_as_the_kit_schema_requires() -> None:
 
 
 def test_the_worked_examples_providers_fold_and_mint_into_its_provider_dimension() -> None:
-    """The design's Nigeria health version: provider n holds data under 3 + n % 5 variables,
-    each with two series. The fold and the mint give the acceptance record's provider
-    dimension, which serves providers 04 and 09 at 7 variables and 61 more."""
     rows = [
         {
             "stat_var": f"dcid:Variable{variable}",
@@ -1564,9 +1504,6 @@ def test_the_worked_examples_providers_fold_and_mint_into_its_provider_dimension
 
 
 def test_a_record_of_a_choice_a_counted_conversion_and_currency_gaps_is_described() -> None:
-    """The kit schema accepts the steps and caveats the trace's structured facts give: a
-    choice naming the others, a conversion counting what it left out, and coverage gaps
-    naming places and a variable."""
     manifest = _converted(_family_raw(), projected=2, left_out=_DEFLATOR_LEFT_OUT)
     facets = copy.deepcopy(manifest["trace"]["facets"])
     facets[0]["selection_reason"] = "most_observations_over_disagreement"
@@ -1626,9 +1563,6 @@ def test_a_computed_record_without_steps_is_described_with_null_input_ids_and_ga
         "cite.inputs.0.id",
         "sources.0.ref",
     } <= set(served["gaps"])
-
-
-# Text bounds
 
 
 @pytest.mark.parametrize(
@@ -1695,8 +1629,8 @@ def test_overlong_text_read_at_mint_is_clipped_and_never_fails_the_record() -> N
     assert [label.label for label in labelled.evidence.labels] == ["K" * 511 + "…"]
 
 
-# The top-10 providers of ODA to Kenya in 2024 and their net disbursements, with more providers
-# below the cut and the provider totals OECD DAC2a publishes beside them.
+# The top-10 providers of ODA to Kenya in 2024, with more below the cut and the provider totals OECD
+# DAC2a publishes beside them.
 _KENYA_TOP_PROVIDERS = (
     ("InternationalDevelopmentAssociation", 845_510_430.0),
     ("country/USA", 816_432_677.0),
@@ -1731,9 +1665,6 @@ def _rank_step(
     limit: int = 10,
     total_members: TotalMembers | None = None,
 ) -> Step:
-    """The step of a sum rank by `rank_by` of `rows`, flows in US dollars in 2024, each row
-    naming its provider and recipient and their party kinds, counting the members of the
-    totals it leaves out by `total_members`."""
     frame = Frame.build(
         role_keys=[
             "financingProvider",
@@ -1780,8 +1711,6 @@ def _flow(
 
 
 def _kenya_providers(*, unitless_provider: bool) -> list[dict[str, Any]]:
-    """The providers of ODA to Kenya in 2024 and the provider totals beside them, with
-    `unitless_provider` one provider whose row states no unit."""
     rows = [
         *(
             _flow(provider, "party", "country/KEN", "party", value)
@@ -1797,8 +1726,8 @@ def _kenya_providers(*, unitless_provider: bool) -> list[dict[str, Any]]:
     return rows
 
 
-# A rank of recipients, each recipient's providers pooled: one provider and a total of
-# providers that holds others the frame does not name.
+# Each recipient's providers pooled: one provider, and a total of providers that includes others the
+# frame does not name.
 _RECIPIENTS_BESIDE_A_PROVIDER_TOTAL = [
     *(
         _flow("country/GBR", "party", recipient, "party", value)
@@ -1820,8 +1749,8 @@ _RECIPIENTS_BESIDE_A_RESIDUAL = [
 ]
 
 
-# The DAC2a parties the membership rows below name: a provider total, six providers, one party
-# published only as a recipient, and a provider total the index declares no group for.
+# A provider total, six providers, one party published only as a recipient, and a provider total the
+# index declares no group for.
 _DAC2A = "OECD_DAC2A"
 _PARTIES = {
     "DACCountries": PartyRow(
@@ -1848,10 +1777,7 @@ _PARTIES = {
 def _dac2a_members(
     groups: Mapping[str, frozenset[str]], *roots: Collection[str] | None
 ) -> TotalMembers:
-    """`analysis.party_total_members` over `_PARTIES` for a rank reading every one of `roots`,
-    each a root reading DAC2a, with `groups` as the membership policy's members of each
-    group. A root's identity reads every donor to Kenya when its providers are empty, and
-    binds the providers to them otherwise (`role_scope_of`). A root of `None` has no scope."""
+    """A root with empty providers reads every donor to Kenya; `None` is a root with no scope."""
     index = cast("CodeIndex", SimpleNamespace(parties=_PARTIES))
     resolved = [
         cast(
@@ -1887,7 +1813,6 @@ def _dac2a_members(
 
 
 def _providers_to_kenya(providers: Sequence[str], totals: Sequence[str]) -> list[dict[str, Any]]:
-    """Flows to Kenya in 2024 from each of `providers`, then from each of `totals`."""
     return [
         *(
             _flow(provider, "party", "country/KEN", "party", 100.0 + index)
@@ -2043,18 +1968,11 @@ def test_only_party_totals_a_ranking_ranks_beside_their_members_raise_no_coverag
     members: TotalMembers | None,
     limit: int,
 ) -> None:
-    """A ranking leaves the provider totals out of the providers it ranks so no figure counts
-    twice. That is no gap in the data when the data covers every provider ("all donors to
-    Kenya"), where a member with no row gave nothing, or when the ranking ranks every member
-    of each total that publishes in the data as a provider and the data leaves out, those
-    beyond its limit included. A total the data names beside part of its members ("DAC
-    countries" beside the United Kingdom and France) is one, and so is a named total whose
-    group is undeclared, or part of a total's members where the data's scope is unknown. A
-    step that counted no members, as one built with no code index, raises one for a ranked
-    total, since its coverage is unknown. A row dropped for want of a unit is a gap, and so
-    is an unallocated residual the ranking leaves out, or a provider total pooled under each
-    ranked recipient beside part of its members, since their rows hold flows no kept row
-    holds."""
+    """Leaving a total out is no gap when the data covers every provider, or the ranking ranks every
+    member the total has in the data. It is one when the total stands beside only part of its
+    members, its group is undeclared, or no members were counted. A row dropped for want of a
+    unit, and an unallocated residual or pooled total left out, are gaps too.
+    """
     step = _rank_step(rows, rank_by=rank_by, limit=limit, total_members=members)
 
     caveats = description_steps.step_caveats([step])
@@ -2075,9 +1993,9 @@ def test_only_party_totals_a_ranking_ranks_beside_their_members_raise_no_coverag
 def test_a_rank_counts_unranked_members_and_undeclared_totals_apart(
     totals: list[str], counts: tuple[int, int]
 ) -> None:
-    """The United Kingdom and France ranked beside "DAC countries", whose declared group also
-    holds Germany, leave one member unranked. "DAC multilaterals" declares no group, so its
-    members are unknown: it counts as one undeclared total and as no member."""
+    """Germany is the unranked member; "DAC multilaterals" declares no group, so it counts as an
+    undeclared total.
+    """
     step = _rank_step(
         _providers_to_kenya(["country/GBR", "country/FRA"], totals),
         rank_by="financingProvider",
@@ -2143,9 +2061,6 @@ def test_a_rank_counts_unranked_members_and_undeclared_totals_apart(
 def test_the_caveat_text_counts_the_totals_whose_counts_decide_the_coverage_gap(
     op: str, params: dict[str, Any], gap: LeftOut
 ) -> None:
-    """The caveat text words the member counts of the same left-out entries whose counts
-    decide whether a step raises a coverage gap: a party total a ranking leaves out of a role
-    it ranks."""
     step = Step(id="s2", op=op, input="s1", params=params, kept={"entities": 2})
     counted = {
         counts: gap.model_copy(
@@ -2163,7 +2078,8 @@ def test_the_caveat_text_counts_the_totals_whose_counts_decide_the_coverage_gap(
 
 def test_steps_that_sources_share_are_those_of_the_first() -> None:
     """The 40 IATI publishers state one list of 12 steps, which repeated is over the most a
-    description serves."""
+    description serves.
+    """
     shared = [{"transformation": "Convert", "description": "To US dollars."}]
     own = [{"transformation": "Filter", "description": "Bilateral flows."}]
     logs = {"a": shared, "b": own, "c": shared}

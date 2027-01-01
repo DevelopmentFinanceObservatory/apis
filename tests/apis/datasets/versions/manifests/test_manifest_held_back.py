@@ -1,10 +1,6 @@
-"""The get_data manifest's `coverage.held_back` (`dfo_apis.datasets.versions.manifests.coverage.held_back_coverage`):
-the partly reported years a frame's source holds, whatever its window, served when the window
-opts in and holds a year of them.
-
-The rig mints aid to Malawi from nine donors, eight reporting 2024 and two 2025
-(`tests.apis.datasets.test_elected_year`), from a source documented as the dev graph's DAC2A
-node, which marks 2025 partial (`tests.apis.datasets.versions.manifests.test_incomplete_after`)."""
+"""The get_data manifest's `coverage.held_back`: the partly reported years a frame's source has,
+whatever its window.
+"""
 
 from __future__ import annotations
 
@@ -73,10 +69,7 @@ def test_a_frame_states_the_partial_year_held_back_whatever_its_window(
     end_year: int,
     share: dict[str, object],
 ) -> None:
-    """A window ending before 2025 states it too, and one opting in to partial years that
-    holds none of 2025 serves none of it. The mint counts the share over the rows it read of
-    2024 and 2025 before its cuts, by value over their one currency. Under `latest`, its
-    2024 rows come from its read of that year alone."""
+    """Under `latest`, the mint's 2024 rows come from its read of that year alone."""
     rig = _Rig(version_store, indexed={_AID: _MALAWI})
 
     with bound_catalogue(_source_as(_DAC2A)):

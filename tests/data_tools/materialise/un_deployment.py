@@ -18,7 +18,6 @@ UN_FACET_ID = "18296491596171160445"
 UN_PROVENANCE = "undata/p/WHO"
 UN_UNIT = "undata/UNIT_MEASURE-RATIO_COUNT_DEATHS_PER_1000_COUNT_LIVEBIRTHS"
 
-# The WHO series as the UN deployment serves it at KEN, oldest first, and a GHA one.
 UN_SERIES = {
     "country/KEN": [
         ("1993", 129.32726),
@@ -36,20 +35,13 @@ _EARTH_COUNTRIES_ARC = "<-containedInPlace+{typeOf:Country}"
 
 @dataclass
 class UnDeployments:
-    """Our mixer, which holds no UN data, and a stub UN deployment answering observation GETs.
+    """Our mixer, which has no UN data, and a stub UN deployment.
 
-    A GET naming a place in `refused` gets the UN front door's 403 refusal page, as the real one
-    does for some places;
-    `status` other than 200 fails every UN observation read, or only the dated ones that read
-    rows when `fail_rows_only`; `unreachable` drops the connection. Its SDMX `/availability`
-    lists `available` as the places holding the WHO family's data, fails with
-    `availability_status` other than 200, and records each read in `availability_requests`.
-    `short_by` raises each series' `obsCount` past the dated observations served, as a truncated
-    read would. `arcs` maps a node the UN deployment holds to its outgoing arcs; any other node
-    has none. Our mixer lists `countries` as Earth's countries, for the default place scope's
-    countries fallback, recording each such read in `countries_requests`. It holds each place
-    in `available` as a node typed `Place`, as it holds the places the real UN deployment
-    lists, and finds every other node with no arcs.
+    A GET naming a `refused` place gets the front door's 403 page, as the real one sends for some
+    places. `status` fails observation reads, only the row reads when `fail_rows_only`, and
+    `unreachable` drops the connection. `short_by` raises `obsCount` past the rows served, as a
+    truncated read would. Our mixer has the `available` places as `Place` nodes and `countries` as
+    Earth's countries.
     """
 
     refused: set[str] = field(default_factory=set)

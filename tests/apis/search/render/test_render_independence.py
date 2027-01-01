@@ -1,13 +1,9 @@
-"""Checks that the renderer imports in a fresh interpreter without the Search engine."""
-
 from __future__ import annotations
 
 import subprocess
 import sys
 
-# The Search modules (package `__init__`s aside, which count with their children) that importing
-# `dfo_apis.search.render.plan` may load: what it loads once the Search hubs re-export nothing, each named
-# where it now lives.
+# The Search modules (a package counts with its children) that importing the renderer may load.
 _ALLOWED_SEARCH_MODULES = frozenset(
     {
         "dfo_apis.search.models.parts.departure",
@@ -41,9 +37,7 @@ _ALLOWED_SEARCH_MODULES = frozenset(
 
 
 def test_render_plan_imports_without_the_engine():
-    """`dfo_apis.search.render.plan` and the heading facts it reads load first and alone: none of
-    them imports `search.engine`, whose package import loads the engine that imports the
-    renderer back."""
+    """The engine's package import loads the engine, which imports the renderer back."""
     script = (
         "import sys\n"
         "import dfo_apis.search.render.plan\n"

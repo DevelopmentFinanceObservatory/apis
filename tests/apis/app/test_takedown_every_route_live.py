@@ -1,5 +1,4 @@
-"""Take a version down and call every route of the contract, which must refuse it or answer without
-its figures."""
+"""A version taken down must be refused, or answered without its figures, on every route."""
 
 from __future__ import annotations
 
@@ -53,9 +52,6 @@ _NEW_TOKEN = "shw_" + "b" * 22
 
 
 class _Call(NamedTuple):
-    """A request for the version taken down, and the status it gets then. `reads` says that the
-    same request answered before the takedown."""
-
     status: int
     reads: bool = True
     query: Mapping[str, str] = MappingProxyType({})
@@ -123,8 +119,8 @@ _CALLS = {
     "POST /internal/presentation/shares/{id}/snapshot": _Call(410, reads=False),
     "GET /internal/presentation/datasets/{id}/versions/{cv}/reference": _Call(410),
     "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing": _Call(410),
-    # The version has no v1 recipe, stored file of a digest, or calculation to read. Its export is
-    # in `test_stored_files_live.py`.
+    # No v1 recipe, digest file or calculation exists to read; its export is in
+    # `test_stored_files_live.py`.
     "GET /internal/presentation/exports/{id}": _Call(404, reads=False),
     "GET /internal/presentation/datasets/{id}/versions/{cv}/recipe": _Call(404, reads=False),
     "GET /internal/presentation/datasets/{id}/versions/{cv}/files/{digest}": _Call(
@@ -134,7 +130,6 @@ _CALLS = {
     "GET /internal/datasets/records/{id}/versions/{cv}/inputs": _Call(410, reads=False),
     "POST /internal/datasets/records/{id}/versions/{cv}/verify": _Call(410, reads=False),
     "GET /internal/datasets/records/{id}/members": _Call(200),
-    # Last, since each ends what the calls above read.
     "DELETE /v2/components/{id}": _Call(410, reads=False),
     "DELETE /internal/presentation/shares/{id}": _Call(204, reads=False),
 }
@@ -161,10 +156,7 @@ _READ_NO_VERSION = {
     "GET /internal/graph/names",
     "GET /internal/graph/codes",
 }
-"""The routes that serve the graph, the code lists, the contract or a definition alone."""
-
 _FIGURES = {"value", "preview", "points", "rows", "series", "files", "sha256"}
-"""The members that hold a version's figures, or its files."""
 
 
 def test_every_route_says_what_it_does_after_a_takedown():
@@ -179,7 +171,6 @@ def test_every_route_says_what_it_does_after_a_takedown():
 
 
 def _figures(answer: object, at: str = "") -> Iterator[str]:
-    """Where in `answer` a member of `_FIGURES` holds something."""
     if isinstance(answer, dict):
         for name, held in answer.items():
             if name in _FIGURES and held not in (None, [], {}):
@@ -210,12 +201,10 @@ def test_no_route_serves_a_version_that_was_taken_down(
     monkeypatch.setattr("dfo_apis.search.runtime.request_clock.datetime", PinnedDatetime)
     for name, value in live_params().items():
         monkeypatch.setenv(name.replace("MIGRATOR", "RUNTIME"), value)
-    # Search reads the withdrawn datasets again for each answer.
     monkeypatch.setattr(withdrawn_datasets, "KEPT_S", 0)
     presentation: dict[str, Any] = {}
 
     def share_stores(rig, components):
-        # Withdrawn versions are refused before the check runs.
         rig.runtime = replace(rig.runtime, verify_record=pytest.fail)
         built = rig.runtime.build_services
         no_v1 = NoV1Artifacts()

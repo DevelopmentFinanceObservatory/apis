@@ -1,5 +1,3 @@
-"""Crash, handoff and conditional write cases over both PostgreSQL stores."""
-
 from __future__ import annotations
 
 import os

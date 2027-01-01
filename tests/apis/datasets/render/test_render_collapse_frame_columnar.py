@@ -1,9 +1,7 @@
-"""A streamed groupby collapse builds its grammar frame from the fold's Arrow table
-(`render.collapse_frame`) and hashes it per column (`dfo_data_tools.materialise.frames.content_version.
-stream_frame_sha256`). Each render here checks, at every collapse, that the Arrow build equals
-the row build (`Frame.build`) it replaced, cell for cell and byte for byte, on the fold output
-and on its empty slice, and that the hash is the grammar's `frame_sha256`. The pinned digests
-are what the row build rendered for the same inputs: the frame hash and the written file."""
+"""A streamed groupby collapse's Arrow build of its grammar frame equals the row build
+(`Frame.build`) it replaced, cell for cell and byte for byte. The pinned digests are what the row
+build rendered.
+"""
 
 from __future__ import annotations
 
@@ -92,7 +90,6 @@ _INDEX = CodeIndex(
             absent_reading="zero",
             plain_name=plain_name,
         )
-        # No StatVar carries `crsCooperationModality`, so no frame decodes it.
         for code_system, plain_name in (
             ("crsPurpose", "sector"),
             ("crsTypeOfFinance", "type"),
@@ -100,7 +97,7 @@ _INDEX = CodeIndex(
         )
     ),
     datasets=tuple(dataset for dataset in DATASETS if dataset.id == CRS),
-    # Purpose 130 is a code no StatVar holds, so a selection can list a code no row carries.
+    # Purpose 130 is a code no `StatVar` has, so a selection can list a code no row has.
     codes=(*_PURPOSES, _purpose("130", None), *_FINANCES, _MODALITY),
     statvars=tuple(
         StatVarRow(
@@ -137,8 +134,6 @@ _UNIT_BY_RECIPIENT: Mapping[str, object] = {
     _GHANA: _CONVERTED,
     _DEVELOPING: _COMPOSED,
 }
-"""Each recipient's rows in another `unit` form: a ref, a converted unit in the recipe
-layout, a composed unit. A provider's rows of `country/FRA` have no unit."""
 
 
 def _frame(
@@ -148,10 +143,6 @@ def _frame(
     values: Mapping[str, float] | None = None,
     stat_vars: Sequence[tuple[str, CodeRow, CodeRow]] = _STAT_VARS,
 ) -> Frame:
-    """Every StatVar's rows for two providers, `recipients` and two years, with distinct
-    values, a method on one provider's rows and `CRS` provenance. `methods` gives a StatVar's
-    rows of that provider another method, which a sum adding it to another StatVar refuses.
-    `values` gives a StatVar's rows one value. `stat_vars` are the StatVars with rows."""
     rows: list[dict[str, object]] = []
     for position, (dcid, _purpose_row, _finance_row) in enumerate(stat_vars):
         for provider in ("country/USA", "country/FRA"):
@@ -181,9 +172,6 @@ _TOTALS_ONLY = _frame((_DEVELOPING,))
 
 
 def _checked_collapse_frame(monkeypatch: pytest.MonkeyPatch) -> list[pa.Table]:
-    """Wraps `render.collapse_frame` so each call also builds the frame from the fold
-    output's tuple rows, and from its empty slice both ways, and checks they agree. Returns
-    the list of fold outputs it saw."""
     build = render.collapse_frame
     seen: list[pa.Table] = []
 

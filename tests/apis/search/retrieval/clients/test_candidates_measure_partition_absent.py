@@ -1,9 +1,5 @@
-"""When served StatVars omit `measurementQualifier`, no measure partition matches.
-
-The dev graph serves re-minted CRS StatVars this way, while the fixture index declares Nominal.
-
-The tests return separate candidates, and the no-data fallback refuses an unlabelled measure. The
-fixture uses real CRS siblings but reads their missing qualifier from graph arcs.
+"""The dev graph serves re-minted CRS StatVars without `measurementQualifier`, while the fixture
+index declares Nominal, so no measure partition matches.
 """
 
 from __future__ import annotations
@@ -37,7 +33,6 @@ pytestmark = pytest.mark.usefixtures(
 _QUERY = "grant equivalent flows or gross disbursements to Kenya"
 _KEN_DCID = "country/KEN"
 
-# Elected FinancialFlow/grantEquivalent shape.
 _RECALLED_SV = (
     "GrantEquivalent_FinancialFlow_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_"
     "CRSCooperationModalityA02_CRSPurposeCode11110_Nominal"
@@ -47,7 +42,6 @@ _PROP_PURPOSE = "crsPurpose"
 _PURPOSE_VALUE = "CRSPurposeCode11110"
 _ROLE_RECIPIENT = "financingRecipient"
 
-# Alternate FinancialFlow/amount measure sibling.
 _ALT_SV = (
     "Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_"
     "CRSCooperationModalityA02_CRSPurposeCode11110_Nominal"
@@ -55,7 +49,6 @@ _ALT_SV = (
 
 
 def _sv_arcs_no_measurement_qualifier(dcid: str) -> dict:
-    """Build fixture-index arcs without `measurementQualifier`."""
     index = get_index()
     row = next(r for r in index.statvars if r.dcid == dcid)
     return {
@@ -104,7 +97,6 @@ _SDMX_OBS = {
             )
         ]
     },
-    # The alternate uses its recalled member as the construct-and-confirm representative.
     _ALT_SV: {
         ((_ROLE_RECIPIENT, _KEN_DCID),): [
             Facet(
@@ -119,18 +111,15 @@ _SDMX_OBS = {
     },
 }
 
-# The elected member has no rows. Its measure sibling has data.
 _SDMX_OBS_ELECTED_HAS_NO_DATA = {
     _ALT_SV: _SDMX_OBS[_ALT_SV],
 }
 
-# Both shapes are role-bearing. Kenya binds the destination. No assertion uses the donor dcid.
 _ROLE_NAMES = RoleNames(donor="financingProvider", recipient="financingRecipient")
 _COVERAGE_ROWS = [
     (_RECALLED_SV, "f1", "country/USA", _KEN_DCID, [2018, 2019, 2020]),
     (_ALT_SV, "f2", "country/USA", _KEN_DCID, [2020, 2021]),
 ]
-# Coverage contains only the measure sibling.
 _COVERAGE_ROWS_ELECTED_HAS_NO_DATA = [
     (_ALT_SV, "f2", "country/USA", _KEN_DCID, [2020, 2021]),
 ]
@@ -185,7 +174,6 @@ def run(
 
 
 def test_no_measure_partition_neither_candidate_folds(monkeypatch):
-    """Missing qualifier arcs leave both candidates separate with no alternative measures."""
     result = run(monkeypatch, binder=ReplyBinder())
     assert result.status == "candidates"
     assert len(result.specs) == 2
@@ -196,7 +184,6 @@ def test_no_measure_partition_neither_candidate_folds(monkeypatch):
 
 
 def test_s8_with_no_measure_partition_refuses_honestly(monkeypatch):
-    """A sibling without a measure label cannot replace the data-less elected shape."""
     result = run(
         monkeypatch,
         obs=_SDMX_OBS_ELECTED_HAS_NO_DATA,

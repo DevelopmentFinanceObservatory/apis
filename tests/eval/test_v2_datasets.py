@@ -1,5 +1,3 @@
-"""The native scorer reads the dataset actually named by each answer."""
-
 import httpx
 import pytest
 

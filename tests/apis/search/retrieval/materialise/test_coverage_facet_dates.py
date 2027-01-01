@@ -1,6 +1,3 @@
-"""A role answer holds no per-observation data: a coverage candidate's facet carries one date
-per year with data, whatever the year's observation count."""
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -40,8 +37,9 @@ _GAP_YEAR = 2022
 
 
 class _YearCount:
-    """One year's observation count that can be tested for data and cannot be used to repeat
-    anything: `range`, sequence repetition and `itertools.repeat` all call `__index__`."""
+    """An observation count that raises if anything repeats by it: `range`, sequence repetition and
+    `itertools.repeat` all call `__index__`.
+    """
 
     def __init__(self, count: int) -> None:
         self._count = count
@@ -55,8 +53,6 @@ class _YearCount:
 
 @pytest.fixture
 def unexpandable_counts(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Every `FacetCoverage` the index returns holds `_YearCount` values, so a reader that
-    builds one entry per observation raises where it reads the count."""
     build = CoverageIndex._facet_coverages
 
     def _guarded(self, rows, *, role_columns):
@@ -103,9 +99,7 @@ def _shape() -> ShapeDraft:
 def _resolve(
     creditors: int, *, entities: dict[str, list[str]], year: int | None, discover: bool = False
 ) -> Materialised:
-    """Resolve the flow over `creditors` creditors lending to one debtor in each of `_YEARS`.
-    A second variable's row carries the horizon past `_GAP_YEAR`, a year the flow holds no
-    point in."""
+    """A second variable's row takes the horizon past `_GAP_YEAR`, a year the flow has no point in."""
     rows = [(_SV, "f1", f"org/Creditor{i:04d}", "country/KEN", _YEARS) for i in range(creditors)]
     rows.append((_HORIZON_SV, "f2", "org/Creditor0000", "country/UGA", [_GAP_YEAR + 1]))
     index = build_coverage_index(rows, role_names={_SV: _ROLE_NAMES, _HORIZON_SV: _ROLE_NAMES})
@@ -155,7 +149,6 @@ def test_a_coverage_facet_carries_one_date_per_year_and_its_whole_count() -> Non
     "unexpandable_counts",
 )
 def test_named_role_confirmation_expands_no_observation_before_the_pair_limit() -> None:
-    """A named debtor's candidate sums every creditor's rows, above the pair cap."""
     creditors = observation_settings().obs_preview_max_pairs + 1
 
     result = _resolve(creditors, entities={"debtor": ["country/KEN"]}, year=None)
@@ -183,8 +176,6 @@ def test_named_role_confirmation_expands_no_observation_before_the_pair_limit() 
 def test_an_empty_window_expands_no_observation_across_the_family(
     entities: dict[str, list[str]], discover: bool
 ) -> None:
-    """The carrier for data held outside the years asked keeps the family's lifetime
-    candidates, and its gap is read from the plan with the window removed."""
     creditors = observation_settings().obs_preview_max_pairs + 1
 
     result = _resolve(creditors, entities=entities, year=_GAP_YEAR, discover=discover)
@@ -207,8 +198,6 @@ def test_an_empty_window_expands_no_observation_across_the_family(
     "unexpandable_counts",
 )
 def test_a_per_pair_plan_expands_no_observation() -> None:
-    """Within the pair cap each role pair's series carries its years, and the plan counts
-    one point per series and year."""
     result = _resolve(2, entities={"debtor": ["country/KEN"]}, year=None)
 
     plan = result.read_plan

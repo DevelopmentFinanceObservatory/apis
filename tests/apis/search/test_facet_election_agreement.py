@@ -1,8 +1,5 @@
-"""The bulk role preview and the per-pair preview elect the same facet for one scope.
-
-Both rank with `dfo_data_tools.materialise.facets.selection.rank_pool`. The bulk read leads with the number of role
-pairs a facet covers, after `dfo_precedence`, so where every candidate covers the same pairs
-the two paths agree pair by pair.
+"""The bulk and per-pair role previews elect the same facet. The bulk read leads with the pairs a
+facet covers, so they agree where every candidate covers the same pairs.
 """
 
 from __future__ import annotations
@@ -117,8 +114,6 @@ def _rows(facets: dict[str, list[int]]) -> list:
 def _elections(
     facets: dict[str, list[int]], metadata: dict[str, FacetMetadata]
 ) -> tuple[str, dict[str, str]]:
-    """The bulk preview's facet for the Kenya-and-Norway scope, and each pair's facet from
-    materialise's per-pair selection under a `latest` window."""
     index = build_coverage_index(_rows(facets), role_names=_ROLE_NAMES, facet_metadata=metadata)
     bulk = bulk_plan(
         [_SV], {"debtor": [KEN, NOR]}, coverage=FakeCoverageService(index).snapshot()
@@ -168,8 +163,6 @@ def test_a_recorded_facet_wins_on_both_paths_over_a_projection_covering_the_same
 def test_dfo_precedence_elects_the_dfo_facet_on_both_paths(
     bind_catalogue: Callable[[Catalogue], None],
 ):
-    """The base facet covers the same pairs with more observations. Precedence ranks DFO's
-    first on the per-pair path, and the bulk path ranks the same way."""
     bind_catalogue(
         restrictive_catalogue(
             provenances=[
@@ -193,14 +186,8 @@ def test_dfo_precedence_elects_the_dfo_facet_on_both_paths(
     assert per_pair == {KEN: "f-dfo", NOR: "f-dfo"}
 
 
-# ---------------------------------------------------------------------------
-# Coverage names the years the preview serves, on every preview path
-# ---------------------------------------------------------------------------
-
-
 def _assert_dated_by_served_points(spec: Spec) -> None:
-    """Coverage, the `when` slot and any headline name the years the delivered points fall
-    in: the window spans them and the headline takes the latest."""
+    """Coverage, the `when` slot and any headline name the years of the delivered points."""
     observations = spec.resolved.observations
     assert observations is not None
     years = [int(p.date[:4]) for s in observations.series for p in s.points]
@@ -214,8 +201,6 @@ def _assert_dated_by_served_points(spec: Spec) -> None:
 
 
 def test_pair_path_names_the_variables_latest_period():
-    """Standard per-pair preview: Kenya's recorded 2024, the variable's latest period, which
-    Ethiopia's 2019 does not reach, never Kenya's 2032 projection."""
     spec = latest_projection.resolve_buffered("Kenya", "Ethiopia")
 
     _assert_dated_by_served_points(spec)
@@ -233,13 +218,9 @@ def test_pair_path_names_the_variables_latest_period():
 def test_scope_bulk_path_names_the_served_facets_latest_period(
     a2_indexed_to: int, a2_read: str, caplog: pytest.LogCaptureFixture
 ):
-    """Scope-defaulted preview: `f-rec` covers both places and wins on places covered over the
-    projection `f-est`, which only A1 carries. The variable serves `f-rec`'s latest period,
-    2024, which A1 holds and A2, whose read ends in 2021, does not, even where A2's facet
-    states it runs to 2024 and the plan reads A2 too. Where A2's facet ends in 2021 the plan
-    serves only A1, and a newer A2 point the read returns cannot set the period. A2 is
-    unserved on every row, so the scope-partial warning counts one of two places. Only where
-    the index dates A2 past its read is the drop logged as a disagreement."""
+    """The variable's latest period is `f-rec`'s 2024, which A1 has and A2's read does not, whatever
+    A2's facet states.
+    """
     graph = place_scope.make_graph(
         obs={
             f"{place_scope.SV}|country/A1": [
@@ -338,9 +319,6 @@ def role_row(recipient: str, facet_id: str, years: range) -> tuple:
     return (role_bearing.SV_DCID, facet_id, ABSENT_ENTITY, recipient, list(years))
 
 
-# A one-role debtor variable, as IDS totals are. Kenya holds recorded `f-rec` values to 2024
-# and an `Estimated` projection `f-est` to 2032; Norway holds only `f-old`, which ends in 2019
-# and has the most observations of any facet.
 _ROLE_FACETS: dict[str, list[tuple[str, range, str | None]]] = {
     KEN: [("f-rec", range(2010, 2025), None), ("f-est", range(2025, 2033), "Estimated")],
     NOR: [("f-old", range(1990, 2020), None)],
@@ -351,8 +329,7 @@ type _RoleFacets = dict[str, list[tuple[str, range, str | None]]]
 def _role_metadata(
     role_facets: _RoleFacets, provenances: Mapping[str, str] = MappingProxyType({})
 ) -> dict[str, FacetMetadata]:
-    # Every DFO import states `P1Y`; a coverage facet stating no period is a cadence of its
-    # own (`dfo_data_tools.materialise.facets.facets.cadences_by_member`).
+    # A coverage facet stating no period is a separate cadence (`cadences_by_member`).
     return {
         facet_id: FacetMetadata(
             provenance_id=provenances.get(facet_id, _BASE_PROVENANCE),
@@ -367,8 +344,7 @@ def _role_metadata(
 def role_materialise_sdmx(
     role_facets: _RoleFacets, provenances: Mapping[str, str] = MappingProxyType({})
 ) -> MaterialiseSdmxClient:
-    """Serve each dispatched facet's rows for the bound debtors, or its latest row under
-    `LATEST`, as the service does."""
+    """Under `LATEST` each facet's latest row, as the service does."""
 
     def handler(request: httpx.Request) -> httpx.Response:
         params = request.url.params
@@ -412,9 +388,7 @@ def _role_answer(
     date_request: DateRequest | None = None,
     include_observations: bool = True,
 ) -> Spec:
-    """Kenya's and Norway's debt flows in `date_request`'s years (by default their latest),
-    named as destinations, or with `discovered` found on the open destination axis.
-    `provenances` names a facet's source where it is not the base one."""
+    """With `discovered`, the destinations are on the open axis."""
     provenances = provenances or {}
     search_settings(obs_preview_max_pairs=max_pairs)
     rows = [
@@ -468,9 +442,7 @@ def _role_answer(
 def test_role_pair_path_elects_each_recipients_facet_as_the_preview_does(
     monkeypatch, search_settings
 ):
-    """Per-pair role preview: Kenya's pair elects `f-rec` (2024) and Norway's `f-old`
-    (2019), so the variable's latest period is Kenya's 2024, which Norway does not reach. A
-    variable-wide election would pick `f-old` for both and date the answer 2019."""
+    """A variable-wide election would pick `f-old` for both and date the answer 2019."""
     spec = _role_answer(monkeypatch, search_settings, max_pairs=120)
 
     observations = spec.resolved.observations
@@ -484,10 +456,7 @@ def test_role_pair_path_elects_each_recipients_facet_as_the_preview_does(
 
 
 def test_role_pair_path_dates_each_pair_by_its_joint_dispatch_group(monkeypatch, search_settings):
-    """Kenya holds `f-a` (1990-2019) and `f-b` (2015-2024) from one import. The per-pair
-    preview dispatches both and serves Kenya's 2024 point, the variable's latest period, which
-    Norway's `f-a`, ending in 2022, does not reach, so coverage names 2024. Electing `f-a`
-    alone would date Kenya 2019 and serve Norway's 2022."""
+    """The pair's group is dispatched jointly; `f-a` alone would date Kenya 2019."""
     spec = _role_answer(
         monkeypatch,
         search_settings,
@@ -513,9 +482,6 @@ def test_role_pair_path_dates_each_pair_by_its_joint_dispatch_group(monkeypatch,
 
 
 def test_discovered_pair_path_serves_the_variables_latest_period(monkeypatch, search_settings):
-    """Two discovered debtors fit the pair cap, so the preview reads each pair on its own:
-    Kenya's series ends in 2020 and Norway's in 2021, so the variable serves 2021 from Norway
-    alone, and coverage, the `when` slot and the headline name it."""
     spec = _role_answer(
         monkeypatch,
         search_settings,
@@ -539,15 +505,12 @@ def test_discovered_pair_path_serves_the_variables_latest_period(monkeypatch, se
 
 
 def test_role_bulk_path_names_the_served_facets_pairs(monkeypatch, search_settings):
-    """Bulk role preview: one facet serves every pair. `f-old` leads on observations among
-    facets covering one pair each, so Norway's 2019 point is the answer."""
     spec = _role_answer(monkeypatch, search_settings, max_pairs=1)
 
     _assert_dated_by_served_points(spec)
 
 
-# Kenya's recorded `f-rec` runs to 2024 and Norway's to 2022, and an `Estimated` facet of the
-# same source projects both to 2032 from the year each record ends.
+# `Estimated` projections of the same source run from the year each record ends.
 _CONTINUED_FACETS: _RoleFacets = {
     KEN: [("f-rec", range(2010, 2025), None), ("f-est", range(2024, 2033), "Estimated")],
     NOR: [("f-rec", range(2010, 2023), None), ("f-est", range(2022, 2033), "Estimated")],
@@ -555,8 +518,7 @@ _CONTINUED_FACETS: _RoleFacets = {
 
 
 def _minted_periods(role_facets: _RoleFacets, *, start: int, end: int) -> dict[str, list[str]]:
-    """The periods a mint of Kenya's and Norway's debt flows from `start` to `end` serves
-    at each debtor, over the coverage and SDMX doubles a Search answer reads."""
+    """What a mint serves at each debtor."""
     index = build_coverage_index(
         [
             role_row(recipient, facet_id, years)
@@ -590,11 +552,9 @@ _CONTINUED_WINDOWS = pytest.mark.parametrize(
     ("start", "end", "estimated"),
     [
         pytest.param(2020, 2027, {KEN, NOR}, id="past-every-series"),
-        # Kenya's recorded series reaches 2024 and Norway's ends in 2022, so only Norway's
-        # 2023 and 2024 come from the estimates.
+        # Only Norway's recorded series ends early.
         pytest.param(2020, 2024, {NOR}, id="past-one-series"),
-        # Norway's recorded series ends before the window opens, and still ends the
-        # selection's first series, as the mint reads every year.
+        # Norway's ended series still leads its selection, as the mint reads every year.
         pytest.param(2023, 2024, {NOR}, id="window-opens-after-one-series-ends"),
         pytest.param(2020, 2022, set(), id="control-every-series-reaches-the-end"),
     ],
@@ -606,10 +566,7 @@ _CONTINUED_WINDOWS = pytest.mark.parametrize(
 def test_search_serves_the_periods_a_mint_of_its_spec_continues(
     monkeypatch, search_settings, max_pairs, start, end, estimated
 ):
-    """An answer elects the recorded `f-rec` joined to its estimates on the per-pair and
-    the bulk role path wherever the window runs past a debtor's recorded series, and serves
-    at each debtor the recorded years, then the estimates after them: the periods a mint of
-    the same request serves. A series holding estimates states `modelled_values`."""
+    """Search must serve the periods a mint of the same request serves."""
     spec = _role_answer(
         monkeypatch,
         search_settings,
@@ -639,9 +596,6 @@ def test_search_serves_the_periods_a_mint_of_its_spec_continues(
 def test_an_answer_without_observations_marks_its_continued_estimates(
     monkeypatch, search_settings, max_pairs, start, end, estimated
 ):
-    """An answer reading coverage alone states `modelled_values` as partial wherever it
-    serves estimates continuing a debtor's recorded series, on the per-pair and the bulk
-    role path, and nothing where every recorded series reaches the window's end."""
     spec = _role_answer(
         monkeypatch,
         search_settings,
@@ -657,16 +611,11 @@ def test_an_answer_without_observations_marks_its_continued_estimates(
     assert modelled == ([expected] if estimated else [])
 
 
-# ---------------------------------------------------------------------------
-# A member of an index-resolved family is read from its elected dataset alone.
-# ---------------------------------------------------------------------------
-
 _ELECTED, _OTHER = "provenance/Elected", "provenance/Other"
 
 
 def _dataset_member(dataset: str | None) -> IndexMemberFacts:
-    """The role variable as an index row recorded under two datasets, read into the family
-    `dataset` was elected for."""
+    """A variable recorded under two datasets, read into the family of `dataset`."""
     return IndexMemberFacts(
         row=StatVarRow(
             dcid=role_bearing.SV_DCID,
@@ -684,9 +633,7 @@ def _dataset_member(dataset: str | None) -> IndexMemberFacts:
 
 
 def test_a_plan_and_a_mint_keep_a_member_by_one_dataset_test_before_they_rank():
-    """The other dataset's facet covers more series and holds more points. A mint of the
-    member keeps the elected dataset's facet (`dataset_candidates`), and a per-series plan
-    and a bulk plan passed through `in_elected_datasets` elect that facet too."""
+    """The other dataset's facet covers more, so ranking before filtering would elect it."""
 
     def facet(provenance: str, obs: int) -> MaterialiseFacet:
         return MaterialiseFacet(
@@ -737,10 +684,7 @@ def test_a_plan_and_a_mint_keep_a_member_by_one_dataset_test_before_they_rank():
 def test_a_role_answer_serves_an_index_member_from_its_elected_dataset(
     monkeypatch, search_settings
 ):
-    """Kenya's and Norway's flows hold `f-other` from 1990 and `f-elected` from 2015, so
-    ranking alone serves `f-other`. Read into a family that elected the second dataset, the
-    member is served from `f-elected` per pair and in bulk, at named and at discovered
-    destinations."""
+    """Ranking alone would serve `f-other`."""
     role_facets: _RoleFacets = {
         place: [("f-other", range(1990, 2025), None), ("f-elected", range(2015, 2025), None)]
         for place in (KEN, NOR)
@@ -793,8 +737,7 @@ _EMPTY_SIBLING = "TESTFIXTURE/ElectionAgreement/ReceivedEmpty"
             (2010, 2020),
             id="both-methods-in-the-window",
         ),
-        # The weighting holds only years before the window, so only the full value reaches
-        # it: the declaration still decides the method, and the window the rows served.
+        # Only the full value reaches the window, yet the declaration still decides the method.
         pytest.param(
             {"fFull": range(2015, 2021), "fWeighting": range(1990, 2001)},
             (2015, 2020),
@@ -826,15 +769,9 @@ def test_a_member_mint_a_group_mint_and_a_plan_serve_one_declared_method(
     max_pairs: int,
     plan_type: type[BulkPlan | PairPlan],
 ):
-    """Two members of an index-resolved family hold Kenya and Norway under two methods over
-    `years`, read over `window`. Both declare `declared` their default method in the graph,
-    and `sibling` declares nothing and holds no data. Given the same candidates and
-    declarations, each member's mint, the group's mint and the plan's own election, bulk or
-    per series by `max_pairs`, serve one method: the declared one, or the ranking's where no
-    candidate carries it. Each elects over the members' candidates in every year, so a
-    declared method holding no point in the window still wins and the window then limits
-    the rows. The sibling holds nothing, so neither the mint nor the plan counts it against
-    the declaration."""
+    """Each elects over the candidates of every year, so a declared method with no point in the
+    window still wins. The sibling has no data, so it does not count against the declaration.
+    """
     search_settings(obs_preview_max_pairs=max_pairs)
     declaring = list(_RECEIVED)
     members = [*declaring, *sibling]
@@ -924,9 +861,7 @@ def _method_plan(
     declared: str | None,
     date_request: DateRequest = _RANGE,
 ) -> tuple[ReadPlan, list[MaterialiseFacet]]:
-    """The plan for `members` of an index-resolved family, each holding every facet id of
-    `held` under its method over its years at Kenya and Norway, read under `date_request`
-    and `declared`, with the first member's candidates as a mint probes them."""
+    """The first member's candidates, as a mint probes them."""
     index = build_coverage_index(
         [
             (sv, facet_id, ABSENT_ENTITY, recipient, list(years))
@@ -966,7 +901,6 @@ def _method_plan(
 
 
 def _held(weighting: range) -> dict[str, tuple[str, range]]:
-    """The full value over 2015-2020 and ONE's weighting over `weighting`."""
     return {"fFull": (_FULL_VALUE, range(2015, 2021)), "fWeighting": (_ONE_WEIGHTING, weighting)}
 
 
@@ -974,7 +908,6 @@ _ACTUAL_AND_ESTIMATES = {
     "fFull": (_FULL_VALUE, range(2015, 2021)),
     "fEstimated": (_ESTIMATED, range(2020, 2025)),
 }
-"""The full value over 2015-2020 and projections from 2020 to 2024."""
 
 
 @pytest.mark.parametrize(
@@ -988,7 +921,7 @@ _ACTUAL_AND_ESTIMATES = {
         pytest.param(
             _held(range(2010, 2021)), _RANGE, _ONE_WEIGHTING, _ONE_WEIGHTING, None, id="declared"
         ),
-        # Both methods hold points in the window, the weighting fewer years of it.
+        # Both methods have points in the window, the weighting fewer years.
         pytest.param(
             _held(range(2018, 2021)), _RANGE, None, _FULL_VALUE, None, id="two-methods-in-window"
         ),
@@ -1001,7 +934,7 @@ _ACTUAL_AND_ESTIMATES = {
             None,
             id="estimates-under-latest",
         ),
-        # The window runs past the actual series, so the projections continue it.
+        # The projections continue the actual series past its end.
         pytest.param(
             _ACTUAL_AND_ESTIMATES,
             DateRequest(window=TimeWindow(start_year=2018, end_year=2025), latest=False),
@@ -1022,12 +955,9 @@ def test_a_one_member_plan_serves_the_method_its_member_mint_serves(
     max_pairs: int,
     plan_type: type[BulkPlan | PairPlan],
 ):
-    """One member of an index-resolved family holds the full value in 2015-2020 beside
-    other methods in `held`, read under `date_request`. A mint of one StatVar elects it as
-    a member, naming one method: the declared one, or else the ranking's top, and continues
-    it with the method `continued` where the window runs past it. The plan, bulk or per
-    series by `max_pairs`, serves the facets that mint dispatches and names its method,
-    though an index-resolved group of several members leaves the method open."""
+    """A mint of one StatVar names one method, though an index-resolved group of several members
+    leaves it open.
+    """
     search_settings(obs_preview_max_pairs=max_pairs)
     sv = _RECEIVED[0]
     plan, candidates = _method_plan([sv], held=held, declared=declared, date_request=date_request)
@@ -1073,10 +1003,9 @@ def test_a_one_member_plan_serves_the_method_its_member_mint_serves(
 
 
 def test_a_group_leaving_the_method_open_names_its_ranked_lead(search_settings):
-    """Two members of an index-resolved family declaring nothing serve both methods, the
-    group leaving the method open. The weighting leads the probe's candidates by its count
-    over 1990-2000, but the full value ranks first over 2015-2020, so each series names the
-    full value."""
+    """The weighting leads the probe by its count over 1990-2000, but the full value ranks first
+    over 2015-2020.
+    """
     search_settings(obs_preview_max_pairs=1_000)
     plan, _candidates = _method_plan(list(_RECEIVED), held=_held(range(1990, 2001)), declared=None)
     assert isinstance(plan, PairPlan)
@@ -1092,8 +1021,7 @@ def test_a_group_leaving_the_method_open_names_its_ranked_lead(search_settings):
     ("end_year", "continued_by"),
     [
         pytest.param(2030, "Estimated", id="past-every-series"),
-        # France's and Ecuador's reported series reach 2025, Kenya's and Zimbabwe's end in
-        # 2024, so the estimates continue those two.
+        # Only Kenya's and Zimbabwe's reported series end in 2024.
         pytest.param(2025, "Estimated", id="past-some-series"),
         pytest.param(2024, None, id="control-every-series-reaches-the-end"),
     ],
@@ -1107,15 +1035,9 @@ def test_a_group_leaving_the_method_open_names_its_ranked_lead(search_settings):
 def test_a_plan_and_a_mint_continue_a_series_with_its_estimates_alike(
     monkeypatch, declared, include, scope, end_year, continued_by
 ):
-    """A GDP answer from 2016 at four places (`tests.data_tools.materialise._weo_recorded`) dispatches
-    the IMF's reported US dollar facet and, when the window runs past any place's last
-    reported year, the IMF's estimates in US dollars: the group a mint over the same probe
-    dispatches, whether each series is read on its own or one facet serves the whole scope.
-    Each series' group leads with the reported facet, so the answer states the elected
-    method. WEO's `Estimated` is a declared projection pair
-    (`member_folds.projection_methods`), which a read opting in to nothing holds back, so
-    then neither continues with it. A window whose `include` names `"projected"` continues
-    with it on both."""
+    """WEO's `Estimated` is a declared projection pair (`member_folds.projection_methods`), held
+    back unless the read's `include` names "projected".
+    """
     from dfo_data_tools.indexes.source_facts import member_folds
     from tests.data_tools.materialise import _weo_recorded as weo
 
@@ -1166,8 +1088,7 @@ def test_a_plan_and_a_mint_continue_a_series_with_its_estimates_alike(
 
 
 _REVISED = "TESTFIXTURE/WeoRevisedUsd"
-"""A second reported US dollar facet under the IMF's provenance, so a mint serves it beside
-the elected one."""
+"""A mint serves it beside the elected one."""
 
 
 def _with_revised(
@@ -1176,9 +1097,6 @@ def _with_revised(
     estimates: Mapping[str, Mapping[str, float]] | None = None,
     without_lead: tuple[str, ...] = (),
 ):
-    """The recorded WEO facets and values with `_REVISED` holding `revised`'s years at each
-    place, the reported US dollar facet dropped at `without_lead`, and the US dollar
-    estimates extended by `estimates`' years at each place."""
     from tests.data_tools.materialise import _weo_recorded as weo
 
     lead = weo.facet_id(weo.KENYA, unit="CurrencyUSD", method=None)
@@ -1219,8 +1137,7 @@ def _with_revised(
 @pytest.mark.parametrize(
     ("revised", "estimates", "without_lead", "end_year", "continued"),
     [
-        # Kenya's and Zimbabwe's reported series end in 2024, and the second reported facet
-        # holds their 2025, so a mint keeps none of the estimates.
+        # Their 2025 is in the second reported facet, so a mint keeps no estimate.
         pytest.param(
             {"country/KEN": {"2025": 1.0}, "country/ZWE": {"2025": 1.0}},
             None,
@@ -1229,8 +1146,7 @@ def _with_revised(
             False,
             id="second-facet-covers-the-leads-final-years",
         ),
-        # Kenya holds the second reported facet alone, to 2022, and its estimates from 2023,
-        # while every series of the elected facet reaches 2024.
+        # Kenya has the second reported facet alone, and estimates from 2023.
         pytest.param(
             {"country/KEN": {str(year): 1.0 for year in range(2016, 2023)}},
             {"country/KEN": {"2023": 1.0, "2024": 1.0}},
@@ -1239,8 +1155,7 @@ def _with_revised(
             True,
             id="second-facet-ends-before-the-window",
         ),
-        # The second reported facet holds 2030 alone, past the window, which a mint cuts
-        # before it masks, so the estimates continue the reported series from 2025.
+        # 2030 is past the window, which a mint cuts before it masks.
         pytest.param(
             {"country/KEN": {"2030": 1.0}, "country/ZWE": {"2030": 1.0}},
             None,
@@ -1256,12 +1171,7 @@ def _with_revised(
 def test_a_plan_continues_the_whole_selection_a_mint_serves(
     monkeypatch, declared, scope, revised, estimates, without_lead, end_year, continued
 ):
-    """A mint serves every facet sharing the elected facet's provenance, method, unit and
-    cadence, and continues the series they hold together. A plan states continued estimates
-    exactly when the mint's frame holds an estimated row, whether each series is read on its
-    own or one facet serves the whole scope. WEO's `Estimated` is a declared projection pair
-    (`member_folds.projection_methods`), which a read opting in to nothing holds back, so
-    neither the plan nor the mint continues with it. Undeclared, it continues as estimates."""
+    """A mint continues the series that every facet sharing the elected identity has together."""
     from dfo_data_tools.indexes.source_facts import member_folds
     from tests.data_tools.materialise import _weo_recorded as weo
 

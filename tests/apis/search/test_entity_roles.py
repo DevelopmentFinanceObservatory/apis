@@ -1,5 +1,4 @@
-"""All distinct mentions of one place retain their flow axes in the door map (#918), each
-part reading the roles of its own places."""
+"""Every mention of one place keeps its flow axis in the door map (#918)."""
 
 from __future__ import annotations
 
@@ -57,8 +56,6 @@ _SELF_FLOW_QUERY = "aid from Kenya to Kenya"
 def _read_roles(
     entities: list[ParsedEntity], *, query: str, variable: str = "debt"
 ) -> dict[str, list[DoorRole]]:
-    """The roles of a part of `variable` posting `entities` that a reader read from
-    `query`."""
     return _entity_roles_for_part(_read_part(entities, variable=variable), parser_query=query)
 
 
@@ -67,7 +64,7 @@ def _read_part(entities: list[ParsedEntity], *, variable: str = "debt") -> Parse
 
 
 def _occurrences(roles: dict[str, list[DoorRole]]) -> dict[str, list[tuple[RoleAxis, str]]]:
-    """Each name's occurrences as ``(axis, span)``; `stated` has its own tests."""
+    """`stated` is tested separately."""
     return {name: [(role.axis, role.span) for role in rs] for name, rs in roles.items()}
 
 
@@ -117,7 +114,6 @@ class TestParsedDoorCarriesEveryOccurrence:
 
 class TestInterpretedPartsCarryEveryOccurrence:
     def test_interpret_parts_reads_the_same_channel(self):
-        """`interpret_parts` keeps the axis of each mention of one place."""
         part = ParsedPart(
             variable_text="aid",
             entities=[
@@ -147,7 +143,6 @@ def _run_self_flow_occurrences(
     role_query: str,
     coverage: CoverageSnapshot | None = None,
 ):
-    """Runs a role-bearing query with both Kenya mentions in the raw-text door map."""
     graph = FakeGraph(
         nodes={
             _KEN: {"label": "Kenya", "type": "Country"},
@@ -189,7 +184,6 @@ def _run_self_flow_occurrences(
 
 
 def test_one_name_on_both_axes_binds_the_dcid_on_both_axes(monkeypatch):
-    """Kenya binds both roles and confirms from one self-flow coverage row."""
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
         [(SV_DCID, "f1", _KEN, _KEN, [2018, 2019, 2020])],
@@ -222,9 +216,7 @@ def test_one_name_on_both_axes_binds_the_dcid_on_both_axes(monkeypatch):
 def test_debt_party_words_bind_the_creditor_as_origin_and_the_debtor_as_destination(
     monkeypatch, query: str
 ):
-    """A by-creditor series answers with the creditor China on origin, whatever word
-    governs the "to" before it, read as the parsed door reads a reader's part: China on
-    origin, Kenya on destination, and the part's own role query."""
+    """The part is read as the parsed door reads a reader's part, whatever word governs the "to"."""
     entities = [
         ParsedEntity(text="Kenya", role_text="destination"),
         ParsedEntity(text="China", role_text="origin"),
@@ -236,8 +228,7 @@ def test_debt_party_words_bind_the_creditor_as_origin_and_the_debtor_as_destinat
 
 @pytest.mark.parametrize("variable_text", ["external debt owed to", "external debt arrears to"])
 def test_parsed_door_binds_a_declared_creditor_after_to(monkeypatch, variable_text: str):
-    """A declared creditor after "to" in parsed variable text binds on origin, because the
-    party word "creditor" exempts it from the preposition veto."""
+    """The party word "creditor" exempts China from the preposition veto."""
     part = ParsedPart(
         variable_text=variable_text,
         entities=[
@@ -257,14 +248,11 @@ def test_parsed_door_binds_a_declared_creditor_after_to(monkeypatch, variable_te
 
 
 _FINANCING_ROLE_NAMES = RoleNames(donor="financingProvider", recipient="financingRecipient")
-"""The role names the live IDS shapes declare, which name no party."""
+"""The live IDS role names, which name no party."""
 
 
 def _debt_stock_arcs() -> dict:
-    """A World Bank IDS debt stock: a `FinancialPosition` whose `financialPositionType` is
-    `AmountOutstanding`, the `debt_stock` flow family
-    (`dfo_data_tools.indexes.code_index.views.flow_family`), declaring the live IDS role
-    names."""
+    """A World Bank IDS debt stock, in the `debt_stock` flow family."""
     return {
         "populationType": {"nodes": [{"dcid": "FinancialPosition"}]},
         "measuredProperty": {"nodes": [{"dcid": "amount"}]},
@@ -284,11 +272,9 @@ def _debt_stock_arcs() -> dict:
 def test_a_partyless_origin_after_to_binds_as_a_debts_creditor(
     monkeypatch, preceding: tuple[str, ...] | None
 ):
-    """ "debt owed to China by Kenya", the parser posting China as the origin and Kenya as
-    the destination with no party, on a debt stock declaring the live IDS role names
-    (`financingProvider`, `financingRecipient`), which name no party. The shape's flow
-    family places a debt's creditor on the origin, whom "to" can name, so the veto
-    (`role_text.axis_parties`) keeps the role."""
+    """The role names name no party, but the flow family places a debt's creditor on the origin, so
+    the veto (`role_text.axis_parties`) keeps the role.
+    """
     door_roles = {
         "China": [DoorRole(axis="origin", span="China", preceding=preceding)],
         "Kenya": [
@@ -314,8 +300,6 @@ def _assert_binds_china_as_creditor(
     role_names: RoleNames = _CREDITOR_DEBTOR_ROLE_NAMES,
     arcs: dict | None = None,
 ) -> None:
-    """Bind a by-creditor series, declaring `role_names` with `arcs`, and assert China on
-    origin and Kenya on destination."""
     index = patch_coverage(
         monkeypatch,
         [(SV_DCID, "f1", _CHN, _KEN, [2018, 2019, 2020])],
@@ -364,9 +348,7 @@ def _assert_binds_china_as_creditor(
 
 
 def test_a_country_before_the_measure_takes_the_end_the_other_place_leaves(monkeypatch):
-    """ "China loans to Kenya": the reading gives China, named before "loans", no role,
-    and Kenya the destination. A by-creditor series places China on the end Kenya leaves
-    open."""
+    """The reading gives China no role; it takes the end Kenya leaves open."""
     entities = [ParsedEntity(text="China"), ParsedEntity(text="Kenya", role_text="destination")]
     door_roles = _read_roles(entities, query="China loans to Kenya")
     role_query, _warnings = _role_query_for_part(_read_part(entities))
@@ -378,8 +360,7 @@ _ZMB = "country/ZMB"
 
 
 class _ZambiaDebtToChinaLLM:
-    """Reads "external debt" with Zambia on the `zambia_role` side and China as the origin,
-    and elects the first shape with no bindings."""
+    """Elects the first shape with no bindings."""
 
     def __init__(self, zambia_role: str | None):
         self._reading = target(
@@ -398,9 +379,7 @@ class _ZambiaDebtToChinaLLM:
 def test_a_raw_text_debt_to_a_creditor_binds_the_place_before_it_as_debtor(
     monkeypatch, zambia_role: str | None
 ):
-    """ "Zambia external debt to China" answers a series holding both directions with the
-    creditor China on origin and Zambia on destination, whether the reading names Zambia
-    the destination or leaves it undirected."""
+    """Whether the reading names Zambia the destination or leaves it undirected."""
     patch_coverage(
         monkeypatch,
         [

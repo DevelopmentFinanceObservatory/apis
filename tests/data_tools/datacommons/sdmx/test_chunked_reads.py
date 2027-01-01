@@ -1,11 +1,7 @@
-"""Test variable chunking, cap accounting, role merging, and concurrency.
+"""Chunked reads. Query bytes for 10-character A/B/C variables and `observationAbout`: USA 72, 85,
+98; USA/KEN/NGA 104, 117, 130.
 
-Query-string lengths use 10-character A/B/C variables and `observationAbout`:
-    USA: 1 variable=72 bytes, 2=85, 3=98
-    USA/KEN/NGA: 1=104 bytes, 2=117, 3=130
-
-Drained chunked stream calls make two requests per chunk; `data()` makes one.
-Sequential tests use arrival-ordered `SequencedTransport`; concurrent tests route by key.
+Sequential tests map responses by arrival; concurrent tests route by key.
 """
 
 from __future__ import annotations
@@ -47,7 +43,7 @@ _BIG_ENTITIES = {"observationAbout": ["country/USA", "country/KEN", "country/NGA
 
 
 class _PollBoundaryFuture(Future[str]):
-    """Complete just as the controller's first timed wait reports timeout."""
+    """Completes just as the controller's first timed wait reports timeout."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -77,9 +73,9 @@ def test_controller_result_returns_a_future_that_completes_at_the_poll_boundary(
 
 @pytest.mark.parametrize("case", ["head", "later", "stopped", "bytes", "rows", "late"])
 def test_a_failed_read_is_freed_without_a_garbage_collection(case):
-    """Chunk 0 is the plan head. It fails alone, passes a cap or not (`head`, `bytes`,
-    `rows`), or chunk 1 fails while chunk 0 is still running (`later`), stops for it
-    (`stopped`), or fails too, after the read has finished (`late`)."""
+    """Chunk 0 fails alone or passes a cap (`head`, `bytes`, `rows`), or chunk 1 fails while chunk 0
+    runs (`later`), stops for it (`stopped`), or fails after the read finished (`late`).
+    """
     client = SdmxClient(
         base_url=BASE_URL,
         transport=httpx.MockTransport(lambda _request: httpx.Response(200)),
@@ -113,7 +109,6 @@ def test_a_failed_read_is_freed_without_a_garbage_collection(case):
         except (RuntimeError, SdmxCapExceededError):
             controller.finish(aborted=True)
             finished.set()
-            # The workers let go of the read as they end.
             controller.pool.shutdown(wait=True)
             return weakref.ref(controller)
         pytest.fail("the read did not fail")
@@ -130,7 +125,6 @@ VAR_A = "AAAAAAAAAA"
 VAR_B = "BBBBBBBBBB"
 _VAR_C = "CCCCCCCCCC"
 
-# Budgets pinned against the query-string lengths in the module docstring.
 _BUDGET_SPLIT_2_1 = 85  # small entities: (A,B) then (C,)
 _BUDGET_ENTITY_AWARE = 110  # small entities: 1 chunk; big entities: 3 chunks
 _BUDGET_TOO_SMALL = 50  # below even a single variable's own query length
@@ -168,8 +162,7 @@ def two_role_row(variable: str, value_a: str, value_b: str, *, year: int = 2020)
 
 
 def _client(transport: httpx.BaseTransport, *, url_budget_bytes: int) -> SdmxClient:
-    # `SequencedTransport` maps responses by arrival order, so these tests use
-    # one worker; concurrency cases use the key-routed transport below.
+    # `SequencedTransport` maps responses by arrival order, so one worker.
     return SdmxClient(
         base_url=BASE_URL,
         transport=transport,
@@ -184,12 +177,7 @@ def _variable_measured(request: httpx.Request) -> str:
     return value
 
 
-# --- One request stays one request -----------------------------------------
-
-
 def test_one_request_stays_one_request(sequenced_transport):
-    # A read that already fits the budget issues exactly one HTTP call with
-    # the exact same URL the unchunked, single-request path always built.
     body = sdmx_csv_header("observationAbout") + row("Count_Person", "country/USA")
     transport = sequenced_transport([body])
     client = _client(transport, url_budget_bytes=7_800)
@@ -206,12 +194,8 @@ def test_one_request_stays_one_request(sequenced_transport):
     assert transport.responses[0].is_closed
 
 
-# --- Split boundary and entity-filter accounting ----------------------------
-
-
 def test_split_boundary_on_built_url_length(sequenced_transport):
-    # budget=85: (A,B) alone is 85 bytes, (A,B,C) is 98 -- so the split lands
-    # between B and C, not on a round variable count.
+    # At budget 85, (A,B) is 85 bytes and (A,B,C) 98, so the split falls between B and C.
     bodies = [
         sdmx_csv_header("observationAbout") + row(VAR_A, "country/USA") + row(VAR_B, "country/USA"),
         sdmx_csv_header("observationAbout") + row(_VAR_C, "country/USA"),
@@ -221,7 +205,6 @@ def test_split_boundary_on_built_url_length(sequenced_transport):
 
     result = client.data(variables=[VAR_A, VAR_B, _VAR_C], entities=ENTITIES)
 
-    # Each chunk gets one data request; no header pre-scan runs.
     assert len(transport.requests) == 2
     assert _variable_measured(transport.requests[0]) == f"{VAR_A},{VAR_B}"
     assert _variable_measured(transport.requests[1]) == _VAR_C
@@ -230,9 +213,7 @@ def test_split_boundary_on_built_url_length(sequenced_transport):
 
 
 def test_budget_accounts_for_entity_filter_size(sequenced_transport):
-    # Same budget, same variables: small entities fit all three variables in
-    # one request; the larger entity filter alone pushes even two variables
-    # over budget, forcing one variable per request.
+    # The larger entity filter alone forces one variable per request.
     small_body = sdmx_csv_header("observationAbout") + b"".join(
         row(v, "country/USA") for v in (VAR_A, VAR_B, _VAR_C)
     )
@@ -248,17 +229,11 @@ def test_budget_accounts_for_entity_filter_size(sequenced_transport):
     big_transport = sequenced_transport(big_bodies)
     big_client = _client(big_transport, url_budget_bytes=_BUDGET_ENTITY_AWARE)
     big_client.data(variables=[VAR_A, VAR_B, _VAR_C], entities=_BIG_ENTITIES)
-    # Each chunk gets one data request; no header pre-scan runs.
     assert len(big_transport.requests) == 3
     assert [_variable_measured(r) for r in big_transport.requests] == [VAR_A, VAR_B, _VAR_C]
 
 
-# --- data() reads each chunk once ----------------------------------------
-
-
 def test_data_issues_exactly_len_chunks_requests(sequenced_transport):
-    # Each of the 3 chunks gets one request. `data()` buffers rows and builds
-    # the role union as it reads, so it needs no header pre-scan.
     var_c = "DDDDDDDDDD"
     bodies = [
         sdmx_csv_header("observationAbout") + row(VAR_A, "country/USA"),
@@ -275,9 +250,6 @@ def test_data_issues_exactly_len_chunks_requests(sequenced_transport):
     assert all(response.is_closed for response in transport.responses)
 
 
-# --- Oversized variables are refused before HTTP ---------------------------
-
-
 def test_single_oversized_variable_is_refused_before_any_http_call(sequenced_transport):
     transport = sequenced_transport([])
     client = _client(transport, url_budget_bytes=_BUDGET_TOO_SMALL)
@@ -289,10 +261,8 @@ def test_single_oversized_variable_is_refused_before_any_http_call(sequenced_tra
 
 
 def test_oversized_variable_past_the_first_chunk_is_also_refused(sequenced_transport):
-    # A and B (short names) together fit under budget=90 (85 bytes) and form
-    # chunk 1; a much longer third variable, which alone already exceeds the
-    # budget (122 bytes), is refused when it starts chunk 2 -- the refusal
-    # The planner rejects oversized variables in later chunks too.
+    # The long third variable alone exceeds the budget of 90, so it is refused when it starts chunk
+    # 2.
     long_variable = "C" * 60
     transport = sequenced_transport([])
     client = _client(transport, url_budget_bytes=90)
@@ -303,15 +273,9 @@ def test_oversized_variable_past_the_first_chunk_is_also_refused(sequenced_trans
     assert transport.requests == []
 
 
-# --- Duplicate variables are refused --------------------------------------
-
-
 def test_duplicate_variable_that_would_split_across_chunks_is_refused(sequenced_transport):
-    # budget=85: (A,B) is 85 bytes; adding a second A would make 98, over
-    # budget, so the greedy packer puts A,B in chunk 1 and A alone in
-    # chunk 2. Without the refusal, A's rows would be fetched and merged
-    # twice (issue #849). The duplicate is refused when the chunks are
-    # planned, before either request is issued.
+    # Without the refusal the packer would put the second A in chunk 2, and A's rows would merge
+    # twice (#849).
     transport = sequenced_transport([])
     client = _client(transport, url_budget_bytes=_BUDGET_SPLIT_2_1)
 
@@ -323,7 +287,6 @@ def test_duplicate_variable_that_would_split_across_chunks_is_refused(sequenced_
 
 def test_duplicate_variable_within_one_chunk_is_refused(sequenced_transport):
     # Both copies fit one request, but the mixer returns one series for A.
-    # The planner rejects the duplicate.
     transport = sequenced_transport([])
     client = _client(transport, url_budget_bytes=_BUDGET_ENTITY_AWARE)
 
@@ -331,9 +294,6 @@ def test_duplicate_variable_within_one_chunk_is_refused(sequenced_transport):
         client.data(variables=[VAR_A, VAR_A], entities=ENTITIES)
 
     assert transport.requests == []
-
-
-# --- Caps span the whole chunked read -------------------------------------
 
 
 def test_max_rows_spans_chunks(sequenced_transport):
@@ -352,10 +312,8 @@ def test_max_rows_spans_chunks(sequenced_transport):
     err = excinfo.value
     assert err.cap_kind == "rows"
     assert err.cap == 4
-    # 3 rows from chunk 1 (under budget) + trips 1 row into chunk 2's excess,
-    # the same off-by-one point a single 6-row request would trip at.
+    # 3 rows from chunk 1 plus 2, the point a single 6-row request trips at.
     assert err.observed == 5
-    # Each chunk gets one data request; no header pre-scan runs.
     assert len(transport.requests) == 2
     assert all(response.is_closed for response in transport.responses)
 
@@ -378,14 +336,13 @@ def test_max_bytes_spans_chunks(sequenced_transport):
     err = excinfo.value
     assert err.cap_kind == "bytes"
     assert err.cap == cap
-    # Tripped partway into chunk 2, past everything chunk 1 alone carried.
+    # Tripped partway into chunk 2.
     assert err.observed > cap
     assert err.observed > len(chunk1_body)
 
 
 def test_prescan_bytes_count_toward_max_bytes(sequenced_transport):
-    # The header pre-scan consumes bytes before yielding rows, so its bytes
-    # count toward max_bytes. Here chunk 2's header trips the cap.
+    # The header pre-scan's bytes count toward `max_bytes`; chunk 2's header trips the cap.
     header = sdmx_csv_header("observationAbout")
     bodies = [header, header]
     transport = sequenced_transport(bodies)
@@ -404,10 +361,7 @@ def test_prescan_bytes_count_toward_max_bytes(sequenced_transport):
     err = excinfo.value
     assert err.cap_kind == "bytes"
     assert err.cap == cap
-    # Chunk 1's header (fully counted) plus part of chunk 2's, past the cap.
     assert err.observed > cap
-    # Only the two header pre-scans were issued -- the cap tripped before
-    # either chunk's real, row-carrying request was ever made.
     assert len(transport.requests) == 2
 
 
@@ -424,11 +378,8 @@ def test_max_rows_cap_not_reached_lets_a_chunked_read_complete(sequenced_transpo
     assert [row.variable for row in result.rows] == [VAR_A, VAR_B]
 
 
-# --- Deadline bounds the whole chunked sequence -----------------------------
-
-
 class _BlockingStream(httpx.SyncByteStream):
-    """Yield one chunk, then wait for close; 5s is a failure safety bound."""
+    """The 5 s wait is a failure safety bound."""
 
     def __init__(self, header: bytes) -> None:
         self.header = header
@@ -436,7 +387,6 @@ class _BlockingStream(httpx.SyncByteStream):
         self._entered: list[bool] = []
 
     def block_until_closed(self, timeout: float = 5.0) -> bool:
-        """Record entry and wait for the client to close the stream."""
         self._entered.append(True)
         return self.closed.wait(timeout=timeout)
 
@@ -453,8 +403,6 @@ class _BlockingStream(httpx.SyncByteStream):
 
 
 class _ChunkSpanningBlockingTransport(httpx.BaseTransport):
-    """Block the request at `block_at_index` after its header."""
-
     def __init__(
         self, *, fast_bodies: list[bytes], block_at_index: int, block_header: bytes
     ) -> None:
@@ -478,13 +426,13 @@ class _ChunkSpanningBlockingTransport(httpx.BaseTransport):
 
 
 def test_deadline_fires_while_blocked_on_a_later_chunk():
-    # Chunk 1 completes; chunk 2 blocks so the deadline fires mid-read.
+    # Chunk 2 blocks so the deadline fires mid-read.
     header = sdmx_csv_header("observationAbout")
     fast_bodies = [header + row(VAR_A, "country/USA")]
     transport = _ChunkSpanningBlockingTransport(
         fast_bodies=fast_bodies, block_at_index=1, block_header=header
     )
-    # This transport assigns bodies by arrival index, so use one worker.
+    # Bodies go by arrival index, so one worker.
     client = SdmxClient(
         base_url=BASE_URL,
         timeout=10,
@@ -500,16 +448,13 @@ def test_deadline_fires_while_blocked_on_a_later_chunk():
     assert time.monotonic() - started < 0.25
     assert len(transport.requests) == 2
     assert transport.blocked_stream is not None
-    # The entry count and close event prove the abort closed chunk 2 after its header arrived.
+    # Proves the abort closed chunk 2 after its header arrived.
     assert transport.blocked_stream.entered == 1
     assert transport.blocked_stream.closed.is_set()
 
 
-# --- Role reconciliation: union in first-seen order -------------------------
-
-
 def test_role_union_first_seen_order_on_rows(sequenced_transport):
-    # Chunk 1 declares `donor`; chunk 2 declares `recipient`. Only chunking exposes this shape.
+    # Only chunking can declare `donor` in one body and `recipient` in another.
     chunk1_body = sdmx_csv_header("donor") + row(VAR_A, "country/USA")
     chunk2_body = sdmx_csv_header("recipient") + row(VAR_B, "country/KEN")
     bodies = [chunk1_body, chunk2_body]
@@ -527,7 +472,7 @@ def test_role_union_first_seen_order_on_rows(sequenced_transport):
 
 
 def test_role_reprojection_on_batches_is_by_name_not_position(sequenced_transport):
-    # Chunk 3 reverses the donor/recipient header order; reprojection must map columns by name.
+    # Chunk 3 reverses the header order, so columns must map by name.
     var_c = "DDDDDDDDDD"
     chunk1_body = sdmx_csv_header("donor") + row(VAR_A, "country/USA")
     chunk2_body = sdmx_csv_header("recipient") + row(VAR_B, "country/KEN")
@@ -562,12 +507,8 @@ def test_role_reprojection_on_batches_is_by_name_not_position(sequenced_transpor
     assert by_variable[VAR_A]["recipient"] is None
     assert by_variable[VAR_B]["recipient"] == "country/KEN"
     assert by_variable[VAR_B]["donor"] is None
-    # Map chunk 3's values to columns by role name.
     assert by_variable[var_c]["donor"] == "country/FRA"
     assert by_variable[var_c]["recipient"] == "country/NGA"
-
-
-# --- Early stop closes every response opened so far -------------------------
 
 
 def test_early_stop_closes_every_response_and_issues_no_further_chunk_requests(sequenced_transport):
@@ -589,17 +530,11 @@ def test_early_stop_closes_every_response_and_issues_no_further_chunk_requests(s
         first = next(rows)
         assert first.variable == VAR_A
 
-    # All headers are pre-scanned, but only chunk 1's data request is issued.
     assert len(transport.requests) == 4
     assert all(response.is_closed for response in transport.responses)
 
 
-# --- True concurrency: chunk_concurrency > 1 -------------------------------
-
-
 class _EnteredTrackingTransport(KeyedConcurrentTransport):
-    """Add per-key arrival events and a signal for two in-flight requests."""
-
     def __init__(self, bodies, **kwargs: object) -> None:
         super().__init__(bodies, **kwargs)
         self.entered = {key: threading.Event() for key in bodies}
@@ -622,7 +557,6 @@ class _EnteredTrackingTransport(KeyedConcurrentTransport):
 
 
 def test_concurrency_is_bounded_and_issues_exactly_len_chunks_requests():
-    # Three chunks prove the pool reaches, but never exceeds, concurrency 2.
     var_c = "DDDDDDDDDD"
     bodies = {
         VAR_A: sdmx_csv_header("observationAbout") + row(VAR_A, "country/USA"),
@@ -650,7 +584,7 @@ def test_concurrency_is_bounded_and_issues_exactly_len_chunks_requests():
     worker = threading.Thread(target=_run)
     worker.start()
     try:
-        # Wait until chunks A and B are both in flight before releasing either.
+        # Both in flight before either is released.
         assert transport.reached_two.wait(timeout=5)
         assert transport.entered[VAR_A].is_set()
         assert transport.entered[VAR_B].is_set()
@@ -669,7 +603,7 @@ def test_concurrency_is_bounded_and_issues_exactly_len_chunks_requests():
 
 
 def test_out_of_order_completion_preserves_chunk_plan_order():
-    # Release C, B, then A to prove results retain chunk-plan order.
+    # Released C, B, A to prove results keep plan order.
     var_c = "DDDDDDDDDD"
     bodies = {
         VAR_A: sdmx_csv_header("donor") + row(VAR_A, "country/USA"),
@@ -693,7 +627,6 @@ def test_out_of_order_completion_preserves_chunk_plan_order():
     worker = threading.Thread(target=_run)
     worker.start()
     try:
-        # Wait for all three requests, then release them in reverse order.
         assert transport.reached_two.wait(timeout=5)
         for key in (VAR_A, VAR_B, var_c):
             assert transport.entered[key].wait(timeout=5), f"chunk {key!r} never arrived"
@@ -715,7 +648,7 @@ def test_out_of_order_completion_preserves_chunk_plan_order():
 def test_max_rows_cap_reports_identical_numbers_regardless_of_concurrency(
     keyed_concurrent_transport,
 ):
-    # The post-fetch row-cap pass runs in chunk order at every concurrency level.
+    # The row-cap pass runs in chunk order at every concurrency.
     bodies = {
         VAR_A: sdmx_csv_header("observationAbout")
         + b"".join(row(VAR_A, "country/USA", year=y) for y in range(3)),
@@ -740,15 +673,14 @@ def test_max_rows_cap_reports_identical_numbers_regardless_of_concurrency(
 
     assert sequential_error.cap_kind == concurrent_error.cap_kind == "rows"
     assert sequential_error.cap == concurrent_error.cap == 4
-    # Chunk 1 contributes 3 rows; the first row from chunk 2 trips cap 4.
+    # Chunk 1 gives 3 rows; chunk 2's first row trips cap 4.
     assert sequential_error.observed == concurrent_error.observed == 5
 
 
 def test_max_bytes_cap_reports_identical_numbers_regardless_of_concurrency(
     keyed_concurrent_transport,
 ):
-    # Each worker gets the full byte cap; these bodies fit it individually.
-    # Only the coordinator's cumulative check trips, so observed is their sum.
+    # Each body fits the per-worker byte cap; only the cumulative check trips.
     chunk1_body = sdmx_csv_header("observationAbout") + b"".join(
         row(VAR_A, "country/USA", year=y) for y in range(3)
     )
@@ -757,8 +689,6 @@ def test_max_bytes_cap_reports_identical_numbers_regardless_of_concurrency(
     )
     bodies = {VAR_A: chunk1_body, VAR_B: chunk2_body}
     cap = len(chunk1_body) + 10  # under chunk 1 alone; the two-body sum trips it
-    # Sanity-pin the mechanism the comment above depends on: chunk 2's own
-    # body stays under the per-worker ceiling, so the trip is cumulative.
     assert len(chunk2_body) <= cap
 
     def _run(chunk_concurrency: int) -> SdmxCapExceededError:
@@ -783,10 +713,8 @@ def test_max_bytes_cap_reports_identical_numbers_regardless_of_concurrency(
 
 
 def test_cap_trip_bounds_requests_by_concurrency_not_chunk_count(keyed_concurrent_transport):
-    # Chunk 5's bulk body is held until chunks 0-4 have been answered, so all six requests
-    # reach the transport before the trip. Each of chunks 0-4 that lands frees a slot for one
-    # more chunk (6-8), and chunk 5's landing raises before it submits another, so 6-9 of 20
-    # reach the transport.
+    # Chunk 5 is held until chunks 0-4 are answered. Each that lands frees a slot for one more, so 6
+    # to 9 of 20 reach the transport.
     n_chunks = 20
     concurrency = 4
     trip_index = 5
@@ -810,7 +738,7 @@ def test_cap_trip_bounds_requests_by_concurrency_not_chunk_count(keyed_concurren
         url_budget_bytes=BUDGET_ONE_PER_CHUNK,
         chunk_concurrency=concurrency,
     )
-    # Fits chunks 0-4 (5 small chunks) exactly; chunk 5's bulk body blows it.
+    # Fits the 5 small chunks exactly; chunk 5's bulk body exceeds it.
     cap = trip_index * small_len + 5
 
     def release_trip_after_earlier_chunks() -> None:
@@ -834,15 +762,8 @@ def test_cap_trip_bounds_requests_by_concurrency_not_chunk_count(keyed_concurren
 
 
 def test_both_caps_trip_same_chunk_bytes_wins(keyed_concurrent_transport):
-    # Same bodies/budget as test_max_rows_cap_... and test_max_bytes_cap_...
-    # above, but with BOTH caps set so they'd each trip on their own. Neither
-    # chunk body exceeds `max_bytes` individually (same bodies as the
-    # bytes-only test), so no worker trips; the coordinator checks the
-    # cumulative byte total -- which chunk 2's landing takes over the cap --
-    # before this chunk's rows are weighed against `max_rows`, the same
-    # interleaving the sequential path gets from `_CappedByteReader` sitting
-    # in front of the CSV parser. A "rows checked first" precedence would
-    # report "rows" here instead; bytes trips first in every run.
+    # Both caps would trip. The cumulative byte check runs before chunk 2's rows are counted, so
+    # "bytes" wins in every run.
     chunk1_body = sdmx_csv_header("observationAbout") + b"".join(
         row(VAR_A, "country/USA", year=y) for y in range(3)
     )
@@ -874,15 +795,12 @@ def test_both_caps_trip_same_chunk_bytes_wins(keyed_concurrent_transport):
 
 
 class _KeyedBlockingStream(httpx.SyncByteStream):
-    """Yield a header, then wait for close; 5s is a test safety bound."""
-
     def __init__(self, header: bytes) -> None:
         self.header = header
         self.closed = threading.Event()
         self._entered: list[bool] = []
 
     def block_until_closed(self, timeout: float = 5.0) -> bool:
-        """Record entry and wait for the client to close the stream."""
         self._entered.append(True)
         return self.closed.wait(timeout=timeout)
 
@@ -899,8 +817,6 @@ class _KeyedBlockingStream(httpx.SyncByteStream):
 
 
 class _KeyedBlockingTransport(httpx.BaseTransport):
-    """Return one blocking stream per variable key for concurrent deadline tests."""
-
     def __init__(self, *, header: bytes) -> None:
         self._header = header
         self._lock = threading.Lock()
@@ -916,7 +832,7 @@ class _KeyedBlockingTransport(httpx.BaseTransport):
 
 
 def test_deadline_aborts_every_in_flight_chunk_under_concurrency():
-    # Both chunk streams block after their headers; the shared guard must close both at deadline.
+    # The shared guard must close both streams at the deadline.
     header = sdmx_csv_header("observationAbout")
     transport = _KeyedBlockingTransport(header=header)
     client = SdmxClient(
@@ -933,17 +849,12 @@ def test_deadline_aborts_every_in_flight_chunk_under_concurrency():
 
     assert time.monotonic() - started < 0.25
     assert set(transport.streams) == {VAR_A, VAR_B}
-    # Both streams were entered and both were then closed by the abort, so
-    # the guard reached every in-flight chunk rather than one of them.
     assert all(stream.entered == 1 for stream in transport.streams.values())
     assert all(stream.closed.is_set() for stream in transport.streams.values())
 
 
 class _KeyedMixedTransport(httpx.BaseTransport):
-    """Route keys to an error response or a stream blocked after its header.
-
-    Hold the error until the stream registers to guarantee overlap.
-    """
+    """Holds the error until the stream registers, so the two overlap."""
 
     def __init__(
         self,
@@ -985,8 +896,7 @@ class _KeyedMixedTransport(httpx.BaseTransport):
 
 
 def test_failed_chunk_aborts_blocked_sibling_under_concurrency():
-    # A's 500 waits for B's stream to register, so both chunks are in flight.
-    # Abort must close B and surface A's error before the 5s safety timeout.
+    # Abort must close B and surface A's error before the 5 s timeout.
     transport = _KeyedMixedTransport(
         error_key=VAR_A,
         error_status=500,
@@ -1015,8 +925,6 @@ def test_failed_chunk_aborts_blocked_sibling_under_concurrency():
 
 
 class _ObservedLateStream(httpx.SyncByteStream):
-    """A response that arrives only after its read already failed elsewhere."""
-
     def __init__(self, body: bytes) -> None:
         self._body = body
         self.iterated = threading.Event()
@@ -1031,7 +939,7 @@ class _ObservedLateStream(httpx.SyncByteStream):
 
 
 class _FailThenLateTransport(httpx.BaseTransport):
-    """Hold plan-head A before headers, then fail plan-later B."""
+    """Holds plan-head A before headers, then fails plan-later B."""
 
     def __init__(self) -> None:
         self.late_entered = threading.Event()
@@ -1063,10 +971,8 @@ class _FailThenLateTransport(httpx.BaseTransport):
 def test_abort_retains_the_guard_and_defers_close_for_a_late_response(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    # A is stalled before headers while later plan chunk B fails. The public
-    # call must return before A is released, but A's worker still owns its slot and
-    # guard. Its later response is closed before any body bytes are read,
-    # and close() waits to physically close httpx until that worker settles.
+    # The call must return before A is released. A's response is closed unread, and `close()` waits
+    # for that worker before closing httpx.
     transport = _FailThenLateTransport()
     semaphore = threading.BoundedSemaphore(2)
     client = SdmxClient(
@@ -1078,7 +984,6 @@ def test_abort_retains_the_guard_and_defers_close_for_a_late_response(
         total_concurrency=semaphore,
     )
 
-    # Signal the request's completion to know when the late worker closes httpx.
     settled = threading.Event()
     original_end_request = client._requests.end
 
@@ -1091,7 +996,7 @@ def test_abort_retains_the_guard_and_defers_close_for_a_late_response(
     with pytest.raises(SdmxHttpError, match="internal mixer failure"):
         client.data(variables=[VAR_A, VAR_B], entities=ENTITIES)
 
-    # The failed chunk releases one lease; the late worker holds the other until its future settles.
+    # The failed chunk releases one lease; the late worker has the other until it settles.
     assert semaphore.acquire(blocking=False)
     assert not semaphore.acquire(blocking=False)
     semaphore.release()
@@ -1149,9 +1054,6 @@ def test_close_keeps_an_already_admitted_data_call_safe_while_queued(
 
 
 def test_single_chunk_does_not_touch_the_pool(sequenced_transport, monkeypatch):
-    # A single-chunk data() call routes through stream_data() directly (see
-    # data()'s own docstring) and must never construct a thread pool, even
-    # though _buffered_chunked_data now uses one for the multi-chunk case.
     body = sdmx_csv_header("observationAbout") + row("Count_Person", "country/USA")
     transport = sequenced_transport([body])
     client = _client(transport, url_budget_bytes=7_800)
@@ -1168,14 +1070,7 @@ def test_single_chunk_does_not_touch_the_pool(sequenced_transport, monkeypatch):
     assert len(result.rows) == 1
 
 
-# --- url_budget_bytes property ----------------------------------------------
-
-
 def test_url_budget_bytes_property_matches_constructor_argument():
-    # A caller planning its own requests against this client's wire cost
-    # (dfo_apis.search.retrieval.clients.sdmx.split_facet_ids_for_request) reads the
-    # real, possibly caller-configured budget through this public property
-    # rather than the leading-underscore _url_budget_bytes attribute.
     client = SdmxClient(base_url=BASE_URL, url_budget_bytes=1234)
 
     assert client.url_budget_bytes == 1234

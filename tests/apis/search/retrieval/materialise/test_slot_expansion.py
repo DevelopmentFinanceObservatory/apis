@@ -1,5 +1,3 @@
-"""Test CRS binding expansion, declaration versions, and identity preservation."""
-
 from __future__ import annotations
 
 import pytest
@@ -37,8 +35,6 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# Real CRS codes from the fixture index.
-
 _HEALTH = "CRSPurposeCode120"  # hierarchical (crsPurpose), 23-node closure
 _MALARIA_CONTROL = "CRSPurposeCode12262"  # a leaf under _HEALTH
 _FLOW_GRANT = "CRSTypeOfFlow10"  # crsTypeOfFlow is flat (A4c)
@@ -57,9 +53,6 @@ def _arcs(**constraints: str) -> dict:
     }
 
 
-# Expansion mechanics.
-
-
 def test_a_hierarchical_value_binding_expands_to_its_subtree_without_mutating_input():
     binding = _binding("crsPurpose", [_HEALTH])
     bound_values = bound_values_from_bindings([binding])
@@ -74,24 +67,20 @@ def test_a_hierarchical_set_binding_expands_every_member_value():
     bound_values = bound_values_from_bindings(
         [_binding("crsPurpose", [_HEALTH, _MALARIA_CONTROL], kind="set")]
     )
-    # The leaf is already in the parent's closure, so expansion stays unique.
     assert set(bound_values["crsPurpose"]) == set(get_index().descendants(_HEALTH))
 
 
 def test_expansion_over_a_flat_system_is_a_genuine_no_op():
-    """A4c. crsTypeOfFlow is flat and unchanged."""
     bound_values = bound_values_from_bindings([_binding("crsTypeOfFlow", [_FLOW_GRANT])])
     assert bound_values["crsTypeOfFlow"] == [_FLOW_GRANT]
 
 
 def test_expansion_over_a_property_the_index_does_not_carry_is_a_no_op():
-    """The CRS-only index leaves a bound gender value unchanged."""
     bound_values = bound_values_from_bindings([_binding("gender", ["Female"])])
     assert bound_values["gender"] == ["Female"]
 
 
 def test_expansion_adds_values_under_an_existing_key_and_adds_no_keys():
-    """Expansion adds descendants under bound properties and introduces no keys."""
     before = {"crsPurpose", "crsTypeOfFlow", "gender"}
     bindings = [
         _binding("crsPurpose", [_HEALTH]),
@@ -128,8 +117,6 @@ def test_slot_expansions_is_empty_when_nothing_was_added():
     assert expansions == {}
 
 
-# A described identity whose five-tuple the fixture index does not carry, so the graph
-# decides its membership.
 _UNINDEXED_IDENTITY = BaseIdentity.model_validate(
     {
         "identity_version": "spec1",
@@ -150,7 +137,6 @@ def test_declaration_version_is_the_index_content_hash_when_a_declared_system_wa
         declaration_version([_binding("crsPurpose", [_HEALTH])], _UNINDEXED_IDENTITY)
         == get_index().stamp.content_hash
     )
-    # The hash also identifies consulted flat systems.
     assert (
         declaration_version([_binding("crsTypeOfFlow", [_FLOW_GRANT])], _UNINDEXED_IDENTITY)
         == get_index().stamp.content_hash
@@ -161,8 +147,6 @@ def test_declaration_version_is_none_when_the_index_decides_nothing():
     assert declaration_version([_binding("gender", ["Female"])], _UNINDEXED_IDENTITY) is None
     assert declaration_version([], _UNINDEXED_IDENTITY) is None
 
-
-# Parent-code expansion through role-bearing resolution.
 
 _SV_ROLE = "Amount_EconomicActivity_CrsFixture"
 _DESTINATION = "country/KEN"
@@ -216,13 +200,9 @@ def _role_sdmx() -> FakeSdmxClient:
 
 
 def test_a_parent_code_crs_ask_returns_data_instead_of_no_data():
-    """Health at purpose 120: no member asserts the parent code directly (the
-    fixture's only member is coded to the malaria-control leaf), so before
-    expansion graph_confirm_resolve's own filter drops it and returns
-    binding_mismatch (see test_parent_code_without_expansion_is_a_binding_mismatch
-    below, which proves the pre-expansion map really does exclude this
-    member). After expansion the leaf is in bound_values["crsPurpose"], the
-    member survives the filter, and the role-keyed read confirms it."""
+    """No member asserts purpose 120 itself, only a leaf under it, so without expansion this refuses
+    `binding_mismatch`.
+    """
     shape = _role_shape(crs_purpose=_MALARIA_CONTROL)
     bindings = [_binding("crsPurpose", [_HEALTH])]
 
@@ -242,16 +222,12 @@ def test_a_parent_code_crs_ask_returns_data_instead_of_no_data():
 
 
 def test_parent_code_without_expansion_would_be_a_binding_mismatch():
-    """Without descendant expansion, the malaria-control leaf falls outside health's binding."""
     from dfo_apis.search.families.values.measure_election import collapse_bindings
 
     pre_expansion = collapse_bindings([_binding("crsPurpose", [_HEALTH])])
     assert _MALARIA_CONTROL not in pre_expansion["crsPurpose"]
     post_expansion = bound_values_from_bindings([_binding("crsPurpose", [_HEALTH])])
     assert _MALARIA_CONTROL in post_expansion["crsPurpose"]
-
-
-# Standard-path expansion uses a synthetic shape because CRS queries are role-bearing.
 
 
 def _crs_purpose_shape() -> ShapeDraft:
@@ -298,7 +274,6 @@ def test_standard_path_reads_a_member_in_the_subtree():
 
 
 def test_standard_path_refuses_a_sibling_outside_the_subtree():
-    """An education leaf stays outside health's subtree, so no member holds the value."""
     shape = ShapeDraft(
         shape_id="test_standard_crs_sibling_shape",
         label="test shape",

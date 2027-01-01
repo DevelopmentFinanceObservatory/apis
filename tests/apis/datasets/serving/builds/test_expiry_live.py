@@ -1,6 +1,6 @@
-"""The daily delete of v2 retention (`builds.expiry`): the two passes over expired pinned
-objects, and the delete of unused definitions, against a migrated Postgres clone with both
-buckets in directories."""
+"""The daily delete of v2 retention (`builds.expiry`), against a migrated Postgres clone with both
+buckets in directories.
+"""
 
 from __future__ import annotations
 
@@ -100,7 +100,6 @@ def _expire(version_id: str = _VERSION) -> None:
 
 
 def _age_mark(version_id: str = _VERSION) -> None:
-    """Move the version's mark back past `DELETE_AFTER_MARK`, as a day passing does."""
     _sql(
         "UPDATE datasets.v2_version SET delete_marked_at = now() - interval '25 hours' "
         "WHERE id = %s",
@@ -113,8 +112,6 @@ def _pinned(copies: DirectoryCopies) -> list[str]:
 
 
 def _kept_and_released(store, working, copies) -> v2.Version:
-    """Publish the version, keep it, release it and let it expire: its pinned copies are what
-    nothing keeps."""
     _publish(store, working)
     keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER)
     keeping.release(store, version_id=_VERSION, holder=_HOLDER)
@@ -147,15 +144,12 @@ def test_a_mark_then_a_delete_a_day_later_removes_the_pinned_objects(store, work
     assert working.names() == pinned
     assert (deleted.kept_at, deleted.delete_marked_at) == (None, None)
     assert deleted.released_at == version.released_at
-    # A keep after the delete finds the version expired.
     with pytest.raises(VersionExpired):
         keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER)
     assert expiry.delete_marked(store, copies.target) == expiry.PinnedDeletes()
 
 
 class _FailingSecondDelete:
-    """The pinned bucket, whose second object delete fails as a Cloud Storage error does."""
-
     def __init__(self, inner: DirectoryObjects) -> None:
         self._inner = inner
         self.deletes = 0
@@ -173,8 +167,9 @@ class _FailingSecondDelete:
 def test_a_delete_that_fails_part_way_leaves_an_unkept_marked_row_the_next_run_finishes(
     store, working, copies
 ):
-    """The delete clears `kept_at` in a transaction that commits before its first object
-    delete, so a run that stops part way never leaves a kept row over missing objects."""
+    """The delete commits the clearing of `kept_at` before its first object delete, so a run that
+    stops part way never leaves a kept row over missing objects.
+    """
     _kept_and_released(store, working, copies)
     assert expiry.mark_expired(store) == 1
     _age_mark()
@@ -218,8 +213,8 @@ def test_a_keep_between_the_passes_clears_the_mark_and_the_delete_leaves_it(stor
     _kept_and_released(store, working, copies)
     assert expiry.mark_expired(store) == 1
     _age_mark()
-    # A rebuild returns the expired version with new working files and keeps the mark, then a
-    # keep copies the new files while a delete runs.
+    # A rebuild gives the expired version new working files and keeps the mark, then a keep copies
+    # them while a delete runs.
     files = _rebuild(store, working)
     during: list[expiry.PinnedDeletes] = []
 
@@ -281,8 +276,8 @@ def test_the_mark_skips_a_version_whose_hold_is_being_inserted(store, working, c
     inserting = connect_live()
     try:
         cursor = inserting.cursor()
-        # An uncommitted hold, which this transaction's foreign key check holds `KEY SHARE` on
-        # the version for, and which the mark's snapshot cannot see.
+        # An uncommitted hold: its foreign key check takes `KEY SHARE` on the version, and the
+        # mark's snapshot cannot see it.
         cursor.execute(
             "INSERT INTO datasets.hold (version_id, holder_kind, holder_id) "
             "VALUES (%s, 'component', 'cmp_new')",
@@ -320,7 +315,6 @@ def test_the_retention_sweep_deletes_the_registrations_no_writer_needs(store, wo
         (withdrawn, ended, (), ()),
         (derived, ended, (), (withdrawn,)),
         (_VERSION, ended, (), ()),
-        # Finished, unpublished derived attempts of the published version.
         (young, ended, (), (_VERSION,)),
         (aged, ended, (), (_VERSION,)),
     ]
@@ -364,9 +358,6 @@ def test_the_retention_sweep_deletes_the_registrations_no_writer_needs(store, wo
     assert all(working.is_tombstone(name) for name in young_names)
 
 
-# Definitions
-
-
 _T_OLD = "13 months"
 
 
@@ -384,9 +375,6 @@ def _spec(n: int) -> str:
 def _define(
     store: LiveDatasetStore, n: int, *, last_used: str = _T_OLD, versions: int = 1, **fields
 ) -> str:
-    """Register dataset `n` at identity version 2 with a dataset row last used `last_used` ago
-    and `versions` expired, unkept versions, each with a source row and a released hold, the
-    first carrying `fields`."""
     dataset_id = _spec(n)
     now = datetime.now(UTC)
     with store.transaction() as tx:
@@ -429,7 +417,6 @@ def _define(
 
 
 def _left() -> dict[str, int]:
-    """Each dataset row left, with how many version rows it has."""
     return dict(
         _sql(
             "SELECT d.dataset_id, count(v.id)::int FROM datasets.v2_dataset d "
@@ -440,7 +427,6 @@ def _left() -> dict[str, int]:
 
 def test_an_unused_definition_goes_with_its_versions_and_a_kept_one_stays(store):
     unused = _define(store, 1, versions=2)
-    # The row of a withdrawn version says what its rows were.
     withdrawn = _define(store, 2)
     _sql(
         "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
@@ -499,7 +485,6 @@ def test_an_unused_definition_goes_with_its_versions_and_a_kept_one_stays(store)
     gone = (_cv(1, 0), _cv(1, 1))
     for table in ("hold", "version_source"):
         assert _sql(f"SELECT 1 FROM datasets.{table} WHERE version_id = ANY(%s)", list(gone)) == []
-    # The registry rows and the withdrawal stay.
     assert _sql(
         "SELECT count(*) FROM datasets.spec_registry WHERE spec_id IN (%s, %s)", unused, withdrawn
     ) == [(2,)]
@@ -556,8 +541,6 @@ def test_an_input_of_a_live_derived_definition_stays_until_the_derived_one_goes(
 
 
 def _derive_from(store: LiveDatasetStore, version_id: str, *, of: str) -> str:
-    """Store a derived definition with the fixed input `version_id` of the dataset `of`, insert
-    its version `cv_` derived from that input, and return the version's id."""
     dataset_id, canonical = prepare_definition(
         {
             "identity_version": 2,
@@ -589,8 +572,6 @@ def _derive_from(store: LiveDatasetStore, version_id: str, *, of: str) -> str:
 
 
 def _withdraw_closure(root: str, *derived: str) -> None:
-    """The withdrawal rows the takedown of `root` writes: its own, and an inherited one of each
-    version derived from it."""
     _sql(
         "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
         "VALUES (%s, 'ops', 'licence')",
@@ -606,8 +587,9 @@ def _withdraw_closure(root: str, *derived: str) -> None:
 
 
 def test_the_daily_delete_leaves_a_withdrawn_chain_read_as_withdrawn(store, monkeypatch, request):
-    """Every version derived from a withdrawn one has its own withdrawal row, so the daily
-    delete reads no lineage, and a live derived definition keeps the rows below it."""
+    """Every version derived from a withdrawn one has a separate withdrawal row, so the daily delete
+    reads no lineage.
+    """
     _enable_v2_identity(monkeypatch, request)
     root = _define(store, 1, last_used="14 months")
     middle = _derive_from(store, _cv(1, 0), of=root)
@@ -638,7 +620,6 @@ def test_the_daily_delete_leaves_a_withdrawn_chain_read_as_withdrawn(store, monk
 
 
 def test_the_daily_delete_leaves_a_version_withdrawn_with_its_input(store, monkeypatch, request):
-    """Its row says what it was made of, and its withdrawal which version that was."""
     _enable_v2_identity(monkeypatch, request)
     root = _define(store, 1, last_used="14 months")
     derived = _derive_from(store, _cv(1, 0), of=root)
@@ -696,7 +677,7 @@ def test_a_release_keeps_a_definition_another_year(store, working, copies):
         _DATASET,
     )
     keeping.release(store, version_id=_VERSION, holder=_HOLDER)
-    # The released version expires and its pinned objects go, so only last_used_at keeps it.
+    # The released version expires and its pinned objects go, so only `last_used_at` keeps it.
     _expire()
     expiry.mark_expired(store)
     _age_mark()

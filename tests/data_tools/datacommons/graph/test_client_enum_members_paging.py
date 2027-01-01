@@ -1,6 +1,3 @@
-"""Pins paging and error handling for `enum_members`'s `<-typeOf` hop at the 500-member page cap.
-The fake graph models `->*` range lookup followed by paged `<-typeOf` reads."""
-
 import pytest
 
 from dfo_data_tools.datacommons.graph.client import GraphClient
@@ -12,7 +9,6 @@ _PAGE_SIZE = 500
 
 
 def _rangeincludes_body(class_dcids: list[str]) -> dict:
-    """Build the `->*` response listing a property's range classes."""
     return {
         "data": {
             "prop1": {"arcs": {"rangeIncludes": {"nodes": [{"dcid": d} for d in class_dcids]}}}
@@ -21,7 +17,6 @@ def _rangeincludes_body(class_dcids: list[str]) -> dict:
 
 
 def test_enum_members_over_cap_class_returns_every_member(monkeypatch) -> None:
-    """Paging returns all 1,200 members across three 500-member pages."""
     class_members = [f"member/{i}" for i in range(1200)]
     typeof_calls: list[dict] = []
 
@@ -54,8 +49,6 @@ def test_enum_members_over_cap_class_returns_every_member(monkeypatch) -> None:
 
 
 def test_enum_members_small_class_unchanged(monkeypatch) -> None:
-    """A class well under the page cap resolves in one <-typeOf POST, with no
-    nextToken handling triggered -- the ordinary case is untouched."""
     typeof_calls: list[dict] = []
 
     def fake_post(self, path, payload, *, deadline=None):
@@ -90,7 +83,6 @@ def test_enum_members_small_class_unchanged(monkeypatch) -> None:
     ],
 )
 def test_enum_members_repeated_token_raises(monkeypatch, tokens) -> None:
-    """Consecutive repeats and cycles raise instead of returning partial results."""
     calls = 0
 
     def fake_post(self, path, payload, *, deadline=None):
@@ -117,9 +109,7 @@ def test_enum_members_repeated_token_raises(monkeypatch, tokens) -> None:
 
 
 def test_enum_members_max_pages_exceeded_raises(monkeypatch) -> None:
-    """A token still present after _ENUM_MEMBERS_TYPEOF_MAX_PAGES pages raises
-    rather than returning a partial member list -- guards a graph that keeps
-    advancing forever without ever finishing."""
+    """Guards against a graph whose token keeps advancing."""
 
     def fake_post(self, path, payload, *, deadline=None):
         prop = payload["property"]

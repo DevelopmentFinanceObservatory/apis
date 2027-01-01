@@ -1,5 +1,3 @@
-"""Pin `/availability` limits: bytes during streaming, values in the requested component."""
-
 from __future__ import annotations
 
 import json
@@ -84,7 +82,7 @@ def test_max_values_counts_only_the_requested_component(streaming_transport):
 
 
 def test_max_values_raises_when_requested_component_alone_exceeds_cap(streaming_transport):
-    # The requested 20 values exceed the cap of 3; the echoed value is excluded.
+    # The echoed value is excluded.
     requested = [f"country/E{i}" for i in range(20)]
     body = _multi_component_body({"observationAbout": requested, "TIME_PERIOD": ["2020"]})
     transport = streaming_transport(body, headers={"content-type": "application/json"})
@@ -118,8 +116,8 @@ def test_byte_cap_exceeded_raises_and_aborts_early(streaming_transport):
 
 
 def test_byte_cap_trips_on_pre_buffered_response(recording_transport):
-    # Pre-buffered responses leave `num_bytes_downloaded` at zero, so the cap
-    # must count the bytes served by `iter_bytes()` too.
+    # Pre-buffered responses leave `num_bytes_downloaded` at zero, so the cap must count
+    # `iter_bytes()` too.
     values = [f"country/E{i}" for i in range(200)]
     body = _availability_body(values)
     response = httpx.Response(200, headers={"content-type": "application/json"}, content=body)
@@ -135,7 +133,6 @@ def test_byte_cap_trips_on_pre_buffered_response(recording_transport):
 
 
 def test_byte_cap_wins_over_value_cap_when_bytes_trip_first(streaming_transport):
-    # Byte limits run during streaming; value limits run after parsing.
     values = [f"country/E{i}" for i in range(200)]
     body = _availability_body(values)
     transport = streaming_transport(
@@ -153,11 +150,7 @@ def test_byte_cap_wins_over_value_cap_when_bytes_trip_first(streaming_transport)
 
 @pytest.mark.parametrize("status_code", [400, 500])
 def test_byte_cap_aborts_oversized_non_success_body(streaming_transport, status_code):
-    """Availability's cap applies while reading typed 4xx/5xx bodies too.
-
-    The error payload is deliberately JSON-shaped, so this covers the path
-    that would otherwise read its complete body merely to extract `message`.
-    """
+    """The cap applies to 4xx and 5xx bodies read to extract `message`."""
     body = json.dumps({"message": "upstream failure " * 200}).encode("utf-8")
     transport = streaming_transport(
         body,

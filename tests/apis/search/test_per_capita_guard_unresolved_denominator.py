@@ -1,12 +1,6 @@
 """The materialise quantity gate holds the elected shape to the leg's quantity.
 
-An unresolved per-capita denominator target preserves a valid per-capita result; a missing
-arc rejects it. Both cases run through derive_shapes, bind, and the guard. So does the
-prune that leaves a per-capita query's menu for the shapes divided by a count of persons,
-and the guard's refusal of a shape divided by anything else. Every named form is held,
-not only per-person ones, and a denominator the question names is held by the two-case
-rule (`quantity.check_denominator`), the refusal carrying the elected shape as its flagged
-match, its level reading as nearest_real, and the denominators asked and found.
+An unresolved denominator target preserves a per-capita result; a missing arc rejects it.
 """
 
 from __future__ import annotations
@@ -75,9 +69,8 @@ _SV = "Amount_EconomicActivity_GDP_Test_PerCapita"
 
 
 def _gdp_arcs(*, denominator: dict | None) -> dict:
-    # Modelled on the real dfo-dev arc for
-    # Amount_EconomicActivity_GrossDomesticProduction_Nominal_PerCapita: its
-    # measurementDenominator is a dcid-less ProvisionalNode.
+    # Modelled on the real dfo-dev GDP per capita arc, whose `measurementDenominator` is a dcid-less
+    # `ProvisionalNode`.
     arcs: dict = {
         "typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]},
         "name": {"nodes": [{"value": "Nominal gross domestic product per capita"}]},
@@ -91,10 +84,6 @@ def _gdp_arcs(*, denominator: dict | None) -> dict:
 
 
 class _ElectSingleShapeLLM:
-    """Elects the sole candidate shape (index 0) with no constraint bindings
-    and no also_plausible alternates -- the shape has no constraint slots, so
-    an empty bindings list is a complete, valid bind() output for it."""
-
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
             return NO_RATING
@@ -117,18 +106,14 @@ def _run(*, denominator: dict | None, monkeypatch):
     detect = {_QUERY: {"svs": [_SV], "cosine_scores": [0.9]}}
     graph = FakeGraph(nodes=nodes, detect=detect, resolve={"Vietnam": "country/VNM"}, obs={})
 
-    # materialise itself is monkeypatched to a guaranteed-successful result --
-    # these tests isolate the guard's own precedence decision from graph/sdmx
-    # observation resolution, mirroring test_denominator_order.py's pattern.
+    # Materialise is patched to succeed, so these tests isolate the guard's decision.
     monkeypatch.setattr(
         "search.engine.region.materialise_step.materialise",
         lambda *args, **kwargs: Materialised(
             sv_dcids=[_SV],
             has_data=True,
             coverage=CoverageBare(has_data=True, window=None),
-            # A real resolve path always populates this (Materialised's own
-            # docstring); _assemble_definite_answer reads it unconditionally
-            # to observe this Spec's own served measure partition.
+            # `_assemble_definite_answer` reads this unconditionally.
             member_facts={_SV: ArcsMemberFacts(arcs=_gdp_arcs(denominator=denominator))},
         ),
     )
@@ -153,7 +138,6 @@ def _run(*, denominator: dict | None, monkeypatch):
 
 
 def test_unresolved_denominator_guard_does_not_fire(monkeypatch):
-    """An unresolved denominator arc preserves the per-capita result."""
     result = _run(
         denominator={"nodes": [{"types": ["ProvisionalNode"], "provenanceId": "dc/base/Schema"}]},
         monkeypatch=monkeypatch,
@@ -167,13 +151,10 @@ def test_unresolved_denominator_guard_does_not_fire(monkeypatch):
 
 
 def test_genuinely_bare_denominator_guard_fires(monkeypatch):
-    """A missing denominator rejects the base total for a per-capita query."""
     result = _run(denominator=None, monkeypatch=monkeypatch)
     assert result.status == "no_data"
     assert result.no_data_reason == "denominator_not_available"
 
-
-# A per-person request read against the denominator each shape divides by.
 
 _GNI = "Amount_EconomicActivity_GrossNationalIncome_Test"
 _ODA_GNI_SHARE = "Amount_Oda_Test_AsFractionOf_" + _GNI
@@ -225,8 +206,6 @@ _ALCOHOL_NODES = {
 
 
 class _ArcsSpyGraph(FakeGraph):
-    """Records every `node_arcs_batch` request."""
-
     def __init__(self, **kwargs) -> None:
         super().__init__(**kwargs)
         self.arc_reads: list[list[str]] = []
@@ -237,11 +216,6 @@ class _ArcsSpyGraph(FakeGraph):
 
 
 class _MenuLLM(_ElectSingleShapeLLM):
-    """Elects index 0 and keeps each bind prompt in `prompts`. It carries the quantity the
-    part posts too (`posted`), which `_resolve` posts to the engine; `quantity_reads` keeps
-    each list of denominators the engine reads that quantity over. It posts none, so the
-    part reads as a plain amount."""
-
     def __init__(self) -> None:
         self.prompts: list[str] = []
         self.quantity_reads: list[list[GraphRef]] = []
@@ -270,11 +244,6 @@ def _resolve(
     unstated: Collection[str] = (),
     coverage: CoverageSnapshot | None = None,
 ):
-    """Resolve `query` over `svs`, ranked in that order, with bind electing the first shape
-    on its menu, or as `llm` reads it, and the part's quantity as `llm` states it, and every shape materialising with data unless its
-    members are in `without_data`. `roles` are the place's door roles. The binder rates
-    each word of `unstated` not stated by the elected shape's series, and every other word
-    stated."""
     name, dcid = place
     graph = graph_cls(
         nodes=nodes,
@@ -297,7 +266,6 @@ def _resolve(
     llm = llm or _MenuLLM()
 
     def _listed(posted, denominators, *, variable) -> QuantityOutput:
-        """The engine's own read of the posted quantity, keeping the denominators it read."""
         llm.quantity_reads.append(list(denominators))
         return posted_quantity_answer(posted, denominators, variable=variable)
 
@@ -331,8 +299,7 @@ def _resolve(
     ids=["elects-gni-share", "elects-amount"],
 )
 def test_aid_per_capita_refuses_whichever_aid_shape_bind_elects(svs, monkeypatch):
-    """dq-crs-048: aid as a share of GNI and an aid amount are both no per-capita series,
-    so either election refuses `denominator_not_available`."""
+    """Neither aid as a share of GNI nor an aid amount is a per-capita series."""
     result, graph, _ = _resolve(
         "aid per capita from Norway",
         nodes=_ODA_NODES,
@@ -342,13 +309,10 @@ def test_aid_per_capita_refuses_whichever_aid_shape_bind_elects(svs, monkeypatch
     )
     assert result.status == "no_data"
     assert result.no_data_reason == "denominator_not_available"
-    # The denominator's kind is read once, in one batch.
     assert [read for read in graph.arc_reads if _GNI in read] == [[_GNI]]
 
 
 def test_person_count_denominator_answers_a_per_capita_query(monkeypatch):
-    """Alcohol consumption per adult divides by a count of persons, read from its
-    denominator's arcs, so its election answers."""
     result, graph, _ = _resolve(
         "alcohol consumption per capita",
         nodes=_ALCOHOL_NODES,
@@ -362,10 +326,6 @@ def test_person_count_denominator_answers_a_per_capita_query(monkeypatch):
 
 
 def test_off_topic_per_capita_series_stays_beside_the_named_shape(monkeypatch):
-    """nd-07: the teacher count "teacher count per capita" names serves no per-person form,
-    so it is listed as not electable beside the murder rate per capita, the menu's one
-    admissible shape. Bind declines the murder rate and names the teacher count, which the
-    refusal `denominator_not_available` flags."""
     result, _, llm = _resolve(
         "teacher count per capita in Kenya",
         nodes=_TEACHER_NODES,
@@ -385,9 +345,7 @@ def test_off_topic_per_capita_series_stays_beside_the_named_shape(monkeypatch):
 
 
 def test_a_request_naming_no_form_lists_the_denominators_for_the_quantity_read(monkeypatch):
-    """ "Germany's total ODA" names no form: the share of GNI's denominator is read once,
-    for the name the quantity read lists it under, and bind sees the share beside the
-    amount and no denominator list."""
+    """ "Germany's total ODA" names no form."""
     nodes = {**_ODA_NODES, "country/DEU": {"label": "Germany", "type": "Country"}}
     result, graph, llm = _resolve(
         "Germany's total ODA",
@@ -407,9 +365,6 @@ def test_a_request_naming_no_form_lists_the_denominators_for_the_quantity_read(m
 
 
 class _DenominatorReadFailsGraph(_ArcsSpyGraph):
-    """Fails every arcs read that names the GNI denominator, as a graph read that omits
-    it from both the batch and its retry does."""
-
     def node_arcs_batch(self, dcids, *, deadline=None):
         if _GNI in dcids:
             raise GraphInfraError(f"graph /v2/node omitted {[_GNI]!r}")
@@ -417,8 +372,6 @@ class _DenominatorReadFailsGraph(_ArcsSpyGraph):
 
 
 def test_a_failed_denominator_read_leaves_a_formless_request_answering(monkeypatch):
-    """ "Germany's total ODA" names no form, so a failed read of the share of GNI's
-    denominator only leaves that denominator off the quantity read's list."""
     nodes = {**_ODA_NODES, "country/DEU": {"label": "Germany", "type": "Country"}}
     result, _, llm = _resolve(
         "Germany's total ODA",
@@ -434,7 +387,6 @@ def test_a_failed_denominator_read_leaves_a_formless_request_answering(monkeypat
 
 
 def test_a_failed_denominator_read_fails_a_request_naming_a_form(monkeypatch):
-    """ "aid per capita" names a form, whose check needs the denominator's kind."""
     with pytest.raises(GraphInfraError):
         _resolve(
             "aid per capita from Norway",
@@ -450,10 +402,9 @@ def test_a_failed_denominator_read_fails_a_request_naming_a_form(monkeypatch):
 def test_a_failed_denominator_read_fails_a_request_the_model_reads_a_quantity_in(
     stated_form, monkeypatch
 ):
-    """ "debt to national income" names no form a phrase reads, so a failed read of the GNI
-    denominator leaves the quantity read listing only "none of these". A stated form or a denominator
-    index would then be judged on reads that are missing, so the read's error is raised
-    where a `denominator_not_available` refusal would blame the series."""
+    """ "debt to national income" names no form a phrase reads. A stated form judged on reads that
+    are missing would blame the series, so the read's error is raised.
+    """
     llm = _ReadingLLM(
         "External debt (% of GNI)",
         base_words="national income",
@@ -471,9 +422,6 @@ def test_a_failed_denominator_read_fails_a_request_the_model_reads_a_quantity_in
         )
 
 
-# Debt menus: a dollar level, a share of GNI, a UN ratio whose name alone states its base,
-# and a military share of GDP that puts GDP on the menu's denominator list.
-
 _GHANA = ("Ghana", "country/GHA")
 _GDP = "Amount_EconomicActivity_GDP_Test"
 _DEBT_LEVEL = "Amount_Debt_Test_Nominal"
@@ -482,8 +430,6 @@ _DEBT_UN = "undata/Debt_Test_GDP_Ratio"
 _DEBT_GDP = "Amount_Debt_Test_AsFractionOf_" + _GDP
 _MILITARY_GDP = "Amount_Military_Test_AsFractionOf_" + _GDP
 _DEBT_PER_CAPITA = "Amount_Debt_Test_PerCapita"
-# Debt service split by creditor type, its values named with the graph's code-system
-# suffix. The debt nodes hold it; a menu lists it where a test offers it.
 _CREDITOR_TYPE = "idsCreditorType"
 _PRIVATE_CREDITORS = "IDSCreditorTypePRVT"
 _OFFICIAL_CREDITORS = "IDSCreditorTypeOFFT"
@@ -494,7 +440,6 @@ _SERVICE_GDP_LINKED = "Amount_DebtService_Test_" + _GDP_LINKED
 
 
 def _unnamed_sv_node(dcid: str, pop_type: str, meas_prop: str) -> dict:
-    """A StatVar node the graph gives no name, labelled by its dcid as a nameless read is."""
     node = _sv_node(dcid, pop_type, meas_prop)
     del node["arcs"]["name"]
     return node
@@ -537,11 +482,6 @@ _SHARE_OF_GNI = "External debt (% of GNI)"
 
 
 class _ReadingLLM(_MenuLLM):
-    """Elects the shape labelled `elect`, nominates the shapes labelled `also`, and posts
-    the quantity with `stated_form` as its form and the phrase's words `base_words` as its
-    base, with `unplaced` as the phrases it places nowhere. With no `elect` it asks, naming the NOT ELECTABLE entry
-    labelled `nearest` as nearest, or none."""
-
     def __init__(
         self,
         elect: str | None,
@@ -562,8 +502,6 @@ class _ReadingLLM(_MenuLLM):
 
     @property
     def posted(self) -> ParsedQuantity | None:
-        """The quantity the part posts: its stated form, with the base on a rate or share.
-        A base with no stated form posts as a rate, the form "X to Y" reads as."""
         form = self.stated_form or ("rate" if self.base_words is not None else None)
         if form is None:
             return None
@@ -626,9 +564,6 @@ def _members(spec) -> list[str]:
 
 
 def _assert_refuses_unread(result, words: Sequence[str], members: Sequence[str]) -> None:
-    """`result` refuses `qualifier_not_bound` on each of `words`, a run of the variable the
-    binder rated the elected series not stating, with that series, of `members`, as its
-    flagged match."""
     assert (result.status, result.no_data_reason) == ("no_data", "qualifier_not_bound")
     assert [(q.text, q.disposition, q.evidence) for q in result.unbound_qualifiers] == [
         (word, "no_vocabulary", "uncovered") for word in words
@@ -649,14 +584,9 @@ def _assert_refuses_unread(result, words: Sequence[str], members: Sequence[str])
 def test_a_level_refused_on_its_form_is_flagged_when_bind_declines_and_names_it(
     query, unplaced, unread, asked, monkeypatch
 ):
-    """A rate or a share the dollar level does not serve leaves the level off the menu as
-    not electable. Bind declines the shapes left and names the level as nearest, so the part
-    refuses `denominator_not_available` flagging it, before any read
-    (`phase_place_materialise._declined_refusal`). The flagged level's trace records the
-    words bind leaves unplaced, and the words of the variable the binder rates the level
-    not stating as ``uncovered``, which the refusal does not name, and each of them departs
-    once. The GDP a rate's text names after "to" is its base (`quantity.measure_text_base`),
-    which the refusal states as asked, and no uncovered word."""
+    """The GDP a rate's text names after "to" is its base (`quantity.measure_text_base`), not an
+    uncovered word.
+    """
     llm = _ReadingLLM(None, nearest="External debt (current US$)", unplaced=unplaced)
     result = _resolve_debt(query, llm, monkeypatch, unstated=[word.casefold() for word in unread])
 
@@ -690,10 +620,6 @@ def test_a_level_refused_on_its_form_is_flagged_when_bind_declines_and_names_it(
 def test_a_density_no_reading_serves_binds_over_an_empty_menu(
     query: str, nearest: str | None, flagged: list[str], monkeypatch
 ):
-    """Neither the ODA amount nor its share of GNI is a density or a per-person series, so
-    no reading of "aid density" or "aid per capita" is admissible. Bind runs over an empty
-    menu with both readings not electable, and the part refuses on the form, flagging the
-    reading the model names as nearest, or nothing when it names none, with no exception."""
     llm = _ReadingLLM(None, nearest=nearest)
     result, _, _ = _resolve(
         query,
@@ -711,8 +637,6 @@ def test_a_density_no_reading_serves_binds_over_an_empty_menu(
 
 
 def test_a_matching_denominator_answers(monkeypatch):
-    """A posted base of "gross national income" names the denominator of that label, so
-    the share of GNI answers with no unverified base."""
     result = _resolve_debt(
         "debt as a share of gross national income",
         _ReadingLLM("External debt (% of GNI)", base_words="gross national income"),
@@ -731,10 +655,7 @@ def test_a_matching_denominator_answers(monkeypatch):
 def test_a_base_no_listed_denominator_names_warns_only_when_grounded(
     base_words, unverified, monkeypatch
 ):
-    """A posted base no listed denominator's name matches reads as "none of these"
-    (`quantity.posted_quantity_answer`). Grounding decides: on words the phrase holds the
-    share of GNI answers warning that its base is unverified, and on no words, or words the
-    phrase lacks, the phrase names no base and it answers with no warning."""
+    """A posted base that matches no listed denominator warns only when its words are in the phrase."""
     result = _resolve_debt(
         "debt as a share of national income",
         _ReadingLLM("External debt (% of GNI)", base_words=base_words),
@@ -756,9 +677,9 @@ def test_a_base_no_listed_denominator_names_warns_only_when_grounded(
     ids=["debt-to-GDP", "government-debt-to-GDP", "tax-to-GDP", "lowercase"],
 )
 def test_a_base_inside_a_hyphenated_ratio_grounds(query, base_words, monkeypatch):
-    """The live quantity read quotes "GDP" for "debt-to-GDP ratio", inside what the
-    tokeniser holds as one word. The quote grounds, so the share of GNI refuses as it
-    does for "debt to GDP ratio"."""
+    """The live quantity read quotes "GDP" inside "debt-to-GDP", which the tokeniser holds as one
+    word.
+    """
     result = _resolve_debt(
         query,
         _ReadingLLM("External debt (% of GNI)", base_words=base_words),
@@ -776,7 +697,6 @@ def test_a_base_inside_a_hyphenated_ratio_grounds(query, base_words, monkeypatch
         ("debt as a share of GDP", "GDP", _DEBT_MENU, _SHARE_OF_GNI, _GDP),
         ("debt as a share of GDP", "share", _DEBT_MENU, _SHARE_OF_GNI, None),
         ("debt ratio", "ratio", _DEBT_MENU, _SHARE_OF_GNI, None),
-        # A per-person phrase leaves the share of GNI not electable, so bind asks.
         ("debt per capita", "capita", _DEBT_MENU, None, None),
         ("debt to GDP", "GDP", _CREDITOR_MENU, _SHARE_OF_GNI, _GDP),
         ("debt to GDP", "GDP", _GDP_LINKED_MENU, _SHARE_OF_GNI, _GDP),
@@ -801,15 +721,11 @@ def test_a_base_inside_a_hyphenated_ratio_grounds(query, base_words, monkeypatch
 def test_a_quote_of_form_words_alone_names_no_base(
     query, base_words, menu, elect, asked, monkeypatch
 ):
-    """The live quantity read answers "poverty headcount ratio" with GDP quoted as
-    "ratio". A quote names a base only when it holds a word beyond form wording, so
-    "share of GDP" names GDP and the share of GNI refuses, while "share", "ratio" and
-    "capita", per-head wording on its own, name no base. "GDP" grounds on a menu whose
-    slots hold creditor types, since no value's label occurs in the phrase around it;
-    "holders of GDP-linked bonds" holds the word but the phrase does not hold the label.
-    A quote holding a value's span grounds on the words it leaves outside it: "GDP of
-    private creditors" leaves "GDP of" beside the creditor type "private creditors", as
-    "total government spending" leaves "total spending" beside the value "Government"."""
+    """A quote names a base only when it has a word beyond form wording; the live read quotes
+    "ratio" as GDP for "poverty headcount ratio".
+
+    A quote with a value's span grounds on the words it leaves outside it.
+    """
     result = _resolve_debt(
         query,
         _ReadingLLM(elect, base_words=base_words),
@@ -823,8 +739,6 @@ def test_a_quote_of_form_words_alone_names_no_base(
 
 
 def test_a_mismatched_denominator_refuses_with_both_denominators(monkeypatch):
-    """Ghana's debt to GDP ratio, elected on the share of GNI: the refusal flags the share,
-    offers the debt level as nearest_real, and names GDP asked and GNI found."""
     obs = {
         f"{_DEBT_LEVEL}|country/GHA": [
             {"earliestDate": "2020", "latestDate": "2022", "obsCount": 3}
@@ -847,7 +761,6 @@ def test_a_mismatched_denominator_refuses_with_both_denominators(monkeypatch):
     assert _members(nearest) == [_DEBT_LEVEL]
     assert nearest.relaxation.property_dcid == "measurementDenominator"
     assert nearest.relaxation.dropped_value_dcids == [_GNI]
-    # The assembled part carries both on the wire.
     (part,) = assemble_region(
         result, extra_warnings=[], start_ms=0, engine_build="test", max_candidates=5
     ).parts
@@ -860,10 +773,8 @@ def test_a_mismatched_denominator_refuses_with_both_denominators(monkeypatch):
     }
 
 
-# Ghana's recorded debt menu (design worked example "What is Ghana's debt to GDP ratio"),
-# with the dev graph's dcids, names and arcs. The IDS share of GNI states no qualifier,
-# since its denominator carries the price basis, while the stock is in current US dollars.
-# Role arcs are left off so the series bind Ghana as their subject.
+# Ghana's recorded debt menu, with the dev graph's dcids, names and arcs. The IDS share of GNI
+# states no qualifier, and role arcs are left off so the series bind Ghana as their subject.
 
 _IDS_STOCK = "Amount_FinancialPosition_AmountOutstanding_Nominal"
 _IDS_SHARE_OF_GNI = (
@@ -917,10 +828,6 @@ _GHANA_DEBT_NODES = {
 
 
 def test_ghana_debt_to_gdp_flags_the_share_of_gni_with_the_debt_stock_nearest(monkeypatch):
-    """The stock serves no ratio and is not electable. Bind elects the share of GNI and
-    names GDP as the base, which the share does not divide by, so the part refuses
-    `denominator_not_available`, flagging the share of GNI with the debt stock as its
-    nearest real reading and naming GDP asked and GNI found."""
     obs = {
         f"{_IDS_STOCK}|country/GHA": [
             {"earliestDate": "1970", "latestDate": "2023", "obsCount": 54}
@@ -961,9 +868,6 @@ _OWED_TO_GHANA = ("country/GHA", ABSENT_ENTITY)
 
 
 def _debt_share_question(words, side, roles, rows, monkeypatch):
-    """The answer to "debt as a share of GDP" with `words` naming Ghana on `side`, the graph
-    it read and its coverage. The share of GNI has no flow role. The stock has `roles`, and
-    rows at the (creditor, debtor) pair `rows`."""
     stock = _GHANA_DEBT_NODES[_IDS_STOCK]
     declared = [{"dcid": role} for role in (roles.donor, roles.recipient) if role]
     flows = {"observationProperties": {"nodes": declared}}
@@ -1013,10 +917,6 @@ def _debt_share_question(words, side, roles, rows, monkeypatch):
 def test_a_level_reads_the_place_on_the_side_the_question_states(
     words, side, roles, rows, offered, monkeypatch
 ):
-    """The share of GNI has no flow role and reads Ghana as its subject. The stock has a
-    creditor, a debtor or both, so it is offered with Ghana on the side the question states
-    alone. Where the question states none it is offered for the debt Ghana owes, and names
-    Ghana as the recipient."""
     result, _, _ = _debt_share_question(words, side, roles, rows, monkeypatch)
     assert result.no_data_reason == "denominator_not_available"
     assert [_members(spec) for spec in result.flagged_match or ()] == [[_IDS_SHARE_OF_GNI]]
@@ -1028,9 +928,9 @@ def test_a_level_reads_the_place_on_the_side_the_question_states(
 
 @pytest.mark.parametrize(("words", "side"), [("of Ghana", None), ("to Ghana", "destination")])
 def test_an_offered_level_answers_when_a_client_posts_it_back(words, side, monkeypatch):
-    """`/api` clients post the offered identity, and `/v2` clients follow the offer's link, whose
-    definition the dataset build resolves (`resolve_definition_members`). Both read the stock with
-    Ghana as the debtor, as the offer's sentence says."""
+    """`/api` clients post the offered identity; `/v2` clients follow the offer's link, which the
+    dataset build resolves.
+    """
     result, graph, coverage = _debt_share_question(
         words, side, _CREDITOR_AND_DEBTOR, _OWED_BY_GHANA, monkeypatch
     )
@@ -1094,11 +994,8 @@ def test_an_offered_level_answers_when_a_client_posts_it_back(words, side, monke
     ("elect", "base_words", "also", "status", "unverified"),
     [
         ("External debt (% of GNI)", "exports", (), "definite", ['"Gross national income"']),
-        # With no quote of the base, "exports" is a word of the variable no reader reads
-        # and the series does not state.
         ("External debt (% of GNI)", None, (), "no_data", []),
         ("External debt (% of GNI)", "export earnings", (), "no_data", []),
-        # The quoted base leaves the level not electable, so bind asks, naming it nearest.
         (None, "exports", (), "no_data", []),
         (
             "External debt (% of GNI)",
@@ -1121,15 +1018,9 @@ def test_an_offered_level_answers_when_a_client_posts_it_back(words, side, monke
 def test_none_of_these_leaves_a_shape_with_a_denominator_arc_unverified(
     elect, base_words, also, status, unverified, monkeypatch
 ):
-    """ "debt to exports ratio" names exports, and the read matches it to no DENOMINATORS
-    entry. "None of these" is the absence of a match, so it decides nothing about the share
-    of GNI's arc: the share answers, warning `denominator_unverified` with the question's
-    words for the base beside the arc's graph name, or people for a per-person series. Each
-    warning carries the spec_id of the spec it qualifies, a definite answer's one spec or
-    each candidate in candidate order. The quoted base still refuses a level, which
-    divides by nothing. A read naming "none of these" on no words of the phrase names no
-    base, so "exports" is unread on the share of GNI, which the binder rates not stating
-    it, and the part refuses `qualifier_not_bound` on it without the warning."""
+    """ "None of these" is the absence of a match, so it decides nothing about the share of GNI's
+    denominator arc.
+    """
     result = _resolve_debt(
         "debt to exports ratio",
         _ReadingLLM(
@@ -1160,9 +1051,7 @@ def test_none_of_these_leaves_a_shape_with_a_denominator_arc_unverified(
 
 
 def test_a_provisional_per_capita_series_names_people_as_its_base(monkeypatch):
-    """Base Data Commons holds `PerCapita` as a ProvisionalNode. A series dividing by it
-    states people as its base, as one dividing by `Count_Person` does, so its
-    `denominator_unverified` warning names people beside the question's words."""
+    """Base Data Commons has `PerCapita` as a `ProvisionalNode`."""
     per_capita = _sv_node("External debt per capita", "Debt", "amount")
     per_capita["arcs"]["measurementDenominator"] = {
         "nodes": [{"dcid": "PerCapita", "types": ["ProvisionalNode"]}]
@@ -1189,9 +1078,6 @@ def test_a_provisional_per_capita_series_names_people_as_its_base(monkeypatch):
     ids=["listed", "listed-unnamed"],
 )
 def test_a_series_stating_its_base_only_in_its_name_answers_unverified(nodes, monkeypatch):
-    """The warning quotes the question's own words for the base, "GDP", whichever entry the
-    read named, and so never the dcid a denominator the graph gives no name is listed
-    under."""
     result = _resolve_debt(
         "debt to GDP ratio",
         _ReadingLLM("External debt to GDP ratio", base_words="GDP"),
@@ -1205,10 +1091,6 @@ def test_a_series_stating_its_base_only_in_its_name_answers_unverified(nodes, mo
 
 
 def test_a_form_only_the_part_posts_refuses_the_level_before_bind(monkeypatch):
-    """ "debt to GDP" names no form a phrase pattern reads. The part posts a rate on GDP,
-    read before admissibility, so the dollar level is not electable, the FRAME states the
-    form and the base as the caller's, and the part refuses
-    `denominator_not_available` flagging the level bind names as nearest."""
     llm = _ReadingLLM(
         None,
         nearest="External debt (current US$)",
@@ -1231,10 +1113,8 @@ def test_a_form_only_the_part_posts_refuses_the_level_before_bind(monkeypatch):
 @pytest.mark.parametrize(
     "query,elect,base_words,stated_form,status,traced,member",
     [
-        # "debt to GDP" names no form a phrase pattern reads; a posted rate joins beside
-        # its base. Posted with no quantity, the text names GDP as its base
-        # (`quantity.measure_text_base`) and no form, so the dollar level, which divides
-        # by no GDP, refuses on the base, its trace stating no form.
+        # A posted rate joins beside its base. With no quantity the text names GDP as its base and
+        # no form.
         ("debt to GDP", "External debt (current US$)", None, None, "no_data", None, _DEBT_LEVEL),
         (
             "debt to GDP",
@@ -1245,8 +1125,6 @@ def test_a_form_only_the_part_posts_refuses_the_level_before_bind(monkeypatch):
             "rate",
             _DEBT_UN,
         ),
-        # "ratio" names a rate, so the model's form is not read, and the share of GNI
-        # refuses on the GDP it does not state.
         (
             "debt to GDP ratio",
             "External debt (% of GNI)",
@@ -1281,10 +1159,6 @@ def test_a_stated_form_joins_only_when_no_phrase_names_one(
 
 
 def test_an_alternate_dividing_by_another_base_is_not_offered(monkeypatch):
-    """Ghana's debt to GDP ratio elects the share of GDP, which holds no data there; the
-    nominated share of GNI holds data but divides by another base than the GDP the question
-    names, so the alternate guard refuses it as the gate would, and the answer offers no
-    alternate."""
     result = _resolve_debt(
         "debt to GDP ratio",
         _ReadingLLM(
@@ -1305,10 +1179,6 @@ def test_an_alternate_dividing_by_another_base_is_not_offered(monkeypatch):
 def test_an_elected_share_answers_nothing_when_the_alternate_that_serves_holds_no_data(
     monkeypatch,
 ):
-    """The elected share of GNI divides by another base than the GDP bind names and holds
-    data; the nominated share of GDP serves the rate and holds none. With no reading that
-    serves the quantity left, the refusal the gate deferred to the fan-out stands,
-    flagging the share of GNI."""
     result = _resolve_debt(
         "debt to GDP ratio",
         _ReadingLLM(
@@ -1327,8 +1197,6 @@ def test_an_elected_share_answers_nothing_when_the_alternate_that_serves_holds_n
 
 
 def test_an_unverified_series_without_data_raises_no_unverified_warning(monkeypatch):
-    """The warning describes the series an answer serves: a UN ratio elected without data
-    serves nothing, so the no-data answer carries no `denominator_unverified`."""
     result = _resolve_debt(
         "debt to GDP ratio",
         _ReadingLLM("External debt to GDP ratio", base_words="GDP"),
@@ -1371,21 +1239,12 @@ def test_an_unverified_series_without_data_raises_no_unverified_warning(monkeypa
     ],
 )
 def test_the_quantity_read_reads_no_word_a_place_owns(base_words, stated_form, reason, monkeypatch):
-    """dq-ids-008 with Ghana left in the variable phrase: Ghana's door role carries its own
-    span, so a base quoted on "Ghana" names nothing of the phrase, and its role's cue "to"
-    stays. A read naming "none of these" on "Ghana" names no base, and bind elects the
-    debt level. Nor does one on "private creditors", on "private" or on "to private
-    creditors": each leaves nothing or a function word outside the span of the phrase that
-    the label of a value an admitted shape's slot holds occupies, "private creditors (IDS
-    creditor type)" read without its property. The live read states a
-    rate beside that quote, the form of a division by the creditor type it took for a
-    base; a rate or share drops beside a quote that names no base, as it does beside a
-    quote of form words alone ("to") or of the place ("Ghana"). An unquoted rate or share
-    stands and refuses the level before bind, which names it as nearest: a share of people
-    quotes no base by design, as dq-ext-005's read of "HIV prevalence among young women" (a
-    share, no quote) does. A per-head form names its base in its own words, so a stated one
-    stands too. The elected level states neither "service" nor "private creditors", so
-    the binder rates them not stated and the part refuses `qualifier_not_bound` on each."""
+    """A quote on a place, a function word or a slot value's label names no base, and a rate or
+    share beside it drops.
+
+    An unquoted rate or share stands: a share of people quotes no base by design. A per-head form
+    names its base in the words of the form, so a stated one stands too.
+    """
     llm = _ReadingLLM(
         "External debt (current US$)" if reason == "qualifier_not_bound" else None,
         nearest="External debt (current US$)",

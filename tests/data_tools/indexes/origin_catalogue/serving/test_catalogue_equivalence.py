@@ -1,14 +1,7 @@
-"""The committed eval build answers recall's hits as our mixer does.
+"""The committed eval build answers recall's hits as our mixer does, or leaves them to a live read.
 
-`tests/fixtures/recorded_resolver_hit_arcs.json` holds what our dev mixer answered for 500
-variables recall finds for the corpus queries, 250 DFO and 250 base
-(`scripts/record_resolver_hit_arcs.py`): each variable's `->*` arcs as value sets per
-property, its label and type, and, for every node those arcs name, its label and type and the
-names the arcs carry for it. The arcs name a node with no name by its dcid and a node of
-several names by its first, where its label is none or its last name. The build in
-`tests/fixtures/origin_catalogue_eval` must answer each from its tables with the same value,
-or leave it to a live read. The tests read the build's own DFO table (`JobTables`) in place
-of the bound release's.
+The recording (`scripts/record_resolver_hit_arcs.py`) names a node with no name by its dcid and a
+node of several names by its first, where its label is none or its last name.
 """
 
 from __future__ import annotations
@@ -55,7 +48,7 @@ def _value_sets(arcs: Mapping[str, dict] | None) -> dict[str, list[str]] | None:
 
 
 def _answer(found: object) -> object:
-    """A table read's answer as the live read gives it: an omitted fact is `None`."""
+    """A table read omits a fact the live read gives as `None`."""
     return None if found is Unmirrored.OMITTED else found
 
 
@@ -110,7 +103,6 @@ def test_the_tables_arcs_name_each_node_as_the_mixer_s_arcs_do(catalogue) -> Non
     assert {dcid: sorted(found) for dcid, found in names.items()} == {
         dcid: entry["arc_names"] for dcid, entry in targets.items()
     }
-    # The recording holds nodes whose arcs and labels name them otherwise.
     assert targets["Years0"]["arc_names"] == ["Years0"] and targets["Years0"]["label"] is None
     assert targets["Alcohol"]["arc_names"] == ["Alcohol"]
     assert targets["Alcohol"]["label"] == "Alcohol (Drug)"

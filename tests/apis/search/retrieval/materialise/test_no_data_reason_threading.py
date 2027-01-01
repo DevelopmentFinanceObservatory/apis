@@ -1,10 +1,3 @@
-"""Tests for no-data reason threading through candidate fan-out. Reasons before
-`no_observations` in `NO_DATA_RESOLUTION_ORDER` can carry through; later reasons
-cannot. A grounded alternate also takes precedence over `variable_not_resolved`.
-Place-less tests pin the separate `no_matching_slice` deferral, and a per-capita
-refusal before bind that flags the reading the bind model names as nearest.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -75,8 +68,6 @@ _DETECT = {
 
 
 class _ElectedBindLLM:
-    """Elects the empty shape and flags the standard alternate."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(1, bindings=[], also_plausible=[0]), None
@@ -90,8 +81,8 @@ def _run(
     alternate_unsupported: UnsupportedDraft | None = None,
     alternate_reason: str | None = None,
 ):
-    # Stub the elected shape by its unique measuredProperty. Patch both call
-    # sites because pipeline and candidates import `dfo_data_tools.materialise` separately.
+    # Patch both call sites because pipeline and candidates import `dfo_data_tools.materialise`
+    # separately.
     if (
         elected_reason is not None
         or alternate_unsupported is not None
@@ -137,11 +128,6 @@ def _run(
     )
 
 
-# A capped alternate is unverified and blocks a definite answer; a completed
-# no-data alternate allows one. The fake stands in for role-scope's cap path.
-
-
-# The alternate holds data in Kenya, so the status rule offers it and its read is made.
 _BOTH_IN_KENYA = {
     f"{_ELECTED_SV}|country/KEN": [{"earliestDate": "2015", "latestDate": "2022", "obsCount": 5}],
     f"{_STD_SV}|country/KEN": [{"earliestDate": "2015", "latestDate": "2022", "obsCount": 5}],
@@ -177,11 +163,6 @@ def test_no_data_alternate_keeps_elected_definite():
     assert result.status == "definite", result
 
 
-# ---------------------------------------------------------------------------
-# With no surviving candidates, the elected shape's failure reason is retained.
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("elected_reason", "expected_reason"),
     [
@@ -190,8 +171,6 @@ def test_no_data_alternate_keeps_elected_definite():
     ],
 )
 def test_empty_candidates_uses_reason_order(monkeypatch, elected_reason, expected_reason):
-    """Empty fan-out retains only an elected reason ordered before no_observations. The
-    alternate holds data in Kenya, so it is read, and its read finds none."""
     result = _run(
         obs={f"{_STD_SV}|country/KEN": _BOTH_IN_KENYA[f"{_STD_SV}|country/KEN"]},
         monkeypatch=monkeypatch,
@@ -209,12 +188,6 @@ def test_empty_candidates_has_no_flagged_match(monkeypatch):
     assert result.alternate_match is None
 
 
-# ---------------------------------------------------------------------------
-# One alternate survives, below CandidateSet's two-spec minimum, so the result
-# returns no data with the elected shape's failure reason.
-# ---------------------------------------------------------------------------
-
-
 def test_sole_survivor_reports_elected_reason_not_no_observations(monkeypatch):
     obs = {
         f"{_STD_SV}|country/KEN": [{"earliestDate": "2015", "latestDate": "2022", "obsCount": 5}],
@@ -225,10 +198,6 @@ def test_sole_survivor_reports_elected_reason_not_no_observations(monkeypatch):
         f"expected the elected shape's own no_matching_slice failure, got {result.no_data_reason!r}"
     )
     assert result.alternate_match is not None
-
-
-# A sole survivor carries an elected reason only when it sorts before
-# `no_observations`. No live materialise path emits the later `facet_not_available`.
 
 
 def test_sole_survivor_facet_not_available_does_not_thread(monkeypatch):
@@ -244,16 +213,9 @@ def test_sole_survivor_facet_not_available_does_not_thread(monkeypatch):
     assert result.alternate_match is not None
 
 
-# A grounded alternate proves a StatVar matched the query, so the elected
-# `variable_not_resolved` reason gives way to `no_observations`.
-
-
 def test_sole_survivor_variable_not_resolved_does_not_thread_with_grounded_near_match(
     monkeypatch,
 ):
-    """A grounded near-match sets `no_observations` and preserves the
-    alternate match when the elected reason is `variable_not_resolved`.
-    """
     obs = {
         f"{_STD_SV}|country/KEN": [{"earliestDate": "2015", "latestDate": "2022", "obsCount": 5}],
     }
@@ -267,20 +229,12 @@ def test_sole_survivor_variable_not_resolved_does_not_thread_with_grounded_near_
 
 
 def test_empty_candidates_variable_not_resolved_threads_without_flagged_match(monkeypatch):
-    """With no alternate to attach, the result uses the elected
-    `variable_not_resolved` reason.
-    """
     result = _run(obs={}, monkeypatch=monkeypatch, elected_reason="variable_not_resolved")
     assert result.status == "no_data"
     assert result.no_data_reason == "variable_not_resolved"
     assert not result.flagged_match
     assert result.alternate_match is None
 
-
-# ---------------------------------------------------------------------------
-# A place-less query with split binding ownership returns no_matching_slice, and a
-# place-less per-capita query that no reading serves refuses on the form before bind.
-# ---------------------------------------------------------------------------
 
 _PC_PROP_GENDER = "gender"
 _PC_VAL_FEMALE = "Female"
@@ -348,10 +302,6 @@ _PC_USAGE = {"input_tokens": 11, "output_tokens": 7, "cached_tokens": 0}
 
 
 class _PerCapitaSplitOwnershipBindLLM:
-    """Binds Female and Urban, which no member asserts together. Returns usage
-    so the test also checks `llm_usage` survives the deferral.
-    """
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return (
@@ -385,9 +335,6 @@ _DECLINED_REPLY = {
 
 
 class _PerCapitaDeclinedBindLLM:
-    """Declines in bind with `reply`, naming the sole reading as nearest. The reply goes
-    through the parse a live call runs (`clients.llm_clients.parse`)."""
-
     def __init__(self, reply: dict) -> None:
         self.reply = reply
         self.prompts: list[str] = []
@@ -399,9 +346,6 @@ class _PerCapitaDeclinedBindLLM:
 
 
 def test_place_less_split_ownership_no_matching_slice_defers_to_mint_with_flagged_match():
-    """With no member asserting both bound values, the place-less mint refuses
-    `no_matching_slice` and preserves the flagged match and LLM usage.
-    """
     graph = FakeGraph(nodes=_PC_NODES, detect=_PC_NO_ENTITY_DETECT, resolve={}, obs={})
     result = asyncio.run(
         resolve_variable(
@@ -443,11 +387,8 @@ def test_place_less_split_ownership_no_matching_slice_defers_to_mint_with_flagge
     ids=["asks", "asks-and-rates-the-nearest-refused"],
 )
 def test_place_less_per_capita_fully_asserted_member_reports_denominator_not_available(reply):
-    """The member asserts Female and has a 2020 Kenya observation, but it is no per-capita
-    series, so the per-person form the part posts leaves it not electable. Bind
-    declines and names it as nearest, so the query reports `denominator_not_available`,
-    flagging that member, before any read. The menu is empty, so a reply that also rates
-    the nearest refused reading answers the same.
+    """The member is no per-capita series, so bind declines and the query reports
+    `denominator_not_available` before any read.
     """
     graph = FakeGraph(
         nodes=_PC_NODES,

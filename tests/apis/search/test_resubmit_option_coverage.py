@@ -1,6 +1,3 @@
-"""A dataset resubmit counts its options on the response, and a no-data one yields only its
-response and its health."""
-
 from __future__ import annotations
 
 import asyncio
@@ -53,9 +50,6 @@ _GENDER_SLOT = _value_slot("how", "gender", "gender", "Female", "Female")
 
 
 def _fertility_resubmit_payload() -> DefinitionPayload:
-    """A standard-promote resubmit (FertilityRate_Person_Female|country/KEN)
-    with a real confirmed StatVar, so slot_options gets populated with real
-    coverage."""
     entities = [subject_entity("country/KEN")]
     return DefinitionPayload(
         identity=make_identity(_FERTILITY_SHAPE, [_GENDER_SLOT], entities=entities),
@@ -63,8 +57,7 @@ def _fertility_resubmit_payload() -> DefinitionPayload:
 
 
 def _no_data_resubmit_payload() -> DefinitionPayload:
-    """A fertility identity declaring none of its members' constraints elects no member,
-    a no_data short-circuit."""
+    """A fertility identity declaring none of its members' constraints elects no member."""
     entities = [subject_entity("country/KEN")]
     return DefinitionPayload(
         identity=make_identity(_FERTILITY_SHAPE, [], entities=entities),
@@ -72,7 +65,6 @@ def _no_data_resubmit_payload() -> DefinitionPayload:
 
 
 def test_a_resubmit_counts_its_options_inline():
-    """A resubmit asking for option coverage states it on its Spec."""
     payload = _fertility_resubmit_payload()
     materialise_graph, materialise_sdmx = materialise_double_from_obs(
         {
@@ -106,11 +98,6 @@ def test_a_resubmit_counts_its_options_inline():
     assert covered
 
 
-# ---------------------------------------------------------------------------
-# no_data short-circuit: response + done only
-# ---------------------------------------------------------------------------
-
-
 def test_no_data_resubmit_yields_no_data():
     req = describe_request(
         _no_data_resubmit_payload().identity, ResolveOptions(include_option_coverage=True)
@@ -134,7 +121,6 @@ async def _collect_kinds(request: DescribeRequest) -> list[str]:
 
 
 def test_no_data_resubmit_yields_response_and_done_only():
-    """With option coverage enabled, a no_data run yields its response and its health alone."""
     kinds = asyncio.run(
         _collect_kinds(
             describe_request(

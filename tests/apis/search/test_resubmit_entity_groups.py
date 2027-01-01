@@ -1,6 +1,6 @@
-"""A resubmit keeps a named group posted beside the identity only when it posts a dcid whose
-graph members are the role's entities, under the graph's label for the node. A group naming
-no graph node drops, and so does a group on a role the identity leaves unbound."""
+"""A resubmit keeps a named group only when the posted dcid's graph members are the role's entities,
+under the graph's label.
+"""
 
 from __future__ import annotations
 
@@ -71,7 +71,6 @@ _NODES: dict = {
 
 
 def nodes(contained: tuple[str, ...]) -> dict:
-    """`_NODES` with each of `contained` placed in the group's node."""
     arcs = {"containedInPlace": {"nodes": [{"dcid": NODE}]}}
     return {
         dcid: {**node, "arcs": arcs} if dcid in contained else node for dcid, node in _NODES.items()
@@ -110,7 +109,6 @@ def _resubmit(
     contained: tuple[str, ...] = (),
     role: str = "observationAbout",
 ):
-    """Resubmit the identity binding `posted_dcids` with `group` posted beside it on `role`."""
     _spec_id, identity = group_identity(posted_dcids)
     graph = FakeGraph(nodes=nodes(contained), obs=OBS)
     return resolve_definition(
@@ -157,10 +155,6 @@ def test_a_group_naming_no_graph_node_drops(caplog):
 def test_a_group_posting_a_dcid_is_checked_and_labelled_by_the_graph(
     role, contained, kept, logged, caplog
 ):
-    """The posted label is ignored for the graph's label of the node, and a node whose graph
-    members are not the role's entities drops the group, so the role reads as its members.
-    A group on a role the identity binds no entity on drops the same way and the resubmit
-    still answers. A dropped group is logged with the reason."""
     with caplog.at_level(logging.INFO, logger="search.engine.region.definition_request"):
         region = _resubmit(TRIANGLE, EntityGroup(ref=NODE, label="Tampered label"), contained, role)
 
@@ -173,7 +167,7 @@ def test_a_group_posting_a_dcid_is_checked_and_labelled_by_the_graph(
 
 
 _EU_NODE = "EuropeanUnion"
-# The group registry confirms a resubmitted group by its members, so these are the EU's 27.
+# The group registry confirms a group by its members, so these are the EU's 27.
 _EU_MEMBERS = tuple(
     f"country/{iso}"
     for iso in [
@@ -209,16 +203,12 @@ _EU_MEMBERS = tuple(
 
 
 class _ElectSoleShape:
-    """Elects the sole shape without a recorded LLM response."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, also_plausible=None), None
 
 
 def _eu_graph() -> FakeGraph:
-    """A group with its own typed graph node and 27 members placed directly in it, two of
-    which hold data."""
     contained = {"containedInPlace": {"nodes": [{"dcid": _EU_NODE}]}}
     return FakeGraph(
         nodes={
@@ -236,9 +226,6 @@ def _eu_graph() -> FakeGraph:
 
 
 def test_a_first_answers_27_member_group_identity_resubmits_with_its_group():
-    """A first answer binds the European Union's 27 members under its group. The identity it
-    serves, posted back with that group, answers with the same `spec_id` and serves the
-    same group: its dcid, the graph's label and the graph type of its node."""
     graph = _eu_graph()
     group = Group(
         members=tuple(
@@ -439,13 +426,9 @@ _ROLE_ENTITIES = {
 def test_a_group_on_a_role_bound_to_its_total_is_read_as_that_total(
     role, group, role_entities, kept, declare_regions
 ):
-    """A role binding the one party the code index declares the group's total, on a flow axis
-    the code index publishes it on, keeps the group with that `total` under the total's
-    label, whether or not the client posts it and whatever label it posts, so a resubmit of
-    a served group's label and dcid alone gets it back. A
-    role binding members reads the group as its members, and a total of another group, or
-    none, drops it, as does a total on another axis or on a subject role (`Count_Person`
-    about the G7)."""
+    """A role binding only the party declared the group's total keeps the group, posted or not, so a
+    client that resubmits the served label and dcid alone gets it back.
+    """
     declare_regions({"africa": _AFRICA_MEMBERS})
     shape, entity = _ROLE_ENTITIES[role]
     _spec_id, identity = build_spec_identity(
@@ -464,8 +447,6 @@ def test_a_group_on_a_role_bound_to_its_total_is_read_as_that_total(
 
 
 class _LabelsFail(FakeGraph):
-    """`_AFRICA_GRAPH`'s nodes, whose label read fails, quoting its ids. Records each read."""
-
     def __init__(self) -> None:
         super().__init__(nodes=_AFRICA_GRAPH._nodes)
         self.label_reads: list[list[str]] = []
@@ -485,9 +466,7 @@ class _LabelsFail(FakeGraph):
 def test_a_lost_label_read_keeps_a_group_read_as_its_total(
     role_entities, kept, label_reads, declare_regions, caplog
 ):
-    """A group read as its total takes the total's label, so its dcid stays out of the label
-    read and a lost label read keeps it. A group read as its members needs the graph's
-    label, and the lost read drops it, logged without the id it did not confirm."""
+    """A group read as its total takes the total's label, so a lost label read cannot drop it."""
     declare_regions({"africa": _AFRICA_MEMBERS})
     shape, entity = _ROLE_ENTITIES["destination"]
     _spec_id, identity = build_spec_identity(
@@ -511,8 +490,7 @@ def test_a_lost_label_read_keeps_a_group_read_as_its_total(
 
 
 def test_a_node_the_graph_gives_no_label_keeps_the_posted_label(declare_regions):
-    """A group beside the identity on a node the graph gives no label keeps its own label: the
-    first answer named the node by the question's words, which nothing else holds."""
+    """The first answer named such a node by the question's words, which nothing else records."""
     declare_regions({"africa": _AFRICA_MEMBERS})
     graph = FakeGraph(nodes={**_AFRICA_GRAPH._nodes, "africa": {}})
     posted = EntityGroup(ref="africa", label="the continent")

@@ -1,6 +1,4 @@
-"""A parsed-door answer states its scope choices when its binders record an axis, and none
-when they record nothing. The request's scope words and carried entries reach the binders,
-and those that attach to the part compile."""
+"""Scope choices on parsed-door answers, as the binders record axes."""
 
 from __future__ import annotations
 
@@ -41,7 +39,6 @@ _GRANT_EQUIVALENT = "measure_basis:grant_equivalent"
 
 
 def _rule(base, record, facts) -> AxisTable | None:
-    """A synthetic axis, present when its binder recorded it, holding the recorded option."""
     if record is None:
         return None
     return AxisTable(
@@ -62,8 +59,6 @@ def _rule(base, record, facts) -> AxisTable | None:
 
 
 def _basis_rule(base, record, facts) -> AxisTable | None:
-    """A synthetic measure basis, present when its binder recorded it, holding the recorded
-    option; grant equivalents are unpublished."""
     if record is None:
         return None
     unpublished = OptionAvailability(status="unavailable", code="basis_not_published")
@@ -94,18 +89,12 @@ def _registered_rule(monkeypatch):
 
 
 def _write_a_record(monkeypatch, *, concept: str | None = None) -> None:
-    """Have the definite answer's binders record the synthetic sector axis, asked for
-    `concept`."""
     _write_records(monkeypatch, sector_concept=concept)
 
 
 def _write_records(
     monkeypatch, *, sector_concept: str | None = None, basis: bool = False
 ) -> list[ScopeState]:
-    """Have the definite answer's binders record the synthetic sector axis, applying the
-    first entry on it for `sector_concept` when it names the held option, and, with
-    `basis`, the measure basis as a binder applying precedence would: the first entry on
-    the axis, else net by default. Returns the states the binders saw."""
     assemble = phase_answer._assemble_definite_answer
     seen: list[ScopeState] = []
 
@@ -228,8 +217,7 @@ def test_a_carried_entry_attaches_to_the_part_asking_for_its_concept(monkeypatch
 
     scope = _answer(carried=[health, education, basis]).spec.resolved.scope_choices
 
-    # Health is another part's concept and the part settles no basis: neither entry is
-    # the part's, so neither applies nor is reported dropped.
+    # Neither entry is this part's, so neither applies nor is reported dropped.
     assert scope is not None
     assert scope.entries == [education]
     assert scope.dropped_entries == []
@@ -237,8 +225,6 @@ def test_a_carried_entry_attaches_to_the_part_asking_for_its_concept(monkeypatch
 
 
 def test_a_stated_word_on_an_axis_the_part_lacks_is_reported_not_applied(monkeypatch):
-    """The part has no provider axis, so "bilateral" applies nothing; the part reports it
-    rather than dropping it unseen. A carried entry there stays another part's."""
     _write_a_record(monkeypatch)
     carried = _carried("provider", "provider:inclusive")
 
@@ -260,17 +246,15 @@ def test_a_stated_word_on_an_axis_the_part_lacks_is_reported_not_applied(monkeyp
         "end": 9,
     }
     assert scope.entries == []
-    # Fertility counts no provider, so the dropped word raises no stated-choice warning.
     assert not [w for w in part.warnings if w.code == "stated_choice_not_applied"]
 
 
 def test_multilateral_oda_words_on_a_part_counting_no_provider_are_reported_axis_absent(
     monkeypatch,
 ):
-    """No party takes words naming multilateral ODA on a part whose table counts no provider
-    scope (`provider.counts_providers` false), as fertility, so the entry stays
-    (`provider.without_unoffered_multilateral`) and the part reports it as `axis_absent`, as
-    it does a stated "bilateral", and warns nothing."""
+    """A part counting no provider scope (`provider.counts_providers` false) keeps the multilateral
+    ODA entry and reports it as `axis_absent`.
+    """
     _write_a_record(monkeypatch)
 
     part = _answer(user_message="multilateral ODA fertility in Kenya")
@@ -284,9 +268,6 @@ def test_multilateral_oda_words_on_a_part_counting_no_provider_are_reported_axis
 
 
 def test_a_stated_entry_made_for_a_concept_attaches_only_where_its_axis_holds_the_concept():
-    """A "health" sector entry on a part with no sector axis (a recipient's total, which
-    settles its basis alone) is another part's, so it is not reported dropped there. A stated
-    word with no concept on the absent axis is the part's own, and is."""
     health = Entry(
         axis="sector",
         option_id=_HELD,
@@ -313,8 +294,6 @@ def test_a_stated_entry_made_for_a_concept_attaches_only_where_its_axis_holds_th
 
 
 def test_an_unavailable_stated_option_is_dropped_and_the_default_derives(monkeypatch):
-    """A fresh search never refuses its scope: the stated option the part cannot serve is
-    reported with the reason it cannot apply, and the axis takes its default."""
     _write_records(monkeypatch, basis=True)
 
     scope = _answer(user_message="fertility in Kenya in grant equivalents").spec
@@ -333,7 +312,6 @@ def test_an_unavailable_stated_option_is_dropped_and_the_default_derives(monkeyp
 
 
 def test_the_scope_entry_schema_equals_the_base_release():
-    """Every scope entry states its origin, as the base release's `Entry` requires, so the
-    served version 1 schema of `carried_entries` is unchanged."""
+    """The served version 1 schema of `carried_entries` must not change."""
     recorded = Path(__file__).parents[3] / "fixtures" / "v1_schema" / "entry.json"
     assert Entry.model_json_schema() == json.loads(recorded.read_text())

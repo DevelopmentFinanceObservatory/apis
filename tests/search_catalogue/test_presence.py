@@ -1,6 +1,3 @@
-"""Pins where an example may be offered: base places from the origin
-catalogue, a role's axis from the coverage index, and the refusals."""
-
 from __future__ import annotations
 
 import pytest
@@ -28,7 +25,7 @@ def _example(stat_var: str, place: str, role=None) -> Example:
 
 def test_a_base_variable_is_offered_at_its_countries_only(sources):
     catalogue, coverage = sources
-    # GDP's bits cover KEN, USA and nuts/DE11; the NUTS region is not a country.
+    # GDP's bits cover KEN, USA and nuts/DE11, and the NUTS region is no country.
     assert example_places(_example(GDP, "country/USA"), catalogue=catalogue, coverage=coverage) == {
         "country/KEN",
         "country/USA",

@@ -1,5 +1,3 @@
-"""`later_files` and the codebook (`files.codebook`) over stored files built in memory."""
-
 import csv
 import hashlib
 import io
@@ -89,8 +87,6 @@ def _frame(rows: int) -> Frame:
 
 
 class _CountedReads(io.BytesIO):
-    """A reader that counts the bytes its reads return."""
-
     def __init__(self, data: bytes) -> None:
         super().__init__(data)
         self.returned = 0
@@ -126,8 +122,6 @@ def test_the_bundle_s_table_schema_comes_from_the_parquet_footer_alone():
 
 
 def test_the_table_schema_states_the_columns_a_stored_csv_has():
-    """A stored CSV with no `stat_var_label` or `unit_label` column has a schema of the columns it
-    has; one whose columns the writer does not write is refused."""
     stored = encode_version_files(
         lambda: iter((_frame(10),)), enrichment=NO_ENRICHMENT, formats=("parquet", "csv")
     )
@@ -168,8 +162,6 @@ def test_a_codebook_documents_the_frame_as_a_scan_of_its_rows_does():
 
 
 class _Files:
-    """`later_files.StoredFiles` over files in memory."""
-
     def __init__(self, stored: Mapping[FileFormat, bytes]) -> None:
         self._stored = stored
 
@@ -181,8 +173,7 @@ class _Files:
 
 
 def test_a_bundle_keeps_every_source_its_version_cites():
-    """Two sources share a name, and nothing is recorded of one, whose input's row is gone. The
-    other was renamed since."""
+    """Two sources share a name; nothing is recorded of one, and the other was renamed since."""
     documented = {"attribution": "Cite A."}
     recorded = [{"ref": "a", "label": "New name", "documentation": documented}]
     cited = [{"source": "Aid", "ref": "a"}, {"source": "Aid", "ref": "b", "attribution": "Cite B."}]
@@ -190,7 +181,6 @@ def test_a_bundle_keeps_every_source_its_version_cites():
     for facts, texts in (
         (cited, {"a": "Cite A.", "b": "Cite B."}),
         ([{"source": "New name"}], {"a": "Cite A."}),
-        # The input was built again since with another text.
         ([{"source": "Aid", "ref": "a", "attribution": "As cited."}], {"a": "As cited."}),
     ):
         sources = _sources({"citation": facts}, recorded)
@@ -212,8 +202,6 @@ def _row(stat_var: str, provider: str, **cells: object) -> dict[str, object]:
 
 
 def _bundle(stored: Mapping[FileFormat, bytes], folder: Path) -> dict[str, Any]:
-    """Unpacks the bundle of `stored` into `folder`, checks it with frictionless as its README
-    recommends, and returns its data package."""
     at = datetime(2026, 12, 31, tzinfo=UTC)
     version = Version(
         version_id="cv_" + "c" * 32,
@@ -287,8 +275,9 @@ _CODED = {"stat_var", "financingProvider", "financingRecipient", "provenance"}
     ],
 )
 def test_every_relation_a_bundle_declares_joins_the_csv_in_it(tmp_path, rows, coded):
-    """frictionless reads the unpacked bundle as its README recommends, and checks the sizes, the
-    hashes and each foreign key from the data to the codes table."""
+    """frictionless checks the sizes, the hashes and each foreign key, as the bundle's README
+    recommends.
+    """
     frame = Frame.build(role_keys=["financingProvider", "financingRecipient"], rows=rows)
     fields = {
         "Aid_Health": {"label": "Aid for health"},

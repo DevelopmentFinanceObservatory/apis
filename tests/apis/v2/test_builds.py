@@ -1,7 +1,3 @@
-"""`dfo_apis.v2.builds`: the refusals of a build before it runs (`admit`), the `build` limits a
-request's job takes (`_job_for`), and where the build of a request with no free slot runs
-(`request_version`)."""
-
 from __future__ import annotations
 
 import asyncio
@@ -116,8 +112,6 @@ _ACCOUNT = V2Caller(Tier.SIGNED_IN, "user:" + "c" * 32)
 
 
 class _DailyBuilds:
-    """A ledger holding one caller's daily count of builds."""
-
     def __init__(self, *, full: bool = False) -> None:
         self.count = 0
         self.full = full
@@ -221,7 +215,6 @@ def test_only_a_request_that_inserts_a_job_uses_the_build_limits(
     ],
 )
 def test_a_build_that_finds_no_slot_makes_one_job(monkeypatch, caller, case, made):
-    """`made` is whether each job made runs inline and its priority, or the refusal of none."""
     monkeypatch.setattr(classes, "instance_vcpus", lambda: 1)
     monkeypatch.setattr(builds, "SEAT_WAIT_SECONDS", 30.0 if case == "slot_frees" else 0.1)
     monkeypatch.setattr(builds, "_stored_state", lambda *_, **__: None)
@@ -289,8 +282,7 @@ def test_a_build_that_finds_no_slot_makes_one_job(monkeypatch, caller, case, mad
 
 @pytest.mark.parametrize("ends", ["before_the_wait", "during_the_wait"])
 def test_the_end_of_an_inline_build_wakes_the_request_that_waits_for_it(monkeypatch, ends):
-    """The next poll is a minute away, so only the build's end can answer in time. The finished
-    job is not read again as the run ends."""
+    """The next poll is a minute away, so only the build's end can answer in time."""
     monkeypatch.setattr(classes, "instance_vcpus", lambda: 1)
     monkeypatch.setattr(jobs, "POLL_SECONDS", 60.0)
     release, built = threading.Event(), threading.Event()
@@ -359,8 +351,6 @@ def test_the_end_of_an_inline_build_wakes_the_request_that_waits_for_it(monkeypa
 
 
 def test_the_jobs_a_publication_left_are_dispatched_three_at_a_time_before_the_build_ends():
-    """Three creates wait for each other to start, the fourth starts once one of them ends, and
-    one that fails stops none of them."""
     started = threading.Barrier(3, timeout=5)
     fourth = threading.Event()
     beside_the_fourth: list[bool] = []

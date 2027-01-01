@@ -1,8 +1,6 @@
-"""Pins validation of `sole_option` claims against the population of the shape bound.
-
-A claim stands when every member of the family the index carries, or the catalogue holds,
-asserts the value. On a recalled sample, a member asserting another value or a total of the
-sample holding none leaves the slot unbound.
+"""A `sole_option` claim stands when every member of the indexed or catalogued family asserts the
+value. On a recalled sample, a member with another value, or a total lacking it, unbinds the
+slot.
 """
 
 from __future__ import annotations
@@ -79,8 +77,7 @@ def test_one_mentioned_value_needs_no_population_scan(check, monkeypatch):
 
 
 def test_a_sole_option_claim_on_an_index_slot_offering_several_values_leaves_it_unbound():
-    """ "Net disbursements" names no flow. The recalled members all hold one flow and the
-    index's family holds four, so the slot offers four."""
+    """The recalled members have one flow and the index family four."""
     (validated,) = _validate_sole_option_bindings(
         [_flow("CRSTypeOfFlow21", "sole_option")], _shape()
     )
@@ -92,9 +89,7 @@ def test_a_sole_option_claim_on_an_index_slot_offering_several_values_leaves_it_
 @pytest.mark.parametrize(
     ("evidence", "pop_type"),
     [
-        # The phrase named the value.
         ("mentioned", "FinancialFlow"),
-        # The shape has no members to check the claim against.
         ("sole_option", "UnindexedFlow"),
     ],
 )
@@ -105,10 +100,6 @@ def test_a_binding_its_slot_or_the_phrase_supports_stays(evidence, pop_type):
 
     assert validated == [binding]
 
-
-# ---------------------------------------------------------------------------
-# An index family with and without a row lacking the value
-# ---------------------------------------------------------------------------
 
 _DATASET = "provenance/SoleOptionValidation"
 _OTHER = "provenance/SoleOptionValidationOther"
@@ -129,7 +120,6 @@ def _row(dcid: str, *, provenance: str = _DATASET, **constraints: str) -> StatVa
 
 
 def _use_index(monkeypatch: pytest.MonkeyPatch, *rows: StatVarRow) -> None:
-    """Serve an index of `rows` wherever a loaded module reads the fixture index."""
     index = CodeIndex(
         stamp=IndexStamp(
             graph_endpoint="test",
@@ -181,8 +171,7 @@ def _use_index(monkeypatch: pytest.MonkeyPatch, *rows: StatVarRow) -> None:
 def test_a_sole_option_claim_on_an_index_family_stands_only_when_every_row_asserts_it(
     monkeypatch, rows, kept
 ):
-    """The family offers one flow either way. A total holding no flow leaves the slot a
-    reading without one."""
+    """A total with no flow leaves the slot a reading without one."""
     _use_index(monkeypatch, *rows)
     binding = _flow("CRSTypeOfFlow10", "sole_option")
 
@@ -201,10 +190,9 @@ def test_a_sole_option_claim_on_an_index_family_stands_only_when_every_row_asser
     ],
 )
 def test_a_sole_option_claim_is_judged_on_the_family_the_identity_denotes(monkeypatch, named, kept):
-    """The part answers from one of two tables of the family, the other excluded, so its
-    menu offers one flow. A part naming no dataset mints the identity of the whole family,
-    where the excluded table's row holds another flow, so the slot stays open. A part
-    naming its dataset denotes that table's rows alone, which all hold the flow."""
+    """A part naming no dataset mints the whole family's identity, where the excluded table's row
+    has another flow.
+    """
     _use_index(
         monkeypatch,
         _row("Flow_Oda", crsTypeOfFlow="CRSTypeOfFlow10"),
@@ -219,10 +207,6 @@ def test_a_sole_option_claim_is_judged_on_the_family_the_identity_denotes(monkey
         ("value", ["CRSTypeOfFlow10"]) if kept else ("unbound", [])
     )
 
-
-# ---------------------------------------------------------------------------
-# A family the catalogue holds
-# ---------------------------------------------------------------------------
 
 _TOTAL = "LifeExpectancy_Person"
 _FEMALE = "LifeExpectancy_Person_Female"
@@ -266,12 +250,9 @@ _LIFE_EXPECTANCY_ARCS = {
 def test_a_sole_option_claim_on_a_held_family_stands_only_when_every_member_asserts_it(
     bind_catalogue, family, kept
 ):
-    """ "Life expectancy in Kenya" names no resident status. The family the catalogue holds
-    offers `Resident` as the slot's one value, but a member holding no resident status
-    leaves the slot unforced, whether or not it is the family's total. Recall found one
-    member, so only the held family shows the others. A family of base variables is a floor
-    a walk may extend (`walked_members.held_family_exact`), but a claim every held member
-    asserts stands unsampled (`bind.claim_needs_walk`)."""
+    """A member with no resident status leaves the slot unforced. Recall found one member, so only
+    the held family shows the others.
+    """
     arcs = {dcid: _LIFE_EXPECTANCY_ARCS[dcid] for dcid in family}
     bind_catalogue(
         restrictive_catalogue(
@@ -304,10 +285,9 @@ def test_a_sole_option_claim_on_a_held_family_stands_only_when_every_member_asse
 
 
 def test_a_held_family_whose_members_the_tables_lack_is_the_recall_sample(bind_catalogue):
-    """A shape stamped with a held family whose members the bound catalogue's tables do
-    not hold stands for its recall sample alone (`bound_values.holds_family_members`), so
-    a claim the sample does not refute goes to the walk marked sampled
-    (`bind.claim_needs_walk`), as on any recall sample."""
+    """A held family absent from the tables stands for its recall sample alone, so an unrefuted
+    claim goes to the walk marked sampled.
+    """
     arcs = {dcid: _LIFE_EXPECTANCY_ARCS[dcid] for dcid in (_RESIDENT, _FEMALE_RESIDENT)}
     bind_catalogue(
         restrictive_catalogue(
@@ -339,10 +319,6 @@ def test_a_held_family_whose_members_the_tables_lack_is_the_recall_sample(bind_c
     assert validated.value_dcids == ["Resident"]
     assert validated.sampled is True
 
-
-# ---------------------------------------------------------------------------
-# A recalled sample
-# ---------------------------------------------------------------------------
 
 _SERVICING = "Amount_FinancialFlow_ServicingPayment_ByCreditor_Nominal"
 _CONCESSIONAL = "Amount_FinancialFlow_ServicingPayment_IDSConcessional_ByCreditor_Nominal"
@@ -475,21 +451,11 @@ def _debt_service_arcs(**constraints: str) -> dict:
 def test_a_sole_option_claim_on_a_recalled_sample_falls_to_a_total_lacking_the_value(
     members, bound, claim, kept
 ):
-    """ "Debt service" names no concessionality. A recalled sample is part of the family, so
-    its by-creditor total, which states only the flow type every member shares, leaves the
-    slot unforced for the family too. A member stating a maturity band in place of a
-    concessionality narrows the family elsewhere and shows no reading without the value, as
-    "infant mortality rate" binds the age of zero beside members stating an age group
-    classification. A bound property does not keep its member from being the total: with
-    the long-term maturity band named, the long-term member stating no concessionality is
-    the total. A sample that splits on what a flow is net of holds no total, and the net
-    transfers member stating no concessionality is the reading without one beside the
-    member that states it. "GDP" recalls gross domestic product, which states no economic
-    sector, beside the gross value added of agriculture: the two differ on the activity
-    source both state, so they are siblings across a split, and the side without the
-    sector is a reading of the part without it. The shape holds no held family and the
-    index carries none of its rows, so a claim the sample does not refute stands marked
-    sampled, for the walk of the family to judge."""
+    """A total lacking the value in the sample is a reading without it; a member stating a maturity
+    band instead shows none. GDP and agricultural value added split on activity source, so the
+    side without a sector is a reading. No index row or held family, so an unrefuted claim stays
+    sampled.
+    """
     prop, value = claim
     shape = replace(
         _shape("UnindexedFlow"),
@@ -513,11 +479,6 @@ def test_a_sole_option_claim_on_a_recalled_sample_falls_to_a_total_lacking_the_v
     assert (validated.kind, validated.value_dcids, validated.sampled) == (
         ("value", [value], True) if kept else ("unbound", [], False)
     )
-
-
-# ---------------------------------------------------------------------------
-# A value the measure's headline series already means
-# ---------------------------------------------------------------------------
 
 
 def _member_arcs(population: str, measured: str, **constraints: str) -> dict:
@@ -579,8 +540,7 @@ _GDP_MEMBERS = {
         activitySource="GrossValueAdded", economicSector="Agriculture"
     ),
 }
-# A family every member of which states all economic activities: its total states the value,
-# so the value separates nothing and binding it costs no total.
+# Every member states all economic activities, so binding it costs no total.
 _SECTOR_TOTAL_MEMBERS = {
     "Amount_EconomicActivity_GrossValueAdded_AllEconomicActivities": _gdp(
         activitySource="GrossValueAdded", economicSector="AllEconomicActivities"
@@ -632,7 +592,7 @@ def _drafted(
             {"economicSector"},
             id="gdp-of-all-economic-activities",
         ),
-        # Gross domestic production is no implied value: value added holds other readings.
+        # Value added has other readings.
         pytest.param(
             _GDP_MEMBERS,
             {"activitySource": "GrossDomesticProduction"},
@@ -658,10 +618,9 @@ def _drafted(
 def test_a_value_the_headline_series_implies_is_released_only_beside_a_total_without_it(
     members, drafted, released, evidence
 ):
-    """ "Life expectancy at birth" binds age 0, which life expectancy already means; the
-    total states no age, so the binding elects the age-0 series (1980 to 2020) over it. The
-    code index declares the value implied, and the binding is released where the family's
-    totals under the other bindings state nothing on the property."""
+    """ "At birth" binds age 0, which life expectancy already means; the total states no age, so the
+    binding would elect the age-0 series over it.
+    """
     population = next(iter(members.values()))["populationType"]["nodes"][0]["dcid"]
     measured = next(iter(members.values()))["measuredProperty"]["nodes"][0]["dcid"]
     shape = _measure_shape(population, measured, members)
@@ -676,17 +635,11 @@ def test_a_value_the_headline_series_implies_is_released_only_beside_a_total_wit
 
 
 def test_a_value_the_engine_bound_is_not_released():
-    """Only a value the bind reply drafted is released: the engine's own bindings rest on
-    rules of their own."""
+    """The engine's bindings rest on rules of their own."""
     bindings = _drafted(drafted_by="engine", age="Years0")
     shape = _measure_shape("Person", "lifeExpectancy", _LIFE_EXPECTANCY_MEMBERS)
 
     assert _unbind_implied_values(bindings, shape) == bindings
-
-
-# ---------------------------------------------------------------------------
-# One value drafted on two properties no member holds together
-# ---------------------------------------------------------------------------
 
 
 def _ids_flow(**constraints: str) -> dict:
@@ -726,7 +679,7 @@ def _debt_shape(members: dict[str, dict]) -> ShapeDraft:
             {"financialFlowType": "ServicingPayment"},
             id="external-debt-service-on-both-properties",
         ),
-        # A member holds both values, so the draft excludes nothing.
+        # A member has both values, so the draft excludes nothing.
         pytest.param(
             {
                 **_DEBT_FLOWS,
@@ -738,8 +691,6 @@ def _debt_shape(members: dict[str, dict]) -> ShapeDraft:
             {"financialFlowType": "ServicingPayment", "netOf": "ServicingPayment"},
             id="a-member-holds-both",
         ),
-        # "Net transfers on external debt" binds what the transfers are net of, with the
-        # flow type Disbursement: one value on one property, which net transfers hold.
         pytest.param(
             _DEBT_FLOWS,
             {
@@ -759,23 +710,15 @@ def _debt_shape(members: dict[str, dict]) -> ShapeDraft:
 def test_a_value_drafted_on_two_properties_keeps_the_one_a_measure_noun_pins(
     members, drafted, settled
 ):
-    """ "External debt service" names `ServicingPayment` as the flow type, and net transfers
-    are net of it too. A reply binding it on both excludes every member, and the answer
-    read without one refused the term. The code index's noun for external debt service pins
-    the flow type; the one for net transfers pins `netOf` beside the flow type
-    `Disbursement`, which the draft contradicts. So the flow type keeps the value and
-    `netOf` is unbound, and the part answers the debt service total."""
+    """Binding `ServicingPayment` as both flow type and `netOf` excludes every member. The index's
+    noun for external debt service pins the flow type, so that property keeps the value.
+    """
     shape = _debt_shape(members)
 
     result = _keep_the_noun_pinned_property(_drafted(**drafted), shape)
 
     assert {b.property_dcid: b.value_dcids[0] for b in result if b.kind == "value"} == settled
     assert {b.property_dcid for b in result} == set(drafted)
-
-
-# ---------------------------------------------------------------------------
-# A single-member slot the reply leaves unbound
-# ---------------------------------------------------------------------------
 
 
 def _unbound(prop: str) -> SlotBindingDraft:
@@ -824,13 +767,7 @@ _POPULATION_MEMBERS = {
 def test_a_single_member_slot_the_reply_leaves_unbound_binds_where_the_population_forces_it(
     population, members, taxonomy, bound
 ):
-    """The bind prompt asks the reply to bind a slot whose taxonomy holds one value, and the
-    recorded reply to "infant mortality rate" leaves `age` unbound over the one value
-    `Years0`. The engine claims it as a `sole_option` value and the population judges the
-    claim. Beside members stating an age group classification instead, the age of zero is
-    forced, while the two-value age group classification stays unbound. A population sample
-    holding one gender beside its total forces none, and the slot stays as the reply
-    drafted it."""
+    """The population judges the `sole_option` claim on the unbound single-value slot."""
     shape = replace(_measure_shape(population, "count", members), slot_taxonomy=taxonomy)
     drafted = [_unbound(key.removeprefix("how:")) for key in taxonomy]
 
@@ -852,9 +789,7 @@ def test_a_single_member_slot_the_reply_leaves_unbound_binds_where_the_populatio
     ],
 )
 def test_an_unbinding_binds_no_value_it_released_again(released, bound):
-    """A single-member slot the unbinding opens takes the value its population forces,
-    unless the unbinding released that value from it, alone or in a set: no member holds
-    it beside the rest of the bindings."""
+    """No member has the released value beside the rest of the bindings."""
     shape = replace(
         _measure_shape("UnindexedPerson", "count", _MALE_MEMBERS),
         slot_taxonomy={"how:gender": ["Male"]},

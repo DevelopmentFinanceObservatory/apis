@@ -1,11 +1,3 @@
-"""Grammar conformance: every intent this bundle ships must validate
-against `schemas/intent.v0.json`, the write-side intent grammar.
-
-Proves the shipped intents (`intents/*.minimal.json`,
-`fixtures/*/intent.json`) are grammar-conformant, and pins the grammar's
-`$id` (the release token callers must match) and its `oneOf` shape.
-"""
-
 from __future__ import annotations
 
 import json
@@ -63,8 +55,6 @@ def test_shipped_intent_validates_against_the_grammar(relative_path: str) -> Non
     ],
 )
 def test_minimal_intents_select_exactly_one_dimension(relative_path: str) -> None:
-    """ "Minimal" means the smallest intent that still validates: one
-    dimension, one value, nothing else."""
     intent = json.loads((_BUNDLE / relative_path).read_text(encoding="utf-8"))
     assert set(intent) == {"type", "frame_ref", "select"}
     assert len(intent["select"]) == 1
@@ -80,9 +70,6 @@ def test_minimal_intents_select_exactly_one_dimension(relative_path: str) -> Non
 def test_worked_fixture_intents_select_multiple_dimensions_with_scalar_values(
     relative_path: str, expected_type: str
 ) -> None:
-    """The worked fixtures contain a realistic multi-dimension selection:
-    every dimension here has exactly one bound value, spelled as a scalar
-    string."""
     intent = json.loads((_BUNDLE / relative_path).read_text(encoding="utf-8"))
     assert intent["type"] == expected_type
     assert len(intent["select"]) >= 2
@@ -99,9 +86,6 @@ def test_worked_fixture_intents_select_multiple_dimensions_with_scalar_values(
 def test_worked_fixture_intents_carry_an_arrayed_dimension(
     relative_path: str, expected_type: str
 ) -> None:
-    """The bar_chart and table worked fixtures contain a realistic
-    multi-dimension selection with one dimension bound to an array of
-    values, the shape their worked examples exist to show off."""
     intent = json.loads((_BUNDLE / relative_path).read_text(encoding="utf-8"))
     assert intent["type"] == expected_type
     assert len(intent["select"]) >= 2
@@ -109,9 +93,6 @@ def test_worked_fixture_intents_carry_an_arrayed_dimension(
 
 
 def test_note_narration_minimal_intent_is_type_and_text_only() -> None:
-    """note_narration's grammar shape is `{type, text}`, no `frame_ref` and
-    no `select` -- its minimal intent is its whole writable shape, not a
-    one-dimension slice of a larger one."""
     intent = json.loads(
         (_BUNDLE / "intents/note_narration.minimal.json").read_text(encoding="utf-8")
     )
@@ -121,8 +102,6 @@ def test_note_narration_minimal_intent_is_type_and_text_only() -> None:
 
 
 def test_source_card_minimal_intent_is_type_and_frame_ref_only() -> None:
-    """source_card's grammar shape is `{type, frame_ref}`, no `select` --
-    its minimal intent is its whole writable shape."""
     intent = json.loads(
         (_BUNDLE / "intents/source_card.minimal.json").read_text(encoding="utf-8")
     )
@@ -142,8 +121,7 @@ def test_source_card_minimal_intent_is_type_and_frame_ref_only() -> None:
 def test_window_bound_admits_a_day_grain_span(
     side: str, bound: str, admitted: bool
 ) -> None:
-    """A window bound contains the longest period the frame grammar parses, a
-    day-grain span of 21 characters, and refuses anything longer."""
+    """21 characters, a day-grain span, is the longest period the frame grammar parses."""
     intent = json.loads(
         (_BUNDLE / "intents/table.minimal.json").read_text(encoding="utf-8")
     )
@@ -182,8 +160,6 @@ _RELATIVE_PERIOD_IDS = [
 def test_window_bound_admits_a_relative_period(
     side: str, bound: dict[str, object], admitted: bool
 ) -> None:
-    """A window bound is a period label or `{anchor: "latest", offset}` with
-    an integer offset of 0 or less, and nothing else."""
     intent = json.loads(
         (_BUNDLE / "intents/table.minimal.json").read_text(encoding="utf-8")
     )
@@ -198,8 +174,6 @@ def test_window_bound_admits_a_relative_period(
 def test_change_basis_admits_a_relative_period(
     position: int, period: dict[str, object], admitted: bool
 ) -> None:
-    """Each `change.basis` period is a label or a relative period, so a basis
-    may mix the two."""
     intent = json.loads(
         (_BUNDLE / "intents/stat_card.minimal.json").read_text(encoding="utf-8")
     )
@@ -210,8 +184,6 @@ def test_change_basis_admits_a_relative_period(
 
 
 def test_relative_fixtures_carry_relative_periods() -> None:
-    """The two relative fixtures show a relative window and a relative
-    `change.basis`, each resolving from the latest period."""
     window = json.loads(
         (_BUNDLE / "fixtures/line_chart/intent_relative_window.json").read_text(
             encoding="utf-8"
@@ -264,9 +236,7 @@ _PERIOD_ORDER = {**_ORDER, "period": "2023"}
 def test_order_is_admitted_on_charts_and_tables_only(
     component: str, order: dict[str, object], admitted: bool
 ) -> None:
-    """`order` ranks indicators by value on a line chart, bar chart or table. A bar
-    chart names no `period`, since its bars stand at one period the platform
-    chooses. A stat card, narration note or source card refuses the member."""
+    """A bar chart names no `period`, since the platform chooses the one its bars stand at."""
     intent = _minimal_intent(component)
     intent["order"] = order
     assert _VALIDATOR.is_valid(intent) is admitted

@@ -1,5 +1,3 @@
-"""The names of members that the graph gives no name (`versions.manifests.member_names`)."""
-
 from __future__ import annotations
 
 import dataclasses

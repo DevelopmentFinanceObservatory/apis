@@ -1,8 +1,3 @@
-"""Tests for sibling identity minting from an elected identity. Three synthetic
-shape axes and one constraint axis isolate the rules; the final test uses the
-fixture index.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -109,12 +104,7 @@ def _partition(**overrides: str | None) -> MeasurePartition:
 
 
 def _index_with_sibling_row(**constraint_properties: str) -> CodeIndex:
-    """A `CodeIndex` carrying exactly one `StatVarRow`, dcid
-    `SV_sibling` (`_partition`'s own lone member), declaring
-    `constraint_properties`. `mint_sibling_identity`'s own internal
-    `get_index()` call is monkeypatched to this, standing in for the
-    fixture index a sibling's real members would be found in.
-    """
+    """`mint_sibling_identity`'s `get_index()` call is monkeypatched to this index."""
     return CodeIndex(
         stamp=IndexStamp(
             graph_endpoint="test",
@@ -169,7 +159,6 @@ def test_sibling_differing_on_a_shape_axis_rebuilds_the_shape_member() -> None:
     result = mint_sibling_identity(elected, _partition(measurementQualifier="RealValue"), _AXES, ())
 
     assert result.identity.shape.measurement_qualifier == "RealValue"
-    # Undeclared five-tuple fields remain from the elected shape.
     assert result.identity.shape.population_type == elected.shape.population_type
     assert result.identity.shape.stat_type == elected.shape.stat_type
     assert result.spec_id != elected_spec_id
@@ -187,9 +176,6 @@ def test_undeclarable_shape_axis_raises_instead_of_being_silently_dropped() -> N
 
 
 def test_axis_the_partition_itself_never_asserts_is_omitted_not_left_unbound() -> None:
-    """An axis absent from this partition's values produces no slot. Sibling
-    partitions cannot supply it; `material` stands in for either real axis case.
-    """
     _, elected = _elected()
 
     result = mint_sibling_identity(elected, _partition(material=None), _AXES, ())
@@ -197,7 +183,6 @@ def test_axis_the_partition_itself_never_asserts_is_omitted_not_left_unbound() -
     sibling_slots = {s.property: s for s in result.identity.slots}
     assert "material" not in sibling_slots
 
-    # An absent value produces the same identity as an unrequested axis.
     never_asked_spec_id, _ = make_base(
         _ELECTED_SHAPE,
         [_NON_MEASURE_SLOT],
@@ -208,7 +193,6 @@ def test_axis_the_partition_itself_never_asserts_is_omitted_not_left_unbound() -
 
 
 def test_family_asserted_measure_axes_reads_only_the_one_partition_passed() -> None:
-    """Each call reports only axes asserted by its own partition."""
     axes = (
         *_AXES,
         MeasureAxis(axis="finish", kind="constraint", role="free", prefer=("Matte",)),
@@ -219,9 +203,6 @@ def test_family_asserted_measure_axes_reads_only_the_one_partition_passed() -> N
 
 
 def test_non_measure_slots_entities_and_window_are_byte_identical(monkeypatch) -> None:
-    """Existing non-measure slots, entities, and the requested window stay
-    unchanged when sibling identity minting adds no declared axis.
-    """
     _, elected = _elected()
     monkeypatch.setattr(
         bound_values_module, "get_index", lambda: _index_with_sibling_row(material="Metal")
@@ -256,10 +237,7 @@ def test_a_sibling_of_an_identity_with_open_roles_carries_no_open_role() -> None
 def test_sibling_mints_no_slot_for_an_axis_its_own_members_declare_that_elected_never_named(
     monkeypatch,
 ) -> None:
-    """An axis declared by `SV_sibling` but absent from the elected identity is
-    omitted. Resubmit slot keys come from the posted identity, so member facts
-    cannot add `gauge`; existing `color` and `material` slots remain intact.
-    """
+    """Resubmit slot keys come from the posted identity, so member facts cannot add an axis."""
     _, elected = _elected()
     monkeypatch.setattr(
         bound_values_module,

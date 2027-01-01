@@ -1,11 +1,5 @@
-"""A stored version's facts assemble the wire its stored body rendered.
-
-`version_facts_golden.json` holds six stored bodies (a definition, a collapsed head, a version
-with warnings, a converted version, a body stored before the optional fields existed, and two
-published frames) and what the body readers rendered from each: the snapshot manifest, the
-output profile, conversion records and default scope a preview reads, and the document a Presentation frame carries. Each body is projected onto its facts
-as migration 0031 backfills them, and the read-time assembler must render the same JSON. A
-definition's record must store the same facts the body held.
+"""A stored version's facts assemble the wire that its stored body in `version_facts_golden.json`
+rendered, each body projected onto facts as migration 0031 backfills them.
 """
 
 from __future__ import annotations
@@ -53,9 +47,8 @@ _CASES = golden_cases()
 _MANIFEST_CASES = [name for name, case in _CASES.items() if "manifest" in case["expected"]]
 _FRAME_CASES = [name for name in _CASES if name not in _MANIFEST_CASES]
 
-# The stamp the golden bodies carry in `trace.code_index_stamp`. The cases mint against an index
-# that holds it, bound in a release read at `_GOLDEN_READ_AT` (`_golden_release`), so a re-export
-# of the fixture code index cannot move a body.
+# The stamp the golden bodies have. The cases mint against an index that has it, so a re-export of
+# the fixture code index cannot move a body.
 _GOLDEN_CODE_INDEX = CodeIndex(
     stamp=IndexStamp(
         graph_endpoint="https://dfo-dev-dc-datacommons-service-zms5lj4zhq-nn.a.run.app",
@@ -73,7 +66,6 @@ _CALL_WARNINGS = [
 
 
 def _as_json(value: object) -> object:
-    """`value` as storage returns it: JSON arrays read back as lists."""
     return json.loads(json.dumps(value, default=str))
 
 
@@ -108,7 +100,6 @@ def test_a_dataset_version_assembles_the_wire_its_body_rendered(name: str) -> No
     )
     assert facts.default_scope_plural == expected["default_scope_plural"]
 
-    # Presentation reads a dataset version's citation, coverage and warnings.
     document = version_document(stored)
     for key in ("citation", "coverage", "warnings"):
         assert document[key] == expected["presentation_manifest"][key]
@@ -116,8 +107,6 @@ def test_a_dataset_version_assembles_the_wire_its_body_rendered(name: str) -> No
 
 @pytest.mark.parametrize("name", _MANIFEST_CASES)
 def test_a_v2_version_s_manifest_document_reads_back_the_facts_v1_stores(name: str) -> None:
-    """A v2 version row stores a dataset version's facts as one JSON document
-    (`manifest_facts_document`), which reads back as the facts the v1 columns hold."""
     facts = _stored(name).facts
     assert isinstance(facts, ManifestFacts)
     facts = replace(facts, incomplete_after_built_at=datetime(2026, 11, 2, 8, tzinfo=UTC))
@@ -142,8 +131,9 @@ def test_a_published_frame_carries_its_lineage(name: str) -> None:
 
 
 def _manifest(result, *, coverage_stamp: str | None = "sha256:coverage") -> Manifest:
-    """A mint's manifest, with the citation text and coverage stamp the golden bodies stored. They
-    were stored before `citation_line` wrote the text, and a stored body keeps both."""
+    """The golden bodies were stored before `citation_line` wrote the citation text, and keep both
+    it and the coverage stamp.
+    """
     minted = assemble_manifest(
         stored=_fixture_stored_definition(spec_id="spec_golden", identity_digest="sha256:golden"),
         materialisation=result,
@@ -175,15 +165,12 @@ _GOLDEN_READ_AT = "2026-10-09T13:55:13+00:00"
 
 
 def _golden_release() -> Release:
-    """The bound release read at the time the golden bodies' `trace.code_index_stamp` names."""
     release = current_release()
     manifest = replace(release.manifest, read_timestamp=_GOLDEN_READ_AT)
     return replace(release, loaded=replace(release.loaded, manifest=manifest), service=None)
 
 
 def _written_records() -> dict[str, VersionRecord]:
-    """The records today's writers store for the golden versions, built as the golden bodies
-    were, under `_golden_release`."""
     with bound_release(_golden_release()):
         return _golden_records()
 
@@ -230,8 +217,9 @@ def _golden_records() -> dict[str, VersionRecord]:
 
 
 def _as_written(body: dict) -> dict:
-    """`body` as today's writers store it: a citation's `processing_level_undeclared` is a
-    manifest diagnostic, which a version does not store."""
+    """A citation's `processing_level_undeclared` is a manifest diagnostic, which a version does not
+    store.
+    """
     return {
         **body,
         "warnings": [

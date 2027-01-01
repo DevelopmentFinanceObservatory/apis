@@ -1,6 +1,4 @@
-"""Tests that a same-shape merge retains an agreed measure partition and re-mints its siblings.
-The fixture varies recipients, so the merged identity must include both entities.
-"""
+"""A same-shape merge keeps an agreed measure partition and re-mints its siblings."""
 
 from __future__ import annotations
 
@@ -165,7 +163,6 @@ def test_a_group_that_agrees_on_the_observed_partition_re_mints_its_siblings(mon
     assert len(effective) == 1
     assert residual == []
     merged = effective[0]
-    # Both recipients appear in the merged identity.
     assert set(merged.spec.definition.identity.entities["destination"]) == {
         "country/KEN",
         "country/ETH",
@@ -174,14 +171,13 @@ def test_a_group_that_agrees_on_the_observed_partition_re_mints_its_siblings(mon
     assert dict(merged.measure_partition.values) == {"nettingBasis": "Gross"}
     assert merged.measure_siblings == (_NET,)
     assert merged.spec.resolved.measure_label == "gross disbursements"
-    # The merged answer cites every member's sources, each once, in group order.
+    # Each source once, in group order.
     assert merged.spec.resolved.trace.resolved_sources == [_CRS, _DAC1]
     assert merged.spec.resolved.alternative_measures is not None
     assert len(merged.spec.resolved.alternative_measures) == 1
     assert merged.spec.resolved.alternative_measures[0].label == "net disbursements"
 
-    # Re-minted against the merged spec's own (unioned-entity) identity, not
-    # either member's own single-recipient identity.
+    # Re-minted against the merged identity, not either member's.
     sibling_from_kenya_identity = mint_sibling_identity(
         spec_kenya.definition.identity, _NET, _AXES, _LABELS
     ).spec_id
