@@ -1,13 +1,10 @@
 """Build a version's `DescriptionRecord` from what the site that writes its version row has.
 
-A record has a version's facts and evidence, fixed when the version is made. Three
-pure builders cover the version-writing sites and the rows stored without a record.
+A record has a version's facts and evidence, fixed when the version is made. Two pure
+builders cover the version-writing sites and the rows stored without a record.
 
 - `mint_record` builds a `spec_` version's record from its stored facts (`ManifestFacts`), the
   `SeriesFigures` of its observation-group statistics, and the code index.
-- `collapsed_record` derives a multi-contributor collapse's record, at mint or from a collapsed
-  head, from its base version's record and the collapse's numbers, adding one step that
-  names what was summed.
 - `backfill_record` builds the record of a `datasets.v2_version` row that stores none, when it is
   read, from its stored facts, the numbers of its rows, and today's code index.
 
@@ -33,10 +30,7 @@ from typing import NamedTuple, cast
 
 from pydantic import MISSING
 
-from dfo_apis.datasets.frames.groupby import selected_contributors
-from dfo_apis.datasets.models.options import GroupbyOptions
 from dfo_apis.datasets.versions.manifests.description_facts import (
-    AXIS_COLUMN_PREFIX,
     CHOOSE_SOURCE_OP,
     COMBINED,
     CONVERT_OP,
@@ -48,7 +42,6 @@ from dfo_apis.datasets.versions.manifests.description_facts import (
     bare,
     bounded_text,
     resolved_variables,
-    role_dimension,
     series_facts,
     variable_facts,
 )
@@ -63,7 +56,6 @@ from dfo_apis.datasets.versions.manifests.description_steps import (
     named_refs,
     next_step_id,
     origin_gaps,
-    reporter_caveats,
     shared_deflation_basis,
     source_evidence,
     trace_index_stamp,
@@ -78,11 +70,9 @@ from dfo_data_tools.description.records.facts import (
     CaveatFact,
     DescriptionRecord,
     Evidence,
-    FixedValue,
     RoleCount,
     SeriesFacts,
     StatusCounts,
-    VariableFacts,
     lowest_schema_version,
 )
 from dfo_data_tools.description.records.steps import (
@@ -92,7 +82,6 @@ from dfo_data_tools.description.records.steps import (
 )
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.materialise.frames.statistics import (
-    RoleFigure,
     SeriesFigures,
 )
 
@@ -161,298 +150,9 @@ def mint_record(
     )
 
 
-def collapsed_record(
-    base: DescriptionRecord,
-    collapsed: VersionRecord,
-    *,
-    figures: SeriesFigures,
-    summed: bool = True,
-    adds: bool = True,
-    variables: Sequence[str] | None = None,
-    reporters_summed: bool = False,
-) -> DescriptionRecord:
-    """The record of a derived version (`dfo_apis.datasets.render.reshape.DerivedVersion`), derived from
-    its base version's record. A `summed` version that `adds` nothing, a re-key keeping each
-    `StatVar` in a separate tuple (`groupby.adds_stat_vars`), has no `sum_variables` step and
-    keeps the base's steps and caveats. `variables` are the statistical variables the sum added, as bare
-    dcids, where a `groupby.codes` selection kept some of those with data
-    (`selected_summed_refs`). `None` reads every one with data in the trace (`summed_refs`).
-    `reporters_summed` says a total of the sum adds the rows of two or more reporting
-    organisations (`groupby.ReporterCheck`): the `sum_variables` step states it and a
-    `reporters_summed` caveat points at that step.
-
-    It keeps the base's population, sources and builds, takes its observation-group facts and its
-    dimensions from the derived version's numbers and coverage (`_collapsed_variables`).
-    A `summed` version, a multi-contributor collapse, adds a `sum_variables` step naming the
-    variables with data that were summed. Its caveats are those from the base that still apply to the sum
-    (`_collapsed_caveats`), and the base's labels stay for the refs the collapse still names.
-    A base whose steps are unknown leaves the steps before the sum unknown, and the record
-    records the sum as the next step (`DescriptionRecord.steps_after_unknown`).
-    A version that is not `summed`, a party-totals cut of the base's frame, keeps the base's
-    steps and caveats.
-
-    Raises:
-        ValueError: `collapsed` has a published frame's lineage, or names another subject.
-    """
-    facts = manifest_facts(collapsed)
-    if collapsed.subject_id != base.id:
-        raise ValueError(f"{collapsed.subject_id} collapses no version of {base.id}")
-    return _collapsed(
-        base,
-        facts,
-        content_version=collapsed.content_version,
-        series=series_facts(
-            figures,
-            rows=coverage_rows(facts.coverage),
-            periods=coverage_years(facts.coverage) if figures.grain == "year" else None,
-        ),
-        columns=_collapse_columns(facts, figures),
-        summed=summed,
-        adds=adds,
-        added=variables,
-        reporters_summed=reporters_summed,
-    )
-
-
-def _collapsed(
-    base: DescriptionRecord,
-    facts: ManifestFacts,
-    *,
-    content_version: str,
-    series: SeriesFacts,
-    columns: Mapping[str, RoleFigure | None] | None,
-    summed: bool,
-    adds: bool = True,
-    added: Sequence[str] | None = None,
-    reporters_summed: bool = False,
-) -> DescriptionRecord:
-    """`base` as the record of the derived version `content_version`, with `series` and the
-    dimensions its role `columns` keep. A `summed` version that `adds` statistical variables adds, after the
-    base's steps, a `sum_variables` step naming `added`, else the variables with data in
-    the trace, stating `reporters_summed` (`collapse_steps`), and where the base's steps are
-    unknown the sum is the step known to follow them. Its caveats are those from the base that apply
-    for the sum, then the `reporters_summed` caveat the sum step gives (`step_caveats`). Any
-    other keeps the base's steps and caveats."""
-    variables = (
-        None
-        if base.variables is None
-        else _collapsed_variables(base.variables, columns=columns, summed=summed)
-    )
-    steps = base.known_steps
-    if summed and adds:
-        summed_variables = list(added) if added is not None else summed_refs(facts.trace)
-        steps = collapse_steps(
-            base.known_steps,
-            trace=facts.trace,
-            variables=summed_variables,
-            reporters_summed=reporters_summed,
-        )
-        update: dict[str, object] = {
-            "steps": None if base.steps is None else steps,
-            "steps_after_unknown": steps if base.steps is None else MISSING,
-            "caveats": None
-            if base.caveats is None
-            else [
-                *_collapsed_caveats(base.caveats, variable=base.id, summed=summed_variables),
-                *reporter_caveats(steps[-1:]),
-            ],
-        }
-    else:
-        update = {}
-    caveats = cast("list[CaveatFact] | None", update.get("caveats", base.caveats))
-    record = base.model_copy(
-        update={
-            "content_version": content_version,
-            "schema_version": lowest_schema_version(
-                variables=variables, series=series, steps=steps, caveats=caveats
-            ),
-            "variables": variables,
-            "series": series,
-            **update,
-            "late_fields": [],
-        }
-    )
-    named = set(named_refs(record))
-    labels = base.evidence.labels
-    evidence = base.evidence.model_copy(
-        update={
-            "labels": None if labels is None else [label for label in labels if label.ref in named]
-        }
-    )
-    return record.model_copy(update={"evidence": evidence})
-
-
-def _collapse_columns(
-    facts: ManifestFacts, figures: SeriesFigures | None
-) -> Mapping[str, RoleFigure | None] | None:
-    """The role columns of a collapse's frame, each with its figure: from `figures`, else
-    from the stored output profile with each figure unknown, else `None`."""
-    if figures is not None:
-        return {figure.role: figure for figure in figures.entities_by_role}
-    if facts.output_profile is None:
-        return None
-    columns = cast("Sequence[Mapping[str, object]]", facts.output_profile.get("columns", ()))
-    return {cast(str, column["name"]): None for column in columns if column.get("kind") == "role"}
-
-
-def _collapsed_variables(
-    variables: VariableFacts, *, columns: Mapping[str, RoleFigure | None] | None, summed: bool
-) -> VariableFacts:
-    """A derived version's population: the base's, with the dimensions its frame keeps.
-
-    A collapse keeps each role as a column, and each code axis its groupby keeps as the column
-    `stat_var_<property>` (`dfo_apis.datasets.render.collapse.GroupbyCollapseRendering`); every other axis
-    is summed away. A kept dimension takes its values from the derived version's figure for its
-    column, unknown when the value is missing. In a `summed` version, a summed-away
-    dimension narrowed `within` a code is that code's total, so the code becomes a fixed value,
-    and one narrowed to a set is the set's total, a dimension that keeps the set and varies
-    over no value. A version that is not `summed` keeps every dimension it has no column for as the base
-    states it. With `columns` `None` the derived version's columns are unknown, and so are its
-    dimensions.
-    """
-    if variables.dimensions is None:
-        return variables
-    if columns is None:
-        return variables.model_copy(update={"dimensions": None})
-    fixed = list(variables.fixed)
-    dimensions = []
-    for dimension in variables.dimensions:
-        column = next(
-            (
-                name
-                for name in (dimension.property, f"{AXIS_COLUMN_PREFIX}{dimension.property}")
-                if name in columns
-            ),
-            None,
-        )
-        if column is not None:
-            figure = columns[column]
-            kept = (
-                dimension.model_copy(
-                    update={"values": None, "undeclared_variables": 0, "partial": False}
-                )
-                if figure is None
-                else role_dimension(figure)
-            )
-            dimensions.append(
-                kept.model_copy(
-                    update={
-                        "property": dimension.property,
-                        "within": dimension.within,
-                        "within_set": dimension.within_set,
-                    }
-                )
-            )
-        elif not summed:
-            dimensions.append(dimension)
-        elif dimension.within is not None:
-            fixed.append(FixedValue(property=dimension.property, value=dimension.within))
-        elif dimension.within_set is not MISSING:
-            dimensions.append(
-                dimension.model_copy(
-                    update={"values": [], "undeclared_variables": 0, "partial": False}
-                )
-            )
-    return variables.model_copy(update={"fixed": fixed, "dimensions": dimensions})
-
-
-def _collapsed_caveats(
-    caveats: Sequence[CaveatFact], *, variable: str, summed: Sequence[str]
-) -> list[CaveatFact]:
-    """The base's `caveats` on a collapse, whose one `variable` sums the `summed` members.
-
-    A caveat without observation groups stays as it is. One naming groups and no entities, such as an
-    estimate, applies to the sum and names `variable`. A caveat naming entities and one member
-    says that member has no data there, which applies to the sum only where every summed
-    member has none: those entities, in first-appearance order, become one caveat of the kind
-    on `variable`, at the place of the first, leaving out any a caveat naming no observation groups
-    already names. An entity only some members lack still has a summed value, so it is left
-    out, and so is each member caveat's `count`, since a place past a member caveat's names
-    is not known to be missing from it.
-    """
-    collapsed: list[CaveatFact] = []
-    missing: dict[str, dict[str, set[str]]] = {}
-    ordered: dict[str, dict[str, None]] = {}
-    for caveat in caveats:
-        if caveat.entities and caveat.series:
-            if caveat.kind not in missing:
-                collapsed.append(caveat)
-            missing.setdefault(caveat.kind, {}).setdefault(caveat.series[0], set()).update(
-                caveat.entities
-            )
-            ordered.setdefault(caveat.kind, {}).update(dict.fromkeys(caveat.entities))
-        elif caveat.series:
-            collapsed.append(caveat.model_copy(update={"series": [variable]}))
-        else:
-            collapsed.append(caveat)
-    covered = {entity for caveat in collapsed if not caveat.series for entity in caveat.entities}
-    result = []
-    for caveat in collapsed:
-        if not (caveat.entities and caveat.series):
-            result.append(caveat)
-            continue
-        by_member = missing[caveat.kind]
-        everywhere = [
-            entity
-            for entity in ordered[caveat.kind]
-            if entity not in covered
-            and summed
-            and all(entity in by_member.get(member, ()) for member in summed)
-        ]
-        if everywhere:
-            result.append(
-                caveat.model_copy(
-                    update={"series": [variable], "entities": everywhere, "count": None}
-                )
-            )
-    return result
-
-
-def collapse_steps(
-    steps: Sequence[Step],
-    *,
-    trace: Mapping[str, object],
-    variables: Sequence[str] | None = None,
-    reporters_summed: bool = False,
-) -> list[Step]:
-    """The steps of a multi-contributor collapse of a version whose steps are `steps`: those,
-    then a `sum_variables` step naming `variables`, the variables the sum added, else those
-    with data in the version's `trace`. The step states `reporters_summed` when a total adds
-    the rows of two or more reporting organisations."""
-    summed = list(variables) if variables is not None else summed_refs(trace)
-    sum_step = Step(
-        id=next_step_id(steps),
-        op=SUM_VARIABLES_OP,
-        policy=SUM_VARIABLES_POLICY,
-        summed=Summed(
-            count=len(summed),
-            variables=[StepRef(ref=ref) for ref in summed[:MAX_SUMMED_NAMED]],
-        ),
-        reporters_summed=True if reporters_summed else MISSING,
-    )
-    return [*steps, sum_step]
-
-
 def summed_refs(trace: Mapping[str, object]) -> list[str]:
-    """The variables a collapse of a version with `trace` sums: those with data in it."""
+    """The variables a sum over a version with `trace` adds: those with data in it."""
     return [ref for ref, count in resolved_variables(trace) if count]
-
-
-def selected_summed_refs(
-    version: VersionRecord, *, groupby: GroupbyOptions | None, code_index: CodeIndex
-) -> list[str] | None:
-    """The variables with data in the derived `version`'s trace (`summed_refs`) that the
-    `groupby.codes` selection of the `groupby` that summed it keeps, after its `levels` roll-up
-    (`groupby.selected_contributors`), or `None` for a groupby with no selection, which sums
-    every one."""
-    if groupby is None or not groupby.codes:
-        return None
-    return selected_contributors(
-        summed_refs(manifest_facts(version).trace),
-        index=code_index,
-        codes=groupby.codes,
-        levels=groupby.levels,
-    )
 
 
 class BackfilledRecord(NamedTuple):
@@ -617,8 +317,7 @@ def stored_warning_facts(
 
     The codes routed to a step are read first, so a caveat code reads the steps they add.
     `reporters_summed` states the flag on the last `sum_variables` step, the trace's or the
-    one `stat_vars_summed` adds, and a `reporters_summed` caveat pointing at it, as the mint
-    states them on the sum it appends (`collapse_steps`).
+    one `stat_vars_summed` adds, and a `reporters_summed` caveat pointing at it.
 
     A code whose fact cannot be stated, because its message names nothing in a format its
     producer wrote or the steps have none for it to point at, adds nothing and is listed in

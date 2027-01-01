@@ -4071,10 +4071,9 @@ def test_a_get_data_root_naming_the_served_scoped_id_has_its_scope_cleared(
 def test_a_scope_its_roots_spec_does_not_prove_leaves_the_row_scope_unverified(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, registered: bool
 ):
-    """A root whose `spec_id` is the definition the scope narrows, not the one the mint
-    served, would read every member, so the run leaves its row at version 1 as
-    `scope_unverified`, an operator's to settle, which a bare replay refuses as retryable
-    `recipe_not_migrated` (`_verdict_cases`). So does a root whose spec is not registered."""
+    """A root whose `spec_id` is the definition the scope narrows, not the one the mint served,
+    would read every member, so the run leaves its row at version 1 as `scope_unverified`, an
+    operator's to settle (`_verdict_cases`). So does a root whose spec is not registered."""
     stores = Stores()
     base, _ = _scoped_identity()
     spec_id = recompute_identity(base).spec_id

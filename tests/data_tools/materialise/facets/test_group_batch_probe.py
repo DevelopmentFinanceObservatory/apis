@@ -1,4 +1,4 @@
-"""`generation._generate_group`'s probe phase: with no `precomputed_probe`,
+"""`generation._generate_group`'s probe phase:
 one `facets.probe_collection_candidates` call covers the whole group (one
 batched request per entity-scope group) and its `members[i]` pairs with
 `requests[i]`. Members that bind no entity share the default place scope,
@@ -21,7 +21,6 @@ from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.materialise.facets import facets as facets_facets
 from dfo_data_tools.materialise.facets.candidates import (
-    CollectionFacetProbe,
     CoverageAdmission,
     MemberProbe,
     PlaceAdmission,
@@ -461,33 +460,6 @@ def test_a_member_with_a_worldwide_total_alone_adds_its_earth_row_beside_country
     assert result.coverage.rows == 2
 
 
-def test_a_supplied_probe_carries_its_default_places_to_the_fetch():
-    graph = _RecordingGraph()
-    sdmx, sdmx_requests = _about_sdmx({BARE_A: _COUNTRY_Y, BARE_B: _COUNTRY_Y})
-    supplied = CollectionFacetProbe(
-        members=(
-            dataclasses.replace(_admitted_at(_COUNTRY_Y, _facet("f-shared")), places=(_COUNTRY_Y,)),
-        )
-        * 2,
-    )
-
-    result = _group(
-        [
-            _unbound(_about_request(BARE_A, _COUNTRY_X)),
-            _unbound(_about_request(BARE_B, _COUNTRY_X)),
-        ],
-        sdmx=sdmx,
-        graph=graph,
-        precomputed_probe=supplied,
-        member_concurrency=1,
-    )
-
-    assert graph.calls["child_places_batch"] == 0
-    assert graph.batch_many_args == []
-    assert _fetched_places(sdmx_requests) == {frozenset({BARE_A, BARE_B}): (_COUNTRY_Y,)}
-    assert result.coverage.rows == 2
-
-
 def test_a_batched_probe_failure_surfaces_from_the_bound_member_beside_an_unbound_one():
     graph = _FailingGraph(
         failing_entities=[_COUNTRY_X],
@@ -540,39 +512,7 @@ def test_the_earliest_failing_scope_group_in_request_order_surfaces_first(
 
 
 # ---------------------------------------------------------------------------
-# (d) A supplied probe is used unchanged
-# ---------------------------------------------------------------------------
-
-
-def test_supplied_probe_reaches_the_fetch_wire_and_issues_no_probe_call():
-    graph = _RecordingGraph()
-    sdmx, sdmx_requests = _about_sdmx({BARE_A: _COUNTRY_X, BARE_B: _COUNTRY_X})
-    supplied = CollectionFacetProbe(
-        members=(
-            _admitted_at(_COUNTRY_X, _facet("f-shared"), _facet("f-a")),
-            _admitted_at(_COUNTRY_X, _facet("f-shared"), _facet("f-b")),
-        ),
-    )
-
-    result = _group(
-        [_about_request(BARE_A, _COUNTRY_X), _about_request(BARE_B, _COUNTRY_X)],
-        sdmx=sdmx,
-        graph=graph,
-        precomputed_probe=supplied,
-        # `_plan_collection_chunks`' lane target is `ceil(2 / lanes)`, so one lane keeps both
-        # same-scope members in one shared chunk.
-        member_concurrency=1,
-    )
-
-    assert graph.batch_many_args == []
-    assert graph.calls["observation_facets_batch_many"] == 0
-    assert graph.calls["variable_facets_batch"] == 0
-    assert _fetch_wire(sdmx_requests) == {frozenset({BARE_A, BARE_B}): ("f-a", "f-b", "f-shared")}
-    assert result.coverage.rows == 2
-
-
-# ---------------------------------------------------------------------------
-# (f) probe_collection_candidates against probe_collection_facets
+# (d) probe_collection_candidates against probe_collection_facets
 # ---------------------------------------------------------------------------
 
 

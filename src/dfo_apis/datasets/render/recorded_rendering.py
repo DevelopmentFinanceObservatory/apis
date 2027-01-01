@@ -232,75 +232,16 @@ def own_frame_mode(
 
 
 class RenderingNotRecorded(Refusal):
-    """The frame is not established as one rendering of the current data. Maps to
-    `rendering_not_recorded` (422). Its detail names the case:
-
-    - with neither keyword, a derived frame with no linked file recording its minting options;
-    - with `renderings` and `unmade`, a rendering the raw version a rebuild materialised cannot
-      make.
-    - with `renderings` and `unmade_at_head`, a raw version recorded under that many renderings,
-      the plain one among them, whose servable head cannot make one of them, with no rebuild;
-    - with `renderings` and `agreed_on`, renderings that make one frame from the current data,
-      `agreed_on`, which is not the version the rebuild served;
-    - with `renderings` and `plain` alone, a raw version recorded under that many renderings,
-      the plain one among them, that are not part of one frame of the current data;
-    - with `renderings` alone, a version recorded under that many renderings, which were one
-      frame when recorded and make different frames from the current data.
-    - with `unreadable_record`, a card revision's recorded rendering that names no rendering
-      this build reads.
-    """
+    """A derived frame has no linked file recording its minting options. Maps to
+    `rendering_not_recorded` (422)."""
 
     code = "rendering_not_recorded"
 
-    def __init__(
-        self,
-        *,
-        spec_id: str,
-        content_version: str,
-        renderings: int = 1,
-        agreed_on: str | None = None,
-        unmade: bool = False,
-        unmade_at_head: bool = False,
-        plain: bool = False,
-        unreadable_record: bool = False,
-    ) -> None:
-        named = f"{spec_id!r} at content_version {content_version!r}"
-        if unreadable_record:
-            detail = f"the card's recorded rendering of {named} names no rendering this build reads"
-        elif unmade:
-            detail = (
-                f"{named} was recorded under {renderings} renderings, and one of them cannot be "
-                "made from the dataset as rebuilt"
-            )
-        elif unmade_at_head:
-            detail = (
-                f"{named} was recorded under {renderings} renderings, the plain one among them, "
-                "and the dataset's current head cannot make one of them"
-            )
-        elif agreed_on is not None:
-            detail = (
-                f"{named} was recorded under {renderings} renderings; they make "
-                f"{agreed_on!r} from the current data, which is not the version the rebuild "
-                "served"
-            )
-        elif renderings > 1 and plain:
-            detail = (
-                f"the rendering of {named} is ambiguous: the version links a groupby sum or "
-                "party-totals cut and a plain file, and the renderings of the current data are "
-                "no longer one frame"
-            )
-        elif renderings > 1:
-            detail = (
-                f"{named} was recorded under {renderings} renderings, which were one frame "
-                "then; the current data renders them as different frames, so the frame is no "
-                "longer one rendering"
-            )
-        else:
-            detail = (
-                f"{named} is a derived version, and no file linked under it records the "
-                "groupby or party-totals cut it was minted with"
-            )
-        super().__init__(detail)
+    def __init__(self, *, spec_id: str, content_version: str) -> None:
+        super().__init__(
+            f"{spec_id!r} at content_version {content_version!r} is a derived version, and no "
+            "file linked under it records the groupby or party-totals cut it was minted with"
+        )
 
 
 def frame_options(minting: MintingOptions | None) -> MintOptions:

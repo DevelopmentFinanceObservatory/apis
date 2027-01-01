@@ -66,9 +66,6 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration
 from dfo_data_tools.indexes.code_index.views.members import MemberQuery, absent_reads_zero_in
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
-from dfo_data_tools.materialise.facets.candidates import (
-    CollectionFacetProbe,
-)
 from dfo_data_tools.materialise.output.profile import (
     MeasuredProfile,
     OutputProfile,
@@ -186,7 +183,6 @@ def materialise_scoped(
     requests: Sequence[MaterialisationRequest],
     *,
     ceiling: int,
-    precomputed_probe: CollectionFacetProbe | None,
     sdmx: SdmxClient,
     graph: GraphReader,
     materialiser_build: str,
@@ -216,7 +212,6 @@ def materialise_scoped(
                     member_concurrency=member_concurrency,
                     rate_cache=rate_cache,
                     coverage=coverage_index,
-                    precomputed_probe=precomputed_probe,
                     deadline=deadline,
                     progress=progress,
                     absent_reads_zero=partial(
@@ -344,7 +339,7 @@ def materialise_components(
         if not part:
             continue
         with pinned_provenance_scope(MemberQuery(component.identity), code_index=code_index):
-            result, un_blocked = materialise(part, ceiling=remaining, precomputed_probe=None)
+            result, un_blocked = materialise(part, ceiling=remaining)
         runs.append(
             _ComponentRun(
                 identity=component.identity,
@@ -437,7 +432,6 @@ def materialise_definition(
     requests: Sequence[MaterialisationRequest],
     deps: ServeDeps,
     ceiling: int,
-    precomputed_probe: CollectionFacetProbe | None = None,
     coverage_index: CoverageIndex | None = None,
     progress: RowProgress | None = None,
 ) -> MaterialisedDefinition:
@@ -463,9 +457,7 @@ def materialise_definition(
     )
     if components is None:
         with pinned_provenance_scope(MemberQuery(stored.identity), code_index=deps.code_index):
-            result, un_blocked = materialise(
-                requests, ceiling=ceiling, precomputed_probe=precomputed_probe
-            )
+            result, un_blocked = materialise(requests, ceiling=ceiling)
         return MaterialisedDefinition(result=result, un_blocked=un_blocked, component_runs=None)
     result, runs = materialise_components(
         requests,

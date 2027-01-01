@@ -1,9 +1,8 @@
 """Tests for the description record builders, over versions the Datasets fixtures mint, and for
 the description of a computed version's record.
 
-A mint record is built from a version's stored facts, its series figures and the code index,
-and a collapse's from its base version's record. Each record round-trips through `describe_version` into a description the kit's
-schema accepts.
+A mint record is built from a version's stored facts, its series figures and the code index. Each
+record round-trips through `describe_version` into a description the kit's schema accepts.
 """
 
 from __future__ import annotations
@@ -20,7 +19,6 @@ from typing import Any, cast
 
 import pytest
 from dfo_frame_grammar import Frame
-from pydantic import MISSING
 
 import dfo_apis.datasets.analysis.runner.requests as analysis
 from dfo_analysis_engine.run.calls import admit, build_op_spec, derive_frame_content_version
@@ -39,7 +37,6 @@ from dfo_apis.datasets.versions.manifests.description_facts import (
     unit_from_cell,
 )
 from dfo_apis.datasets.versions.manifests.description_record import (
-    collapsed_record,
     mint_record,
 )
 from dfo_apis.datasets.versions.manifests.description_steps import (
@@ -105,6 +102,7 @@ from tests.apis.datasets._description_doubles import (
     OCV,
     OPS_ID,
     quotient_steps,
+    summed_steps,
 )
 from tests.apis.datasets._v1_runs import computed_description
 from tests.apis.datasets._version_facts import facts_from_body
@@ -210,12 +208,8 @@ def test_a_record_is_stamped_the_lowest_schema_version_that_describes_it(
     binding: Mapping[str, Any] | None, stamp: int
 ) -> None:
     """Version 1 lacks `within_set`, so only a record narrowing a dimension to a set is
-    stamped 2, and an image of version 1 reads every other record. A collapse is stamped by
-    what it holds, not by its base, which a read of a version 1 row lifts to version 2."""
-    raw = _mint(family_raw_bound(binding))
-    collapsed = _collapse(raw.model_copy(update={"schema_version": 2}))
-
-    assert (raw.schema_version, collapsed.schema_version) == (stamp, stamp)
+    stamped 2, and an image of version 1 reads every other record."""
+    assert _mint(family_raw_bound(binding)).schema_version == stamp
 
 
 def test_a_mint_record_holds_the_versions_variables_series_and_evidence() -> None:
@@ -926,182 +920,14 @@ def test_a_mint_that_found_its_version_recorded_cites_and_dates_as_the_stored_ro
     assert record.evidence.prepared == datetime.date(2026, 1, 2)
 
 
-# Collapse
-
-
-def _collapse(base: DescriptionRecord) -> DescriptionRecord:
-    return collapsed_record(base, _version(_family_manifests()[1]), figures=_figures(series=1))
-
-
-def test_a_collapsed_record_keeps_its_bases_facts_and_adds_one_step_naming_what_was_summed() -> (
-    None
-):
-    """The groupby sums the test axis away. The definition binds it to the set of A and B, so
-    the collapse is that set's total: it keeps the axis narrowed to the set, varying over no
-    value, and only the labels of what it still names."""
-    read = datetime.date(2026, 10, 11)
-    base = with_labels(
-        _mint(_family_raw()), {"TestAxisA": "Axis value A", "country/KEN": "Kenya"}, read=read
-    )
-    collapsed_manifest = _family_manifests()[1]
-
-    record = _collapse(base)
-
-    assert record.content_version == collapsed_manifest["content_version"]
-    assert record.content_version != base.content_version
-    assert base.variables is not None
-    assert base.variables.dimensions
-    (axis,) = base.variables.dimensions
-    assert axis.within_set == ["TestAxisA", "TestAxisB"]
-    assert (record.id, record.basis, record.variables, record.caveats) == (
-        base.id,
-        base.basis,
-        base.variables.model_copy(
-            update={
-                "dimensions": [
-                    axis.model_copy(
-                        update={"values": [], "undeclared_variables": 0, "partial": False}
-                    )
-                ]
-            }
-        ),
-        base.caveats,
-    )
-    assert record.evidence == base.evidence.model_copy(
-        update={
-            "labels": [
-                LabelEvidence(ref="TestAxisA", label="Axis value A", read=read),
-                LabelEvidence(ref="country/KEN", label="Kenya", read=read),
-            ]
-        }
-    )
-    assert (record.series.series, record.series.rows) == (1, 1)
-    assert record.steps is not None
-    assert [step.model_dump(mode="json") for step in record.steps] == [
-        {
-            "id": "m1",
-            "op": "sum_variables",
-            "policy": "sum_family_members",
-            "summed": {
-                "count": 2,
-                "variables": [
-                    {"ref": family_fixture._MEMBER_A},
-                    {"ref": family_fixture._MEMBER_B},
-                ],
-            },
-        }
-    ]
-    assert base.steps == []
-
-
-_RECIPIENT = _role("recipient", ("country/KEN", 2))
-_COLLAPSED_RECIPIENT = _role("recipient", ("country/KEN", 1))
-_COLLAPSED_PROVIDERS = _role("financingProvider", ("dcid:dc/o/p1", 1), ("dcid:dc/o/p2", 1))
-
-
-_UNNARROWED: dict[str, Any] = {"within": None, "within_set": MISSING}
-_NARROWED_TO_ALL: dict[str, Any] = {"within": "TestAxisAll", "within_set": MISSING}
-
-
-@pytest.mark.parametrize(
-    ("narrowing", "kept_axis", "dimensions", "fixed"),
-    [
-        pytest.param(
-            _UNNARROWED,
-            (),
-            [("financingProvider", None, [("dc/o/p1", 1), ("dc/o/p2", 1)])],
-            [],
-            id="axis-summed-away",
-        ),
-        pytest.param(
-            {},
-            (),
-            [
-                ("financingProvider", None, [("dc/o/p1", 1), ("dc/o/p2", 1)]),
-                ("testAxis", None, []),
-            ],
-            [],
-            id="set-bound-axis-summed-to-the-sets-total",
-        ),
-        pytest.param(
-            _NARROWED_TO_ALL,
-            (),
-            [("financingProvider", None, [("dc/o/p1", 1), ("dc/o/p2", 1)])],
-            [("testAxis", "TestAxisAll")],
-            id="narrowed-axis-summed-to-its-code",
-        ),
-        pytest.param(
-            _NARROWED_TO_ALL,
-            (_role("stat_var_testAxis", ("dcid:TestAxisA", 1)),),
-            [
-                ("financingProvider", None, [("dc/o/p1", 1), ("dc/o/p2", 1)]),
-                ("testAxis", "TestAxisAll", [("TestAxisA", 1)]),
-            ],
-            [],
-            id="axis-kept",
-        ),
-    ],
-)
-def test_a_collapse_keeps_the_dimensions_its_frame_holds_with_its_own_values(
-    narrowing: dict[str, Any],
-    kept_axis: tuple[RoleFigure, ...],
-    dimensions: list[tuple[str, str | None, list[tuple[str, int]]]],
-    fixed: list[tuple[str, str]],
-) -> None:
-    """Each role stays a column of the collapse, a kept code axis is its `stat_var_` column,
-    and every other axis is summed away; a kept dimension's values are the collapse's. An
-    axis summed away is dropped, becomes a fixed value when narrowed to one code, and stays
-    narrowed to the set, over no value, when the definition binds a set (the fixture's)."""
-    base = _mint(_family_raw(), figures=_figures(roles=(_RECIPIENT, _PROVIDERS)))
-    assert base.variables is not None
-    assert base.variables.dimensions is not None
-    base = base.model_copy(
-        update={
-            "variables": base.variables.model_copy(
-                update={
-                    "dimensions": [
-                        dimension.model_copy(update=narrowing)
-                        if dimension.property == FAMILY_AXIS
-                        else dimension
-                        for dimension in base.variables.dimensions
-                    ]
-                }
-            )
-        }
-    )
-
-    record = collapsed_record(
-        base,
-        _version(_family_manifests()[1]),
-        figures=_figures(series=1, roles=(_COLLAPSED_RECIPIENT, _COLLAPSED_PROVIDERS, *kept_axis)),
-    )
-
-    assert record.variables is not None
-    assert record.variables.dimensions is not None
-    assert [
-        (
-            dimension.property,
-            dimension.within,
-            [(value.value, value.variables) for value in dimension.values or ()],
-        )
-        for dimension in record.variables.dimensions
-    ] == dimensions
-    assert [(item.property, item.value) for item in record.variables.fixed] == [
-        (item.property, item.value) for item in base.variables.fixed
-    ] + fixed
-
-
-@pytest.mark.parametrize("collapsed", [False, True], ids=["minted", "summed-collapse"])
-def test_a_set_binding_names_its_codes_in_the_version_title(collapsed: bool) -> None:
+def test_a_set_binding_names_its_codes_in_the_version_title() -> None:
     """The fixture's definition binds the test axis to the set of A and B, so its title names
-    both codes, and so does its multi-contributor collapse, the set's total, which a computed
-    version names an input by."""
-    base = with_labels(
+    both codes."""
+    record = with_labels(
         _mint(_family_raw()),
         {"TestAxisA": "Axis value A", "TestAxisB": "Axis value B", "country/KEN": "Kenya"},
         read=datetime.date(2026, 10, 11),
     )
-    record = _collapse(base) if collapsed else base
     vocabulary = build_vocabulary(
         index=family_fixture._code_index(),
         measure_index=MeasureIndex(
@@ -1131,83 +957,26 @@ def test_a_set_binding_names_its_codes_in_the_version_title(collapsed: bool) -> 
     )
 
 
-_A, _B = family_fixture._MEMBER_A, family_fixture._MEMBER_B
-_NO_DATA_ANYWHERE = CaveatFact(kind="coverage_gap", entities=["country/NGA"])
-# Stands for the collapse's one variable, its subject id, in an expected caveat.
-_SUM = "the-sum"
+def test_a_record_whose_own_steps_are_unknown_serves_the_sum_known_to_follow_them() -> None:
+    """A stored record of a summed version can hold its sum after steps that are unknown. The
+    description serves the sum with the version's own steps as a gap, and cites the summed figures
+    as processed by the DFO."""
+    record = _mint(_family_raw()).model_copy(
+        update={
+            "steps": None,
+            "steps_after_unknown": summed_steps(
+                [], variables=[family_fixture._MEMBER_A, family_fixture._MEMBER_B]
+            ),
+        }
+    )
 
-
-@pytest.mark.parametrize(
-    ("caveats", "collapsed"),
-    [
-        pytest.param(
-            [
-                CaveatFact(kind="coverage_gap", series=[_A], entities=["country/KEN"]),
-                CaveatFact(kind="coverage_gap", series=[_B], entities=["country/UGA"]),
-                _NO_DATA_ANYWHERE,
-            ],
-            [_NO_DATA_ANYWHERE],
-            id="each-place-missing-from-one-member-holds-a-sum",
-        ),
-        pytest.param(
-            [
-                CaveatFact(
-                    kind="coverage_gap",
-                    series=[_A],
-                    entities=["country/UGA", "country/KEN", "country/NGA"],
-                    count=60,
-                ),
-                _NO_DATA_ANYWHERE,
-                CaveatFact(
-                    kind="coverage_gap", series=[_B], entities=["country/KEN", "country/UGA"]
-                ),
-            ],
-            [
-                CaveatFact(
-                    kind="coverage_gap", series=[_SUM], entities=["country/UGA", "country/KEN"]
-                ),
-                _NO_DATA_ANYWHERE,
-            ],
-            id="places-missing-from-every-member-without-the-members-count",
-        ),
-        pytest.param(
-            [CaveatFact(kind="estimated", series=[_A], periods=["2020"])],
-            [CaveatFact(kind="estimated", series=[_SUM], periods=["2020"])],
-            id="a-member-estimate-holds-for-the-sum",
-        ),
-    ],
-)
-def test_a_collapse_caveat_holds_for_the_sum_of_its_members(
-    caveats: list[CaveatFact], collapsed: list[CaveatFact]
-) -> None:
-    """A gap at a place only some summed members lack is no gap in the sum, which holds the
-    other members' values there; a place every member lacks is."""
-    base = _mint(_family_raw()).model_copy(update={"caveats": caveats})
-
-    record = _collapse(base)
-
-    assert record.caveats == [
-        caveat.model_copy(update={"series": [base.id]}) if caveat.series == [_SUM] else caveat
-        for caveat in collapsed
-    ]
-
-
-def test_a_collapse_of_a_base_whose_steps_are_unknown_holds_its_sum_after_them() -> None:
-    """The base's steps stay unknown and the sum is known to follow them, so the description
-    serves the sum with the version's own steps as a gap, and it and the manifest both cite
-    the summed figures as processed by the DFO."""
-    base = _mint(_family_raw()).model_copy(update={"steps": None})
-
-    record = _collapse(base)
     served = _described(record)
 
-    assert record.steps is None
     assert [step.op for step in record.known_steps] == ["sum_variables"]
     assert DescriptionRecord.model_validate(record.model_dump(mode="json")) == record
     assert [step["op"] for step in served["steps"]] == ["sum_variables"]
     assert "steps.version" in served["gaps"]
     assert "processed by" in served["cite"]["text"]
-    assert "processed by" in _family_manifests()[1]["citation"]["text"]
 
 
 # A computed version
@@ -1827,12 +1596,6 @@ def test_a_record_of_a_choice_a_counted_conversion_and_currency_gaps_is_describe
         "coverage_gap",
         "coverage_gap",
     ]
-
-
-def test_a_collapsed_record_is_described_with_its_sum() -> None:
-    served = _described(_collapse(_mint(_family_raw())))
-
-    assert [step["op"] for step in served["steps"]] == ["sum_variables"]
 
 
 def test_a_computed_record_with_steps_is_described_with_its_inputs_ids() -> None:

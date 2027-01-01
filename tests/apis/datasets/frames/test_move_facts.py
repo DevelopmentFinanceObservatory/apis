@@ -47,6 +47,7 @@ from tests.apis.datasets._frame_chunks import frame_chunks_of
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._render_inputs import PREPARED_AT, SITE, serving_facts_stamp
 from tests.apis.datasets._snapshot_doubles import _location
+from tests.apis.datasets._v1_rows import facts_row
 from tests.apis.datasets.versions.manifests.test_manifest_schema_conformance import (
     _fully_populated_citation,
     _fully_populated_coverage,
@@ -1377,19 +1378,11 @@ def test_a_link_states_stored_facts_only_for_its_bytes_and_key(
     """A row stores a file's facts beside its digest and the key they were read under: the
     index's stamp and the version's judged digest. A link replaced by other bytes, an index
     export and a re-judged version each find no row, and so state none."""
-    written = manifest_models.ArtifactEntryModel(
+    written = facts_row(
         artifact_digest="sha256:aaa",
-        rendering={},
-        bytes=1,
-        media_type="application/vnd.apache.parquet",
-        created_at="2026-01-01T00:00:00+00:00",
-        tier="working",
-        url="/x",
-        move_facts=_STORED_FACTS,
-        move_facts_stamp="index+1",
-        move_facts_judged="judged1",
-    ).stored_move_facts()
-    assert written is not None
+        key=manifest_models.FactsKey(stamp="index+1", judged="judged1"),
+        facts=_STORED_FACTS.model_dump(mode="json"),
+    )
     rendering = {"format": "parquet", "bundle": False, "layout": "frame"}
     location = _location(
         digest=digest,

@@ -41,7 +41,6 @@ from urllib.parse import quote
 import pytest
 
 from dfo_apis.datasets.versions.manifests.description_facts import CHOICE_RANKING
-from dfo_apis.datasets.versions.manifests.description_record import collapse_steps
 from dfo_apis.presentation.frames import labels as frames_labels
 from dfo_data_tools.assembler.core.errors import ResourceExhausted, SchemaInvalid
 from dfo_data_tools.assembler.core.ports import FrameRef, ResolvedFrame, RevisionRecord
@@ -97,6 +96,7 @@ from dfo_data_tools.indexes.code_index.model.declarations import (
     DAC2A_BILATERAL,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from tests.apis.datasets._description_doubles import summed_steps
 from tests.data_tools.assembler._pipeline_support import computed_record, malaria_intent
 from tests.stored_components import create_component, mint_component_id, store_component
 
@@ -3302,9 +3302,9 @@ def _kept(record: DescriptionRecord, refs: Sequence[str]) -> DescriptionRecord:
 
 def _summed_root_record(frame_ref: FrameRef) -> DescriptionRecord:
     """A dataset version's record whose one step sums the 64 aid members, as a
-    multi-contributor collapse writes it (`collapse_steps`)."""
+    multi-contributor collapse writes it (`summed_steps`)."""
     record = description_record(malaria_frame(frame_ref=frame_ref), source="src_oecd_dac")
-    steps = collapse_steps([], trace={}, variables=_SUMMED_AID)
+    steps = summed_steps([], variables=_SUMMED_AID)
     return record.model_copy(update={"steps": steps})
 
 
@@ -3315,9 +3315,9 @@ def _joined_record(frame_ref: FrameRef) -> DescriptionRecord:
     record = _computed_record(malaria_frame(frame_ref=frame_ref))
     aid = VersionRef(id=malaria.spec_id, content_version=malaria.content_version, label="Aid")
     grants = VersionRef(id=_GNI.spec_id, content_version=_GNI.content_version, label="Grants")
-    steps = collapse_steps([], trace={}, variables=_SUMMED_AID)
-    steps = collapse_steps(
-        [*steps, Step(id="s2", op="retrieve", input=aid)], trace={}, variables=_SUMMED_GRANTS
+    steps = summed_steps([], variables=_SUMMED_AID)
+    steps = summed_steps(
+        [*steps, Step(id="s2", op="retrieve", input=aid)], variables=_SUMMED_GRANTS
     )
     steps += [
         Step(id="s4", op="retrieve", input=grants),
@@ -3339,9 +3339,7 @@ def _chosen_and_summed_record(frame_ref: FrameRef) -> DescriptionRecord:
             ranking=list(CHOICE_RANKING),
         ),
     )
-    return record.model_copy(
-        update={"steps": collapse_steps([chose], trace={}, variables=_SUMMED_AID)}
-    )
+    return record.model_copy(update={"steps": summed_steps([chose], variables=_SUMMED_AID)})
 
 
 _OPEN_VALUES = ("dc/open/value0", "dc/open/value1")

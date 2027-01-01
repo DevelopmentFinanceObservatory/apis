@@ -484,17 +484,13 @@ def graph_named_refs(
     inputs: Sequence[DescriptionRecord],
     index: CodeIndex,
     indexed: Vocabulary,
-    dimension_values: bool = True,
 ) -> set[str]:
     """The dcids a description of `record` labels from a graph read: those its facts name
     (`named_refs`) and the fixed and dimension properties of its variables that the code index
     does not word (`unlabelled`), with the refs each of `inputs`, the records of the versions
     `record` was computed from, names in its title (`title_named`). `indexed` is a vocabulary
-    of the code index's words alone.
-
-    The Datasets description door reads every one. The presentation frame store reads them
-    without `dimension_values`: a card labels only the dimension values it draws, which are
-    the frame's cells, so the door's set has the frame store's."""
+    of the code index's words alone. They leave out the dimension values: a card labels only those
+    it draws, which are the frame's cells."""
     variables = record.variables
     properties = (
         []
@@ -505,7 +501,7 @@ def graph_named_refs(
         ]
     )
     named = unlabelled(
-        named_refs(record, dimension_values=dimension_values),
+        named_refs(record, dimension_values=False),
         properties,
         index=index,
         indexed=indexed,

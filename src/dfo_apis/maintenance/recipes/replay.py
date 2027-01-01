@@ -357,7 +357,7 @@ def recorded_file(
     so a recipe recorded before a format or sum rule change reads a file linked under that
     format and rule, the file it read. A record whose `enrichment_stamp` is set read a file
     linked under that digest; one without read a file linked under no digest or
-    `NO_PARTY_ROLE` (`versions.link_digest`), under today's party roles or before keys included
+    `NO_PARTY_ROLE`, under today's party roles or before keys included
     them (`versions.party_role_names`). The newest file matched is read.
 
     A record with `artifact_digest` names its frame by the digest of the file it read

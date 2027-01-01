@@ -3,9 +3,19 @@ rows and artifact links."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
+from pydantic import MISSING
+
+from dfo_apis.datasets.versions.manifests.description_facts import (
+    MAX_SUMMED_NAMED,
+    SUM_VARIABLES_OP,
+    SUM_VARIABLES_POLICY,
+)
+from dfo_apis.datasets.versions.manifests.description_steps import next_step_id
 from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
+from dfo_data_tools.description.records.steps import Step, StepRef, Summed
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 
 if TYPE_CHECKING:
@@ -27,6 +37,25 @@ def read_record(
     return LiveDescriptionStore(store=store).read_description(
         id=subject_id, content_version=content_version
     )
+
+
+def summed_steps(
+    steps: Sequence[Step], *, variables: Sequence[str], reporters_summed: bool = False
+) -> list[Step]:
+    """`steps`, then the `sum_variables` step a stored version 1 sum of `variables` holds."""
+    return [
+        *steps,
+        Step(
+            id=next_step_id(steps),
+            op=SUM_VARIABLES_OP,
+            policy=SUM_VARIABLES_POLICY,
+            summed=Summed(
+                count=len(variables),
+                variables=[StepRef(ref=ref) for ref in variables[:MAX_SUMMED_NAMED]],
+            ),
+            reporters_summed=True if reporters_summed else MISSING,
+        ),
+    ]
 
 
 def version_rows(store: FakeVersionRecordDatasetStore, subject_id: str) -> set[str]:

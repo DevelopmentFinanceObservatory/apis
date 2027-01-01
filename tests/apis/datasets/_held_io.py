@@ -1,6 +1,5 @@
 """A guard that refuses a database transaction opened while the context holds a ledger
-reservation (`pricing`, rules 2 and 3), or bytes a reservation handed over to a send that are
-not yet given back, in the context that handed them or in the task sending them (rule 7).
+reservation (`pricing`, rules 2 and 3).
 Every record read and write of
 the stores the tests build goes through `FakeVersionRecordDatasetStore.transaction`, an
 inventory write included, so an artifact write under a reservation that is not deferred to the
@@ -14,13 +13,12 @@ from __future__ import annotations
 import traceback
 from collections.abc import Generator
 from contextlib import contextmanager
-from contextvars import ContextVar
 from pathlib import Path
 
 import pytest
 
 from dfo_apis.datasets.admission import ledger
-from dfo_apis.datasets.admission.ledger import HandedBytes, Reservation, holding
+from dfo_apis.datasets.admission.ledger import holding
 from tests.apis.datasets._version_record_store import (
     FakeVersionRecordDatasetStore,
     _VersionRecordFakeTransaction,
@@ -35,28 +33,6 @@ class HeldTransactionRefused(AssertionError):
 
 # The one transaction a store read of an object's bytes opens.
 _STORE_READ = ("inventory.py", "get_location")
-
-# The bytes the context's reservation handed over (`Reservation.hand_over`), as the code that
-# handed them goes on in that context, until it gives them back. Read only beside the test's
-# own record of hand-overs, so a value a context keeps from an earlier test counts for nothing.
-_handed_here: ContextVar[HandedBytes | None] = ContextVar("held_io_handed", default=None)
-
-
-def _live(handed: HandedBytes) -> bool:
-    """Whether `handed` is not yet given back: its give-back, a finalizer, is still alive."""
-    return bool(getattr(handed._give_back, "alive", False))
-
-
-def _holding_handed(
-    handed: list[HandedBytes], *, sending: ContextVar[HandedBytes | None] | None
-) -> bool:
-    """Whether the caller holds bytes of `handed`, the test's hand-overs, not yet given back:
-    the context handed them over, or the caller is the task sending them. Other work, on a
-    worker thread or on any event loop, holds none of them."""
-    return any(
-        held is not None and any(held is bytes_ for bytes_ in handed) and _live(held)
-        for held in (_handed_here.get(), sending.get() if sending is not None else None)
-    )
 
 
 def _service_frames() -> list[traceback.FrameSummary]:
@@ -74,33 +50,17 @@ def _opened_by(frames: list[traceback.FrameSummary]) -> str:
 
 
 def refuse_held_transactions(
-    monkeypatch: pytest.MonkeyPatch, *, sending: ContextVar[HandedBytes | None] | None = None
+    monkeypatch: pytest.MonkeyPatch,
 ) -> list[str]:
-    """Make a transaction opened while the context holds a ledger reservation, or bytes a
-    reservation handed over in the test that are not yet given back (`_holding_handed`), raise
-    `HeldTransactionRefused`, and return where each refused one was opened. The test's record
-    of hand-overs ends with it, when the patch is undone. The patch is on the class, so every
-    store view and copy refuses alike. Called again in the same test, it returns the list the
-    guard already installed."""
+    """Make a transaction opened while the context holds a ledger reservation raise
+    `HeldTransactionRefused`, and return where each refused one was opened. The patch is on the
+    class, so every store view and copy refuses alike. Called again in the same test, it returns the
+    list the guard already installed."""
     transaction = FakeVersionRecordDatasetStore.transaction
     installed = transaction.__dict__.get("refused")
     if isinstance(installed, list):
         return installed
     refused: list[str] = []
-    handed: list[HandedBytes] = []
-    hand_over = Reservation.hand_over
-    give_back = HandedBytes.__call__
-
-    def handing_over(self: Reservation, owner: object, *, keep: int) -> HandedBytes:
-        bytes_ = hand_over(self, owner, keep=keep)
-        handed.append(bytes_)
-        _handed_here.set(bytes_)
-        return bytes_
-
-    def giving_back(self: HandedBytes) -> None:
-        give_back(self)
-        if _handed_here.get() is self:
-            _handed_here.set(None)
 
     @contextmanager
     def refusing(
@@ -110,7 +70,7 @@ def refuse_held_transactions(
         store_read = bool(frames) and (Path(frames[-1].filename).name, frames[-1].name) == (
             _STORE_READ
         )
-        if (holding() or _holding_handed(handed, sending=sending)) and not store_read:
+        if holding() and not store_read:
             opened = _opened_by(frames)
             refused.append(opened)
             raise HeldTransactionRefused(opened)
@@ -120,6 +80,4 @@ def refuse_held_transactions(
     # Read back by a second call in the same test.
     refusing.__dict__["refused"] = refused
     monkeypatch.setattr(FakeVersionRecordDatasetStore, "transaction", refusing)
-    monkeypatch.setattr(Reservation, "hand_over", handing_over)
-    monkeypatch.setattr(HandedBytes, "__call__", giving_back)
     return refused

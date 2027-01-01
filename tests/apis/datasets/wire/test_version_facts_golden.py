@@ -142,12 +142,11 @@ def test_a_published_frame_carries_its_lineage(name: str) -> None:
 
 
 def _manifest(result, *, coverage_stamp: str | None = "sha256:coverage") -> Manifest:
-    """A mint's manifest, with the citation text the golden bodies stored. They were stored
-    before `citation_line` wrote the text, and a stored body keeps its text."""
+    """A mint's manifest, with the citation text and coverage stamp the golden bodies stored. They
+    were stored before `citation_line` wrote the text, and a stored body keeps both."""
     minted = assemble_manifest(
         stored=_fixture_stored_definition(spec_id="spec_golden", identity_digest="sha256:golden"),
         materialisation=result,
-        artifacts=[],
         provenance_refs=["OECD_DAC2A"],
         source_citations={},
         prepared_at=_PREPARED_AT,
@@ -155,10 +154,12 @@ def _manifest(result, *, coverage_stamp: str | None = "sha256:coverage") -> Mani
         materialiser_build="test-build",
         code_index=_GOLDEN_CODE_INDEX,
         settings=DatasetsBuildSettings(),
-        coverage_stamp=coverage_stamp,
     )
     return minted.model_copy(
-        update={"citation": minted.citation.model_copy(update={"text": "OECD_DAC2A"})}
+        update={
+            "citation": minted.citation.model_copy(update={"text": "OECD_DAC2A"}),
+            "series_coverage_stamp": coverage_stamp,
+        }
     )
 
 
@@ -167,7 +168,6 @@ def _definition_record(result, manifest: Manifest) -> VersionRecord:
         manifest=manifest,
         stored=_fixture_stored_definition(spec_id="spec_golden", identity_digest="sha256:golden"),
         materialisation=result,
-        artifacts=[],
     )
 
 

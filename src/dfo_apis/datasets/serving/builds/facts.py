@@ -8,7 +8,7 @@ The build hands over its materialisation, and `version_facts` describes it with 
 read once (`describe_build`):
 
 - `sentence` says what the version is of (`dataset_sentence`), and starts with the title that its
-  description record composes (`version_descriptions.mint_describers`).
+  description record composes (`version_descriptions.mint_describer`).
 - `coverage.held_back` and `gaps_known` come from v1's judged record (`coverage.judged_record`,
   `coverage.year_coverage`), `places` from the coverage dimension of the first role on no
   origin axis.
@@ -99,7 +99,7 @@ from dfo_apis.datasets.versions.manifests.manifest import (
     definition_version_record,
 )
 from dfo_apis.datasets.versions.manifests.version_descriptions import (
-    mint_describers,
+    mint_describer,
     release_vocabulary,
 )
 from dfo_apis.datasets.wire.records.versions import log_description_build_failure
@@ -430,7 +430,6 @@ def describe_build(
     manifest = assemble_manifest(
         stored=stored,
         materialisation=labelled,
-        artifacts=[],
         provenance_refs=citation_refs,
         source_citations=source_citations,
         prepared_at=prepared_now(),
@@ -449,25 +448,23 @@ def describe_build(
         manifest=manifest,
         stored=stored,
         materialisation=labelled,
-        artifacts=[],
         incomplete_after=None if judged is None else judged.entries,
         incomplete_after_built_at=None if judged is None else judged.built_at,
         labels_incomplete=labels_incomplete,
     )
-    describers = mint_describers(
+    describer = mint_describer(
         record,
         figures=result.series_statistics.figures,
-        collapsed=None,
         code_index=deps.code_index,
         enrichment=cast("EnrichmentLookup", PublisherNames(deps.enrichment)),
         deadline=deps.deadline,
     )
     title = None
     description = None
-    if describers.version is not None:
-        title = describers.version.title
+    if describer is not None:
+        title = describer.title
         try:
-            description = describers.version.describe(record, base=None)
+            description = describer.describe(record)
         except Exception:
             # A defect in the record leaves the version without one and never fails its build.
             log_description_build_failure(record)

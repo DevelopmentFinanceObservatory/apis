@@ -42,7 +42,7 @@ from dfo_apis.datasets.render.reporter_counts import overlap_policy_key
 from dfo_apis.datasets.runtime.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
 from dfo_apis.datasets.serving.builds.keeping import KeepingDeps
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
-from dfo_apis.datasets.versions.manifests.description_record import collapse_steps, served_record
+from dfo_apis.datasets.versions.manifests.description_record import served_record
 from dfo_apis.datasets.versions.manifests.manifest import version_document
 from dfo_apis.presentation.frames import cache as frames_cache
 from dfo_apis.presentation.frames import citations as frames_citations
@@ -144,6 +144,7 @@ from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
 from dfo_data_tools.platform.vocabulary.roles import FlowFamily
 from dfo_data_tools.platform.wire.caller import Caller
+from tests.apis.datasets._description_doubles import summed_steps
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.data_tools.datacommons.graph.lone_name_mixer import lone_name_client
 from tests.data_tools.indexes.code_index.aid_identity import (
@@ -3516,11 +3517,10 @@ _SUMMED_GRANTS = tuple(f"dc/summed/grants{n:02d}" for n in range(64))
 
 def _joined_sums_steps() -> list[dict[str, object]]:
     """The steps of a join of two summed versions: each side's sum of 64 members
-    (`collapse_steps`) and its retrieve, then the join, so the sums are `s1` and `s3`."""
-    steps = collapse_steps([], trace={}, variables=_SUMMED_AID)
-    steps = collapse_steps(
+    (`summed_steps`) and its retrieve, then the join, so the sums are `s1` and `s3`."""
+    steps = summed_steps([], variables=_SUMMED_AID)
+    steps = summed_steps(
         [*steps, Step.model_validate(_RETRIEVE_AID | {"id": "s2"})],
-        trace={},
         variables=_SUMMED_GRANTS,
     )
     return [
@@ -3575,7 +3575,7 @@ def test_load_reads_the_variables_steps_summed_in_step_order_up_to_their_cap():
     members = [[f"dc/summed/{letter}{n:02d}" for n in reversed(range(64))] for letter in "edcba"]
     steps: list[Step] = []
     for variables in members:
-        steps = collapse_steps(steps, trace={}, variables=variables)
+        steps = summed_steps(steps, variables=variables)
     in_step_order = [ref for variables in members for ref in variables]
     assert len(in_step_order) > refs.DESCRIPTION_LABEL_CAP
     store, frame_ref, graph, _ = computed_frame_store(

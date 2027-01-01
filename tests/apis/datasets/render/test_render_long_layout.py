@@ -848,14 +848,15 @@ def test_a_frame_layout_render_reads_no_names():
     assert graph.deadlines == []
     assert rendered.labels_complete
     assert _unavailable(rendered) == []
-    # A read that found none: its row is stored under the key, for good.
+    # A read that found none names the key it read them under.
     assert rendered.artifact.move_facts is None
-    assert (rendered.artifact.stored_move_facts() or {}).get("facts", "absent") is None
+    assert rendered.artifact.move_facts_stamp is not None
+    assert rendered.artifact.move_facts_judged is not None
 
 
 def test_a_failed_type_read_leaves_the_move_facts_unread():
     """A type read that fails before the facts' deadline leaves the file's facts unread: the
-    render stores no row for them, and carries the judged digest the refill reads under."""
+    artefact names no stamp, and carries the judged digest the refill reads under."""
     graph = _FailingGraph(GraphReadError("graph unavailable"), answers=1)
 
     rendered, _body = _render(
@@ -870,7 +871,6 @@ def test_a_failed_type_read_leaves_the_move_facts_unread():
     assert rendered.artifact.move_facts is None
     assert rendered.artifact.move_facts_stamp is None
     assert rendered.artifact.move_facts_judged is not None
-    assert rendered.artifact.stored_move_facts() is None
 
 
 def test_a_frame_layout_file_of_the_default_enrichment_reads_the_graph_only_for_its_cells(

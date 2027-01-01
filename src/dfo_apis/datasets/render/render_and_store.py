@@ -21,7 +21,6 @@ from dfo_apis.datasets.frames.move_facts import (
 )
 from dfo_apis.datasets.frames.party_totals import (
     CutFrame,
-    PartyTotalsCut,
     cut_frame,
     cut_party_totals,
     open_party_roles,
@@ -397,7 +396,6 @@ def render_and_store(
     base_frame_sha256: Callable[[], str | None] | None = None,
     frame_mode: FrameMode = FrameMode.RAW,
     citation_refs: Sequence[str] | None = None,
-    recorded_cut: PartyTotalsCut | None = None,
     partial_years: Collection[int] | None = None,
     stated_five_tuples: Mapping[str, FiveTuple] | None = None,
     version_roles: Sequence[str] | None = None,
@@ -460,9 +458,7 @@ def render_and_store(
     the kinds from the code index's party rows. A cut that leaves rows out renders from the cut
     frame, which is a separate version, so the artefact and any collapse of it belong to a version
     minted from their frame (`RenderedDefinition.derived`). A cut that leaves nothing out renders
-    the frame as it is. `recorded_cut` is the cut a derived version's trace records, which a render
-    of that version from its base frame replays in place of deriving the cut afresh, so the cut
-    frame hashes to the version its mint recorded.
+    the frame as it is.
 
     `frame_mode` says which frame `frame_chunks` stores for the version (`FrameMode`). A derived
     version's stored frame is not cut again, and a summed one is not collapsed again either
@@ -508,14 +504,10 @@ def render_and_store(
     subject_id = str(spec.get("spec_id"))
     identity = spec.get("identity")
     party_cut = (
-        (
-            recorded_cut
-            if recorded_cut is not None
-            else cut_party_totals(
-                frame_chunks,
-                roles=open_party_roles(identity, entity_columns),
-                parties=parties,
-            )
+        cut_party_totals(
+            frame_chunks,
+            roles=open_party_roles(identity, entity_columns),
+            parties=parties,
         )
         if options.without_party_totals and frame_mode is FrameMode.RAW
         else None

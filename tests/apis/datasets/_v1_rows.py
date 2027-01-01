@@ -10,8 +10,14 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from dfo_apis.datasets.models.manifest import FactsKey
 from dfo_apis.datasets.versions.storage.version_store import enriched_rendering_key
-from dfo_apis.datasets.wire.records.versions import ArtifactRecord, link_stamp
+from dfo_apis.datasets.wire.records.versions import (
+    NO_PARTY_ROLE,
+    ArtifactRecord,
+    carries_party_kind,
+    link_stamp,
+)
 from dfo_apis.stores.database.clock import utc_now
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.version_facts import (
@@ -20,6 +26,26 @@ from dfo_apis.stores.database.version_facts import (
     version_fact_values,
 )
 from dfo_data_tools.description.records.facts import DescriptionRecord
+
+
+def link_digest(rendering: Mapping[str, object], *, stamp: str | None) -> str | None:
+    """The `ArtifactRecord.enrichment_digest` version 1 linked a file of `rendering` under: its
+    enrichment `stamp`, else `NO_PARTY_ROLE` for a rendering that `carries_party_kind`, else
+    `None`."""
+    if stamp is not None:
+        return stamp
+    return NO_PARTY_ROLE if carries_party_kind(rendering) else None
+
+
+def facts_row(*, artifact_digest: str, key: FactsKey, facts: object) -> dict[str, object]:
+    """The JSON version 1 stored of a file's move facts under `key`, `facts` null for a file
+    that states none."""
+    return {
+        "artifact_digest": artifact_digest,
+        "stamp": key.stamp,
+        "judged": key.judged,
+        "facts": facts,
+    }
 
 
 @dataclass(frozen=True, kw_only=True)

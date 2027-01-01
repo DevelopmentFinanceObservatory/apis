@@ -1,13 +1,10 @@
 """What builds the description record of a dataset build's version.
 
 A describer builds the record (`dfo_apis.datasets.versions.manifests.description_record`) and
-reads nothing. `mint_describers` reads the labels of every dcid the record names first, in one
+reads nothing. `mint_describer` reads the labels of every dcid the record names first, in one
 batched graph read (`read_labels`), so a record
 stores each label it could read, dated by the day of the read. A failed read stores none, and
 the composer words those refs from today's vocabulary or leaves a gap.
-
-- `mint_describers`: a `spec_` mint's record, with the title its labels compose, and the record
-  of a collapse at mint, derived from the raw version's record.
 
 A defect while building a record never fails the build: the failure is logged once at error level
 (`versions.log_description_build_failure`), and the version is stored without a record and
@@ -17,15 +14,10 @@ from __future__ import annotations
 
 import datetime
 import logging
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
-from dfo_apis.datasets.models.options import GroupbyOptions
-from dfo_apis.datasets.versions.manifests.description_record import (
-    collapsed_record,
-    mint_record,
-    selected_summed_refs,
-)
+from dfo_apis.datasets.versions.manifests.description_record import mint_record
 from dfo_apis.datasets.versions.manifests.description_steps import (
     named_refs,
     with_labels,
@@ -110,166 +102,51 @@ class MintDescriber:
     labels: Mapping[str, str]
     read: datetime.date
 
-    def describe(
-        self, version: VersionRecord, *, base: DescriptionRecord | None
-    ) -> DescriptionRecord:
+    def describe(self, version: VersionRecord) -> DescriptionRecord:
         record = mint_record(
             version, figures=self.figures, code_index=self.code_index, title=self.title
         )
         return with_labels(record, self.labels, read=self.read)
 
 
-@dataclass(frozen=True)
-class CollapseDescriber:
-    """A derived version's record, derived from its base version's stored record. A base that
-    has no record leaves the derived version without one. `summed` is set for a
-    multi-contributor collapse (`description_record.collapsed_record`). `variables` are the
-    statistical variables a `groupby.codes` selection kept (`description_record.selected_summed_refs`),
-    `None` for a sum of every `StatVar` with data. `reporters_summed` says a total of the
-    collapse adds the rows of two or more reporting organisations."""
-
-    figures: SeriesFigures
-    labels: Mapping[str, str]
-    read: datetime.date
-    summed: bool = True
-    adds: bool = True
-    variables: tuple[str, ...] | None = None
-    reporters_summed: bool = False
-
-    def describe(
-        self, version: VersionRecord, *, base: DescriptionRecord | None
-    ) -> DescriptionRecord | None:
-        if base is None:
-            logger.warning(
-                "description record not built: the base holds no record id=%s content_version=%s",
-                version.subject_id,
-                version.content_version,
-            )
-            return None
-        record = collapsed_record(
-            base,
-            version,
-            figures=self.figures,
-            summed=self.summed,
-            adds=self.adds,
-            variables=self.variables,
-            reporters_summed=self.reporters_summed,
-        )
-        return with_labels(record, self.labels, read=self.read)
-
-
-@dataclass(frozen=True)
-class MintDescribers:
-    """The describers of one mint: its version's and, for a collapse, the collapsed one's.
-    Both are `None` when building them failed."""
-
-    version: MintDescriber | None
-    collapsed: CollapseDescriber | None
-
-
-def mint_describers(
+def mint_describer(
     version: VersionRecord,
     *,
     figures: SeriesFigures,
-    collapsed: tuple[VersionRecord, SeriesFigures] | None,
     code_index: CodeIndex,
     enrichment: EnrichmentLookup,
     deadline: float | None,
-    collapsed_summed: bool = True,
-    collapsed_adds: bool = True,
-    collapsed_groupby: GroupbyOptions | None = None,
-    collapsed_reporters_summed: bool = False,
-) -> MintDescribers:
-    """The describers of a mint of `version`, and of the derived version it renders, which
-    `collapsed_summed` says sums the definition's variables and `collapsed_groupby` summed,
-    adding the rows of two or more reporting organisations into one total where
-    `collapsed_reporters_summed` says so,
-    with the labels both records name read in one batch, and the title they compose. A build
-    that fails gives neither."""
-
-    def build() -> MintDescribers:
-        return _mint_describers(
+) -> MintDescriber | None:
+    """The describer of a mint of `version`, with the labels its record names read in one batch
+    and the title they compose, or `None` after logging its failure: a defect in it leaves the
+    version without a record and never fails its write."""
+    try:
+        return _mint_describer(
             version,
             figures=figures,
-            collapsed=collapsed,
-            collapsed_summed=collapsed_summed,
-            collapsed_adds=collapsed_adds,
-            collapsed_groupby=collapsed_groupby,
-            collapsed_reporters_summed=collapsed_reporters_summed,
             code_index=code_index,
             enrichment=enrichment,
             deadline=deadline,
         )
+    except Exception:
+        log_description_build_failure(version)
+        return None
 
-    built = _guarded(version, build)
-    return built if built is not None else MintDescribers(version=None, collapsed=None)
 
-
-def _mint_describers(
+def _mint_describer(
     version: VersionRecord,
     *,
     figures: SeriesFigures,
-    collapsed: tuple[VersionRecord, SeriesFigures] | None,
     code_index: CodeIndex,
     enrichment: EnrichmentLookup,
     deadline: float | None,
-    collapsed_summed: bool,
-    collapsed_adds: bool = True,
-    collapsed_groupby: GroupbyOptions | None = None,
-    collapsed_reporters_summed: bool = False,
-) -> MintDescribers:
+) -> MintDescriber:
     provisional = mint_record(version, figures=figures, code_index=code_index, title=None)
-    refs = named_refs(provisional)
-    variables: tuple[str, ...] | None = None
-    if collapsed is not None:
-        collapsed_version, collapsed_figures = collapsed
-        variables = _variables(collapsed_version, collapsed_groupby, code_index)
-        refs += named_refs(
-            collapsed_record(
-                provisional,
-                collapsed_version,
-                figures=collapsed_figures,
-                summed=collapsed_summed,
-                adds=collapsed_adds,
-                variables=variables,
-                reporters_summed=collapsed_reporters_summed,
-            )
-        )
-    labels = read_labels(enrichment, refs, deadline=deadline)
+    labels = read_labels(enrichment, named_refs(provisional), deadline=deadline)
     read = utc_now().date()
     title = mint_title(
         with_labels(provisional, labels, read=read), labels=labels, code_index=code_index
     )
-    return MintDescribers(
-        version=MintDescriber(
-            figures=figures, code_index=code_index, title=title, labels=labels, read=read
-        ),
-        collapsed=None
-        if collapsed is None
-        else CollapseDescriber(
-            figures=collapsed[1],
-            labels=labels,
-            read=read,
-            summed=collapsed_summed,
-            adds=collapsed_adds,
-            variables=variables,
-            reporters_summed=collapsed_reporters_summed,
-        ),
+    return MintDescriber(
+        figures=figures, code_index=code_index, title=title, labels=labels, read=read
     )
-
-
-def _variables(
-    version: VersionRecord, groupby: GroupbyOptions | None, code_index: CodeIndex
-) -> tuple[str, ...] | None:
-    selected = selected_summed_refs(version, groupby=groupby, code_index=code_index)
-    return None if selected is None else tuple(selected)
-
-
-def _guarded[T](version: VersionRecord, build: Callable[[], T]) -> T | None:
-    """`build()`, or `None` after logging its failure: a defect in a record's builder leaves
-    the version without a record and never fails its write."""
-    try:
-        return build()
-    except Exception:
-        log_description_build_failure(version)
-        return None

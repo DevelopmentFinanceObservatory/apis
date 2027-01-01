@@ -39,7 +39,7 @@ from dfo_apis.datasets.analysis.recipes.store import (
     ReplayedFrame,
     RunWarnings,
 )
-from dfo_apis.datasets.models.manifest import FactsKey, facts_row
+from dfo_apis.datasets.models.manifest import FactsKey
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.jobs import JOB_KINDS
 from dfo_apis.datasets.serving.operations.lease import LEASE_SECONDS
@@ -105,6 +105,7 @@ from tests.apis.datasets._legacy_conversion_trace import (
 )
 from tests.apis.datasets._v1_rows import (
     V1Version,
+    facts_row,
     link_file,
     link_file_in,
     store_version,

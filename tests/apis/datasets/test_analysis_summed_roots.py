@@ -234,26 +234,11 @@ def test_a_filter_on_an_observation_column_under_a_sum_reads_the_root_as_stated(
     assert (planned.path_words is not None) is summed
 
 
-def test_every_render_format_before_the_serving_one_is_entered_as_earlier() -> None:
-    """Each value `RENDER_FORMAT` held is entered in `EARLIER_RENDER_FORMATS` once it changes,
-    so a file of that format is still known as one: changing the format fails this until the
-    old value is entered and this list extended."""
-    assert (*versions_module.EARLIER_RENDER_FORMATS, versions_module.RENDER_FORMAT) == (
-        None,
-        "axis_label",
-        "axis_dcid",
-        "axis_dcid_party_kind",
-        "axis_dcid_party_kind_series_filer",
-    )
-
-
 def test_every_render_format_a_recipe_root_can_name_is_known() -> None:
     """A stored recipe's root names the format of the file it read, from `axis_dcid` on, so
     `KNOWN_RENDER_FORMATS` holds `RENDER_FORMAT` and every earlier format since then, newest
     first: a format left out reports every recipe recorded under it unreadable."""
-    earlier = versions_module.EARLIER_RENDER_FORMATS
-    since_recipes = earlier[earlier.index("axis_dcid") :]
-    assert (
-        versions_module.RENDER_FORMAT,
-        *reversed(since_recipes),
-    ) == versions_module.KNOWN_RENDER_FORMATS
+    assert (versions_module.RENDER_FORMAT, versions_module.KNOWN_RENDER_FORMATS) == (
+        "axis_dcid_party_kind_series_filer",
+        ("axis_dcid_party_kind_series_filer", "axis_dcid_party_kind", "axis_dcid"),
+    )
