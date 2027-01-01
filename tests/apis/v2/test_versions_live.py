@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextvars
+import csv
 import html
 import json
 import logging
@@ -908,10 +909,11 @@ def test_a_dataset_says_which_places_have_no_figure_for_a_newer_year(store, tmp_
     2022?"""
     rig = _rig(store, tmp_path)
     numbered = tuple(f"country/{number}" for number in range(1, 16))
-    # The graph gives Uganda no name, and the code index does.
-    places = ("country/UGA", *numbered)
+    # The graph gives Kenya no name, and the code index does.
+    places = ("country/KEN", *numbered)
     graph = cast("FakeMintGraphReader", rig.deps.graph)
     graph._arcs = {**graph._arcs, **{each: {"name": (f"Place {each[8:]}",)} for each in numbered}}
+    graph._arcs["country/KEN"] = {**graph._arcs["country/KEN"], "name": ()}
     late = LatestYear(elected=2022, served=2022, newer=("2023", places))
     reads = build.materialise_definition
 
@@ -926,10 +928,14 @@ def test_a_dataset_says_which_places_have_no_figure_for_a_newer_year(store, tmp_
 
     [caution] = [each for each in first["warnings"] if each["code"] == "date_coverage_partial"]
     assert "Place 4, and 11 more have no figure for 2023" in caution["detail"]
-    assert "Uganda, Place 1" in caution["detail"]
+    assert "Kenya, Place 1" in caution["detail"]
     assert [each["id"] for each in caution["params"]["members"]] == [*places]
     assert caution["params"]["count"] == 16
     assert not schema_errors("VersionFacts", first)
+    # The preview and the CSV name Kenya as the warning does.
+    assert {each["recipient"] for each in first["preview"]} == {"Kenya"}
+    with next(tmp_path.rglob("data.csv")).open() as file:
+        assert {row["recipient_label"] for row in csv.DictReader(file)} == {"Kenya"}
     assert (again["id"], again["warnings"]) == (first["id"], first["warnings"])
 
 

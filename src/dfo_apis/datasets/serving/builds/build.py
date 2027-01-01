@@ -605,7 +605,8 @@ def _build_version(
             ],
             deadline=deps.deadline,
         )
-    labelled = with_known_names(fields, unlisted, index=deps.code_index) if unlisted else fields
+    if unlisted:
+        fields = with_known_names(fields, unlisted, index=deps.code_index)
     prices = native_prices(
         job.dataset, identity=query.identity, trace=trace, code_index=deps.code_index
     )
@@ -658,7 +659,7 @@ def _build_version(
         series_count=figures.series,
         span=figures.span,
         preview=preview,
-        fields=labelled,
+        fields=fields,
         files=files,
         release=release.release_id,
         prices=prices,
@@ -678,10 +679,10 @@ def _build_version(
     if (caution := other_amounts_caution(requests, shape)) is not None:
         cautions.append(caution)
     cautions += members_left_out_cautions(
-        lacks, label=lambda ref: labelled.get(ref, {}).get("label") or ref
+        lacks, label=lambda ref: fields.get(ref, {}).get("label") or ref
     )
     cautions += _not_final_cautions(facts, described=described, result=result)
-    cautions += [newer_year_warning(*each, fields=labelled) for each in sorted(late)]
+    cautions += [newer_year_warning(*each, fields=fields) for each in sorted(late)]
     if cautions:
         facts["warnings"] = [*cast("list[object]", facts.get("warnings") or []), *cautions]
     record = described.record
@@ -696,7 +697,7 @@ def _build_version(
         facts=facts,
         sources=sources,
         window_end=None if dependencies.window is None else {"window": encoded["window"]},
-        resolved_periods=_resolved_periods(dependencies, fields=labelled, left_out=lacking_year),
+        resolved_periods=_resolved_periods(dependencies, fields=fields, left_out=lacking_year),
         inputs=_recorded_inputs(job),
         manifest=manifest_facts_document(described.facts),
         description=(
