@@ -59,6 +59,9 @@ from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from tests.apis.datasets._analysis_doubles import CellRules
 from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets.analysis.builds._inputs import no_store
+from tests.apis.datasets.analysis.builds.test_absent_years import _REPORTED as AID_REPORTED
+from tests.apis.datasets.analysis.builds.test_absent_years import _ROWS as AID_ROWS
+from tests.apis.datasets.analysis.builds.test_absent_years import _source as aid_source
 from tests.apis.datasets.analysis.builds.test_build import flow_source
 from tests.apis.datasets.analysis.builds.test_ops_decompile import (
     _BY_RECIPIENT,
@@ -301,6 +304,42 @@ def test_check_2_reads_the_columns_the_recipe_asked_for_and_no_other(columns, ag
             roots={A: MappedRoot(dataset_id=A2, lines=by_provider, columns=("provider",))},
             heads={A2: _HEAD},
         ),
+        source=source,
+    )
+
+    assert (legacy == candidate) is agree
+
+
+@pytest.mark.parametrize(
+    ("operation", "agree"), [("mean", False), ("max", True)], ids=["average", "highest"]
+)
+def test_check_2_counts_a_year_without_aid_as_zero_where_the_build_does(operation, agree):
+    """Angola has amounts in two of the five years its donor reported, which version 1 averaged."""
+    source = aid_source(AID_ROWS, AID_REPORTED)
+    step = {"as": "step0", "op": "aggregate", "input": "in0", "by": ["recipient"]}
+    definition = _canonical(
+        _definition({**step, "period": "all", "operation": operation}, inputs={"in0": A})
+    )
+    lines = Lines(keys=frozenset({"provider", "recipient"}), base=True)
+    request = derived_request(
+        definition,
+        versions={"in0": InputVersion(dataset_id=A, version_id=_LEGACY_CV)},
+        lines={"in0": lines},
+    )
+    columns = ["party_class", "party_kind", "party_whole"]
+    root = cast(Any, SimpleNamespace(source="cv", rendering={}))
+    frames = {A: source.asked_for(root, columns, without_party_totals=False)}
+    computed = compute_analysis(request, source=_Frames(frames))
+    recipe = dict(recipe_body(computed.evaluation, computed.roots))
+    for record in recipe["roots"]:
+        record["options"] = {"columns": columns}
+    mapped = MappedRoot(dataset_id=A, lines=lines, columns=("provider", "recipient"))
+
+    legacy, candidate = rows_digests(
+        _PAIR,
+        recipe,
+        definition,
+        inputs=Inputs(roots={A: mapped}, heads={A: _HEAD}),
         source=source,
     )
 

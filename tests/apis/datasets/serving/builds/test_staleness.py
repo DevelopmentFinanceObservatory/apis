@@ -26,6 +26,7 @@ from dfo_apis.datasets.serving.builds.staleness import (
     judged_under,
     lacks_only_newer_data,
     restating_reason,
+    rows_of_release,
     stale_reason,
 )
 from dfo_apis.datasets.serving.operations.amounts_check import (
@@ -596,6 +597,54 @@ def test_a_head_holds_under_another_release_that_gives_its_sources_the_same_revi
     head = calculation if derived else base
 
     assert holds_under(cast(Any, None), head, serving=serving, now=_READ + after) is holds
+
+
+_UN = VersionSource(source="un/sdg", revision="", known_by="age")
+_CRS_LATER = replace(_DFO, revision="crs-2")
+
+
+@pytest.mark.parametrize(
+    ("built", "latest", "activation", "own"),
+    [
+        ((_DFO,), (_DFO,), _ACTIVATION + 1, True),
+        ((_DFO,), (_CRS_LATER,), _ACTIVATION + 1, True),
+        ((_CRS_LATER,), (_DFO,), _ACTIVATION + 1, True),
+        ((_CRS_LATER,), (_CRS_LATER,), _ACTIVATION + 1, False),
+        ((_CRS_LATER,), (_CRS_LATER,), _ACTIVATION - 1, False),
+        ((_CRS_LATER,), None, _ACTIVATION + 1, False),
+        ((_DFO,), None, _ACTIVATION + 1, True),
+        ((_DFO, _UN), (_DFO, _UN), _ACTIVATION + 1, False),
+        ((_DFO, _UN), (_DFO, _UN), _ACTIVATION, True),
+        ((), (), _ACTIVATION + 1, False),
+    ],
+    ids=[
+        "same",
+        "same-when-built",
+        "found-the-same-later",
+        "moved",
+        "of-a-later-release",
+        "replaced-and-moved",
+        "replaced",
+        "source-of-no-release",
+        "under-that-release",
+        "no-source",
+    ],
+)
+def test_the_rows_of_a_version_are_those_of_a_release_by_what_either_read(
+    monkeypatch, built, latest, activation, own
+):
+    """`built` are the sources as the version was built, `latest` as the head found its rows last,
+    `None` where the dataset has another version by now. The release has `crs-1`."""
+    dataset = _dataset()
+    version = replace(_version("cv_read"), dataset_id=dataset.dataset_id)
+    if latest is not None:
+        dataset = replace(dataset, latest_version=version.version_id)
+    monkeypatch.setattr(v2_versions, "sources_of_versions", lambda _tx, _ids: built)
+    monkeypatch.setattr(v2_versions, "get_head", lambda _tx, _id: Head(dataset, latest or built))
+    serving = _serving(_SAME, activation=activation)
+    assert serving is not None
+
+    assert rows_of_release(cast(Any, None), version, serving=serving) is own
 
 
 _PARTIAL = {"code": "years_not_final", "severity": "warn", "detail": "2025 is partial."}

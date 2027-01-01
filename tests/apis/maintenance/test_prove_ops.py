@@ -12,12 +12,15 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, cast
+from unittest.mock import MagicMock
 
 import pytest
 
 from dfo_apis.datasets.analysis.builds.ops_proof import OpsOutcome, Unproven
 from dfo_apis.datasets.identities.import_v1 import Reference
 from dfo_apis.maintenance import conversation_export, prove_ops, way_back
+from dfo_data_tools.indexes.binding.release import current_release
 from tests.apis.datasets.serving.builds._support import DirectoryObjects
 from tests.apis.maintenance._way_back import store_of_version_2_definitions
 
@@ -159,3 +162,26 @@ def test_a_mapping_run_that_leaves_an_id_unproven_exits_1(
         0,
     )
     assert json.loads(capsys.readouterr().out)["references"]["r"]["reason"] == "rows_differ"
+
+
+def test_the_prover_counts_years_by_the_coverage_of_the_release_it_runs_on(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    release = current_release()
+    monkeypatch.setattr(
+        prove_ops, "get_release_service", lambda: SimpleNamespace(snapshot=lambda: release)
+    )
+    monkeypatch.setattr(
+        prove_ops, "get_catalogue_service", lambda: SimpleNamespace(snapshot=lambda: None)
+    )
+    monkeypatch.setattr(prove_ops, "enabled_rules", lambda: None)
+    outside = ("DatasetsBuildSettings", "DatasetsSettings", "LiveArtifactStore", "SdmxClient")
+    for name in (*outside, "build_graph_client"):
+        monkeypatch.setattr(prove_ops, name, MagicMock())
+    settings = SimpleNamespace(artifact_bucket_working="working", artifact_bucket_pinned="pinned")
+
+    with prove_ops._live_prover(cast(Any, None), cast(Any, settings)) as prover:
+        assert prover.source.coverage is not None
+        for serving in (prover.serving, prover.source.serving):
+            assert serving is not None
+            assert serving.activation == release.activation

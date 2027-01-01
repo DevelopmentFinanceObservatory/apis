@@ -267,11 +267,27 @@ def release_moved(
         and serving.activation is not None
         and head_activation is not None
         and serving.activation > head_activation
-        and any(
-            source.known_by == "release" and source.revision != serving.revision(source.source)
-            for source in sources
-        )
+        and any(each.known_by == "release" and not _unmoved(each, serving) for each in sources)
     )
+
+
+def _unmoved(source: VersionSource, serving: ServingRelease) -> bool:
+    return source.known_by == "release" and source.revision == serving.revision(source.source)
+
+
+def rows_of_release(tx: Transaction, version: Version, *, serving: ServingRelease) -> bool:
+    """Whether the rows of `version` are known to be those that `serving` has: it gives each source
+    the revision at which the version was built, or at which the latest build that found the same
+    rows read it. The rows of a source that no release knows are so under the activation that the
+    head is known to hold under."""
+    head = v2_versions.get_head(tx, version.dataset_id)
+    observed = [v2_versions.sources_of_versions(tx, [version.version_id])]
+    if head is not None and head.dataset.latest_version == version.version_id:
+        known = head.dataset.observed_activation
+        if known is not None and known == serving.activation:
+            return True
+        observed.append(head.sources or ())
+    return any(sources and all(_unmoved(each, serving) for each in sources) for sources in observed)
 
 
 def stale_reason(
@@ -942,6 +958,7 @@ __all__ = [
     "own_reasons",
     "release_moved",
     "restating_reason",
+    "rows_of_release",
     "serves_excluded_head",
     "stale_reason",
     "tried_under",

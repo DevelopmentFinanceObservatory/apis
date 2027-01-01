@@ -193,12 +193,19 @@ def test_ops_requires_recipe_proof_mapping_and_exact_rows(store):  # noqa: F811
         )
         assert _resolve(tx, _OPS, _OCV) == "version_replaced"
         tx.execute("ROLLBACK TO SAVEPOINT replacement_control")
-        _put(tx, 3, inputs={"root": _cv(1)})
-        assert _resolve(tx, _OPS, _OCV) is None
+        # Versions of the same rows and inputs: one that lasts is taken before one that expires.
+        _put(tx, 3, inputs={"root": _cv(1)}, expires_at=datetime.now(UTC) + timedelta(days=1))
+        assert _resolve(tx, _OPS, _OCV) == (_DATASET, _cv(2))
+        tx.execute(
+            "UPDATE datasets.v2_version SET expires_at = CASE id WHEN %s THEN NULL "
+            "ELSE now() + interval '1 day' END WHERE id = ANY(%s)",
+            (_cv(3), [_cv(2), _cv(3)]),
+        )
+        assert _resolve(tx, _OPS, _OCV) == (_DATASET, _cv(3))
 
 
 @pytest.mark.parametrize(
-    "fault", ["digest", "inputs", "release", "withdrawn_root", "revoked_old", "quarantined_root"]
+    "fault", ["digest", "inputs", "withdrawn_root", "revoked_old", "quarantined_root"]
 )
 def test_ops_refuses_unmatched_proof_or_withdrawal(store, fault):  # noqa: F811
     with store.transaction() as tx:
@@ -227,7 +234,8 @@ def test_ops_refuses_unmatched_proof_or_withdrawal(store, fault):  # noqa: F811
             (
                 normal,
                 _DATASET,
-                "other" if fault == "release" else "rel-20261201-001",
+                # The version was first built under an earlier release than the proof.
+                "rel-20261202-001",
                 "out_" + "a" * 32,
                 {"root": _cv(9 if fault == "inputs" else 1)},
             ),
