@@ -1441,6 +1441,31 @@ def test_a_deploy_that_stops_before_traffic_moves_returns_each_job_as_it_was(tmp
     assert {job: given for job, given in after["args"].items() if given} == args
 
 
+def test_a_job_whose_args_cannot_be_read_leaves_no_record(tmp_path: Path):
+    """An empty record would reset the job's args when the run returns it."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "gcloud").write_text("#!/bin/bash\nexit 1\n")
+    (bin_dir / "gcloud").chmod(0o755)
+    ran = subprocess.run(
+        ["bash", "-c", _named("Record the args of the jobs")["run"]],
+        env={
+            **os.environ,
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "RUNNER_TEMP": str(tmp_path),
+            "DEPLOY_SCRIPTS": str(_SCRIPT.parent),
+            "JOBS": "graph-release",
+            "REGION": "r",
+            "PROJECT_ID": "p",
+        },
+        capture_output=True,
+        check=False,
+    )
+
+    assert ran.returncode != 0
+    assert list((tmp_path / "job-args").iterdir()) == []
+
+
 def test_the_datasets_worker_moves_after_the_probe_and_before_traffic():
     """The probe calls no route that reaches the worker, so a failed probe leaves the worker on
     the serving image."""
