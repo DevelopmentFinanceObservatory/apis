@@ -211,7 +211,8 @@ def test_every_format_of_a_version_has_the_same_columns_and_names() -> None:
         "base_year",
     ]
     escaped = [["'-Kenya" if cell == "-Kenya" else cell for cell in row.values()] for row in rows]
-    assert xlsx_rows == escaped
+    period = header.index("time_period")
+    assert xlsx_rows == [[*row[:period], int(row[period]), *row[period + 1 :]] for row in escaped]
     assert lines == [["" if cell is None else str(cell) for cell in row] for row in escaped]
     assert [row["unit_label"] for row in rows] == [
         "Current US dollars",

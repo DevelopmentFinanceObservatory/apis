@@ -57,6 +57,21 @@ def test_an_xlsx_strips_a_header_and_a_cell_a_workbook_cannot_hold():
     ]
 
 
+@pytest.mark.parametrize(
+    ("periods", "cells"),
+    [(["2020", "2021"], [2020, 2021]), (["2020", "2021-03"], ["2020", "2021-03"])],
+)
+def test_an_xlsx_has_numbers_for_periods_that_are_all_years(periods, cells):
+    named = io.BytesIO()
+    pq.write_table(pa.table({"time_period": periods, "value": [1.0, 2.0]}), named)
+    sink = io.BytesIO()
+
+    write_xlsx(named.getvalue(), facts={}, sink=sink)
+
+    sheet = openpyxl.load_workbook(io.BytesIO(sink.getvalue()))["data"]
+    assert [row[0].value for row in sheet.iter_rows(min_row=2)] == cells
+
+
 def _frame(rows: int) -> Frame:
     return Frame.build(
         role_keys=["observationAbout"],

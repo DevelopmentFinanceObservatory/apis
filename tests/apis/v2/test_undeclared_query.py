@@ -107,6 +107,12 @@ def test_a_refusal_names_the_unknown_parameters_and_bounds_them(app: FastAPI) ->
     assert len(client.get(f"/v2/graph/node?{many}").json()["detail"]) < 400
 
 
+def test_a_link_keeps_working_with_the_tracking_parameters_added_to_it(app: FastAPI) -> None:
+    client = TestClient(app, raise_server_exceptions=False)
+    tagged = client.get("/v2/openapi.json?utm_source=x&utm_source=y&fbclid=1")
+    assert tagged.status_code == client.get("/v2/openapi.json").status_code != 400
+
+
 @pytest.mark.parametrize("path", ["/v/1", "/v/1/data"])
 def test_a_citation_link_ignores_the_parameters_of_the_site_that_carries_it(
     app: FastAPI, path: str

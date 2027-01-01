@@ -27,6 +27,7 @@ origin.
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from collections.abc import Awaitable, Callable, Collection, Iterator
 from difflib import get_close_matches
@@ -43,6 +44,8 @@ from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.platform.wire import json_text
 
 CITATION_PREFIX = "/v/"
+_TRACKING = re.compile(r"utm_\w+|fbclid|gclid|msclkid|mc_[ce]id")
+"""The parameters that social networks and mailing tools add to a link they carry."""
 _NAMED_AT_MOST = 5
 """The unknown names one refusal states, so a long query costs no more than a short one."""
 _OPEN = frozenset(b"[{")
@@ -159,10 +162,8 @@ def _listed(names: Collection[str]) -> str:
 
 async def refuse_undeclared_query(request: Request) -> None:
     """Refuse a query parameter the matched route does not declare, and one stated twice that
-    takes one value.
-
-    A citation link (`CITATION_PREFIX`) is exempt: it is printed for readers, and the sites
-    that carry it add tracking parameters of their own.
+    takes one value. A tracking parameter is ignored, and so is every parameter of a citation link
+    (`CITATION_PREFIX`), which is printed for readers.
 
     Raises:
         ProblemError: `400 request_invalid` naming the first parameter at fault.
@@ -171,7 +172,9 @@ async def refuse_undeclared_query(request: Request) -> None:
     if not request.query_params or route.path.startswith(CITATION_PREFIX):
         return
     declared = query_parameters(route)
-    stated = Counter(name for name, _ in request.query_params.multi_items())
+    stated = Counter(
+        name for name, _ in request.query_params.multi_items() if not _TRACKING.fullmatch(name)
+    )
     operation = f"{request.method} {route.path}"
     if unknown := [name for name in stated if name not in declared]:
         named = unknown[:_NAMED_AT_MOST]
