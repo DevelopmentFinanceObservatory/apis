@@ -113,6 +113,7 @@ from tests.apis.datasets.serving.builds._support import (
     DirectoryCopies,
     DirectoryObjects,
     build_deps,
+    queued_jobs,
     register_definition,
 )
 from tests.apis.stores.database.live_database import (
@@ -1841,7 +1842,7 @@ def test_a_caller_at_the_queue_cap_joins_a_live_job_and_is_refused_a_new_one(
             '{"mode": "latest", "build_rule": "r"}',
             _SIGNED_IN["x-dfo-caller"],
         )
-    assert rig.runtime.job_store.queued_jobs(_SIGNED_IN["x-dfo-caller"]) == 4
+    assert queued_jobs(store, _SIGNED_IN["x-dfo-caller"]) == 4
 
     joined = rig.post(headers=headers)
     refused = rig.post(body=_rebuild(cv), headers=headers)
@@ -3429,7 +3430,7 @@ def test_a_build_of_a_series_excluded_under_its_provenance_is_refused(
     )
     with graph:
         rig = _rig(store, tmp_path, dataset="unset", graph=graph)
-        sidecar = _sidecar(graph, variable, ("country/KEN",))
+        sidecar = _sidecar(variable, ("country/KEN",))
         rig.deps.registry.register_definition(
             identity_definition=sidecar["identity"],
             schema_version=1,
@@ -3473,7 +3474,7 @@ def test_an_empty_version_waits_for_a_successful_registry_check(store, tmp_path)
         }
     )
     rig = _rig(store, tmp_path, dataset="unset", graph=graph)
-    sidecar = _sidecar(graph, variable, (place,))
+    sidecar = _sidecar(variable, (place,))
     rig.dataset = sidecar["spec_id"]
     rig.deps.registry.register_definition(
         identity_definition=sidecar["identity"], schema_version=1, supplied_spec_id=rig.dataset

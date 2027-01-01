@@ -35,7 +35,6 @@ from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisTooLarge,
     FrameUnavailable,
     RecipeFrozen,
-    RecipeNotMigrated,
 )
 from dfo_apis.datasets.runtime.config import frame1_decode_fitting
 from dfo_apis.datasets.serving.operations.store import Clock, utc_now
@@ -202,7 +201,7 @@ def run_record_recipe_golden(
                 max_bytes=max_bytes,
                 permit=permit,
             )
-        except (FrameUnavailable, RecipeFrozen, RecipeNotMigrated):
+        except (FrameUnavailable, RecipeFrozen):
             # A root it cannot read, or a recipe whose verdict refuses a run storing nothing.
             outcome = CaseOutcome.NOT_HELD
         except (AnalysisTooLarge, OverCeilingError) as bounded:

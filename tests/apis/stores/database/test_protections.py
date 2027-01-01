@@ -41,7 +41,6 @@ _BY_MIGRATION = {
     "datasets/analysis/builds/version_descriptions.py": {"get_descriptions", "withdrawals_of"},
     "datasets/execution/verify.py": {"get_withdrawal", "withdrawals_of"},
     "datasets/execution/v2_jobs.py": {"get_withdrawal", "has_version"},
-    "datasets/render/retention.py": {"read_version_state"},
     "datasets/serving/builds/admission.py": {
         "get_withdrawal",
         "readable_replacement",
@@ -147,7 +146,6 @@ of the same name). Any other new read of an older marker goes in
 _BY_STATEMENT = {
     "dataset_blocks_in_api": {
         "datasets/serving/builds/takedown.py": {"v2_pairs"},
-        "datasets/versions/manifests/manifest.py": {"record_version"},
     },
     "withdrawn_contents_in_every_unit": {
         "datasets/serving/builds/takedown.py": {"read_withdrawn_datasets"},

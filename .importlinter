@@ -365,7 +365,6 @@ layers =
 ignore_imports =
     # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
     dfo_apis.datasets.analysis.runner.runtime -> dfo_apis.datasets.execution.deps
-    dfo_apis.datasets.versions.manifests.manifest -> dfo_apis.datasets.render.reshape
 
 [importlinter:contract:datasets-doors-layers]
 name = Datasets doors: the surface on top, shared request plumbing at the bottom
@@ -410,9 +409,6 @@ exhaustive = True
 layers =
     storage
     manifests
-ignore_imports =
-    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
-    dfo_apis.datasets.versions.manifests.manifest -> dfo_apis.datasets.render.reshape
 
 [importlinter:contract:datasets-wire-layers]
 name = Datasets wire: the capability token on top, codes and refusals at the bottom

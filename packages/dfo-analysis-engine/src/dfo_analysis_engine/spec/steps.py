@@ -190,14 +190,6 @@ LEFT_OUT_BEFORE_PARAM = "left_out_before"
 members, one entry a side with something to state: the `leave_out` names, and of what an
 `aggregate` states beside its own, `kept` and `core_contributors`."""
 
-NOTE_PARAMS = frozenset({WITHOUT_FIGURES_PARAM, CORE_CONTRIBUTORS_PARAM, LEFT_OUT_BEFORE_PARAM})
-"""The parameters a run adds to its step to explain itself, which no caller asks for."""
-
-NOTE_COUNTS = frozenset({"unranked_members", "undeclared_totals"})
-"""The members of `LeftOut` a run counts by the declared members of party totals, which come
-from the code index of its day. Neither these nor `NOTE_PARAMS` tell one computation from
-another, so two runs of one frame may state other ones."""
-
 
 class LeftOut(_Step):
     """One data gap: why some data was left out, how many, and of what. A

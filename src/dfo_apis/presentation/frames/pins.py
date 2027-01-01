@@ -4,8 +4,8 @@
 `pin()` records a presentation reference and promotes working artefacts to pinned. A derived
 frame pins with the root versions its recipe names, and theirs in turn, by the rule
 `pin` states: the frame itself must pin, and each root pins while it is still available. A
-derived frame with no recipe that a reference already names pins alone, and once a recipe
-is written for it a pin names the roots again (`recipe_roots`).
+derived frame with no recipe that a reference already names pins alone
+(`recipe_roots`).
 Each new pinned copy, the frame's or a root's, is admitted by
 `dfo_apis.datasets.admission.retention_admission.copy_to_pinned` against the store's limit ledger, and a
 copy skipped because its frame is pinned already spends nothing.
@@ -113,7 +113,7 @@ def pin(
     Its roots pin so the data it was computed from stays fetchable, and the frame is stored
     without them. The recipes are read first, so a refusal over them pins nothing. A
     derived frame, or a derived root, whose recipe is not stored refuses
-    `recipe_pending`. A derived frame with no recipe that a reference
+    `recipe_missing`. A derived frame with no recipe that a reference
     already names pins with no roots (`recipe_roots`). A store with no recipe reader, and
     a recipe root that names no dataset version, refuse `recipe_unreadable`, a server
     fault no retry clears (`dfo_apis.presentation.wire.refusals`). Then the frame pins,
@@ -176,12 +176,10 @@ def recipe_roots(deps, frame_ref: FrameRef) -> list[FrameRef]:
     (`ArtifactReferenceWriter.holds_reference`), has none either. Every pin reads a derived
     frame's recipe before it writes a reference, and the datasets pin door names `spec_`
     ids alone, so only a pin made before recipes were stored references a derived frame
-    with no recipe. A share of it draws the frame's stored rows. The recipe is read again
-    after the reference is found, so a recipe written between the two reads names the
-    roots, and one written later makes the next pin name them.
+    with no recipe. A share of it draws the frame's stored rows.
 
     Raises:
-        FrameUnavailable: `recipe_pending` for a derived frame with no recipe, and
+        FrameUnavailable: `recipe_missing` for a derived frame with no recipe, and
             `recipe_unreadable` for a store with no recipe reader or a root naming no
             dataset version.
     """
@@ -198,30 +196,24 @@ def recipe_roots(deps, frame_ref: FrameRef) -> list[FrameRef]:
     recipe = deps.recipe_reader.read_recipe(
         spec_id=frame_ref.spec_id, content_version=frame_ref.content_version
     )
-    if recipe is None and deps.reference_writer.holds_reference(
-        subject_id=frame_ref.spec_id, content_version=frame_ref.content_version
-    ):
-        # A recipe written after the first read names the roots after all.
-        recipe = deps.recipe_reader.read_recipe(
-            spec_id=frame_ref.spec_id, content_version=frame_ref.content_version
-        )
-        if recipe is None:
-            logger.info(
-                "derived frame %s at %s holds no recipe and a reference already names it, "
-                "so it pins with no roots",
-                frame_ref.spec_id,
-                frame_ref.content_version,
-            )
-            return []
     if recipe is None:
-        raise FrameUnavailable(
-            reason="recipe_pending",
-            detail=(
-                f"derived frame {frame_ref.spec_id!r} at content_version "
-                f"{frame_ref.content_version!r} holds no recipe yet, so its roots cannot be "
-                "named; retry once its recipe is written"
-            ),
+        if not deps.reference_writer.holds_reference(
+            subject_id=frame_ref.spec_id, content_version=frame_ref.content_version
+        ):
+            raise FrameUnavailable(
+                reason="recipe_missing",
+                detail=(
+                    f"derived frame {frame_ref.spec_id!r} at content_version "
+                    f"{frame_ref.content_version!r} holds no recipe, so its roots cannot be named"
+                ),
+            )
+        logger.info(
+            "derived frame %s at %s holds no recipe and a reference already names it, "
+            "so it pins with no roots",
+            frame_ref.spec_id,
+            frame_ref.content_version,
         )
+        return []
     roots: list[FrameRef] = []
     for root in cast("Sequence[Mapping[str, object]]", recipe.body.get("roots") or ()):
         dataset = root.get("dataset")

@@ -72,16 +72,13 @@ def _no_names(_trace: Mapping[str, object]) -> frozenset[str]:
 class DatasetIds:
     """The ids of one dataset. `own` are the ids that name it: those rows bind to one another
     (`ids_of`), and `imported`, those its version 1 definition imports to that no row binds. A
-    block on one covers all. `possible` adds the ids its definition would have in another family,
-    which can be datasets of another source with sound rows, so only the withdrawn rows are
-    refused under them. `uncovered` has each version 1 id whose definition cannot be imported,
+    block on one covers all. `uncovered` has each version 1 id whose definition cannot be imported,
     with why. `names` gives those of its content (`search.families.dataset_content`) as the
     version with the given trace read it, which another dataset of the same content shares under an id
     that nothing here leads to."""
 
     own: frozenset[str]
     imported: frozenset[str] = frozenset()
-    possible: frozenset[str] = frozenset()
     uncovered: Mapping[str, str] = field(default_factory=dict)
     names: NamesOf = _no_names
 
@@ -310,27 +307,6 @@ def refused_among(tx: Transaction, dataset_ids: Collection[str]) -> frozenset[st
     return frozenset(cast(str, row["named"]) for row in rows)
 
 
-def takedown_reason(tx: Transaction, block: DatasetBlock) -> str | None:
-    """The reason given for the takedown that set `block`, which `SnapshotRevoked` quotes."""
-    row = tx.fetch_one(
-        "SELECT reason, 0 AS place FROM datasets.withdrawal WHERE version_id = %s "
-        "UNION ALL SELECT reason, CASE WHEN subject_id = %s THEN 1 ELSE 2 END "
-        "FROM datasets.version_revocation WHERE content_version = %s ORDER BY place LIMIT 1",
-        (block.version_id, block.dataset_id, block.version_id),
-    )
-    return None if row is None else cast("str | None", row["reason"])
-
-
-def block_of_version(tx: Transaction, version_id: str) -> DatasetBlock | None:
-    """The block that the takedown of `version_id` set, one that stands before a lifted one."""
-    row = tx.fetch_one(
-        f"SELECT {_COLUMNS} FROM datasets.dataset_block WHERE version_id = %s "
-        "ORDER BY lifted_at IS NOT NULL, set_at DESC, dataset_id LIMIT 1",
-        (version_id,),
-    )
-    return None if row is None else _block(row)
-
-
 def blocks_of_version(tx: Transaction, version_id: str) -> list[DatasetBlock]:
     """Every block that a takedown of `version_id` set, by dataset. Two v1 datasets can have the
     same version, so its takedown under each sets one."""
@@ -429,7 +405,6 @@ __all__ = [
     "DatasetBlock",
     "DatasetIds",
     "add_names",
-    "block_of_version",
     "blocked_datasets",
     "blocked_since",
     "blocks_of",
@@ -442,6 +417,5 @@ __all__ = [
     "refusing_block",
     "set_blocks",
     "standing",
-    "takedown_reason",
     "v2_pairs",
 ]

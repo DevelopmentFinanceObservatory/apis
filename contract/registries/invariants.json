@@ -29,7 +29,7 @@
     "statement": "Omitting time requests all years. Keep an open range open in the identity even when a read ends earlier.",
     "tests": [
       "tests/apis/search/models/spec/test_spec_id.py::test_reversed_requested_window_raises_identity_error",
-      "tests/apis/datasets/identities/test_adapter.py::test_no_scope_canonicalises_to_unbound_means_everything",
+      "tests/apis/stores/specs/test_stored_identity_v2.py::test_a_definition_that_omits_its_years_is_the_one_of_every_year",
       "tests/apis/search/test_parsed_pipeline.py::TestTimeTextBinding::test_lead_separator_and_end_grammar",
       "tests/apis/search/test_read_plan_invariants.py::test_an_open_ended_bulk_read_counts_and_dates_only_the_years_it_reads",
       "tests/apis/v2/test_versions_live.py::test_a_rebuild_of_the_same_rows_returns_the_same_version",
@@ -417,9 +417,9 @@
     "id": "I-53",
     "statement": "An empty probe can report an empty result. Check eligibility before storing an empty version.",
     "tests": [
-      "tests/apis/datasets/versions/manifests/test_origin_warnings.py::test_a_prewrite_refuses_an_empty_probe_under_withheld_provenances",
-      "tests/apis/datasets/versions/manifests/test_origin_warnings.py::test_a_prewrite_whose_withheld_re_read_fails_refuses_and_returns_no_manifest",
-      "tests/apis/datasets/versions/manifests/test_origin_warnings.py::test_a_prewrite_serves_an_empty_probe_with_nothing_withheld_as_the_empty_result",
+      "tests/apis/datasets/versions/manifests/test_origin_warnings.py::test_a_build_refuses_an_empty_probe_under_withheld_provenances",
+      "tests/apis/datasets/versions/manifests/test_origin_warnings.py::test_a_build_whose_withheld_re_read_fails_refuses_and_returns_no_manifest",
+      "tests/apis/datasets/versions/manifests/test_origin_warnings.py::test_a_build_serves_an_empty_probe_with_nothing_withheld_as_the_empty_result",
       "tests/apis/v2/test_versions_live.py::test_a_build_of_a_series_excluded_under_its_provenance_is_refused",
       "tests/data_tools/materialise/facets/test_group_facets.py::test_members_with_no_bound_entity_and_no_coverage_are_the_empty_result",
       "tests/apis/v2/test_versions_live.py::test_an_empty_version_waits_for_a_successful_registry_check"
@@ -461,7 +461,9 @@
     "id": "I-58",
     "statement": "Record the release, index stamp, source revisions and applied scope in the trace.",
     "tests": [
-      "tests/apis/datasets/test_materialisation_record.py::test_a_new_manifest_trace_carries_the_run_generation_stamp_and_source_tokens"
+      "tests/apis/datasets/serving/builds/test_build_live.py::test_a_worker_build_publishes_one_version_and_writes_no_v1_row",
+      "tests/apis/datasets/test_elected_year.py::test_a_trace_carries_the_run_s_generation_stamp_and_source_tokens",
+      "tests/apis/datasets/test_manifest_assembly.py::test_assemble_manifest_carries_code_index_stamp_beside_graph_revision"
     ]
   },
   {

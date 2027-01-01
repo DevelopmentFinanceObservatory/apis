@@ -55,9 +55,6 @@ from dfo_apis.datasets.analysis.builds.version_frames import read_version_frame
 from dfo_apis.datasets.execution import v2_jobs
 from dfo_apis.datasets.execution.v2_jobs import run_build_job, run_file_job, tree_estimate
 from dfo_apis.datasets.frames.groupby import bare_dcid
-from dfo_apis.datasets.identities.adapter import build_identity_document
-from dfo_apis.datasets.identities.shape import resolve_shape
-from dfo_apis.datasets.models.options import Scope
 from dfo_apis.datasets.runtime import delivery
 from dfo_apis.datasets.serving.builds import price_basis, takedown, wrong_figures
 from dfo_apis.datasets.serving.builds.build import release_read_time
@@ -136,6 +133,7 @@ from search.engine.core import resolve_async
 from search.engine.deps import SearchDepsCell, pipeline_deps
 from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._identity_documents import identity_document
 from tests.apis.datasets._statvar_feed import (
     _CSV_HEADER,
     _FACET,
@@ -1848,18 +1846,17 @@ def _flows(
     rig.client = TestClient(
         build_v2_app([RouteGroup.DATASETS, RouteGroup.JOBS], datasets=rig.runtime)
     )
-    scope = Scope.model_validate(
-        {
-            "entities": {"financingProvider": donors, "financingRecipient": recipients},
-            "facets": {
-                "provenance": {"ref": "OECD_DAC2A"},
-                "measurementMethod": {"ref": "GrantEquivalent"},
-                "unit": {"ref": "USD"},
+    base = recompute_identity(
+        identity_document(
+            _STAT_VAR,
+            entities={"financingProvider": donors, "financingRecipient": recipients},
+            facets={
+                "provenance": "OECD_DAC2A",
+                "measurementMethod": "GrantEquivalent",
+                "unit": "USD",
             },
-        }
+        )
     )
-    shape = resolve_shape(f"dcid:{_STAT_VAR}", graph=reader)
-    base = recompute_identity(build_identity_document(shape, scope=scope, graph=reader))
     rig.deps.registry.register_definition(
         identity_definition=base.identity, schema_version=1, supplied_spec_id=base.spec_id
     )
@@ -3725,18 +3722,17 @@ def _population(
     rig.client = TestClient(
         build_v2_app([RouteGroup.DATASETS, RouteGroup.JOBS], datasets=rig.runtime)
     )
-    scope = Scope.model_validate(
-        {
-            "entities": {"observationAbout": list(values)},
-            "facets": {
-                "provenance": {"ref": "OECD_DAC2A"},
-                "measurementMethod": {"ref": "GrantEquivalent"},
-                "unit": {"ref": "USD"},
+    base = recompute_identity(
+        identity_document(
+            stat_var,
+            entities={"observationAbout": list(values)},
+            facets={
+                "provenance": "OECD_DAC2A",
+                "measurementMethod": "GrantEquivalent",
+                "unit": "USD",
             },
-        }
+        )
     )
-    shape = resolve_shape(f"dcid:{stat_var}", graph=reader)
-    base = recompute_identity(build_identity_document(shape, scope=scope, graph=reader))
     rig.deps.registry.register_definition(
         identity_definition=base.identity, schema_version=1, supplied_spec_id=base.spec_id
     )

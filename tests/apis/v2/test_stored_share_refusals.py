@@ -27,7 +27,6 @@ from tests.apis.v2.test_components_routes import _FIRST_PARTY, Store, _client
 
 _FRAME_STATUS = {
     "ops_unsupported": 503,
-    "recipe_pending": 503,
     "busy": 503,
     "io": 503,
     "recipe_unreadable": 500,

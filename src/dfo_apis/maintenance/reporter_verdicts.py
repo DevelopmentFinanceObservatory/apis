@@ -286,8 +286,7 @@ def _verdict(
 ) -> list[MaterialisationWarning] | ReportersCombinedOutcome:
     """The reporter warning a fresh mint of `candidate`'s frame stores under `overlapping`, a
     raw version's or a party-totals cut's: the count of the version's stored frame
-    (`frame_reporters`), as the mint's tap counts it (`reporter_counts.FramedReporters`), or
-    why it is not counted."""
+    (`frame_reporters`), or why it is not counted."""
     subject_id, content_version = candidate.subject_id, candidate.content_version
     state = reader.read_version_state(subject_id, content_version)
     if state is None:

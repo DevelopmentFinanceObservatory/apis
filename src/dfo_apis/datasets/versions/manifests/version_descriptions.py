@@ -1,22 +1,17 @@
-"""The `VersionDescriber` each version-writing site hands its version write.
+"""What builds the description record of a dataset build's version.
 
-A describer builds the version's description record (`dfo_apis.datasets.versions.manifests.description_record`) inside
-the transaction that writes the version row, from the version as stored, and settles a record
-the version already has. It reads nothing there. Its site reads the labels of every dcid the
-record names before the transaction, in one batched graph read (`read_labels`), so a record
+A describer builds the record (`dfo_apis.datasets.versions.manifests.description_record`) and
+reads nothing. `mint_describers` reads the labels of every dcid the record names first, in one
+batched graph read (`read_labels`), so a record
 stores each label it could read, dated by the day of the read. A failed read stores none, and
 the composer words those refs from today's vocabulary or leaves a gap.
 
 - `mint_describers`: a `spec_` mint's record, with the title its labels compose, and the record
   of a collapse at mint, derived from the raw version's record.
-- `collapse_describer`: a collapsed head's record, derived from its base version's record.
 
-A defect while building a record, here or inside the transaction, never fails the version
-write: the failure is logged once at error level (`versions.log_description_build_failure`),
-and the version is stored without a record. A read of that version states no description. Only a
-`datasets.v2_version` row stored without one is described when it is read
-(`dfo_apis.datasets.analysis.builds.version_descriptions`). A factory then does not give any describer.
-"""
+A defect while building a record never fails the build: the failure is logged once at error level
+(`versions.log_description_build_failure`), and the version is stored without a record and
+described when it is read (`dfo_apis.datasets.analysis.builds.version_descriptions`)."""
 
 from __future__ import annotations
 
@@ -36,7 +31,6 @@ from dfo_apis.datasets.versions.manifests.description_steps import (
     with_labels,
 )
 from dfo_apis.datasets.wire.records.versions import (
-    LateFields,
     VersionRecord,
     log_description_build_failure,
 )
@@ -124,9 +118,6 @@ class MintDescriber:
         )
         return with_labels(record, self.labels, read=self.read)
 
-    def settle(self, stored: DescriptionRecord, *, version: VersionRecord) -> LateFields | None:
-        return None
-
 
 @dataclass(frozen=True)
 class CollapseDescriber:
@@ -150,11 +141,9 @@ class CollapseDescriber:
     ) -> DescriptionRecord | None:
         if base is None:
             logger.warning(
-                "description record not built: the base holds no record id=%s "
-                "content_version=%s base_content_version=%s",
+                "description record not built: the base holds no record id=%s content_version=%s",
                 version.subject_id,
                 version.content_version,
-                version.base_content_version,
             )
             return None
         record = collapsed_record(
@@ -167,9 +156,6 @@ class CollapseDescriber:
             reporters_summed=self.reporters_summed,
         )
         return with_labels(record, self.labels, read=self.read)
-
-    def settle(self, stored: DescriptionRecord, *, version: VersionRecord) -> LateFields | None:
-        return None
 
 
 @dataclass(frozen=True)
@@ -277,51 +263,6 @@ def _variables(
 ) -> tuple[str, ...] | None:
     selected = selected_summed_refs(version, groupby=groupby, code_index=code_index)
     return None if selected is None else tuple(selected)
-
-
-def collapse_describer(
-    version: VersionRecord,
-    *,
-    figures: SeriesFigures,
-    code_index: CodeIndex,
-    enrichment: EnrichmentLookup,
-    deadline: float | None,
-    summed: bool = True,
-    adds: bool = True,
-    groupby: GroupbyOptions | None = None,
-    reporters_summed: bool = False,
-) -> CollapseDescriber | None:
-    """The describer of a head's derived `version`, which `summed` says sums the definition's
-    variables and `groupby` summed, adding the rows of two or more reporting organisations
-    into one total where `reporters_summed` says so, with the labels of what it names, or
-    `None` when building it failed. The version's facts have its base's trace, which stands in for the base's
-    record here."""
-
-    def build() -> CollapseDescriber:
-        base = mint_record(version, figures=figures, code_index=code_index, title=None)
-        variables = _variables(version, groupby, code_index)
-        refs = named_refs(
-            collapsed_record(
-                base,
-                version,
-                figures=figures,
-                summed=summed,
-                adds=adds,
-                variables=variables,
-                reporters_summed=reporters_summed,
-            )
-        )
-        return CollapseDescriber(
-            figures=figures,
-            labels=read_labels(enrichment, refs, deadline=deadline),
-            read=utc_now().date(),
-            summed=summed,
-            adds=adds,
-            variables=variables,
-            reporters_summed=reporters_summed,
-        )
-
-    return _guarded(version, build)
 
 
 def _guarded[T](version: VersionRecord, build: Callable[[], T]) -> T | None:

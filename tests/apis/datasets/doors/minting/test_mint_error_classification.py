@@ -11,8 +11,6 @@ from dfo_frame_grammar import FrameError
 
 from dfo_apis.datasets.execution.definition import classify_definition_exception
 from dfo_apis.datasets.wire.codes.materialise import (
-    InvalidRoleRef,
-    RoleIncompatible,
     RoleSignatureIncompatible,
 )
 from dfo_apis.datasets.wire.refusals.mint import classify_mint_exception
@@ -53,15 +51,6 @@ from dfo_data_tools.materialise.vocabulary.errors import (
 )
 
 _DAC_RECIPE = "ConversionRecipeDAC"
-
-
-def _spec_id_body(spec_id: str, *, definition: dict) -> dict:
-    """Builds a `spec_id` mint request with a described-arm definition."""
-    return {
-        "schema_version": 1,
-        "input": {"kind": "spec_id", "spec_id": spec_id, "definition": definition},
-        "options": {"bundle": False},
-    }
 
 
 class TestInfraFailuresClassifyAsHonestAndRetryable:
@@ -159,40 +148,6 @@ class TestSdmxQueryErrorIsRequestInvalid:
         assert spec.code == "request_invalid"
         assert spec.retryable is False
         assert spec.detail == "entity role 'recipient' has no values"
-
-
-class TestRoleRefusalsAreNonRetryable422:
-    """Scope role errors map to non-retryable 422 responses with one issue per role."""
-
-    def test_invalid_role_ref_maps_to_a_422_with_a_pointer_at_the_role(self):
-        exc = InvalidRoleRef(stat_var="dcid:MalariaGrantDisbursements", role="donor")
-
-        spec = classify_mint_exception(exc)
-
-        assert spec is not None
-        assert spec.status == 422
-        assert spec.code == "invalid_role_ref"
-        assert spec.retryable is False
-        assert len(spec.issues) == 1
-        assert spec.issues[0].pointer == "/input/scope/entities/donor"
-        assert spec.issues[0].member == "donor"
-
-    def test_role_incompatible_maps_to_a_422_with_a_pointer_at_the_role(self):
-        exc = RoleIncompatible(
-            stat_var="dcid:Health-ODAGrants-ETH",
-            role="DevelopmentFinanceRecipient",
-            pinned_value="country/ETH",
-        )
-
-        spec = classify_mint_exception(exc)
-
-        assert spec is not None
-        assert spec.status == 422
-        assert spec.code == "role_incompatible"
-        assert spec.retryable is False
-        assert len(spec.issues) == 1
-        assert spec.issues[0].pointer == "/input/scope/entities/DevelopmentFinanceRecipient"
-        assert spec.issues[0].member == "DevelopmentFinanceRecipient"
 
 
 class TestRoleSignatureIncompatibleIsNonRetryable422:

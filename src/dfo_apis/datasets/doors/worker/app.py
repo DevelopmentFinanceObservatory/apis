@@ -89,16 +89,12 @@ from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.versions.storage.version_lister import (
     LiveVersionLister,
 )
-from dfo_apis.datasets.versions.storage.version_store import (
-    LiveVersionRecordWriter,
-)
 from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import (
     ArtifactStore,
     LiveArtifactStore,
     Tier,
-    named_reads,
 )
 from dfo_apis.stores.database.capped_place_lists import open_capped_place_lists
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
@@ -213,7 +209,6 @@ def live_deps_factory(
         enrichment=EnrichmentLookup(graph),
         rate_cache=RateTableCache(),
         coverage=coverage,
-        version_writer=LiveVersionRecordWriter(store=store, reads=named_reads(artifact_store)),
         snapshot_reader=LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW),
         version_lister=LiveVersionLister(store=store),
         materialise_ledger=materialise_ledger,

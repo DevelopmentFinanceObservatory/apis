@@ -7,7 +7,6 @@ from dfo_spec_kit.registry import FLOW_ROLE_AXES
 
 from dfo_data_tools.platform.vocabulary.declared_roles import (
     KNOWN_ROLE_NAMES,
-    axis_ambiguous_for,
     roles_by_axis,
 )
 from dfo_data_tools.platform.vocabulary.roles import AXIS_LABELS, axis_for_role, declared_role_for
@@ -101,25 +100,3 @@ def test_declared_role_for_returns_none_not_a_raise_when_two_declared_roles_shar
     assert declared_role_for("creditor", ("provider", "creditor")) == "creditor"
     assert declared_role_for("origin", ("provider", "creditor")) is None
     assert declared_role_for("typoRole", ("provider", "creditor")) is None
-
-
-def test_axis_ambiguous_for_is_true_when_two_declared_roles_share_the_axis() -> None:
-    # `provider` and `creditor` both sit on `origin` (`_ROLE_AXES` above),
-    # so an `origin` key is ambiguous between the two.
-    assert axis_ambiguous_for("origin", ("provider", "creditor"))
-
-
-def test_axis_ambiguous_for_is_false_when_exactly_one_role_sits_on_the_axis() -> None:
-    assert not axis_ambiguous_for("destination", ("financingRecipient",))
-    assert not axis_ambiguous_for("origin", ("financingRecipient", "financingProvider"))
-
-
-def test_axis_ambiguous_for_is_false_for_a_key_that_is_not_an_axis_label() -> None:
-    # A role name is not an axis, so no declared-role count makes it
-    # ambiguous, even on the two-origin shape above.
-    assert not axis_ambiguous_for("beneficiaryOrganisation", ("provider", "creditor"))
-    assert not axis_ambiguous_for("creditor", ("provider", "creditor"))
-
-
-def test_axis_ambiguous_for_is_false_for_a_raw_declared_property() -> None:
-    assert not axis_ambiguous_for("financingProvider", ("financingProvider", "financingRecipient"))

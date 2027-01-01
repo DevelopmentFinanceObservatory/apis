@@ -86,14 +86,6 @@ def unit_words(
     return UnitWords(label) if label else None
 
 
-def quotient_label(
-    cell: ComposedUnit, basis: NativeBasis | None, name_of: Callable[[str], str | None]
-) -> str | None:
-    """The label of `quotient_words`."""
-    words = quotient_words(cell, basis, name_of)
-    return None if words is None else words.label
-
-
 def quotient_words(
     cell: ComposedUnit, basis: NativeBasis | None, name_of: Callable[[str], str | None]
 ) -> UnitWords | None:
@@ -145,7 +137,6 @@ def _side_prices(side: UnitPart, basis: NativeBasis | None) -> str | None:
 __all__ = [
     "divided_by",
     "native_label",
-    "quotient_label",
     "quotient_sides",
     "quotient_words",
     "unit_words",

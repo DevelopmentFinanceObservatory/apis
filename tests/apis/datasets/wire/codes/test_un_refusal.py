@@ -15,9 +15,6 @@ from dfo_apis.datasets.wire.codes.materialise import UnSystemUnavailable
 from dfo_apis.datasets.wire.refusals.mint import classify_mint_exception
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.origin_catalogue.serving.graph import OriginGraphClient
-from dfo_data_tools.materialise.facets.candidates import (
-    CollectionFacetProbe,
-)
 from dfo_data_tools.materialise.facets.facets import (
     probe_collection_facets,
 )
@@ -30,8 +27,7 @@ from dfo_data_tools.materialise.run.request import (
 )
 from dfo_data_tools.materialise.vocabulary.errors import DefaultFacetUndefinedError
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
-from tests.apis.datasets._prewrite import prewrite
-from tests.apis.datasets._v1_serve import DescribedVersion
+from tests.apis.datasets._v1_runs import Built, build_requests
 from tests.data_tools.materialise._scope_availability import ScopeAvailability, ScopeTransport
 from tests.data_tools.materialise.frames.test_observation_rows import (
     deployments,  # noqa: F401  (fixture)
@@ -58,9 +54,8 @@ def _request(*places: str, stat_var: str = UN_VARIABLE) -> MaterialisationReques
 def _mint(
     client: OriginGraphClient,
     *requests: MaterialisationRequest,
-    probe: CollectionFacetProbe | None = None,
-) -> DescribedVersion:
-    """The prewrite of a mint of `requests`. Our SDMX service answers the default place scope's
+) -> Built:
+    """A build of `requests`. Our SDMX service answers the default place scope's
     availability read with no place and refuses a data read."""
 
     def refuse(request: httpx.Request) -> httpx.Response:
@@ -69,10 +64,10 @@ def _mint(
     sdmx = SdmxClient(
         base_url=OURS_API, transport=ScopeTransport(httpx.MockTransport(refuse), _NO_DATA)
     )
-    return prewrite(requests, graph=client, sdmx=sdmx, precomputed_probe=probe)
+    return build_requests(requests, graph=client, sdmx=sdmx)
 
 
-def _warning_codes(minted: DescribedVersion) -> list[str]:
+def _warning_codes(minted: Built) -> list[str]:
     return [warning.code for warning in minted.manifest.warnings]
 
 
@@ -104,9 +99,8 @@ def test_a_request_binding_no_place_with_no_data_anywhere_is_the_empty_result(
 
     minted = _mint(graph, _request())
 
-    assert minted.built.probe_empty
+    assert minted.probe_empty
     assert minted.manifest.coverage.rows == 0
-    assert minted.provenance_refs == []
     assert minted.manifest.citation.sources == []
     assert {"empty_result", "un_system_unavailable"} <= set(_warning_codes(minted))
     (unavailable,) = (w for w in minted.manifest.warnings if w.code == "un_system_unavailable")
@@ -138,15 +132,13 @@ def test_a_request_binding_no_place_takes_its_un_countries_when_its_un_availabil
     assert len(deployments.countries_requests) == 1
 
 
-def _mixed_group_probe(
-    client: OriginGraphClient,
-) -> tuple[list[MaterialisationRequest], CollectionFacetProbe]:
-    """A group of the UN variable and one of ours, both binding no place, with the probe a
-    mint door makes before the prewrite opens its UN record. Neither member holds a candidate."""
+def _mixed_group(client: OriginGraphClient) -> list[MaterialisationRequest]:
+    """A group of the UN variable and one of ours, both binding no place. Neither member holds
+    a candidate."""
     requests = [_request(), _request(stat_var="Count_Person")]
     probe = probe_collection_facets(requests, settle=True, graph=client, availability=_NO_DATA)
     assert probe.candidates == ((), ())
-    return requests, probe
+    return requests
 
 
 def test_an_empty_group_refuses_upstream_error_when_its_un_member_read_failed(
@@ -154,15 +146,14 @@ def test_an_empty_group_refuses_upstream_error_when_its_un_member_read_failed(
     deployments: UnDeployments,  # noqa: F811
 ) -> None:
     # The UN's facet read fails while the probe also reads one of our variables. The probe
-    # carries the failed read into the record the prewrite opens.
+    # carries the failed read into the record the build refuses from.
     countries = [_GRC, "country/KEN"]
     deployments.available = countries
     deployments.status = 503
-    requests, probe = _mixed_group_probe(graph)
-    assert [failure.variables for failure in probe.un_unserved.failures] == [(UN_VARIABLE,)]
+    requests = _mixed_group(graph)
 
     with pytest.raises(UnSystemUnavailable) as refused:
-        _mint(graph, *requests, probe=probe)
+        _mint(graph, *requests)
 
     assert refused.value.variable == UN_VARIABLE
     assert refused.value.places == tuple(countries)
@@ -178,11 +169,11 @@ def test_an_empty_group_with_no_failed_un_read_is_the_empty_result(
     # The UN's availability lists Greece and Nigeria, neither holds a facet, and every UN read
     # succeeded.
     deployments.available = [_GRC, "country/NGA"]
-    requests, probe = _mixed_group_probe(graph)
+    requests = _mixed_group(graph)
 
-    minted = _mint(graph, *requests, probe=probe)
+    minted = _mint(graph, *requests)
 
-    assert minted.built.probe_empty
+    assert minted.probe_empty
     assert minted.manifest.coverage.rows == 0
     assert "empty_result" in _warning_codes(minted)
 
@@ -192,7 +183,7 @@ def test_a_place_with_no_data_that_was_not_refused_is_the_empty_result(
 ) -> None:
     minted = _mint(graph, _request("country/NGA"))
 
-    assert minted.built.probe_empty
+    assert minted.probe_empty
     assert minted.manifest.coverage.rows == 0
     assert "empty_result" in _warning_codes(minted)
     assert "un_system_unavailable" not in _warning_codes(minted)

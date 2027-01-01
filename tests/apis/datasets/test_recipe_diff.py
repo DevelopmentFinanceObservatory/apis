@@ -44,13 +44,11 @@ from dfo_apis.datasets.analysis.runner.requests import (
 )
 from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.render.renditions import (
-    STATISTICS_MEDIA_TYPE,
     artifact_rendering,
 )
 from dfo_apis.datasets.runtime.config import DEFAULT_FRAME1_DECODE_MAX_BYTES, frame1_decode_fitting
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.storage.version_store import (
-    LiveVersionRecordWriter,
     rendering_key,
     rendering_key_under,
 )
@@ -101,7 +99,7 @@ from tests.apis.datasets._frame_doubles import (
 )
 from tests.apis.datasets._held_io import refuse_held_transactions
 from tests.apis.datasets._render_inputs import SITE
-from tests.apis.datasets._snapshot_doubles import link_artifact
+from tests.apis.datasets._v1_rows import link_file
 from tests.apis.datasets._v1_runs import V1Run, run_analysis
 from tests.apis.datasets.analysis.runner.test_normalise_recipes import (
     _FLOW,
@@ -677,12 +675,14 @@ def _link_file(
     rendering = artifact_rendering(
         MintOptions.model_validate({**_FRAME_LAYOUT, **options}), site=SITE
     )
-    link_artifact(
-        LiveVersionRecordWriter(store=stores.store, now=lambda: stores.now),
+    link_file(
+        stores.store,
         subject_id=AID,
         content_version=AID_V1,
         artifact=ArtifactRecord(
-            artifact_digest=stored.digest, rendering=rendering, media_type=STATISTICS_MEDIA_TYPE
+            artifact_digest=stored.digest,
+            rendering=rendering,
+            media_type="application/vnd.apache.parquet",
         ),
     )
     with stores.store.transaction() as tx:
@@ -1103,8 +1103,8 @@ def _stored_frame(stores: Stores, spec_id: str, content_version: str, frame: Fra
     document = io.BytesIO()
     write_frame1((frame,), sink=document)
     stored = stores.artifact_store.put(document.getvalue(), tier=Tier.working)
-    link_artifact(
-        LiveVersionRecordWriter(store=stores.store, now=lambda: stores.now),
+    link_file(
+        stores.store,
         subject_id=spec_id,
         content_version=content_version,
         artifact=ArtifactRecord(

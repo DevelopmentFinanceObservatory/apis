@@ -137,9 +137,7 @@ def labelled_profile(
     `GraphReadError` or `GraphCapExceededError`, gives the profile with every
     ref missing each graph field (`MeasuredProfile.unlabelled`) and why it failed, logged as
     `PROFILE_LABELS_INCOMPLETE_MARKER`, so a call whose frame and statistics are stored still
-    records the version and answers. The version records the reason with the profile, and a
-    later write of it whose read succeeds replaces the profile
-    (`version_store._refresh_labelled_profile`)."""
+    records the version and answers. The version records the reason with the profile."""
     try:
         return (
             profile.labelled(enrichment, deadline=deadline, resolved_stat_vars=resolved_stat_vars),

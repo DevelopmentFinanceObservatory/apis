@@ -12,24 +12,17 @@ nothing.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import replace
-from datetime import timedelta
 from types import SimpleNamespace
 from typing import cast
 
 import pytest
 
 from dfo_apis.datasets.models.manifest import Manifest
-from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.versions.manifests.coverage import (
     incomplete_after,
     judged_record,
     year_coverage,
 )
-from dfo_apis.datasets.versions.manifests.manifest import (
-    version_document,
-)
-from dfo_apis.stores.dataset_records.snapshot import ManifestFacts
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.assembler.mint.provenance import partial_period
 from dfo_data_tools.assembler.testing.frames import build_resolved_frame
@@ -40,7 +33,6 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import UN_SYSTEM
 from dfo_data_tools.materialise.facets.held_runs import HeldRun
 from dfo_data_tools.materialise.run.request import MaterialisationRequest, MaterialisationResult
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
-from tests.apis.datasets import _v1_records
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.apis.datasets.test_elected_year import _AID, _MALAWI, _MWI, _PROVENANCE, _Rig
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
@@ -67,9 +59,7 @@ def _source_as(node: str, *, marked: bool = True) -> FakeCatalogue:
 
 
 def _document(rig: _Rig, minted: Manifest) -> dict[str, object]:
-    stored = rig.deps.snapshot_reader.read_version(rig.stored.spec_id, minted.content_version)
-    assert stored is not None and isinstance(stored.facts, ManifestFacts)
-    return version_document(stored)
+    return rig.document(minted.content_version)
 
 
 def _recorded(rig: _Rig, minted: Manifest) -> object:
@@ -168,47 +158,6 @@ def test_a_dac1_frame_reaching_2025_is_not_flagged_and_keeps_2025(
     assert minted.coverage.window is not None and minted.coverage.window["end_year"] == 2025
     assert _recorded(rig, minted) == []
     assert not _flagged(rig, minted)
-
-
-# The default enrichment, whose render reads its roles' types, so the file states move facts.
-_FRAME_FILE = MintOptions(format="parquet", bundle=False, layout="frame", enrichment="default")
-
-
-def _frame_file_facts(minted: Manifest) -> object:
-    (facts,) = [entry.move_facts for entry in minted.artifacts if entry.move_facts is not None]
-    return facts
-
-
-@pytest.mark.parametrize("rendered_from", ["mint", "stored_frame"])
-def test_a_frame_file_of_a_version_judged_complete_states_its_last_period_complete(
-    version_store: FakeVersionRecordDatasetStore,
-    monkeypatch: pytest.MonkeyPatch,
-    rendered_from: str,
-) -> None:
-    """A version judged to hold no partial year stores no `held_back` runs. Its frame file
-    states its last period complete, whether the mint wrote the file or a later serve rendered
-    it from the stored frame, since both read the version's judged record."""
-    from_frame: list[object] = []
-    rendered = _v1_records.rendered_from_frame
-    monkeypatch.setattr(
-        _v1_records,
-        "rendered_from_frame",
-        lambda **kwargs: from_frame.append(kwargs["options"]) or rendered(**kwargs),
-    )
-    rig = _Rig(version_store, indexed={_AID: _MALAWI})
-
-    with bound_catalogue(_source_as(_DAC2A, marked=False)):
-        if rendered_from == "stored_frame":
-            rig.mint()
-        minted = rig.mint(options=_FRAME_FILE)
-
-    assert _recorded(rig, minted) == []
-    # Each mint renders its file from the frame it stored, the earlier mint's CSV first with
-    # `stored_frame`, and the frame file last.
-    assert len(from_frame) == (2 if rendered_from == "stored_frame" else 1)
-    assert cast("MintOptions", from_frame[-1]).layout == "frame"
-    facts = _frame_file_facts(minted)
-    assert facts.periods.complete_through == facts.periods.last == "2024"
 
 
 def test_a_catalogue_that_does_not_document_the_source_records_nothing(
@@ -461,74 +410,3 @@ def test_a_mint_with_no_catalogue_bound_records_nothing(
     bind_catalogue(cast("Catalogue", None))
 
     assert incomplete_after(result) is None
-
-
-def _stored_record(rig: _Rig) -> object:
-    with rig.version_store.transaction() as tx:
-        row = tx.fetch_one("SELECT incomplete_after FROM datasets.version_record")
-    assert row is not None
-    return row["incomplete_after"]
-
-
-def _stored_runs(rig: _Rig) -> object:
-    """The kind and years of each `held_back` run the version's stored `coverage` states."""
-    with rig.version_store.transaction() as tx:
-        row = tx.fetch_one("SELECT coverage FROM datasets.version_record")
-    assert row is not None
-    runs = cast("list[dict[str, object]]", row["coverage"].get("held_back", []))
-    return [(run["kind"], run["served"], run["start_year"], run["end_year"]) for run in runs]
-
-
-def test_a_later_mint_of_the_same_version_replaces_its_partial_years(
-    version_store: FakeVersionRecordDatasetStore,
-) -> None:
-    """The full release completes 2025 while the frame's rows stay the same, so the mint
-    after the head's day-long lifetime mints the same version again, and the store takes that
-    mint's judgement and its runs. A mint whose catalogue cannot judge it leaves both
-    standing."""
-    rig = _Rig(version_store, indexed={_AID: _MALAWI})
-    with bound_catalogue(_source_as(_DAC2A)):
-        first = rig.mint(_ALL)
-    assert _stored_record(rig) == _MINTED_2025
-    assert _stored_runs(rig) == [("partial", True, 2025, 2025)]
-
-    rig.clock.at += timedelta(hours=25)
-    with bound_catalogue(FakeCatalogue()):
-        unjudged = rig.mint(_ALL)
-    assert unjudged.content_version == first.content_version
-    assert _stored_record(rig) == _MINTED_2025
-    assert _stored_runs(rig) == [("partial", True, 2025, 2025)]
-
-    rig.clock.at += timedelta(hours=25)
-    with bound_catalogue(_source_as(_DAC2A, marked=False)):
-        second = rig.mint(_ALL)
-
-    assert second.content_version == first.content_version
-    assert _stored_record(rig) == []
-    assert _recorded(rig, second) == []
-    assert _stored_runs(rig) == []
-
-
-def test_a_mint_under_an_older_catalogue_build_leaves_a_newer_judgement_standing(
-    version_store: FakeVersionRecordDatasetStore,
-) -> None:
-    """During a rollout an instance still bound to the previous catalogue build mints the
-    same version after an instance bound to the next one. The store keeps the next build's
-    judgement, and a later build's mint replaces it again."""
-    rig = _Rig(version_store, indexed={_AID: _MALAWI})
-    newer = replace(_source_as(_DAC2A, marked=False), built_at=FAKE_BUILT_AT + timedelta(days=7))
-    with bound_catalogue(newer):
-        first = rig.mint(_ALL)
-    assert _stored_record(rig) == []
-
-    rig.clock.at += timedelta(hours=25)
-    with bound_catalogue(_source_as(_DAC2A)):
-        stale = rig.mint(_ALL)
-    assert stale.content_version == first.content_version
-    assert _stored_record(rig) == []
-
-    rig.clock.at += timedelta(hours=25)
-    latest = replace(_source_as(_DAC2A), built_at=FAKE_BUILT_AT + timedelta(days=14))
-    with bound_catalogue(latest):
-        rig.mint(_ALL)
-    assert _stored_record(rig) == _MINTED_2025

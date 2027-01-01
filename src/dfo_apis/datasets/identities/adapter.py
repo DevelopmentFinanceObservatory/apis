@@ -1,11 +1,10 @@
-"""Adapters for registering identities and materialising resolved `StatVar` shapes.
+"""Adapters for materialising resolved `StatVar` shapes.
 
-`build_identity_document` and `to_materialisation_request` handle one shape.
-Described identities call them per member. `resolve_definition_members`
+`to_materialisation_request` handles one shape. Described identities call it per member.
+`resolve_definition_members`
 resolves pinned or described identities from the graph or code index.
 `check_reproducible` validates roles with a resolved shape.
 `rehydrate_definition` combines resolution and validation for stored definitions.
-`pinned_member_ref` extracts pinned refs for batch shape resolution.
 A composite identity (`dfo_data_tools.indexes.code_index.model.composites`) resolves as the union of its component
 identities' members, each shape tagged with its component (`composite_components`), and no
 reader here takes its provenance pin as a table.
@@ -17,18 +16,17 @@ import dataclasses
 import logging
 import time
 from collections.abc import Collection, Mapping, Sequence
-from contextlib import AbstractContextManager, nullcontext
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
-from typing import Literal, Protocol, cast
+from typing import Literal, cast
 
-from dfo_spec_kit.identity import IDENTITY_VERSION, IdentityError, validate_identity_core
+from dfo_spec_kit.identity import IdentityError, validate_identity_core
 
 from dfo_apis.datasets.identities.shape import StatVarShape, resolve_shape
 from dfo_apis.datasets.models.options import (
     FacetNationalCurrencyBinding,
     FacetRefBinding,
     FacetUnitRequestBinding,
-    Scope,
     UnitConstantPricesRequestBinding,
     UnitCurrentPricesRequestBinding,
     WindowAll,
@@ -41,17 +39,14 @@ from dfo_apis.datasets.wire.codes.materialise import (
     CompositeWindowUnsupported,
     CurrencyRoleUndeclared,
     DefinitionNotReproducible,
-    InvalidRoleRef,
     MemberNotResolvable,
-    RoleIncompatible,
     RoleSignatureIncompatible,
     SpecNotExportable,
 )
 from dfo_apis.stores.specs.definition import ROLES
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.datacommons.sdmx.query import Among, EntityFilter
-from dfo_data_tools.indexes.binding.catalogue import current_build_id, scoped_reads
-from dfo_data_tools.indexes.binding.release import bound_release_or_none
+from dfo_data_tools.indexes.binding.catalogue import scoped_reads
 from dfo_data_tools.indexes.code_index.model.composites import (
     DECLARED_COMPOSITES,
     ComponentIdentity,
@@ -114,7 +109,6 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     OverCeilingError,
 )
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow, election_window
-from dfo_data_tools.platform.vocabulary.declared_roles import axis_ambiguous_for
 from dfo_data_tools.platform.vocabulary.roles import axis_for_role, declared_role_for
 from dfo_data_tools.platform.wire.named import cut
 from dfo_data_tools.platform.wire.problem import Alternative, ProblemIssue
@@ -136,8 +130,6 @@ _PROVENANCE_POINTER = f"/facets/{_PROVENANCE_AXIS}"
 # The identity facet axis a `statType` can fix (`dfo_data_tools.indexes.origin_catalogue.serving.stat_type_units`).
 _UNIT_AXIS = "unit"
 
-# Probe role keys with `typeOf` to distinguish graph properties from other nodes.
-_ROLE_EXISTENCE_PROBE = "typeOf"
 
 # The member count exceeds `member_cap`. Narrowing the five-tuple requires
 # another slot binding. Scope and window leave that count unchanged.
@@ -186,148 +178,6 @@ def member_read_bounds(
     return MemberReadBounds(subject_ceiling=settings.member_subject_ceiling, deadline=deadline)
 
 
-def build_identity_document(
-    shape: StatVarShape,
-    *,
-    scope: Scope | None,
-    graph: GraphReader | None = None,
-) -> dict[str, object]:
-    """Build one pinned version 1 identity with an empty `slots` list and the request's scope.
-
-    Shape constraints and declared roles guide materialisation outside the hash.
-    `graph` classifies undeclared scope roles. When absent, those roles map to `InvalidRoleRef`.
-    """
-    entities = _identity_entities(shape, scope, graph=graph)
-    document: dict[str, object] = {
-        "identity_version": IDENTITY_VERSION,
-        "shape": {"kind": "stat_var", "id": shape.stat_var.removeprefix(_STAT_VAR_PREFIX)},
-        "slots": [],
-        "entities": entities,
-        "requested_window": _identity_window(scope),
-    }
-    facets = _identity_facets(scope)
-    if facets:
-        document["facets"] = facets
-    return document
-
-
-def _identity_entities(
-    shape: StatVarShape, scope: Scope | None, *, graph: GraphReader | None
-) -> dict[str, list[str]]:
-    entities: dict[str, list[str]] = {}
-    if scope is not None and scope.entities is not None:
-        pinned_values = dict(shape.slots)
-        # Track resolved roles separately because `entities` keeps caller spellings.
-        resolved_keys: dict[str, str] = {}
-        for role, refs in scope.entities.items():
-            declared_role = declared_role_for(role, shape.declared_roles)
-            if declared_role is None:
-                if role == _OBSERVATION_ABOUT_ROLE:
-                    raise RoleIncompatible(
-                        stat_var=shape.stat_var, role=role, declared_roles=shape.declared_roles
-                    )
-                raise _undeclared_role_refusal(
-                    shape.stat_var, role, declared_roles=shape.declared_roles, graph=graph
-                )
-            pinned_value = pinned_values.get(declared_role)
-            if pinned_value is not None:
-                raise RoleIncompatible(
-                    stat_var=shape.stat_var,
-                    role=role,
-                    pinned_value=pinned_value,
-                    declared_roles=shape.declared_roles,
-                )
-            collides_with = resolved_keys.get(declared_role)
-            if collides_with is not None:
-                raise _colliding_roles_refusal(
-                    shape.stat_var,
-                    role,
-                    collides_with=collides_with,
-                    declared_role=declared_role,
-                    declared_roles=shape.declared_roles,
-                )
-            # Preserve caller spelling in the hashed identity. Translate at materialisation.
-            resolved_keys[declared_role] = role
-            entities[role] = list(refs)
-    return entities
-
-
-def _colliding_roles_refusal(
-    stat_var: str,
-    role: str,
-    *,
-    collides_with: str,
-    declared_role: str,
-    declared_roles: tuple[str, ...],
-) -> RoleIncompatible:
-    """Refuse keys that map to the same declared role and would collapse into one wire filter.
-
-    `role` is the later key, `collides_with` the earlier one, and
-    `declared_role` their shared role. The wire pointer uses `role`.
-    """
-    exc = RoleIncompatible(
-        stat_var=stat_var,
-        role=role,
-        declared_roles=declared_roles,
-        message=(
-            f"stat_var {stat_var!r} scope.entities keys {collides_with!r} and {role!r} "
-            f"name the same declared role {declared_role!r}"
-        ),
-    )
-    return exc
-
-
-def _ambiguous_axis_message(stat_var: str, role: str, declared_roles: tuple[str, ...]) -> str:
-    """Name both declared roles when a scope key aliases their shared flow axis."""
-    axis_roles = [declared for declared in declared_roles if axis_for_role(declared) == role]
-    return (
-        f"stat_var {stat_var!r} declares two roles, {axis_roles[0]!r} and {axis_roles[1]!r}, "
-        f"on the {role!r} axis (its own observationProperties arc); the {role!r} binding is "
-        "ambiguous and no single role can serve it"
-    )
-
-
-def _undeclared_role_refusal(
-    stat_var: str, role: str, *, declared_roles: tuple[str, ...], graph: GraphReader | None
-) -> InvalidRoleRef | RoleIncompatible:
-    """Classify a scope key absent from the shape's declared roles.
-
-    `observationAbout` is handled before this call.
-
-    Return `RoleIncompatible` for a graph property and `InvalidRoleRef` for
-    another node type or a missing graph. The returned error includes
-    `declared_roles`. Ambiguous aliases preserve the graph-based error type
-    and name both roles on the axis.
-    """
-    if graph is not None:
-        arcs = graph.node_arc_values(role, properties=(_ROLE_EXISTENCE_PROBE,))
-        if "Property" in arcs.get(_ROLE_EXISTENCE_PROBE, ()):
-            return RoleIncompatible(
-                stat_var=stat_var,
-                role=role,
-                declared_roles=declared_roles,
-                message=(
-                    _ambiguous_axis_message(stat_var, role, declared_roles)
-                    if axis_ambiguous_for(role, declared_roles)
-                    else None
-                ),
-            )
-    if axis_ambiguous_for(role, declared_roles):
-        return InvalidRoleRef(
-            stat_var=stat_var,
-            role=role,
-            declared_roles=declared_roles,
-            message=_ambiguous_axis_message(stat_var, role, declared_roles),
-        )
-    return InvalidRoleRef(stat_var=stat_var, role=role, declared_roles=declared_roles)
-
-
-def _identity_window(scope: Scope | None) -> dict[str, object]:
-    if scope is None or scope.window is None:
-        return {"kind": "all"}
-    return window_to_identity(scope.window)
-
-
 def window_to_identity(window: WindowAll | WindowLatest | WindowRange) -> dict[str, object]:
     """Convert a wire `scope.window` to the identity-core `requested_window` form. `include`
     is written sorted and de-duplicated, and omitted when empty, as the identity core's
@@ -341,12 +191,6 @@ def window_to_identity(window: WindowAll | WindowLatest | WindowRange) -> dict[s
     if window.include:
         result["include"] = sorted(set(window.include))
     return result
-
-
-def _identity_facets(scope: Scope | None) -> dict[str, object]:
-    if scope is None or scope.facets is None:
-        return {}
-    return facets_to_identity(scope.facets)
 
 
 def facets_to_identity(
@@ -664,59 +508,12 @@ def identity_composite(
     return code_index.composite(ref) if ref is not None else None
 
 
-def definition_read_scope(
-    identity: Mapping[str, object], *, code_index: CodeIndex
-) -> AbstractContextManager[object]:
-    """The scope a read over every request of `identity` runs under: its pinned provenances
-    (`pinned_provenance_scope`). A composite's reads over every request run unscoped, since no
-    table publishes the composite, and a mint reads each component under its component
-    identity's pins (`serve.materialise_components`). The one read over every request, the head fingerprint
-    (`dfo_data_tools.materialise.run.dependencies.refreshed_dependencies`), consults the scope only to elect a
-    `latest` request's year, and its callers read no composite under a `latest` window: version 1
-    definitions have none (`CompositeWindowUnsupported`)."""
-    if composite_components(identity, code_index=code_index) is not None:
-        return nullcontext()
-    return pinned_provenance_scope(identity, code_index=code_index)
-
-
 def admitted_family(identity: Mapping[str, object], shape: StatVarShape) -> MemberFamily | None:
     """Return the population `identity` admits, as the trace states it. A pinned identity
     admits its one `StatVar`. A described identity admits the family member resolution stated on `shape`."""
     if cast("Mapping[str, object]", identity.get("shape", {})).get("kind") == "stat_var":
         return member_family_of(frozenset((shape.stat_var.removeprefix(_STAT_VAR_PREFIX),)))
     return shape.family
-
-
-class BasisDeps(Protocol):
-    """The serving dependencies `family_basis` reads (`persisted_responses.ServeDeps`,
-    `definition_deps.DefinitionDeps`)."""
-
-    @property
-    def code_index(self) -> CodeIndex: ...
-
-    @property
-    def materialiser_build(self) -> str: ...
-
-
-def family_basis(deps: BasisDeps) -> str:
-    """The inputs a definition's member family is resolved from, as one comparable text: the
-    code index's content hash (`IndexStamp.content_hash`), which decides an index-sourced family
-    (`dfo_data_tools.indexes.code_index.views.members.identity_family_query`); the bound graph release's id, which a member
-    walk keys its cached group on (`dfo_data_tools.indexes.statvar_members.cache`). The bound origin catalogue's build
-    id, which decides whether the walk reads the release's graph
-    (`ReleaseOrigin.holds_family`); and `deps.materialiser_build`, the image that resolves it. `-`
-    stands for a release or catalogue that is not bound. All four are fixed for a request's
-    lifetime. A family resolved under one basis describes a head while the serving basis
-    equals it."""
-    release = bound_release_or_none()
-    return " ".join(
-        (
-            deps.code_index.stamp.content_hash,
-            release.release_id if release is not None else "-",
-            current_build_id(default=lambda: "-"),
-            deps.materialiser_build,
-        )
-    )
 
 
 def _identity_is_index_sourced(identity: Mapping[str, object], *, code_index: CodeIndex) -> bool:
@@ -800,17 +597,6 @@ def requested_window(
         ),
         clock_year=clock_year,
     )
-
-
-def pinned_member_ref(identity: Mapping[str, object]) -> str | None:
-    """Return a pinned identity's `dcid:` ref, or `None` for a described arm.
-
-    Graph access is unnecessary, so callers can batch pinned refs.
-    """
-    shape_member = cast("Mapping[str, object]", identity.get("shape", {}))
-    if shape_member.get("kind") != "stat_var":
-        return None
-    return f"{_STAT_VAR_PREFIX}{shape_member['id']}"
 
 
 def shape_measurement_qualifier(identity: Mapping[str, object]) -> str | None:

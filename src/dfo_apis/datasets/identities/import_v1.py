@@ -2,7 +2,6 @@
 
 import json
 from collections.abc import Mapping
-from dataclasses import dataclass
 from typing import Final
 
 from dfo_spec_kit import identity
@@ -128,21 +127,10 @@ def import_under(ref: Reference, rules: IdentityRules) -> bytes:
 _PARTY_TOTALS = ("kept", "left_out")
 
 
-@dataclass(frozen=True)
-class V2Ids:
-    """The version 2 ids of one version 1 definition. `imported` are the ids its import gives,
-    with party totals kept and, where a party is open or unstated, left out. `possible` adds the id under every
-    other family of its five-tuple, which can be another source's dataset, with other rows."""
-
-    imported: frozenset[str]
-    possible: frozenset[str]
-
-
-def v2_ids(spec_id: str, definition: Mapping[str, object], rules: IdentityRules) -> V2Ids:
-    """The version 2 ids of the version 1 `definition` stored under `spec_id`. An id depends on
-    the family, which a search picks by the sources it names, so `possible` goes through the
-    families of both taxonomies of `rules`. A definition the importer does not publish
-    (`import_publishable`) has its ids too, since a definition post accepts it.
+def v2_ids(spec_id: str, definition: Mapping[str, object], rules: IdentityRules) -> frozenset[str]:
+    """The version 2 ids that the version 1 `definition` stored under `spec_id` imports to, with
+    party totals kept and, where a party is open or unstated, left out. A definition the importer
+    does not publish (`import_publishable`) has its ids too, since a definition post accepts it.
 
     Raises:
         `Held`: `import_base` cannot import the definition.
@@ -169,16 +157,9 @@ def v2_ids(spec_id: str, definition: Mapping[str, object], rules: IdentityRules)
         for family in taxonomy.families_for(query["shape"])
     }
     chosen = families.get(json.loads(base).get("family"))
-    imported = {identity.mint_spec_id(base), *(minted(chosen, each) for each in _PARTY_TOTALS)}
-    possible = set(imported)
-    for family in families.values():
-        for each in _PARTY_TOTALS:
-            try:
-                possible.add(minted(family, each))
-            except identity.IdentityError:
-                # The definition names a property the family does not have.
-                continue
-    return V2Ids(imported=frozenset(imported), possible=frozenset(possible))
+    return frozenset(
+        {identity.mint_spec_id(base), *(minted(chosen, each) for each in _PARTY_TOTALS)}
+    )
 
 
 def import_publishable(ref: Reference, frozen: Taxonomy, aliases: dict[str, str]) -> bytes:

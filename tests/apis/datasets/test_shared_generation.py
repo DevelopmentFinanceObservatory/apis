@@ -120,11 +120,8 @@ _STORES = (
     "registry",
     "spec_reader",
     "snapshot_reader",
-    "version_writer",
-    "head_store",
     "version_lister",
     "recipe_store",
-    "description_store",
     "reference_writer",
     "allowances",
 )

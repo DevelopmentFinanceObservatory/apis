@@ -153,9 +153,7 @@ def _version(manifest: Mapping[str, Any], **facts: Any) -> VersionRecord:
     assert isinstance(stored, ManifestFacts)
     return VersionRecord(
         subject_id=manifest["definition"]["spec_id"],
-        subject_kind="spec",
         content_version=manifest["content_version"],
-        schema_version=1,
         facts=replace(stored, **facts),
     )
 

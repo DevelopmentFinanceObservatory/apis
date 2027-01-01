@@ -76,31 +76,13 @@ def with_verdict_in_place(
 ) -> list[Mapping[str, object]]:
     """Stored `warnings` with their warning of one of `codes`, of which a version has at most one,
     replaced by `verdict` in its place, or `verdict` last where they have none: the write of a
-    verdict found again over a stored version (`maintenance`, `version_store`)."""
+    verdict found again over a stored version (`maintenance`)."""
     held = [warning.get("code") in codes for warning in warnings]
     if not any(held):
         return [*warnings, *verdict]
     at = held.index(True)
     kept = [warning for warning, found in zip(warnings, held, strict=True) if not found]
     return [*kept[:at], *verdict, *kept[at:]]
-
-
-def with_rebuilt_warnings(
-    stored: Sequence[Mapping[str, object]],
-    rebuilt: Sequence[Mapping[str, object]],
-    *,
-    reporters: bool = True,
-) -> list[Mapping[str, object]]:
-    """The `stored` warnings of a version with those that a build of the same frame states again
-    (`rebuilt`), each in the place of the stored one: its reporter warning, unless `reporters` is
-    false, and the warning that its figures are not in the unit asked for. A stored one goes where
-    the build states none. Every other warning stays as it was stored."""
-    unit = UNIT_NOT_AS_STATED_CODES
-    now = list(stored)
-    for codes in (REPORTER_CODES, unit) if reporters else (unit,):
-        verdict = [warning for warning in rebuilt if warning.get("code") in codes]
-        now = with_verdict_in_place(now, verdict, codes=codes)
-    return now
 
 
 def served_reporter_verdict(
@@ -111,7 +93,7 @@ def served_reporter_verdict(
     `REPORTERS_SUMMED` says a value of the frame adds several reporting organisations, which
     `REPORTERS_COMBINED` says no value does, so the sum's verdict remains valid. An older revision's
     collapse stores both when it copies its base version's `REPORTERS_COMBINED` beside the
-    `REPORTERS_SUMMED` its sum raises (`manifest.collapsed_head_manifest`)."""
+    `REPORTERS_SUMMED` its sum raises."""
     if not any(warning.get("code") == REPORTERS_SUMMED for warning in warnings):
         return list(warnings)
     return [warning for warning in warnings if warning.get("code") != REPORTERS_COMBINED]

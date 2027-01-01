@@ -5,25 +5,20 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import fields
-from typing import override
-
-import pytest
 
 from dfo_apis.datasets.admission.ledger import ByteLedger
-from dfo_apis.datasets.execution import deps as deps_module
 from dfo_apis.datasets.execution.deps import (
     Deps,
     build_ledger,
 )
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
-from dfo_apis.datasets.wire.records.versions import NullHeadWriter
 from dfo_apis.stores.database.clock import utc_now
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
-from tests.apis.datasets._snapshot_doubles import offline_version_pair
+from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader
 
 
 class Unwired:
@@ -37,8 +32,8 @@ class Unwired:
 
 
 def fake_deps(**overrides: object) -> Deps:
-    """A `Deps` of offline doubles. The head store and the other writers are the null implementations, the version writer and snapshot reader follow
-    `offline_version_pair`, the task client is a `FakeTaskClient`, no keeping deps or v2 files are bound, and every other client or
+    """A `Deps` of offline doubles. The snapshot reader is an empty `FakeSnapshotReader`, the task
+    client is a `FakeTaskClient`, no keeping deps or v2 files are bound, and every other client or
     store is `Unwired` unless `overrides` names it. A `dfo_data_tools.indexes.code_index` override serves every read,
     and without one each read takes `get_index()`. No breadth reader is bound, and `now` defaults
     to `utc_now`."""
@@ -49,7 +44,7 @@ def fake_deps(**overrides: object) -> Deps:
     graph = overrides.get("graph", Unwired("graph"))
     defaults: dict[str, object] = {
         "settings": settings,
-        "head_store": NullHeadWriter(),
+        "snapshot_reader": FakeSnapshotReader(),
         "task_client": FakeTaskClient(),
         "coverage": get_coverage_service(),
         "rate_cache": RateTableCache(),
@@ -61,12 +56,6 @@ def fake_deps(**overrides: object) -> Deps:
         "materialise_ledger": build_ledger(settings),
         "keeping": None,
     }
-    defaults.update(
-        offline_version_pair(
-            version_writer=overrides.pop("version_writer", None),
-            snapshot_reader=overrides.pop("snapshot_reader", None),
-        )
-    )
     values = {
         field.name: overrides.pop(field.name, defaults.get(field.name, Unwired(field.name)))
         for field in fields(Deps)
@@ -128,49 +117,3 @@ def ledger_of[L: ByteLedger](builds: int, kind: type[L] = ByteLedger, **kwargs: 
         flat_charge=BUILD_CHARGE,
         **kwargs,
     )
-
-
-class ClosableLedger(ByteLedger):
-    """A byte ledger that grants nothing once `closed` is set, as a ledger every frame holder
-    fills does."""
-
-    closed = False
-
-    @override
-    def reserve(self, ask, *, caller, timeout, keep_waiting=None, poll_seconds=0.1):
-        if self.closed:
-            return None
-        return super().reserve(
-            ask,
-            caller=caller,
-            timeout=timeout,
-            keep_waiting=keep_waiting,
-            poll_seconds=poll_seconds,
-        )
-
-    @override
-    def try_reserve(self, ask, *, caller):
-        if self.closed:
-            return None
-        return super().try_reserve(ask, caller=caller)
-
-
-def closable_ledgers(monkeypatch: pytest.MonkeyPatch) -> list[ClosableLedger]:
-    """The byte ledgers each surface built from here on holds, in build order, each
-    `ClosableLedger` sized as `deps.build_ledger` sizes it."""
-    built: list[ClosableLedger] = []
-
-    def build(settings: DatasetsBuildSettings) -> ClosableLedger:
-        built.append(
-            ClosableLedger(
-                budget_bytes=settings.materialise_budget_bytes,
-                studio_reserve_bytes=settings.materialise_studio_reserve_bytes,
-                background_cap_bytes=settings.materialise_background_cap_bytes,
-                build_charge=settings.materialise_build_charge_bytes,
-                flat_charge=settings.materialise_flat_charge_bytes,
-            )
-        )
-        return built[-1]
-
-    monkeypatch.setattr(deps_module, "build_ledger", build)
-    return built

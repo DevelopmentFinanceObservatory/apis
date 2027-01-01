@@ -1,22 +1,19 @@
-"""Tests the election a `latest` run records and the year coverage a version records.
+"""Tests the election a `latest` run records and the year coverage a build states.
 
-A `latest` run records the year the coverage index elected for each member in its dependency
-fingerprint, with the facets and omitted entities the election counted. A version's `coverage`
-states `recent_years`, `elected_year` and `fullest_year` as the index its run elected over counted
-them, stored with the version, so a stored read states the same ones when the index has moved. A
-version stored before versions held them gains them from the next build that makes it.
+A `latest` run records the year the coverage index elected for each member in its dependencies,
+with the facets and omitted entities the election counted. A version's `coverage` states
+`recent_years`, `elected_year` and `fullest_year` as the index its run elected over counted them,
+stored with the version.
 
-The materialiser and the stores are real, and builds are recorded as v1 recorded them
-(`_v1_records`). The graph is `FakeMintGraphReader`, the coverage index is built in memory, and
-SDMX is a mock transport serving the rows `_Rig.live` holds, which a test sets apart from the
-index's.
+The builds run the live materialiser and describe stage (`_v1_runs.mint_version`). The graph is
+`FakeMintGraphReader`, the coverage index is built in memory, and SDMX is a mock transport serving
+the rows `_Rig.live` holds, which a test sets apart from the index's.
 """
 
 from __future__ import annotations
 
 from collections.abc import Generator, Mapping, Sequence
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import cast
 
@@ -24,39 +21,27 @@ import httpx
 import pyarrow as pa
 import pytest
 
-from dfo_apis.datasets.identities.adapter import build_identity_document, to_materialisation_request
+from dfo_apis.datasets.identities.adapter import to_materialisation_request
 from dfo_apis.datasets.identities.shape import resolve_shape
 from dfo_apis.datasets.models.manifest import Manifest, MissingYearCoverage
-from dfo_apis.datasets.models.options import MintOptions, Scope
 from dfo_apis.datasets.versions.manifests.coverage import year_members
 from dfo_apis.datasets.versions.manifests.manifest import version_document
-from dfo_apis.datasets.versions.storage.head_store import LiveHeadStore
-from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
-from dfo_apis.datasets.wire.records.versions import VersionRecord
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
     LiveSnapshotReader,
-    ManifestFacts,
 )
-from dfo_apis.stores.specs.identity import recompute_identity
-from dfo_apis.stores.specs.reader import LiveSpecReader, StoredDefinition
-from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
-from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
-from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.run.request import MaterialisationRequest, MaterialisationResult
 from dfo_data_tools.materialise.vocabulary.window import LatestYear, ReadSeries, RequestedWindow
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._identity_documents import identity_document
 from tests.apis.datasets._inventory_doubles import _InventoryRecordingArtifactStore
-from tests.apis.datasets._v1_records import RecordingDeps, record_build, record_rendering
+from tests.apis.datasets._v1_runs import definition_deps, mint_version, stored_definition
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 
 _AID = "GrossOdaDisbursements"
@@ -65,10 +50,7 @@ _MWI = "country/MWI"
 _PROVIDER = "financingProvider"
 _RECIPIENT = "financingRecipient"
 _PROVENANCE = "OECD_DAC2A"
-_RECHECK = timedelta(seconds=900)
-_START = datetime(2026, 10, 11, 9, 0, tzinfo=UTC)
 _LATEST = RequestedWindow(kind="latest")
-_CSV = MintOptions(bundle=False)
 
 type Held = Mapping[str, Sequence[int]]
 """The years each donor's series to Malawi holds."""
@@ -121,17 +103,8 @@ def _index(held: Mapping[str, Held], *, other_unit: Held = _OTHER_UNIT) -> Cover
     )
 
 
-class _Clock:
-    def __init__(self) -> None:
-        self.at = _START
-
-    def __call__(self) -> datetime:
-        return self.at
-
-
 class _Rig:
-    """Mints of aid to Malawi from every donor, recorded as v1 recorded them, against shared
-    fakes and a clock. `live` holds the rows SDMX serves, the index's
+    """Builds of aid to Malawi from every donor, stored as version 1 rows. `live` holds the rows SDMX serves, the index's
     own unless a test sets them apart, and `reads` each data read's `c[TIME_PERIOD]`."""
 
     def __init__(
@@ -142,7 +115,6 @@ class _Rig:
         live: Mapping[str, Held] | None = None,
         indicators: Mapping[str, Sequence[int]] = {},
     ) -> None:
-        self.clock = _Clock()
         self.live = dict(live if live is not None else indexed)
         self.indicators = indicators
         self.reads: list[str | None] = []
@@ -173,10 +145,7 @@ class _Rig:
             },
             labels={_PROVENANCE: "OECD DAC2a", _MWI: "Malawi"},
         )
-        store = FakeDatasetStore()
-        self.deps = RecordingDeps(
-            registry=LiveSpecRegistry(store=store),
-            spec_reader=LiveSpecReader(store=store),
+        self.deps = definition_deps(
             graph=graph,
             sdmx=SdmxClient(
                 base_url="https://datacommons.one.org/core/api",
@@ -185,27 +154,16 @@ class _Rig:
             artifact_store=_InventoryRecordingArtifactStore(
                 inventory=LiveArtifactInventory(store=version_store)
             ),
-            materialiser_build="test-build",
-            capability_version="dset_test",
-            ceiling=1_000_000,
-            member_concurrency=1,
-            enumerator=MemberEnumerator(),
-            enrichment=EnrichmentLookup(graph),
-            code_index=get_index(),
-            rate_cache=RateTableCache(),
             coverage=FakeCoverageService(_index(indexed)),
-            version_writer=LiveVersionRecordWriter(store=version_store),
-            snapshot_reader=LiveSnapshotReader(store=version_store, facts_stamp=EVERY_FACTS_ROW),
-            head_store=LiveHeadStore(store=version_store, now=self.clock),
-            now=self.clock,
         )
         self.version_store = version_store
-        self.stored: StoredDefinition
+        self.identity: dict[str, object] = {}
+        self.dependencies: Mapping[str, object] = {}
         self.requests: dict[str, MaterialisationRequest] = {}
         for stat_var in indexed:
-            self.stored, self.requests[stat_var] = self._registered(stat_var, _RECIPIENT)
+            self.requests[stat_var] = self._request(stat_var, _RECIPIENT)
         for stat_var in indicators:
-            self.stored, self.requests[stat_var] = self._registered(stat_var, "observationAbout")
+            self.requests[stat_var] = self._request(stat_var, "observationAbout")
 
     def _respond(self, request: httpx.Request) -> httpx.Response:
         params = request.url.params
@@ -241,100 +199,42 @@ class _Rig:
             200, text=body, headers={"content-type": "application/vnd.sdmx.data+csv;version=2.0.0"}
         )
 
-    def _registered(
-        self, stat_var: str, role: str
-    ) -> tuple[StoredDefinition, MaterialisationRequest]:
-        scope = Scope.model_validate(
-            {
-                "window": {"kind": "latest"},
-                "entities": {role: [_MWI]},
-                "facets": {
-                    "provenance": {"ref": _PROVENANCE},
-                    "measurementMethod": {"ref": "GrantEquivalent"},
-                    "unit": {"ref": "USD"},
-                },
-            }
+    def _request(self, stat_var: str, role: str) -> MaterialisationRequest:
+        self.identity = identity_document(
+            stat_var,
+            entities={role: [_MWI]},
+            facets={
+                "provenance": _PROVENANCE,
+                "measurementMethod": "GrantEquivalent",
+                "unit": "USD",
+            },
+            window={"kind": "latest"},
         )
-        shape = resolve_shape(f"dcid:{stat_var}", graph=self.deps.graph)
-        recomputed = recompute_identity(
-            build_identity_document(shape, scope=scope, graph=self.deps.graph)
-        )
-        self.deps.registry.register_definition(
-            identity_definition=recomputed.identity,
-            schema_version=1,
-            supplied_spec_id=recomputed.spec_id,
-        )
-        stored = self.deps.spec_reader.read_definition(recomputed.spec_id)
-        assert stored is not None
-        return stored, to_materialisation_request(
-            stored.identity, shape=shape, code_index=self.deps.code_index
+        return to_materialisation_request(
+            self.identity,
+            shape=resolve_shape(f"dcid:{stat_var}", graph=self.deps.graph),
+            code_index=self.deps.code_index,
         )
 
-    def index(self, held: Mapping[str, Held], **changes: Held) -> None:
-        """Replace the coverage index the service serves."""
-        self.deps.coverage = FakeCoverageService(_index(held, **changes))
-
-    def mint(self, window: RequestedWindow = _LATEST, *, options: MintOptions = _CSV) -> Manifest:
-        """Build every registered StatVar as one frame under `window` and return the recorded
-        version listing the rendering `options` names."""
-        served = record_build(
-            self.stored,
+    def mint(self, window: RequestedWindow = _LATEST) -> Manifest:
+        """Build every requested StatVar as one frame under `window`, store the version, and
+        return the manifest its build described it with."""
+        minted = mint_version(
+            self.identity,
+            deps=self.deps,
+            store=self.version_store,
             requests=[replace(request, window=window) for request in self.requests.values()],
-            trigger="mint",
-            deps=self.deps,
         )
-        return self.read(served.content_version, options=options)
+        self.dependencies = minted.dependencies
+        return minted.manifest
 
-    def read(self, content_version: str, *, options: MintOptions = _CSV) -> Manifest:
-        """The recorded version listing the rendering `options` names, rendered from its stored
-        frame when it links none."""
-        return record_rendering(
-            subject_id=self.stored.spec_id,
-            content_version=content_version,
-            options=options,
-            deps=self.deps,
-        )
-
-    def head_dependencies(self) -> dict[str, object]:
-        head = self.deps.head_store.read_head(self.stored.spec_id)
-        assert head is not None and head.dependencies is not None
-        return dict(head.dependencies)
-
-    def stored_coverage(self) -> dict[str, object]:
-        """The `coverage` the store holds of the one version on record, which its
-        `immutable_body` must repeat, with the `missing_year` its own column holds."""
-        with self.version_store.transaction() as tx:
-            row = tx.fetch_one(
-                "SELECT coverage, immutable_body, missing_year FROM datasets.version_record"
-            )
-        assert row is not None
-        coverage, body, missing = cast("tuple[dict[str, object], ...]", (*row.values(),))
-        assert body["coverage"] == coverage
-        assert "missing_year" not in coverage
-        return coverage if missing is None else {**coverage, "missing_year": missing}
-
-    def uncount(self) -> dict[str, object]:
-        """Store the one version on record as a mint did before versions held year coverage:
-        no year members and no member nouns. Returns the coverage it held."""
-        counted = self.stored_coverage()
-        dimensions = cast("list[dict[str, object]]", counted["dimensions"])
-        coverage = {
-            "rows": counted["rows"],
-            "dimensions": [{k: v for k, v in d.items() if k != "noun"} for d in dimensions],
-            "window": counted["window"],
-        }
-        with self.version_store.transaction() as tx:
-            body = tx.fetch_one("SELECT immutable_body FROM datasets.version_record")
-            assert body is not None
-            tx.execute(
-                "UPDATE datasets.version_record "
-                "SET coverage = %s, immutable_body = %s, missing_year = NULL",
-                (
-                    coverage,
-                    {**cast("dict[str, object]", body["immutable_body"]), "coverage": coverage},
-                ),
-            )
-        return counted
+    def document(self, content_version: str) -> dict[str, object]:
+        """The stored version's document, read back."""
+        stored = LiveSnapshotReader(
+            store=self.version_store, facts_stamp=EVERY_FACTS_ROW
+        ).read_version(stored_definition(self.identity).spec_id, content_version)
+        assert stored is not None
+        return version_document(stored)
 
 
 @pytest.fixture
@@ -394,26 +294,44 @@ def test_a_latest_version_states_the_series_without_its_year(
     assert coverage.get("missing_year") == missing
 
 
-def test_a_version_stores_its_series_without_the_year_outside_its_coverage(version_store):
-    """The `coverage` column and the body's coverage hold no `missing_year`, so an image whose
-    `CoverageModel` does not name it still reads the version; its own column holds it, and a
-    read of the stored version states it again."""
+def test_a_version_stores_its_year_coverage(version_store):
+    """A read of the stored version states the year members and the series without the year the
+    build counted. The `coverage` column holds no `missing_year`, which its own column holds."""
     rig = _Rig(version_store, indexed={_AID: _MALAWI})
     minted = rig.mint()
     missing = {"series": 1, "start_year": 2023, "end_year": 2023}
 
     with version_store.transaction() as tx:
-        row = tx.fetch_one(
-            "SELECT coverage, immutable_body, missing_year FROM datasets.version_record"
-        )
-    again = rig.read(minted.content_version)
+        row = tx.fetch_one("SELECT coverage, missing_year FROM datasets.version_record")
 
-    assert minted.model_dump(mode="json")["coverage"]["missing_year"] == missing
     assert row is not None
     assert "missing_year" not in row["coverage"]
-    assert "missing_year" not in row["immutable_body"]["coverage"]
     assert row["missing_year"] == missing
-    assert again.model_dump(mode="json")["coverage"]["missing_year"] == missing
+    document = cast("dict[str, object]", rig.document(minted.content_version)["coverage"])
+    assert document["missing_year"] == missing
+    assert (
+        _year_coverage(minted)
+        == {name: document[name] for name in ("recent_years", "elected_year")}
+        == {"recent_years": _counts((2025, 2), (2024, 8), (2023, 9)), "elected_year": 2024}
+    )
+    # The frame counts its own donors under the label `role_counts` is keyed by, and names
+    # them from its flow family, here none the code index knows.
+    assert [
+        (d.count, d.noun.plural if d.noun is not None else None)
+        for d in minted.coverage.dimensions
+        if d.label == _PROVIDER
+    ] == [(8, "providers")]
+
+
+def test_a_trace_carries_the_run_s_generation_stamp_and_source_tokens(version_store):
+    """The trace's `graph_revision` is the graph generation stamp the run read, and
+    `source_revisions` the refresh token of each source its dependencies name."""
+    rig = _Rig(version_store, indexed={_AID: _MALAWI})
+
+    trace = rig.mint().trace
+
+    assert trace["graph_revision"] == rig.deps.graph.generation_stamp().token
+    assert trace["source_revisions"] == [{"source": _PROVENANCE, "revision": "2026-10-07"}]
 
 
 def test_a_named_year_version_states_no_series_without_its_year(version_store):
@@ -428,23 +346,6 @@ def test_a_named_year_version_states_no_series_without_its_year(version_store):
     assert "missing_year" not in coverage
 
 
-def test_a_stored_read_states_the_year_coverage_its_run_recorded_when_the_index_moves(
-    version_store,
-):
-    rig = _Rig(version_store, indexed={_AID: _MALAWI})
-    minted = rig.mint()
-    rig.index({_AID: _ALL_REPORT_2025})
-
-    again = rig.read(minted.content_version)
-
-    assert _window(again) == _window(minted) == (2024, 2024)
-    assert (
-        _year_coverage(again)
-        == _year_coverage(minted)
-        == {"recent_years": _counts((2025, 2), (2024, 8), (2023, 9)), "elected_year": 2024}
-    )
-
-
 def test_a_run_that_fell_back_states_no_year_coverage(version_store):
     """The index dates eight donors at 2024 and SDMX holds none of them there, so the run
     serves the newest period any series holds. The run records the year elected, and the
@@ -455,51 +356,10 @@ def test_a_run_that_fell_back_states_no_year_coverage(version_store):
     minted = rig.mint()
     assert _window(minted) == (2025, 2025)
     assert rig.reads == ["LATEST", "2024"]
-    assert [
-        (entry["elected"], entry["served"]) for entry in rig.head_dependencies()["latest_years"]
-    ] == [(2024, 2025)]
-    assert _year_coverage(minted) == _year_coverage(rig.read(minted.content_version)) == {}
-
-
-def test_a_build_and_another_rendering_of_it_state_one_year_coverage(version_store):
-    rig = _Rig(version_store, indexed={_AID: _MALAWI})
-
-    minted = rig.mint()
-    read = rig.read(minted.content_version)
-    rendered = rig.read(minted.content_version, options=MintOptions(bundle=False, format="parquet"))
-
-    assert read.content_version == rendered.content_version == minted.content_version
-    assert (
-        _year_coverage(minted)
-        == _year_coverage(read)
-        == _year_coverage(rendered)
-        == {"recent_years": _counts((2025, 2), (2024, 8), (2023, 9)), "elected_year": 2024}
-    )
-    # The frame counts its own donors under the label `role_counts` is keyed by, and names
-    # them from its flow family, here none the code index knows.
-    assert [
-        (d.count, d.noun.plural if d.noun is not None else None)
-        for m in (minted, read)
-        for d in m.coverage.dimensions
-        if d.label == _PROVIDER
-    ] == [(8, "providers"), (8, "providers")]
-
-
-def test_a_version_stores_its_year_coverage_and_every_read_states_it(version_store):
-    rig = _Rig(version_store, indexed={_AID: _MALAWI})
-
-    built = rig.mint()
-    read = rig.read(built.content_version)
-    stored = rig.deps.snapshot_reader.read_version(rig.stored.spec_id, built.content_version)
-
-    assert stored is not None
-    document = cast("dict[str, object]", version_document(stored)["coverage"])
-    assert (
-        _year_coverage(built)
-        == _year_coverage(read)
-        == {name: document[name] for name in ("recent_years", "elected_year")}
-        == {"recent_years": _counts((2025, 2), (2024, 8), (2023, 9)), "elected_year": 2024}
-    )
+    assert [(entry["elected"], entry["served"]) for entry in rig.dependencies["latest_years"]] == [
+        (2024, 2025)
+    ]
+    assert _year_coverage(minted) == {}
 
 
 @pytest.mark.parametrize(
@@ -530,8 +390,7 @@ def test_a_version_stores_its_year_coverage_and_every_read_states_it(version_sto
     ],
 )
 def test_year_coverage_by_window(version_store, window: RequestedWindow, expected):
-    """A named year counts the series of the facet its run dispatched, from the build
-    and from a stored read. The index holds nine more at 2025 under a unit the request leaves out.
+    """A named year counts the series of the facet its run dispatched. The index holds nine more at 2025 under a unit the request leaves out.
     A `latest` window serves 2024. A frame of that year or a later one states the
     members the `latest` frame states, and an earlier year states none.
     2023 is the fullest of the last ten years and one of the three stated, so no
@@ -539,9 +398,8 @@ def test_year_coverage_by_window(version_store, window: RequestedWindow, expecte
     rig = _Rig(version_store, indexed={_AID: _MALAWI})
 
     minted = rig.mint(window)
-    read = rig.read(minted.content_version)
 
-    assert _year_coverage(minted) == _year_coverage(read) == expected
+    assert _year_coverage(minted) == expected
 
 
 def test_a_named_year_states_the_year_a_latest_window_serves(version_store):
@@ -566,7 +424,7 @@ def test_a_named_year_states_the_year_a_latest_window_serves(version_store):
 def test_a_range_run_records_no_series_read(version_store, window: RequestedWindow):
     rig = _Rig(version_store, indexed={_AID: _MALAWI})
     rig.mint(window)
-    assert set(rig.head_dependencies()) == {
+    assert set(rig.dependencies) == {
         "schema",
         "members",
         "sources",
@@ -578,71 +436,6 @@ def test_a_range_run_records_no_series_read(version_store, window: RequestedWind
 
 
 _YEAR_2025 = RequestedWindow(kind="range", start_year=2025, end_year=2025)
-_YEAR_2023 = RequestedWindow(kind="range", start_year=2023, end_year=2023)
-_LATEST_MEMBERS = {"recent_years": _counts((2025, 2), (2024, 8), (2023, 9)), "elected_year": 2024}
-
-
-@pytest.mark.parametrize(
-    ("window", "members"),
-    [
-        pytest.param(_LATEST, _LATEST_MEMBERS, id="latest"),
-        pytest.param(_YEAR_2025, _LATEST_MEMBERS, id="named-newest"),
-        pytest.param(_YEAR_2023, {}, id="named-earlier"),
-    ],
-)
-def test_a_version_stored_before_year_coverage_gains_it_from_one_build(
-    version_store, window: RequestedWindow, members
-):
-    """The version holds no year members and no member nouns, as one stored before versions held
-    them. The next build makes the same version and stores its coverage on it. An earlier named
-    year gains the nouns alone."""
-    rig = _Rig(version_store, indexed={_AID: _MALAWI})
-    minted = rig.mint(window)
-    counted = rig.uncount()
-
-    rebuilt = rig.mint(window)
-    read = rig.read(minted.content_version)
-
-    assert rebuilt.content_version == minted.content_version
-    assert rig.stored_coverage() == counted
-    wire = [m.model_dump(mode="json")["coverage"] for m in (rebuilt, read)]
-    assert wire == [counted] * 2
-    assert _year_coverage(read) == members
-    assert [d.get("noun", {}).get("plural") for d in wire[0]["dimensions"]] == [
-        "providers",
-        "recipients",
-        None,
-    ]
-
-
-def test_a_second_writer_of_a_version_leaves_the_year_coverage_the_first_stored(version_store):
-    """Two writers hold coverage counted from different indexes for one version stored with
-    none. The first write stores its coverage. The second finds the version counted and
-    writes nothing, so both read back the first's."""
-    rig = _Rig(version_store, indexed={_AID: _MALAWI})
-    minted = rig.mint(_YEAR_2025)
-    counted = rig.uncount()
-    stored = rig.deps.snapshot_reader.read_version(rig.stored.spec_id, minted.content_version)
-    assert stored is not None and isinstance(stored.facts, ManifestFacts)
-
-    def write(coverage: Mapping[str, object]) -> None:
-        created = rig.deps.version_writer.record_version(
-            VersionRecord(
-                subject_id=stored.subject_id,
-                subject_kind=stored.subject_kind,
-                content_version=stored.content_version,
-                schema_version=stored.schema_version,
-                facts=replace(stored.facts, coverage=coverage),
-            )
-        )
-        assert not created
-
-    write(counted)
-    write({**counted, "elected_year": 2025})
-    # A writer holding an uncounted coverage stores nothing either.
-    write(stored.facts.coverage)
-
-    assert rig.stored_coverage() == counted
 
 
 def _counted(
@@ -831,7 +624,7 @@ def test_a_member_with_no_row_in_the_family_year_serves_nothing_and_the_frame_co
     }
     assert {
         entry["stat_var"]: (entry["elected"], entry["served"])
-        for entry in cast("list[dict[str, object]]", rig.head_dependencies()["latest_years"])
+        for entry in cast("list[dict[str, object]]", rig.dependencies["latest_years"])
     } == {f"dcid:{_AID}": (2024, 2024), f"dcid:{_LOANS}": (2024, None)}
 
 
@@ -854,5 +647,5 @@ def test_a_family_whose_year_no_row_holds_serves_the_newest_period(
     assert minted.coverage.rows == 18
     assert {
         entry["stat_var"]: (entry["elected"], entry["served"])
-        for entry in cast("list[dict[str, object]]", rig.head_dependencies()["latest_years"])
+        for entry in cast("list[dict[str, object]]", rig.dependencies["latest_years"])
     } == {f"dcid:{_AID}": (2025, 2024), f"dcid:{_LOANS}": (2025, 2024)}

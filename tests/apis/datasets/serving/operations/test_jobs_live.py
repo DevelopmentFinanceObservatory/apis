@@ -75,7 +75,11 @@ from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
-from tests.apis.datasets.serving.builds._support import DirectoryCopies, DirectoryObjects
+from tests.apis.datasets.serving.builds._support import (
+    DirectoryCopies,
+    DirectoryObjects,
+    queued_jobs,
+)
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     connect_live,
@@ -824,8 +828,8 @@ def test_callers_count_their_queue_and_an_inline_build_meets_no_backlog(store, c
     # An inline build runs in the API, so the worker backlog does not refuse it.
     _create(capped, inline=True, caller="key_1", mode=rebuild_mode("cv_" + "3" * 32))
 
-    assert capped.queued_jobs("key_1") == 1
-    assert capped.queued_jobs("key_2") == 0
+    assert queued_jobs(store, "key_1") == 1
+    assert queued_jobs(store, "key_2") == 0
 
 
 def test_v1_operations_take_no_backlog_place(store, clock):

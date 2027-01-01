@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import hashlib
 import io
-import json
 from dataclasses import replace
 from datetime import UTC, datetime
 
@@ -16,15 +15,11 @@ from dfo_frame_grammar import Frame
 from dfo_apis.datasets.frames.withheld import checked_rows
 from dfo_apis.datasets.serving.builds import build as build_module
 from dfo_apis.datasets.serving.builds.publication import Published, Refused
-from dfo_apis.datasets.versions.storage import version_store
-from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
-from dfo_apis.datasets.wire.records.versions import VersionRecord, VersionWrite
 from dfo_apis.maintenance.takedown_command import named_rows
-from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import dataset_blocks, v2_versions, withheld_rows
 from dfo_apis.stores.database.withheld_rows import WithheldRows
-from dfo_apis.stores.dataset_records.snapshot import FrameLineage, SnapshotRevoked
 from dfo_data_tools.materialise.output.formats import write_canonical_frame
+from tests.apis.datasets._v1_rows import store_version
 from tests.apis.datasets.serving.builds._support import (
     _STAT_VAR,
     _built,
@@ -43,7 +38,6 @@ from tests.apis.datasets.serving.builds.test_build_live import (
 )
 from tests.apis.datasets.serving.builds.test_dataset_block_live import (
     _V1,
-    _V1_GROUPED,
     _count_rows,
     _v1_record,
     lift,  # noqa: F401 (fixture)
@@ -164,36 +158,10 @@ def test_publication_compares_what_the_build_did_not(store, jobs, variables, kno
     assert isinstance(published, outcome)
 
 
-def test_a_v1_write_obeys_the_named_rows_until_the_lift(store):
-    dataset = register_definition(build_deps(store))
-    writer = LiveVersionRecordWriter(store=store)
-    _block()
-    _name(store)
-
-    def write(*, known: bool) -> None:
-        start = writer.refuse_blocked(dataset)
-        checked = checked_rows(start.withheld if known else (), [frozenset({_STAT_VAR})])
-        writer.write_version(
-            VersionWrite(
-                record=_v1_record(dataset, _V1), read_at=start.read_at, rows_checked=checked
-            )
-        )
-
-    with pytest.raises(SnapshotRevoked) as refused:
-        write(known=False)
-    assert (refused.value.id, refused.value.content_version) == (_ELSEWHERE, _TAKEN_DOWN)
-    assert _sql("SELECT count(*) FROM datasets.version_record") == [(0,)]
-
-    write(known=True)
-    assert _sql("SELECT count(*) FROM datasets.version_record") == [(1,)]
-    _lift(store)
-    assert not writer.refuse_blocked(dataset).withheld
-
-
 def _store_v1(store, objects, dataset: str) -> None:
     """Record `_V1` of `dataset`, a version read from the source, with the canonical file of its
     Kenya rows for 2015 and 2016."""
-    LiveVersionRecordWriter(store=store).record_version(_v1_record(dataset, _V1))
+    store_version(store, _v1_record(dataset, _V1))
     _count_rows()
     rows = [
         {
@@ -230,86 +198,6 @@ def _store_v1(store, objects, dataset: str) -> None:
         _V1,
         digest,
     )
-
-
-def _analysis(digit: str, *inputs: str) -> VersionRecord:
-    record = _v1_record("ops_" + digit * 32, "ocv_" + digit * 32)
-    return replace(record, facts=FrameLineage(input_content_versions=list(inputs)))
-
-
-@pytest.mark.parametrize(
-    "made", ["analysis", "grouping", "analysis-of-a-grouping", "analysis-of-an-analysis"]
-)
-@pytest.mark.parametrize(
-    ("periods", "file", "refused"),
-    [("2016", True, True), ("2014", True, False), ("2014", False, True)],
-    ids=["named-row", "sound-rows", "no-file"],
-)
-def test_a_v1_calculation_over_a_stored_version_obeys_the_named_rows(
-    store, objects, made, periods, file, refused
-):
-    dataset = register_definition(build_deps(store))
-    _store_v1(store, objects, dataset)
-    grouping = _v1_record(dataset, _V1_GROUPED, base=_V1)
-    writer = LiveVersionRecordWriter(store=store, reads={Tier.working: objects})
-    record = _analysis("a", _V1) if made == "analysis" else grouping
-    if made == "analysis-of-a-grouping":
-        writer.record_version(grouping)
-        record = _analysis("a", _V1_GROUPED)
-    if made == "analysis-of-an-analysis":
-        # Only its recipe names what the inner one read.
-        inner = _analysis("b")
-        writer.record_version(inner)
-        _sql(
-            "INSERT INTO datasets.frame_recipe (subject_id, content_version, normal_form_hash, "
-            "replay_key, recipe, recorded_at) VALUES (%s, %s, 'n', 'k', %s::jsonb, now())",
-            inner.subject_id,
-            inner.content_version,
-            json.dumps({"roots": [{"dataset": {"spec_id": dataset, "content_version": _V1}}]}),
-        )
-        record = _analysis("a", inner.content_version)
-    if not file:
-        for name in objects.names():
-            objects.delete(name)
-    _block()
-    _name(store, periods=periods)
-
-    def recorded() -> list[tuple]:
-        return _sql(
-            "SELECT 1 FROM datasets.version_record WHERE content_version = %s",
-            record.content_version,
-        )
-
-    if not refused:
-        assert writer.record_version(record)
-        # Rows named later refuse no version on record.
-        _name(store)
-        assert not writer.record_version(record)
-        return
-    with pytest.raises(SnapshotRevoked) as refusal:
-        writer.record_version(record)
-    assert (refusal.value.id, refusal.value.content_version) == (_ELSEWHERE, _TAKEN_DOWN)
-    assert recorded() == []
-    _lift(store)
-    assert writer.record_version(record)
-
-
-def test_a_row_named_while_a_v1_calculation_is_compared_refuses_it(store, objects, monkeypatch):
-    dataset = register_definition(build_deps(store))
-    _store_v1(store, objects, dataset)
-    writer = LiveVersionRecordWriter(store=store, reads={Tier.working: objects})
-    _block()
-    _name(store, periods="2014")
-    compare = version_store.refused_input
-
-    def named_after(*args, **kwargs):
-        found = compare(*args, **kwargs)
-        _name(store)
-        return found
-
-    monkeypatch.setattr(version_store, "refused_input", named_after)
-    with pytest.raises(SnapshotRevoked):
-        writer.record_version(_analysis("a", _V1))
 
 
 def test_a_lift_names_the_rows_that_another_block_keeps_in_force(store, lift):

@@ -168,7 +168,6 @@ __all__ = [
     "carry",
     "carry_rule",
     "derive_frame_content_version",
-    "facts_stand",
     "lift_relative_years",
     "mint_identity",
     "op_spec_hash_checked",
@@ -1126,23 +1125,6 @@ def partial_periods(periods: Sequence[str], bound: str | None) -> list[str] | No
     if bound is None:
         return None
     return [period for period in periods if _period_end_key(period) > _period_end_key(bound)]
-
-
-def facts_stand(facts: Mapping[str, Any], *, carried: CarriedFacts, periods: Sequence[str]) -> bool:
-    """Whether `facts`, the JSON of a result's move facts (`VerbResult.move_facts`), state the
-    three facts its roots decide as a result with `carried` (`carry`) states them:
-    `additive_across_entities` and `dimensionless` equal, and `periods.complete_through` the
-    bound `carried.complete_through` gives over `periods`, the result's distinct periods, as
-    `_result_facts` reads it. A bound that is no time period reads as none
-    (`_readable_bound`). Every stated call reads these three, so facts that stand are the facts
-    a recompute under `carried` states, and any other facts are not."""
-    bound = _readable_bound(carried.complete_through)
-    complete_through = period_facts(periods, partial_periods(periods, bound)).complete_through
-    return (
-        facts["periods"]["complete_through"] == complete_through
-        and facts["additive_across_entities"] == carried.additive_across_entities
-        and facts["dimensionless"] == carried.dimensionless
-    )
 
 
 # The pair each call shape `move_facts` checks names its frame by. A check mints no id.

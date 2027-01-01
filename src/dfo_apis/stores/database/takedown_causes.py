@@ -267,16 +267,6 @@ def closed_by(tx: Transaction, root: str) -> set[str]:
     return closed(tx, {cast(str, row["closed"]) for row in rows})
 
 
-def issued_again(tx: Transaction, ids: Collection[str]) -> set[str]:
-    """Those of `ids` that a build issued again after a takedown, and that are not closed now."""
-    rows = tx.fetch_all(
-        "SELECT DISTINCT closed FROM datasets.withdrawal_ended WHERE closed = ANY(%s)",
-        (sorted(ids),),
-    )
-    ended = {cast(str, row["closed"]) for row in rows}
-    return ended - closed(tx, ended)
-
-
 def takedown_ids(tx: Transaction, root: str, ids: Collection[str]) -> dict[str, IdState]:
     """The state of every id that belongs to the takedown of `root`: `ids`, those it closes now, and
     each id with a cause from it, whenever that was written. What a takedown reports of its ids,
@@ -377,7 +367,6 @@ __all__ = [
     "free_rows",
     "free_unnamed",
     "freed_at",
-    "issued_again",
     "last_withdrawal",
     "may_end",
     "pair_name",

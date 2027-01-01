@@ -1,10 +1,9 @@
-"""Stores canonical frames through the datasets API and loads them through `LiveFrameStore`."""
+"""Loads stored version 1 canonical frames through `LiveFrameStore`."""
 
 from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import replace
 from datetime import UTC, datetime
 from typing import cast
 
@@ -12,12 +11,7 @@ import httpx
 import pyarrow as pa
 from dfo_frame_grammar import Frame, canonical_frame_bytes, canonical_frame_schema, unit_cell_array
 
-from dfo_apis.datasets.identities.adapter import build_identity_document
-from dfo_apis.datasets.identities.shape import resolve_shape
-from dfo_apis.datasets.models.options import Scope
 from dfo_apis.datasets.render.render_and_store import render_and_store_canonical_frame
-from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
-from dfo_apis.datasets.wire.records.versions import VersionRecord
 from dfo_apis.presentation.frames.frame_store import LiveFrameStore
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
 from dfo_apis.stores.artifacts.store import Tier
@@ -26,9 +20,6 @@ from dfo_apis.stores.dataset_records.snapshot import (
     LiveSnapshotReader,
     ReferenceWrite,
 )
-from dfo_apis.stores.specs.identity import recompute_identity
-from dfo_apis.stores.specs.reader import LiveSpecReader
-from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
@@ -37,14 +28,14 @@ from dfo_data_tools.materialise.output.formats import (
     CANONICAL_FRAME_MEDIA_TYPE,
     read_canonical_frame,
 )
-from tests.apis.datasets._app_factories import recording_deps
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore as _MintFakeArtifactStore
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets._snapshot_doubles import offline_version_pair, version_body
+from tests.apis.datasets._identity_documents import identity_document
+from tests.apis.datasets._snapshot_doubles import version_body
+from tests.apis.datasets._v1_rows import V1Version, store_version
+from tests.apis.datasets._v1_runs import Minted, definition_deps, mint_version
 from tests.apis.datasets._version_facts import facts_from_body
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.support.fixtures import FakeDatasetStore
-from tests.apis.maintenance.recorded_versions import mint_record
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)
@@ -70,17 +61,6 @@ _FACET = Facet(
     obs_count=1,
     earliest_date="2020",
     latest_date="2020",
-)
-
-_SCOPE = Scope.model_validate(
-    {
-        "entities": {"recipient": ["country/KEN"]},
-        "facets": {
-            "provenance": {"ref": "OECD_DAC2A"},
-            "measurementMethod": {"ref": "GrantEquivalent"},
-            "unit": {"ref": "USD"},
-        },
-    }
 )
 
 
@@ -141,31 +121,23 @@ def _sdmx_transport() -> httpx.MockTransport:
     )
 
 
-def _mint(*, version_store, artifact_store):
-    spec_store = FakeDatasetStore()
-    graph = _graph()
-    identity = build_identity_document(
-        resolve_shape(_STAT_VAR_REF, graph=graph), scope=_SCOPE, graph=graph
+def _mint(*, version_store, artifact_store) -> Minted:
+    identity = identity_document(
+        _STAT_VAR,
+        entities={"recipient": ["country/KEN"]},
+        facets={
+            "provenance": "OECD_DAC2A",
+            "measurementMethod": "GrantEquivalent",
+            "unit": "USD",
+        },
     )
-    spec_id = recompute_identity(identity).spec_id
-    deps = recording_deps(
-        registry=LiveSpecRegistry(store=spec_store),
-        spec_reader=LiveSpecReader(store=spec_store),
-        graph=graph,
+    deps = definition_deps(
+        graph=_graph(),
         sdmx=SdmxClient(base_url=_BASE_URL, transport=_sdmx_transport()),
         artifact_store=artifact_store,
         coverage=_coverage(),
     )
-    pair = offline_version_pair(
-        version_writer=LiveVersionRecordWriter(store=version_store, now=lambda: _NOW),
-        snapshot_reader=None,
-    )
-    return mint_record(
-        replace(deps, **pair),
-        spec_id=spec_id,
-        sidecar={"schema_version": 1, "spec_id": spec_id, "identity": identity},
-        options={"bundle": False},
-    )
+    return mint_version(identity, deps=deps, store=version_store)
 
 
 def _seed_working_location(
@@ -200,30 +172,22 @@ def _frame_store(
     )
 
 
-def test_a_real_mint_canonical_frame_loads_through_the_real_frame_store():
-    check_minted_frame(_mint)
-
-
-def check_minted_frame(mint):
+def test_a_version_1_canonical_frame_loads_through_the_real_frame_store():
     version_store = FakeVersionRecordDatasetStore()
     try:
         artifact_store = _ArtifactStore()
-        manifest = mint(version_store=version_store, artifact_store=artifact_store)
-        spec_id = manifest["definition"]["spec_id"]
-        content_version = manifest["content_version"]
+        version = _mint(version_store=version_store, artifact_store=artifact_store).version
+        spec_id, content_version = version.subject_id, version.content_version
 
         # The canonical frame is internal, so read its row from `version_artifact`.
-        assert len(manifest["artifacts"]) == 2
-        csv_artifact = next(a for a in manifest["artifacts"] if a["media_type"] == "text/csv")
         with version_store.transaction() as tx:
-            artifact_rows = tx.fetch_all(
+            (frame_row,) = tx.fetch_all(
                 "SELECT artifact_digest, rendering, media_type FROM datasets.version_artifact "
                 "WHERE subject_id = %s AND content_version = %s",
                 (spec_id, content_version),
             )
-        frame_row = next(row for row in artifact_rows if row["rendering"] == {"format": "frame"})
+        assert frame_row["rendering"] == {"format": "frame"}
         assert frame_row["media_type"] == CANONICAL_FRAME_MEDIA_TYPE
-        assert frame_row["artifact_digest"] != csv_artifact["artifact_digest"]
 
         frame_digest = frame_row["artifact_digest"]
         _seed_working_location(version_store, artifact_store=artifact_store, digest=frame_digest)
@@ -309,15 +273,15 @@ def test_a_250000_row_canonical_frame_is_written_and_opens_in_presentation():
             content_version="cv_" + "b" * 32,
             artifact_store=artifact_store,
         )
-        LiveVersionRecordWriter(store=version_store, now=lambda: _NOW).record_version(
-            VersionRecord(
+        store_version(
+            version_store,
+            V1Version(
                 subject_id="spec_" + "a" * 32,
-                subject_kind="spec",
                 content_version="cv_" + "b" * 32,
-                schema_version=1,
                 facts=facts_from_body(version_body("cv_" + "b" * 32)),
                 artifacts=(record,),
-            )
+            ),
+            recorded_at=_NOW,
         )
         _seed_working_location(
             version_store, artifact_store=artifact_store, digest=record.artifact_digest

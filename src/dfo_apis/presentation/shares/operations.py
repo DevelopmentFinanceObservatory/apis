@@ -157,7 +157,6 @@ from dfo_data_tools.assembler.core.ports import (
     FrameRef,
     FrameStore,
     FrameUnavailable,
-    FrameUnavailableReason,
     ReleaseRegistry,
     RevisionStore,
     VocabularySource,
@@ -899,13 +898,6 @@ async def post_share_snapshot(
     return await run_share_job(deps, job)
 
 
-# The reasons a frame cannot be pinned now that a later pin may clear: a store that did not
-# answer, and a derived frame whose recipe is still to be written.
-_PIN_MAY_PASS: frozenset[FrameUnavailableReason] = frozenset(
-    {*TRANSIENT_FRAME_REASONS, "recipe_pending"}
-)
-
-
 def _pin_for_snapshot(
     frame: FrameRef,
     *,
@@ -921,7 +913,7 @@ def _pin_for_snapshot(
 
     Raises:
         FrameUnavailable: The card's own frame cannot be pinned, or `frame` cannot be pinned yet
-            (`_PIN_MAY_PASS`).
+            (`TRANSIENT_FRAME_REASONS`).
     """
     assert card.frame is not None
     key = (card.component_id, frame)
@@ -930,7 +922,7 @@ def _pin_for_snapshot(
     try:
         deps.frame_store.pin(frame_ref=frame, component_id=card.component_id, caller=caller)
     except FrameUnavailable as exc:
-        if frame == card.frame or exc.reason in _PIN_MAY_PASS:
+        if frame == card.frame or exc.reason in TRANSIENT_FRAME_REASONS:
             raise
         logger.warning(
             "Snapshot of component digest %s cannot pin %s (%s); keeping its own frame",

@@ -19,7 +19,7 @@ from typing import cast
 
 from dfo_spec_kit import identity
 
-from dfo_apis.datasets.identities.import_v1 import Held, V2Ids, v2_ids
+from dfo_apis.datasets.identities.import_v1 import Held, v2_ids
 from dfo_apis.search.families.dataset_content import (
     UNNAMED,
     known_names,
@@ -194,7 +194,7 @@ def _sources_of(
 
 
 def _linked(tx: Transaction, bound: Collection[str]) -> DatasetIds:
-    own, imported, possible = set(bound), set[str](), set[str]()
+    own, imported = set(bound), set[str]()
     uncovered: dict[str, str] = {}
     unread = {each for each in own if each.startswith("spec_")}
     while unread:
@@ -204,10 +204,9 @@ def _linked(tx: Transaction, bound: Collection[str]) -> DatasetIds:
                 ids = _computed(spec_id, definition)
             except Held as held:
                 ids = _fresh(definition)
-                if not ids.imported:
+                if not ids:
                     uncovered[spec_id] = str(held)
-            made |= ids.imported
-            possible |= ids.possible
+            made |= ids
         made -= own
         imported |= made
         # An imported id can have rows of its own, which bind other version 1 ids to it.
@@ -217,22 +216,19 @@ def _linked(tx: Transaction, bound: Collection[str]) -> DatasetIds:
     return DatasetIds(
         own=frozenset(own),
         imported=frozenset(imported),
-        possible=frozenset(own | possible),
         uncovered=uncovered,
     )
 
 
-def _fresh(definition: str) -> V2Ids:
+def _fresh(definition: str) -> frozenset[str]:
     """The version 2 ids `/v2` gives a definition's JSON text when it reads it as a new question
-    (`version_2_ids`). They are `imported` where the content places it in one family, and
-    `possible` alone where it leaves several. There are none with no graph release bound, or for
-    a definition `/v2` cannot state."""
+    (`version_2_ids`), where the content places it in one family. There are none where it leaves
+    several, with no graph release bound, or for a definition `/v2` cannot state."""
     try:
         fresh = version_2_ids(json.loads(definition))
     except (*UNNAMED, ReleaseNotBound):
-        return V2Ids(imported=frozenset(), possible=frozenset())
-    one = len({*fresh.values()}) == 1
-    return V2Ids(imported=frozenset(fresh if one else ()), possible=frozenset(fresh))
+        return frozenset()
+    return frozenset(fresh) if len({*fresh.values()}) == 1 else frozenset()
 
 
 def _v1_definitions(tx: Transaction, spec_ids: Collection[str]) -> dict[str, str]:
@@ -254,7 +250,7 @@ def _v1_definitions(tx: Transaction, spec_ids: Collection[str]) -> dict[str, str
 
 
 @lru_cache(maxsize=1024)
-def _computed(spec_id: str, definition: str) -> V2Ids:
+def _computed(spec_id: str, definition: str) -> frozenset[str]:
     """`v2_ids` of a definition's JSON text. A build asks for its dataset's several times."""
     value = json.loads(definition)
     if not isinstance(value, dict):

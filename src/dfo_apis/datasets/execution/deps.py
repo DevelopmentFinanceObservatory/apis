@@ -47,20 +47,13 @@ from dfo_apis.datasets.serving.operations.task_client import (
     TaskClientSettings,
     build_live_task_client,
 )
-from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
-from dfo_apis.datasets.versions.storage.head_store import (
-    LiveHeadStore,
-)
 from dfo_apis.datasets.versions.storage.reference_store import LiveArtifactReferenceWriter
 from dfo_apis.datasets.versions.storage.version_lister import (
     LiveVersionLister,
 )
-from dfo_apis.datasets.versions.storage.version_store import (
-    LiveVersionRecordWriter,
-)
-from dfo_apis.datasets.wire.records.versions import HeadStore, VersionLister, VersionRecordWriter
+from dfo_apis.datasets.wire.records.versions import VersionLister
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
-from dfo_apis.stores.artifacts.store import ArtifactStore, LiveArtifactStore, Tier, named_reads
+from dfo_apis.stores.artifacts.store import ArtifactStore, LiveArtifactStore, Tier
 from dfo_apis.stores.database.capped_place_lists import open_capped_place_lists
 from dfo_apis.stores.database.clock import Clock, utc_now
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
@@ -103,11 +96,8 @@ class Deps:
     registry: SpecRegistry
     spec_reader: SpecReader
     snapshot_reader: SnapshotReader
-    version_writer: VersionRecordWriter
-    head_store: HeadStore
     version_lister: VersionLister
     recipe_store: RecipeStore
-    description_store: LiveDescriptionStore
     reference_writer: ArtifactReferenceWriter
     # The daily limits of callers without a grant (`dfo_apis.datasets.admission.allowance`).
     allowances: SharedAllowanceLedger
@@ -229,11 +219,8 @@ class DepsOverrides:
     registry: SpecRegistry | None = None
     spec_reader: SpecReader | None = None
     snapshot_reader: SnapshotReader | None = None
-    version_writer: VersionRecordWriter | None = None
-    head_store: HeadStore | None = None
     version_lister: VersionLister | None = None
     recipe_store: RecipeStore | None = None
-    description_store: LiveDescriptionStore | None = None
     reference_writer: ArtifactReferenceWriter | None = None
     allowances: SharedAllowanceLedger | None = None
     graph: GraphReader | None = None
@@ -251,11 +238,8 @@ class DepsOverrides:
                 self.registry,
                 self.spec_reader,
                 self.snapshot_reader,
-                self.version_writer,
-                self.head_store,
                 self.version_lister,
                 self.recipe_store,
-                self.description_store,
                 self.reference_writer,
                 self.allowances,
                 self.artifact_store,
@@ -413,24 +397,12 @@ async def open_deps(
                 overrides.snapshot_reader,
                 lambda: LiveSnapshotReader(store=_store(), facts_stamp=EVERY_FACTS_ROW),
             ),
-            version_writer=_given_or(
-                overrides.version_writer,
-                lambda: LiveVersionRecordWriter(
-                    store=_store(),
-                    reads=named_reads(artifact_store),
-                ),
-            ),
-            head_store=_given_or(overrides.head_store, lambda: LiveHeadStore(store=_store())),
             version_lister=_given_or(
                 overrides.version_lister, lambda: LiveVersionLister(store=_store())
             ),
             recipe_store=_given_or(
                 overrides.recipe_store,
                 lambda: LiveRecipeStore(store=_store()),
-            ),
-            description_store=_given_or(
-                overrides.description_store,
-                lambda: LiveDescriptionStore(store=_store(), now=overrides.now),
             ),
             reference_writer=_given_or(
                 overrides.reference_writer, lambda: LiveArtifactReferenceWriter(store=_store())

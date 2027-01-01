@@ -1,9 +1,8 @@
 """Classify failures from direct writes to `dataset_store`.
 
-`LiveVersionRecordWriter` and `LiveArtifactReferenceWriter` wrap driver
-errors as `DatasetsStoreUnavailable`. SQLSTATE class determines whether a
-failure is permanent. Transient writes retry safely because version inserts
-and artefact-reference upserts are idempotent. Permanent errors map to
+`LiveArtifactReferenceWriter` wraps driver errors as `DatasetsStoreUnavailable`.
+SQLSTATE class determines whether a failure is permanent. Transient writes retry
+safely because artefact-reference upserts are idempotent. Permanent errors map to
 non-retryable 500 responses. Other failures map to retryable 503 responses.
 
 A spec registry read or write that fails in its store raises

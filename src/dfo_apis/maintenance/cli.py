@@ -500,9 +500,9 @@ dfo-infra's Cloud Scheduler runs it every five minutes
 `WORKING_TIER_RETENTION` ago, the window the capabilities document publishes as
 `operation_retention_days`, then the refused sums analysis roots recorded
 (`datasets.version_sum_refusal`) more than that window ago, which a later read folds again
-(`version_store.delete_aged_sum_refusals`), then the files' last reads (`datasets.file_read`)
-older than `head_store.FILE_READ_RETENTION`
-(`version_store.delete_aged_file_reads`), and writes one `datasets_operations_aged` line with
+(`aged_rows.delete_aged_sum_refusals`), then the files' last reads (`datasets.file_read`)
+older than `aged_rows.FILE_READ_RETENTION`
+(`aged_rows.delete_aged_file_reads`), and writes one `datasets_operations_aged` line with
 the four counts. When failing the abandoned rows or deleting the rows, the refusals or the reads
 fails, it writes the line with that count null, writes a `datasets_maintenance_failed` line
 naming the step and exits 1. It then runs the v2 retention (`expiry.mark_expired`,
@@ -541,8 +541,8 @@ current policy, or no reporter warning and whose stored output profile counts tw
 so most rows are passed over with no read. A row with `reporters_summed` is never selected. Its verdict is the count of the
 members of the served graph release's overlap policy that the `reporting_organisation` column of
 its stored frame names, read for that column alone from any tier with its bytes
-(`store_errors.stored_frame_distinct`), by the rule a mint counts by
-(`reporter_counts.FramedReporters`, `named_reporters`). A party-totals cut folds nothing and
+(`store_errors.stored_frame_distinct`), by the rule a build counts by
+(`reporter_counts.named_reporters`). A party-totals cut folds nothing and
 keeps every reporter cell, so a derived version recorded as one is counted as a raw version is.
 A version recorded as a collapse (`frame_summed`) is never selected, and one recorded without
 `frame_summed` whose record indicates it is a collapse, or cannot say, is left with no frame read and
@@ -787,9 +787,8 @@ pin's (`basis_not_candidate`), or a `--shared` for a row that is no `count_unrec
 row the run leaves at version 1 it writes the top-level member `frozen`
 (`recipe_store.FROZEN_MARK`), with the row's first skip reason, in the same transaction; the
 hashes read no such member and `schema_version` stays 1, so the row's columns stand. The row's
-verdict is then frozen (`replay_verdict.FrozenReason.ACCEPTED`): the runner refuses to
-compute it again with `recipe_frozen`, and the run's exit status leaves it out. The mark ends
-every later analysis on the cards drawing the row's frame, so the row's skip line names
+verdict is then frozen (`replay_verdict.FrozenReason.ACCEPTED`): with a scoped root it
+refuses `recipe_frozen` for good, and the run's exit status leaves it out. The row's skip line names
 `card_heads`, the components whose head revision draws it, and `share_slots`, the slots of live
 shares' latest revisions naming it, read from the Presentation database before the transaction
 opens, each null when that database cannot answer. Every later run
@@ -1643,8 +1642,8 @@ def build_parser() -> argparse.ArgumentParser:
         default=[],
         metavar="SPEC_ID@CONTENT_VERSION",
         help=(
-            "mark a row the run leaves at schema version 1 as accepted by its owner, so its "
-            "replay refuses recipe_frozen for good and the run's exit status leaves it out"
+            "mark a row the run leaves at schema version 1 as accepted by its owner: one with a "
+            "scoped root refuses recipe_frozen for good, and the run's exit status leaves it out"
         ),
     )
     normalise.add_argument(

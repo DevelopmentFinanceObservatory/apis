@@ -368,8 +368,7 @@ def describe_build(
     judge the rows, count the year coverage, assemble the manifest and compose the title.
     The source documentation is not read: the facts cite no documentation member.
     `party_totals_left_out` are the trace entries of a party-totals cut of the frame, which the
-    manifest's trace lists under `party_totals.TRACE_KEY`, as a v1 cut version's does
-    (`manifest.collapsed_head_manifest`)."""
+    manifest's trace lists under `party_totals.TRACE_KEY`, as a v1 cut version's does."""
     result = materialised.result
     profile, labels_incomplete = labelled_profile(
         result.output_profile,

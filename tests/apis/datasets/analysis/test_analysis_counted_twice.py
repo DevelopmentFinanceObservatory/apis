@@ -29,8 +29,6 @@ from dfo_analysis_engine.kernel.memberships import (
 from dfo_analysis_engine.kernel.party_totals import PartyCells
 from dfo_analysis_engine.run import amounts, shared_amounts
 from dfo_analysis_engine.run.amounts import Feed, fed
-from dfo_analysis_engine.run.evaluate import RootFrame
-from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.analysis import counted_twice, place_overlaps
 from dfo_apis.datasets.analysis.runner.computing import Computed, compute_analysis
@@ -146,8 +144,8 @@ def _run(
     variables: tuple[str, ...] = (),
     stores: Stores | None = None,
 ) -> Computed[Any]:
-    """Compute `tree` over the frames, the roots of which each summed `variables` when they were
-    read, checking what its values count twice. A derived root is read from `stores`."""
+    """Compute `tree` over the frames, each of whose cells is a sum of `variables` where given,
+    checking what its values count twice. A derived root is read from `stores`."""
     frames = {(_ONE, _V1): one} | ({} if other is None else {(_OTHER, _V1): other})
     roots = source(
         stores or Stores(),
@@ -158,12 +156,9 @@ def _run(
     memberships = counted_twice.run_memberships(
         codes=get_index(),
         reads=counted_twice.BuildReads(enrichment=enrichment or _reads()),
-        roots=[SimpleNamespace(stat_vars_summed=variables)] * len(frames),
-        frames={
-            at: RootFrame(ref=FrameRef(spec_id=spec_id, content_version=_V1), frame=frame)
-            for at, ((spec_id, _), frame) in enumerate(frames.items())
-        },
     )
+    if variables:
+        memberships = dataclasses.replace(memberships, variables=lambda _cell: frozenset(variables))
     request = AnalysisRequest.model_validate({"tree": tree})
     return compute_analysis(request, source=roots, memberships=memberships)
 
@@ -1310,8 +1305,6 @@ def _knowing_series(index: CodeIndex) -> Memberships:
     known = counted_twice.run_memberships(
         codes=index,
         reads=counted_twice.BuildReads(enrichment=_reads()),
-        roots=[],
-        frames={},
     )
     return dataclasses.replace(known, series=counted_twice.series_facts(index, unlisted={}))
 

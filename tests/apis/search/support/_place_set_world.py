@@ -34,8 +34,6 @@ from typing import Any
 import httpx
 import pytest
 
-from dfo_apis.datasets.models.definition import CanonicalDefinition
-from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.search.models.request import (
     Operation,
     ParsedEntity,
@@ -67,8 +65,6 @@ from dfo_apis.search.runtime.clients.parser_contract import (
     Target,
 )
 from dfo_apis.search.runtime.errors import GraphInfraError
-from dfo_apis.stores.specs.reader import LiveSpecReader
-from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places
@@ -76,12 +72,13 @@ from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine.core import resolve_async
 from search.engine.entry.describe import DescribeRequest
-from tests.apis.datasets._app_factories import recording_deps
-from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader, RecordingVersionWriter
-from tests.apis.datasets._v1_records import record_definition
-from tests.apis.datasets.support.fixtures import FakeDatasetStore
+from tests.apis.datasets._release_doubles import bound_index
+from tests.apis.datasets._v1_runs import (
+    build_definition,
+    definition_deps,
+    stored_definition,
+)
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._described import describe_request, roles_asked_as
 from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
@@ -812,31 +809,19 @@ class Doors:
             return self._resolve("resubmit", request)
 
     def mint_core(self, identity: BaseIdentity) -> dict[str, Any]:
-        """Build the same definition through the shared Datasets operation."""
-        store = FakeDatasetStore()
-        deps = recording_deps(
-            registry=LiveSpecRegistry(store=store),
-            spec_reader=LiveSpecReader(store=store),
+        """The manifest of a build of the same definition."""
+        deps = definition_deps(
             graph=self.mint_graph,
             sdmx=self._materialise_sdmx,
-            artifact_store=FakeArtifactStore(),
+            artifact_store=None,
             coverage=self._coverage,
         )
-        reader = FakeSnapshotReader()
-        deps.version_writer = RecordingVersionWriter(reader=reader, inner=deps.version_writer)
-        deps.snapshot_reader = reader
-        projection = identity.model_dump(mode="json", exclude_none=True)
-        spec_id = mint_identity(projection)[0]
-        definition = CanonicalDefinition(schema_version=1, spec_id=spec_id, identity=projection)
+        stored = stored_definition(identity.model_dump(mode="json", exclude_none=True))
         self._recorder.door = "mint"
         try:
-            manifest = record_definition(
-                spec_id,
-                definition=definition,
-                options=MintOptions(bundle=False),
-                deps=deps,
-            )
-            return manifest.model_dump(mode="json", exclude_none=True)
+            with bound_index(deps.code_index):
+                _materialised, described = build_definition(stored, deps=deps)
+            return described.manifest.model_dump(mode="json", exclude_none=True)
         finally:
             self._recorder.door = "setup"
 

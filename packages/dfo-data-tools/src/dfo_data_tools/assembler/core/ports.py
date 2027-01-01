@@ -204,9 +204,9 @@ class ResolvedFrame:
     ordinal: bool = False
 
 
-# Why a frame does not load. `recipe_pending` (a derived frame with no recipe) and
-# `recipe_unreadable` (a store with no recipe reader, or a recipe root naming no dataset version),
-# which no retry clears, refuse a pin. `io` is a failure to obtain a frame's bytes, or the memory
+# Why a frame does not load. `recipe_missing` (a derived frame with no recipe) and
+# `recipe_unreadable` (a store with no recipe reader, or a recipe root naming no dataset version)
+# refuse a pin, and no retry clears them. `io` is a failure to obtain a frame's bytes, or the memory
 # to decode them.
 FrameUnavailableReason = Literal[
     "revoked",
@@ -215,7 +215,7 @@ FrameUnavailableReason = Literal[
     "digest_mismatch",
     "ops_unsupported",
     "quarantined",
-    "recipe_pending",
+    "recipe_missing",
     "recipe_unreadable",
     "io",
     "busy",
@@ -234,9 +234,9 @@ class FrameOutcome(NamedTuple):
     transient: bool
 
 
-# The outcome of each `FrameUnavailable` reason. `expired`, `ops_unsupported` and
-# `recipe_pending` can succeed once the frame is republished or its recipe written. Revoked,
-# missing, digest mismatch, quarantined, and unknown refs are permanent. A store that fails to
+# The outcome of each `FrameUnavailable` reason. `expired` and `ops_unsupported`
+# can succeed once the frame is republished. Revoked, missing, digest mismatch, quarantined,
+# unknown refs and a derived frame with no recipe are permanent. A store that fails to
 # answer (`io`), and a Datasets surface at capacity (`busy`), is `service_unavailable` and
 # transient. A recipe the store cannot read (`recipe_unreadable`) is write-once, so no retry
 # clears it.
@@ -248,7 +248,7 @@ FRAME_UNAVAILABLE_OUTCOME: Mapping[FrameUnavailableReason, FrameOutcome] = Mappi
         "missing_rendering": FrameOutcome("frame_unavailable", retryable=False, transient=False),
         "digest_mismatch": FrameOutcome("frame_unavailable", retryable=False, transient=False),
         "quarantined": FrameOutcome("frame_unavailable", retryable=False, transient=False),
-        "recipe_pending": FrameOutcome("frame_unavailable", retryable=True, transient=False),
+        "recipe_missing": FrameOutcome("frame_unavailable", retryable=False, transient=False),
         "unknown": FrameOutcome("frame_unavailable", retryable=False, transient=False),
         "io": FrameOutcome("service_unavailable", retryable=True, transient=True),
         "busy": FrameOutcome("service_unavailable", retryable=True, transient=True),

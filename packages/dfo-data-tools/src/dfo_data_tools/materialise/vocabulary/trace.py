@@ -10,7 +10,6 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from datetime import datetime
 from typing import cast
 
 from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
@@ -87,8 +86,6 @@ class StatedFamily:
 UNKNOWN_FAMILY = StatedFamily(members=None)
 """The family stated unknown, with a null digest and count and no candidates left out."""
 
-_LEFT_OUT_KEYS = ("stub_candidates", "multi_valued_candidates")
-"""The trace fields that name the candidates a family leaves out, each omitted when empty."""
 
 MULTI_VALUED_SHOWN = 20
 """How many of the multi-valued candidates a trace names. A census family can set aside
@@ -118,116 +115,6 @@ def family_fields(family: StatedFamily) -> dict[str, object]:
             else family.multi_valued_count
         )
     return fields
-
-
-def with_family(trace: Mapping[str, object], family: StatedFamily) -> dict[str, object]:
-    """`trace` with its family fields (`family_fields`) stating `family` in place of the previous family fields."""
-    kept = {
-        key: value
-        for key, value in trace.items()
-        if key not in _LEFT_OUT_KEYS and key != "multi_valued_count"
-    }
-    return {**kept, **family_fields(family)}
-
-
-def trace_family(trace: Mapping[str, object]) -> StatedFamily:
-    """The family a trace's family fields (`family_fields`) state, with no members when the
-    digest or count is null or absent, as on a version stored before the fields existed."""
-    digest = trace.get("family_member_digest")
-    count = trace.get("family_member_count")
-    members = (
-        MemberFamily(digest=cast(str, digest), count=cast(int, count))
-        if digest is not None and count is not None
-        else None
-    )
-    stubs = cast("list[str]", trace.get("stub_candidates", []))
-    multi_valued = cast("list[str]", trace.get("multi_valued_candidates", []))
-    return StatedFamily(
-        members=members,
-        stub_candidates=tuple(stubs),
-        multi_valued_candidates=tuple(multi_valued),
-        multi_valued_count=cast("int | None", trace.get("multi_valued_count")),
-    )
-
-
-@dataclass(frozen=True)
-class RecordedFamily:
-    """A `StatedFamily` as a store records it: `stated` at the head confirmation
-    `confirmed_at`, resolved under `basis` (`dfo_apis.datasets.identities.adapter.family_basis`)."""
-
-    stated: StatedFamily
-    confirmed_at: datetime
-    basis: str
-
-
-def family_stated_at(
-    recorded: RecordedFamily | None, *, confirmed_at: datetime | None, basis: str
-) -> StatedFamily:
-    """The family a response confirmed at `confirmed_at` under the serving `basis` states: the
-    `recorded` family when it was recorded at that confirmation under that basis, and
-    `UNKNOWN_FAMILY` otherwise, including when none was recorded, since a later confirmation
-    or another basis may admit another family."""
-    if recorded is None or recorded.confirmed_at != confirmed_at or recorded.basis != basis:
-        return UNKNOWN_FAMILY
-    return recorded.stated
-
-
-def recorded_family_json(recorded: RecordedFamily) -> dict[str, object]:
-    """The JSON object a store keeps for `recorded`: its `family_fields`, `confirmed_at` and
-    `basis`. `parse_recorded_family` reads it back."""
-    return {
-        **family_fields(recorded.stated),
-        "confirmed_at": recorded.confirmed_at.isoformat(),
-        "basis": recorded.basis,
-    }
-
-
-def parse_recorded_family(value: object) -> RecordedFamily | None:
-    """The `RecordedFamily` a `recorded_family_json` object has. `None` for a NULL column and
-    for a value this code cannot read, such as one a newer image wrote with other types, so a
-    reader states the family unknown and logs the value."""
-    if value is None:
-        return None
-    stored = cast("Mapping[str, object]", value) if isinstance(value, Mapping) else {}
-    confirmed_at = _recorded_instant(stored)
-    if confirmed_at is None or not _readable_family(stored):
-        logger.warning("Stored member family is unreadable; stating it unknown: %r", value)
-        return None
-    return RecordedFamily(
-        stated=trace_family(stored),
-        confirmed_at=confirmed_at,
-        basis=cast(str, stored["basis"]),
-    )
-
-
-def _recorded_instant(stored: Mapping[str, object]) -> datetime | None:
-    """The timezone-aware `confirmed_at` of a stored family, `None` when it has none."""
-    text = stored.get("confirmed_at")
-    try:
-        instant = datetime.fromisoformat(text) if isinstance(text, str) else None
-    except ValueError:
-        return None
-    return instant if instant is not None and instant.tzinfo is not None else None
-
-
-def _readable_family(value: Mapping[str, object]) -> bool:
-    """Whether every field of a stored family has the type `recorded_family_json` writes."""
-    digest = value.get("family_member_digest")
-    count = value.get("family_member_count")
-    multi_valued_count = value.get("multi_valued_count")
-    left_out = [value.get(key, []) for key in _LEFT_OUT_KEYS]
-    return (
-        (digest is None or isinstance(digest, str))
-        and all(
-            number is None or (isinstance(number, int) and not isinstance(number, bool))
-            for number in (count, multi_valued_count)
-        )
-        and all(
-            isinstance(refs, list) and all(isinstance(ref, str) for ref in refs)
-            for refs in left_out
-        )
-        and isinstance(value.get("basis"), str)
-    )
 
 
 @dataclass(frozen=True)

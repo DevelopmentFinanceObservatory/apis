@@ -10,7 +10,6 @@ import logging
 import math
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime
 from typing import Any, cast
 
 import pyarrow as pa
@@ -31,8 +30,6 @@ from dfo_apis.datasets.render import render_and_store as render_render_and_store
 from dfo_apis.datasets.render import reshape as render
 from dfo_apis.datasets.render.render_and_store import RenderedDefinition, render_and_store
 from dfo_apis.datasets.render.renditions import FRAME_LAYOUT
-from dfo_apis.datasets.versions.storage import version_store
-from dfo_apis.datasets.wire.records.versions import ArtifactRecord
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
@@ -50,7 +47,6 @@ from tests.apis.datasets._frame_chunks import frame_chunks_of
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._render_inputs import PREPARED_AT, SITE, serving_facts_stamp
 from tests.apis.datasets._snapshot_doubles import _location
-from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.apis.datasets.versions.manifests.test_manifest_schema_conformance import (
     _fully_populated_citation,
     _fully_populated_coverage,
@@ -1415,113 +1411,6 @@ def test_a_link_states_stored_facts_only_for_its_bytes_and_key(
     assert (entry.move_facts is None) is not stated
     assert (entry.move_facts_stamp is not None) is stated
     assert entry.move_facts_judged == judged
-
-
-_FRAME = {"format": "parquet", "bundle": False, "layout": "frame", "enrichment": "default"}
-
-
-def _facts_envelope(
-    digest: str, stamp: str, *, judged: str = "judged1", stated: bool = True
-) -> dict[str, object]:
-    return manifest_models.facts_row(
-        artifact_digest=digest,
-        key=manifest_models.FactsKey(stamp=stamp, judged=judged),
-        facts={"rows": 1} if stated else None,
-    )
-
-
-def _link(
-    store: FakeVersionRecordDatasetStore,
-    digest: str,
-    stamp: str | None,
-    *,
-    judged: str = "judged1",
-    stated: bool = True,
-) -> None:
-    """Link `digest` with the facts an index of `stamp` read under `judged`, none when not
-    `stated`, or with no read of them when `stamp` is `None`."""
-    with store.transaction() as tx:
-        version_store.insert_artifact(
-            tx,
-            subject_id="spec_move_facts",
-            content_version="cv_aaaaaaaaaaaaaaaa",
-            artifact=ArtifactRecord(
-                artifact_digest=digest,
-                rendering=dict(_FRAME),
-                media_type="application/vnd.apache.parquet",
-                move_facts=None
-                if stamp is None
-                else _facts_envelope(digest, stamp, judged=judged, stated=stated),
-            ),
-            now=datetime.now(UTC),
-        )
-
-
-def _stored_rows(store: FakeVersionRecordDatasetStore) -> list[object]:
-    """Every move facts row the version stores, by digest, stamp and judged digest."""
-    with store.transaction() as tx:
-        rows = tx.fetch_all(
-            "SELECT move_facts FROM datasets.move_facts ORDER BY artifact_digest, stamp, judged"
-        )
-    return [row["move_facts"] for row in rows]
-
-
-def test_two_stamps_of_one_file_each_keep_their_row() -> None:
-    """While a graph-index reload rolls out, renders under two code indexes write the facts of
-    one link's bytes: each keeps its own row, so neither stamp's serve finds the other's
-    facts in place of its own. A render of other bytes adds their row beside them."""
-    store = FakeVersionRecordDatasetStore()
-    with store.transaction() as tx:
-        tx.execute(
-            "INSERT INTO datasets.artifact_location (artifact_digest, tier, bucket, object_name) "
-            "VALUES ('sha256:aaa', 'pinned', 'b', 'o')"
-        )
-    _link(store, "sha256:aaa", "index+1")
-    _link(store, "sha256:aaa", "index+2")
-    _link(store, "sha256:aaa", "index+1")
-    _link(store, "sha256:bbb", "index+3")
-
-    assert _stored_rows(store) == [
-        _facts_envelope("sha256:aaa", "index+1"),
-        _facts_envelope("sha256:aaa", "index+2"),
-        _facts_envelope("sha256:bbb", "index+3"),
-    ]
-
-
-@pytest.mark.parametrize(
-    ("judged", "rows"),
-    [
-        pytest.param("judged1", 1, id="same_key"),
-        pytest.param("judged2", 2, id="version_re_judged"),
-    ],
-)
-def test_a_row_is_final_for_its_key(judged: str, rows: int) -> None:
-    """A row is final for its key: a later render of the same bytes under the same key that
-    finds the file states none keeps the stored row. A render under a re-judged version's
-    digest writes a row of its own beside it."""
-    store = FakeVersionRecordDatasetStore()
-    _link(store, "sha256:aaa", "index+1")
-    _link(store, "sha256:aaa", "index+1", judged=judged, stated=False)
-
-    stored = _stored_rows(store)
-    assert len(stored) == rows
-    assert stored[0] == _facts_envelope("sha256:aaa", "index+1")
-    if rows == 2:
-        assert stored[1] == _facts_envelope("sha256:aaa", "index+1", judged=judged, stated=False)
-
-
-def test_a_render_that_left_its_facts_unread_stores_no_row() -> None:
-    """A render that left its facts unread stores no row, whether the link held a row of its
-    bytes or not: a replacing link of the same bytes keeps the stored row, and a link of other
-    bytes has none."""
-    store = FakeVersionRecordDatasetStore()
-    _link(store, "sha256:aaa", "index+1")
-    _link(store, "sha256:aaa", None)
-    kept = _stored_rows(store)
-    _link(store, "sha256:bbb", None)
-
-    assert kept == [_facts_envelope("sha256:aaa", "index+1")]
-    assert _stored_rows(store) == kept
 
 
 @pytest.mark.parametrize(

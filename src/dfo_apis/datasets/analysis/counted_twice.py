@@ -15,15 +15,13 @@ from __future__ import annotations
 
 import functools
 import logging
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from time import monotonic
-from typing import Protocol
 
-from dfo_frame_grammar.grammar import STAT_VAR_COLUMN, parse_time_period
+from dfo_frame_grammar.grammar import parse_time_period
 
-from dfo_analysis_engine.kernel.columnar import distinct
 from dfo_analysis_engine.kernel.memberships import (
     Memberships,
     Pays,
@@ -32,7 +30,6 @@ from dfo_analysis_engine.kernel.memberships import (
     SeriesFacts,
 )
 from dfo_analysis_engine.kernel.party_totals import PartyCells
-from dfo_analysis_engine.run.evaluate import RootFrame
 from dfo_analysis_engine.vocabulary.place_type import PLACE_ROLE
 from dfo_apis.datasets.analysis.place_overlaps import (
     Group,
@@ -79,7 +76,6 @@ CHECK_BUDGET_S = 5.0
 """The most seconds one run spends comparing what its sums count twice, its graph reads apart. Past
 them an overlap is not known."""
 
-_REF_PREFIX = "dcid:"
 
 _DAY_NOT_KNOWN = "9999-12-31"
 """The day of joining of a member that no source dates, which is after every period."""
@@ -131,27 +127,16 @@ class BuildReads:
             self._ends_at = ends_at + monotonic() - started
 
 
-class ReadRoot(Protocol):
-    """A root of a run, with the variables summed into it when it was read, as bare dcids."""
-
-    @property
-    def stat_vars_summed(self) -> Sequence[str]: ...
-
-
 def run_memberships(
     *,
     codes: CodeIndex,
     reads: BuildReads,
-    roots: Sequence[ReadRoot],
-    frames: Mapping[int, RootFrame],
 ) -> Memberships:
     """The members of each party total `codes` declares, the places that overlap by the declared
-    lists and the graph `reads`, the kind and class of each party, and the variables each
-    of `roots`, by its index in `frames`, summed when it was read.
+    lists and the graph `reads`, and the kind and class of each party.
 
     `Memberships.series` is `None`, so that no two series are compared, no years and no shares. A
     caller that has words for each fault puts `series_facts` there."""
-    summed = _summed_variables(roots, frames)
     overlaps = PlaceOverlaps(reads=reads)
     parties = _Parties(codes=codes)
 
@@ -166,7 +151,7 @@ def run_memberships(
         ahead=lambda role, *pair: overlaps.read_ahead(*pair) if role == PLACE_ROLE else None,
         may_meet=lambda _role, one, other: parties.may_meet(one, other),
         party=functools.partial(_party, codes),
-        variables=lambda stat_var: summed.get(stat_var) or frozenset({stat_var}),
+        variables=lambda stat_var: frozenset({stat_var}),
         single=lambda role, ref: is_country(ref) if role == PLACE_ROLE else parties.is_party(ref),
         inside=functools.partial(_inside, codes),
         series=None,
@@ -435,22 +420,3 @@ def _party(
         provenance=provenance,
     )
     return PartyCells(kind=cell(PARTY_KIND_FIELD), party_class=cell(PARTY_CLASS_FIELD))
-
-
-def _summed_variables(
-    roots: Sequence[ReadRoot], frames: Mapping[int, RootFrame]
-) -> dict[str, frozenset[str]]:
-    """The variables each `stat_var` cell of a root read summed adds up, by the cell. A sum of
-    several variables is written under its dataset's own ref, so two datasets of one measure, such
-    as aid from Germany and aid from all DAC countries, name it differently."""
-    held: dict[str, frozenset[str]] = {}
-    for index, root in enumerate(roots):
-        summed = frozenset(
-            f"{_REF_PREFIX}{ref.removeprefix(_REF_PREFIX)}" for ref in root.stat_vars_summed
-        )
-        if not summed or index not in frames:
-            continue
-        for stat_var in distinct(frames[index].frame.table, STAT_VAR_COLUMN):
-            if stat_var not in summed:
-                held[stat_var] = held.get(stat_var, frozenset()) | summed
-    return held

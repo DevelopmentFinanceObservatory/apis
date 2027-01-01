@@ -21,9 +21,6 @@ from typing import Any, BinaryIO, override
 import httpx
 
 from dfo_apis.datasets.analysis.builds.derived_version import derived_facts
-from dfo_apis.datasets.identities.adapter import build_identity_document
-from dfo_apis.datasets.identities.shape import resolve_shape
-from dfo_apis.datasets.models.options import Scope
 from dfo_apis.datasets.serving.builds.facts import STORED_FILE_FORMATS
 from dfo_apis.datasets.serving.builds.publication import (
     WORKING_OBJECT_LIFETIME,
@@ -31,6 +28,7 @@ from dfo_apis.datasets.serving.builds.publication import (
     Publication,
     publish_version,
 )
+from dfo_apis.datasets.serving.operations import jobs as jobs_module
 from dfo_apis.datasets.serving.operations.jobs import Job, LiveJobStore
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.stores.artifacts.named import (
@@ -39,7 +37,7 @@ from dfo_apis.stores.artifacts.named import (
     ObjectNameTaken,
     SourceObjectMissing,
 )
-from dfo_apis.stores.database.store import DatasetStore
+from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
 from dfo_apis.stores.database.stored_facts import BUILD_RULES, BuildFacts
 from dfo_apis.stores.database.v2_versions import RecordedFile
 from dfo_apis.stores.database.write_grants import WriteGrant
@@ -57,6 +55,7 @@ from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.release.serving.service import get_release_service
 from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._identity_documents import identity_document
 from tests.apis.datasets._statvar_feed import (
     _CSV_HEADER,
     _FACET,
@@ -191,19 +190,18 @@ def build_deps(
 def register_definition(deps: DefinitionDeps, *, window: Mapping[str, object] | None = None) -> str:
     """Register the definition a `statvar_set` mint of `_STAT_VAR_REF` registers, over
     `window` when given, and return its `spec_` id."""
-    scope = Scope.model_validate(
-        {
-            "entities": {"recipient": ["country/KEN"]},
-            "facets": {
-                "provenance": {"ref": "OECD_DAC2A"},
-                "measurementMethod": {"ref": "GrantEquivalent"},
-                "unit": {"ref": "USD"},
+    recomputed = recompute_identity(
+        identity_document(
+            _STAT_VAR_REF,
+            entities={"recipient": ["country/KEN"]},
+            facets={
+                "provenance": "OECD_DAC2A",
+                "measurementMethod": "GrantEquivalent",
+                "unit": "USD",
             },
-        }
-        | ({"window": window} if window is not None else {})
+            window=window,
+        )
     )
-    shape = resolve_shape(_STAT_VAR_REF, graph=deps.graph)
-    recomputed = recompute_identity(build_identity_document(shape, scope=scope, graph=deps.graph))
     deps.registry.register_definition(
         identity_definition=recomputed.identity,
         schema_version=1,
@@ -471,3 +469,9 @@ def _built(dataset: str, *, read_at: datetime, **fields) -> BuiltVersion:
             **fields,
         }
     )
+
+
+def queued_jobs(store: LiveDatasetStore, caller: str) -> int:
+    """How many queued jobs `caller` has, the count `CALLER_QUEUED_TOTAL_MAX` caps."""
+    with store.transaction() as tx:
+        return jobs_module._queued_jobs(tx, caller)

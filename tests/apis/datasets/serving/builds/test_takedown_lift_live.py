@@ -15,11 +15,11 @@ from dfo_frame_grammar import mint_content_version
 
 from dfo_apis.datasets.serving.builds.takedown import TakedownRefused, planned_takedown
 from dfo_apis.datasets.versions.storage.matching_versions import Matches
-from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.maintenance import takedown_command
 from dfo_apis.stores.database import dataset_blocks, takedown_causes, v2_versions, withheld_rows
 from dfo_apis.stores.database.version_id import base_version_id
 from dfo_apis.stores.database.withheld_rows import WithheldRows
+from tests.apis.datasets._v1_rows import store_version
 from tests.apis.datasets.serving.builds._support import build_deps, register_definition
 from tests.apis.datasets.serving.builds.test_build_live import _sql
 from tests.apis.datasets.serving.builds.test_dataset_block_live import (
@@ -100,13 +100,12 @@ def family(store, jobs, buckets) -> _Family:
         posted=register_definition(deps, window={"kind": "latest"}),
         derived=register_definition(deps, window={"kind": "range", "start_year": 2001}),
     )
-    writer = LiveVersionRecordWriter(store=store)
     for record in (
         replace(_v1_record(made.dataset, _OLD), frame_sha256=_ROWS),
         replace(_v1_record(made.posted, _OLD), frame_sha256=_ROWS),
         replace(_v1_record(made.dataset, _OLD_CUT, base=_OLD), frame_sha256=_CUT_ROWS),
     ):
-        writer.record_version(record)
+        store_version(store, record)
     _count_rows()
     _publish(store, jobs, buckets, made.dataset, made.root)
     _publish(store, jobs, buckets, made.derived, _DERIVED, inputs={"x": made.root})

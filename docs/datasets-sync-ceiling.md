@@ -27,15 +27,6 @@ returns `True` when both `estimate.rows` and `estimate.requests` stay at or unde
 which the caller reads from `DatasetsBuildSettings`. Only covered costs enter the test. A request
 within budget runs inline.
 
-`dfo_apis.datasets.admission.admission.refuse_excel_over_estimate(estimate, format=...)` raises `ExcelLimitError`
-(problem code `excel_limit`, 422) before any fetch when the format is `xlsx` and `estimate.rows`
-plus the header row exceeds `EXCEL_MAX_ROWS` (1,048,576, Excel's row ceiling,
-`dfo_data_tools.materialise.output.formats.EXCEL_MAX_ROWS`). `write_excel`'s post-fetch column and cell-character
-checks still run for what an estimate can't predict.
-`dfo_apis.datasets.admission.admission.refuse_inline_over_ceiling(estimate, ceiling=...)` raises `OverCeilingError`
-(`too_many_rows`, `ceiling_kind` `rows`, 422) before any fetch when the estimate exceeds the row
-ceiling an inline run works under. The options route, which cannot submit an operation, calls it.
-
 ## The async operation
 
 Route 8 hands a build it cannot finish inline to the worker as a job, a row of

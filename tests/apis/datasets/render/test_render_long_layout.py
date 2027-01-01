@@ -29,7 +29,6 @@ from dfo_apis.datasets.render import renditions, streaming
 from dfo_apis.datasets.render import reshape as render_module
 from dfo_apis.datasets.render.render_and_store import (
     RenderedDefinition,
-    reads_graph_names,
     render_and_store,
 )
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
@@ -849,7 +848,6 @@ def test_a_frame_layout_render_reads_no_names():
     assert graph.deadlines == []
     assert rendered.labels_complete
     assert _unavailable(rendered) == []
-    assert not reads_graph_names(None, entity_columns=_ENTITY_COLUMNS)
     # A read that found none: its row is stored under the key, for good.
     assert rendered.artifact.move_facts is None
     assert (rendered.artifact.stored_move_facts() or {}).get("facts", "absent") is None
@@ -857,9 +855,7 @@ def test_a_frame_layout_render_reads_no_names():
 
 def test_a_failed_type_read_leaves_the_move_facts_unread():
     """A type read that fails before the facts' deadline leaves the file's facts unread: the
-    render stores no row for them, and carries the judged digest the refill reads under. The
-    file's columns name a graph field, so the render read names, as the refill reads from its
-    rendering."""
+    render stores no row for them, and carries the judged digest the refill reads under."""
     graph = _FailingGraph(GraphReadError("graph unavailable"), answers=1)
 
     rendered, _body = _render(
@@ -871,28 +867,10 @@ def test_a_failed_type_read_leaves_the_move_facts_unread():
     )
 
     assert len(graph.deadlines) == 2
-    assert reads_graph_names(["financingRecipient_type"], entity_columns=_ENTITY_COLUMNS)
     assert rendered.artifact.move_facts is None
     assert rendered.artifact.move_facts_stamp is None
     assert rendered.artifact.move_facts_judged is not None
     assert rendered.artifact.stored_move_facts() is None
-
-
-class _CountingGraph(FakeMintGraphReader):
-    """A graph that answers every batched arc read and counts them."""
-
-    def __init__(self) -> None:
-        super().__init__(arcs=_ARCS)
-        self.reads = 0
-
-    def node_arcs_many(self, dcids, *, properties, individual_probe_budget=None, deadline=None):
-        self.reads += 1
-        return super().node_arcs_many(
-            dcids,
-            properties=properties,
-            individual_probe_budget=individual_probe_budget,
-            deadline=deadline,
-        )
 
 
 def test_a_frame_layout_file_of_the_default_enrichment_reads_the_graph_only_for_its_cells(

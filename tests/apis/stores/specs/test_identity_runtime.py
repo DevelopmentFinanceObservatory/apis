@@ -140,8 +140,6 @@ def _version_2():
 def test_enabled_service_round_trip():
     from unittest.mock import patch
 
-    from dfo_apis.datasets.identities.adapter import build_identity_document
-    from dfo_apis.datasets.identities.shape import StatVarShape
     from dfo_apis.search.families.identity_edit import validate_edited_identity
     from dfo_apis.search.models.spec.spec_id import (
         build_spec_identity,
@@ -150,6 +148,7 @@ def test_enabled_service_round_trip():
     )
     from dfo_apis.search.models.terms.identity import BaseIdentity
     from dfo_apis.stores.specs.identity import recompute_identity
+    from tests.apis.datasets._identity_documents import identity_document
 
     taxonomy = runtime.Taxonomy.model_validate_json(
         (CONTRACT / "taxonomy.fixture.json").read_bytes()
@@ -348,18 +347,7 @@ def test_enabled_service_round_trip():
             (measure,) = related.related_measures(group, BaseIdentity.model_validate(result))
             assert measure.definition.identity.family == "type"
         _check_composite_queries()
-        pin = build_identity_document(
-            StatVarShape(
-                stat_var="dcid:MalariaGrantDisbursements",
-                declared_roles=(),
-                slots=(),
-                measured_property="amount",
-                population_type="FinancialFlow",
-                stat_type=None,
-                measurement_denominator=None,
-            ),
-            scope=None,
-        )
+        pin = identity_document("MalariaGrantDisbursements")
         assert pin["identity_version"] == "spec1"
         pinned = recompute_identity({**pin, "identity_version": 2})
         assert recompute_identity(pinned.identity) == pinned

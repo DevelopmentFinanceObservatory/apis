@@ -1021,7 +1021,7 @@ class LiveFrameStore:
         Its roots pin so the data it was computed from stays fetchable, and the frame is stored
         without them. The recipes are read first, so a refusal over them pins nothing. A
         derived frame, or a derived root, whose recipe is not stored refuses
-        `recipe_pending`. A derived frame with no recipe that a reference
+        `recipe_missing`. A derived frame with no recipe that a reference
         already names pins with no roots (`dfo_apis.presentation.frames.pins.recipe_roots`). A store with no recipe reader, and
         a recipe root that names no dataset version, refuse `recipe_unreadable`, a server
         fault no retry clears (`dfo_apis.presentation.wire.refusals`). Then the frame pins,

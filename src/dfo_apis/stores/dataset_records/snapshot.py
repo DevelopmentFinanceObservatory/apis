@@ -91,17 +91,6 @@ class SnapshotRevoked(Refusal):
         super().__init__(detail)
 
 
-class BuildBlocked(SnapshotRevoked):
-    """A build of a dataset that a takedown blocks, naming the version taken down. A caller
-    reads it as `SnapshotRevoked`. An operator can lift the block."""
-
-
-class NamedRowsRead(BuildBlocked):
-    """A build or a calculation that read source rows an operator named as wrong, naming the version
-    taken down that showed them (`stores.database.withheld_rows`). It is known only once the
-    source or the stored rows were read."""
-
-
 class ArtifactNotFound(Refusal):
     """The digest is absent from this version's artefacts.
 
@@ -764,18 +753,13 @@ def with_inputs_judged(
     *,
     subject_id: str,
     content_version: str,
-    recipe_roots: Sequence[tuple[str, str]] = (),
 ) -> VersionState:
     """`state` (`version_state_in`), with a derived frame revoked too when a version it was
-    computed from, at any depth, is withdrawn (`ops_proofs.withdrawn_frame`). `recipe_roots` are
-    the frames a recipe not stored yet names, each a dataset and its version, judged with the
-    frame's own, and they say which dataset an input of the frame is of (`recipe_roots_of`)."""
+    computed from, at any depth, is withdrawn (`ops_proofs.withdrawn_frame`)."""
     if state.revocation is not None or not content_version.startswith("ocv_"):
         return state
     frame = (subject_id, content_version)
-    refusal = withdrawn_frame(
-        tx, [frame, *recipe_roots], unstored={frame: recipe_roots} if recipe_roots else {}
-    )
+    refusal = withdrawn_frame(tx, [frame])
     if refusal is None:
         return state
     _, reason = refusal

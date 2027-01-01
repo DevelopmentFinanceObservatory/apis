@@ -132,8 +132,6 @@ def test_inputs_include_the_drawn_version_and_owner_even_after_a_newer_read(stor
 
 
 def test_members_read_search_rows_without_promotion(store, monkeypatch, request):  # noqa: F811
-    from dfo_apis.datasets.identities.adapter import build_identity_document
-    from dfo_apis.datasets.identities.shape import resolve_shape
     from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
     from dfo_apis.datasets.wire.codes.materialise import SpecNotExportable
     from dfo_apis.stores.database import v2_versions as v2
@@ -144,6 +142,7 @@ def test_members_read_search_rows_without_promotion(store, monkeypatch, request)
     from dfo_data_tools.indexes.code_index.model.shared import get_index
     from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
     from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+    from tests.apis.datasets._identity_documents import identity_document
     from tests.apis.v2.test_versions_live import (
         _enable_v2_identity,
         _promotable,
@@ -160,8 +159,7 @@ def test_members_read_search_rows_without_promotion(store, monkeypatch, request)
             }
         }
     )
-    shape = resolve_shape("dcid:" + ref, graph=graph)
-    document = build_identity_document(shape, scope=None)
+    document = identity_document(ref)
     spec_id = recompute_identity(document).spec_id
     LiveSpecRegistry(store=store).register_definition(
         identity_definition=document, schema_version=1, supplied_spec_id=spec_id

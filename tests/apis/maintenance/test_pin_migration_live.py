@@ -23,8 +23,7 @@ from dfo_apis.datasets.serving.builds import expiry, frame_record, keeping
 from dfo_apis.datasets.serving.builds.takedown import finish_search, take_down
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
-from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
-from dfo_apis.datasets.wire.records.versions import ArtifactRecord, VersionRecord
+from dfo_apis.datasets.wire.records.versions import ArtifactRecord
 from dfo_apis.maintenance import pin_migration, upkeep
 from dfo_apis.maintenance.cited_gate import GateClass, cited_frames_gate
 from dfo_apis.maintenance.conversation_export import ConversationExport
@@ -49,6 +48,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
 )
 from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE
 from dfo_data_tools.materialise.vocabulary.continued_series import ContinuedSeries
+from tests.apis.datasets._v1_rows import V1Version, store_version
 from tests.apis.datasets.serving.builds._support import (
     DirectoryCopies,
     DirectoryObjects,
@@ -119,12 +119,11 @@ def _record_v1(
     facts = manifest_facts_from_document(
         version.manifest, subject_id=subject_id, content_version=content_version
     )
-    LiveVersionRecordWriter(store=store).record_version(
-        VersionRecord(
+    store_version(
+        store,
+        V1Version(
             subject_id=subject_id,
-            subject_kind="spec",
             content_version=content_version,
-            schema_version=1,
             facts=facts if trace is None else replace(facts, trace=trace),
             artifacts=(
                 ArtifactRecord(
@@ -133,7 +132,7 @@ def _record_v1(
                     media_type=CANONICAL_FRAME_MEDIA_TYPE,
                 ),
             ),
-        )
+        ),
     )
     return digest
 

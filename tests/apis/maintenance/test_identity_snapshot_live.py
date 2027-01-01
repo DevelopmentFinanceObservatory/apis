@@ -9,7 +9,6 @@ import os
 import shutil
 from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping
-from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from types import MappingProxyType
@@ -19,7 +18,6 @@ import pytest
 from dfo_spec_kit import identity
 
 from dfo_apis.datasets.frames.frame_name import frame_version_for
-from dfo_apis.datasets.versions.storage.head_store import LiveHeadStore
 from dfo_apis.maintenance import identity_snapshot
 from dfo_apis.maintenance.identity_parts import (
     CREATED_BY,
@@ -50,12 +48,10 @@ from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.database.v2_versions import Version, insert_dataset, insert_version
 from dfo_apis.stores.dataset_records.snapshot import (
-    EVERY_FACTS_ROW,
-    LiveSnapshotReader,
     ManifestFacts,
     manifest_facts_document,
 )
-from dfo_apis.stores.specs.identity import recompute_identity
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 from tests.apis.datasets._composite_doubles import (
     _PROVIDER,
@@ -67,7 +63,7 @@ from tests.apis.datasets._composite_doubles import (
 )
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._inventory_doubles import _InventoryRecordingArtifactStore
-from tests.apis.maintenance.recorded_versions import mint_record, recording_dependencies
+from tests.apis.datasets._v1_runs import definition_deps, mint_version
 from tests.apis.presentation.components.test_component_write_crash_live import (
     presentation,  # noqa: F401 (fixture)
 )
@@ -890,32 +886,24 @@ def test_the_component_digests_of_a_composite_are_left_out_and_any_other_key_sto
     datasets,
     presentation,  # noqa: F811
 ):
-    """The mint operation and the v2 version writer store the rows. A composite's trace states the
+    """A version 1 row and the v2 version writer's hold the composite. A composite's trace states the
     digest of each component's frame, which no store holds."""
     populated = _populated()
-    deps = recording_dependencies(
-        store=datasets,
-        artifacts=_InventoryRecordingArtifactStore(inventory=LiveArtifactInventory(store=datasets)),
+    deps = definition_deps(
         graph=FakeMintGraphReader(labels={_PROVIDER: "France", _RECIPIENT: "Kenya"}),
-        transport=_sdmx_transport(populated),
+        sdmx=SdmxClient(
+            base_url="https://datacommons.one.org/core/api", transport=_sdmx_transport(populated)
+        ),
+        artifact_store=_InventoryRecordingArtifactStore(
+            inventory=LiveArtifactInventory(store=datasets)
+        ),
         coverage=_coverage(populated),
     )
-    identity = _identity()
-    spec_id = recompute_identity(identity).spec_id
-    minted = mint_record(
-        replace(deps, head_store=LiveHeadStore(store=datasets)),
-        spec_id=spec_id,
-        sidecar={"schema_version": 1, "spec_id": spec_id, "identity": identity},
-        options={"bundle": False},
-    )
-    version = minted["content_version"]
-    components = [entry["content_version"] for entry in minted["trace"]["components"]]
-    assert len({version, *components}) == 3
-    stored = LiveSnapshotReader(store=datasets, facts_stamp=EVERY_FACTS_ROW).read_version(
-        subject_id=spec_id, content_version=version
-    )
-    assert stored is not None
+    stored = mint_version(_identity(), deps=deps, store=datasets).version
+    spec_id, version = stored.subject_id, stored.content_version
     assert isinstance(stored.facts, ManifestFacts)
+    components = [entry["content_version"] for entry in stored.facts.trace["components"]]
+    assert len({version, *components}) == 3
     now = datetime.now(UTC)
     with datasets.transaction() as tx:
         tx.execute(

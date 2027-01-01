@@ -273,18 +273,6 @@ def un_unavailable_gaps(blocked: UnBlockedPlaces) -> tuple[OriginGap, ...]:
     return (OriginGap(code="un_system_unavailable", entities=places),) if places else ()
 
 
-def withheld_warning(
-    graph: object,
-    served: Sequence[tuple[MaterialisationRequest, Coverage]],
-    *,
-    default_scope: Sequence[str] = (),
-    deadline: float | None,
-) -> tuple[int, WarningModel] | None:
-    """`withheld_finding`'s request index and warning."""
-    found = withheld_finding(graph, served, default_scope=default_scope, deadline=deadline)
-    return None if found is None else (found[0], found[1])
-
-
 def withheld_finding(
     graph: object,
     served: Sequence[tuple[MaterialisationRequest, Coverage]],
@@ -331,18 +319,6 @@ def withheld_finding(
         )
         return index, withheld_by_registry_warning(variable, withheld), gap
     return None
-
-
-def withheld_warnings(
-    graph: object,
-    served: Sequence[tuple[MaterialisationRequest, Coverage]],
-    *,
-    default_scope: Sequence[str] = (),
-    deadline: float | None,
-) -> tuple[WarningModel, ...]:
-    """`withheld_warning`'s warning alone, for a manifest that covers every request in `served`."""
-    found = withheld_warning(graph, served, default_scope=default_scope, deadline=deadline)
-    return () if found is None else (found[1],)
 
 
 def _withheld_at(
@@ -619,6 +595,4 @@ __all__ = [
     "un_unavailable_warnings",
     "withheld_by_registry_warning",
     "withheld_finding",
-    "withheld_warning",
-    "withheld_warnings",
 ]

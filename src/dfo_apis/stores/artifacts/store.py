@@ -45,7 +45,7 @@ from dfo_apis.stores.artifacts.errors import (
     ArtifactWriteError,
 )
 from dfo_apis.stores.artifacts.inventory import ArtifactLocation, InventoryBatch, InventoryEntry
-from dfo_apis.stores.artifacts.named import GcsNamedCopies, GcsNamedObjects, NamedReads
+from dfo_apis.stores.artifacts.named import GcsNamedCopies, GcsNamedObjects
 from dfo_apis.stores.artifacts.signing import (
     SIGNED_URL_REUSE_WINDOW,
     SignedMethod,
@@ -1068,13 +1068,6 @@ class LiveArtifactStore:
             blob.name
             for blob in self._client.list_blobs(self._buckets[tier], match_glob="sha256:*")
         )
-
-
-def named_reads(store: ArtifactStore) -> Mapping[Tier, NamedReads]:
-    """The reads by object name of each bucket of `store`, none for a store with no buckets."""
-    if not isinstance(store, LiveArtifactStore):
-        return {}
-    return {tier: store.named_objects(tier) for tier in Tier}
 
 
 @dataclass(frozen=True)

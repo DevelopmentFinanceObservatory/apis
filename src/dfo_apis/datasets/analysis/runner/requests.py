@@ -119,7 +119,6 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, fields
-from types import MappingProxyType
 from typing import Annotated, Any, Literal, Protocol, Self, cast
 
 from dfo_frame_grammar import Frame
@@ -155,9 +154,6 @@ from dfo_analysis_engine.spec.op_spec import Verb
 from dfo_analysis_engine.spec.steps import TotalMembers
 from dfo_analysis_engine.verbs.leave_out import Covers
 from dfo_apis.datasets.admission.ledger import ByteLedger
-from dfo_apis.datasets.analysis.recipes.forms import (
-    RECIPE_FORM,
-)
 from dfo_apis.datasets.analysis.recipes.replay_verdict import (
     Frozen,
     FrozenReason,
@@ -628,41 +624,6 @@ class RootRenderingUnreadable(FrameUnavailable):
     latest_clears = False
 
 
-RECIPE_SETTLE_RETRY_AFTER_S = 3600
-"""The `Retry-After` of `recipe_not_migrated`. Only an operator's `normalise-recipes` run, a
-step of a release (deploy/README.md), settles the recipe, so a retry sooner than an hour finds
-it as it was."""
-
-
-class RecipeNotMigrated(Refusal):
-    """A derived root whose stored recipe states a `schema_version` other than `RECIPE_FORM`
-    (`replay_verdict.Settleable`) and that no run may expand as it is. Maps to retryable
-    `recipe_not_migrated` (503): `maintenance normalise-recipes` settles such a row, and a retry
-    then replays it, or the owner accepts it as frozen (`--accept`), and it then refuses
-    `recipe_frozen`. `replay_verdict.recorded_roots` reads the roots of every such recipe that
-    states no scope, and one that does refuses `rendering_not_recorded`
-    (`RootRenderingUnreadable`)."""
-
-    code = "recipe_not_migrated"
-    retryable = True
-    headers = MappingProxyType({"Retry-After": str(RECIPE_SETTLE_RETRY_AFTER_S)})
-
-    def __init__(
-        self,
-        *,
-        spec_id: str,
-        content_version: str,
-        schema_version: object,
-    ) -> None:
-        self.spec_id = spec_id
-        self.content_version = content_version
-        super().__init__(
-            f"the recipe of {spec_id}, {content_version} states schema_version "
-            f"{schema_version!r}, a schema_version other than {RECIPE_FORM}; an operator "
-            "settles this recipe with normalise-recipes, and a retry then replays it"
-        )
-
-
 class RecipeFrozen(Refusal):
     """A derived root whose stored recipe the runner never computes again: its body is no recipe
     the runner reads (`replay_verdict.FrozenReason.BODY_UNREADABLE`), or the owner accepted it as
@@ -708,7 +669,9 @@ def recipe_roots(
     match found:
         case tuple():
             return found
-        case Settleable(scoped=int(scoped)):
+        case Settleable(scoped=scoped):
+            # `recorded_roots` gives this verdict only for a recipe with a scoped root.
+            assert scoped is not None
             # Only the sweep clears a scope, and a row it left `scope_unverified` stays so, so
             # no retry clears this. Rules 1 and 2 read every root record as naming a dataset.
             dataset = stored["roots"][scoped]["dataset"]
@@ -716,12 +679,6 @@ def recipe_roots(
                 spec_id=dataset["spec_id"],
                 content_version=dataset["content_version"],
                 reason="its recipe reads it under a scope the runner does not read",
-            )
-        case Settleable():
-            raise RecipeNotMigrated(
-                spec_id=node.spec_id,
-                content_version=node.content_version,
-                schema_version=stored.get("schema_version"),
             )
         case Frozen(reason=FrozenReason.ROOT_NOT_READ | FrozenReason.RENDERING_SHARED):
             # Both reasons name a root, whose record rules 1 and 2 read as naming a dataset pair.
@@ -1230,7 +1187,6 @@ __all__ = [
     "PinnedFileReplaced",
     "PinnedRootRevoked",
     "RecipeFrozen",
-    "RecipeNotMigrated",
     "RefRoot",
     "RenderNeeded",
     "ResolvedRoot",

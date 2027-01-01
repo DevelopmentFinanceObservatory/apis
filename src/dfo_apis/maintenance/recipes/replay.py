@@ -108,7 +108,6 @@ from dfo_apis.datasets.analysis.runner.requests import (
     Latest,
     LocatedRoot,
     RecipeFrozen,
-    RecipeNotMigrated,
     ResolvedRoot,
     RootExpired,
     RootNotStored,
@@ -664,7 +663,7 @@ def _computed(
             permit=lambda _price: permit(),
             then=functools.partial(_computed_facts, recipe["roots"]),
         )
-    except (FrameUnavailable, RecipeFrozen, RecipeNotMigrated) as unreadable:
+    except (FrameUnavailable, RecipeFrozen) as unreadable:
         # A root it cannot read, or a recipe whose verdict refuses a run storing nothing.
         return ReplayOutcome.ROOTS_UNREADABLE, failure_text(unreadable)
     except CapacityOverCeiling as capacity:

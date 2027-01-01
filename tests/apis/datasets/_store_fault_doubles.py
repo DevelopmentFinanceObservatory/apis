@@ -8,7 +8,6 @@ import threading
 from collections.abc import Generator
 from contextlib import contextmanager
 
-from dfo_apis.stores.database.errors import PoolTimeoutError
 from tests.apis.stores.specs.conftest import FakeRegistryState, FakeTransaction
 
 
@@ -101,17 +100,6 @@ class SqlstateExplodingFakeDatasetStore:
         self, *, deadline: float | None = None
     ) -> Generator[_SqlstateExplodingTransaction, None, None]:
         yield _SqlstateExplodingTransaction(sqlstate=self._sqlstate)
-
-
-class PoolTimeoutFakeDatasetStore:
-    """Raise `PoolTimeoutError` before yielding, as a timed-out pool borrow does."""
-
-    @contextmanager
-    def transaction(
-        self, *, deadline: float | None = None
-    ) -> Generator[FakeTransaction, None, None]:
-        raise PoolTimeoutError("no connection freed up within 30.0s (pool size 1)")
-        yield  # pragma: no cover -- unreachable, satisfies the generator shape
 
 
 class BlockingFakeDatasetStore:

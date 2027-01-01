@@ -15,19 +15,13 @@ Every function runs inside a caller's `Transaction`.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Collection, Mapping, Sequence, Set
 from dataclasses import dataclass
-from types import MappingProxyType
 from typing import Any, Literal, cast
 
 from dfo_apis.stores.database.pinned_map import VersionReference, withdrawn_references
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.v2_versions import delete_held_id, lock_old_id
-
-type UnstoredRoots = Mapping[tuple[str, str], Sequence[tuple[str, str]]]
-"""The dataset and version of every root of a recipe, by the analysis frame it computes, for one
-not stored yet. An empty text stands for what a root leaves out."""
 
 _COLUMNS = "normal_form_hash, dataset_id, release, out_digest, input_versions"
 
@@ -128,7 +122,7 @@ def trace_frames(
 
 
 def recipe_roots_of(
-    tx: Transaction, frames: Set[tuple[str, str]], *, unstored: UnstoredRoots = MappingProxyType({})
+    tx: Transaction, frames: Set[tuple[str, str]]
 ) -> dict[tuple[str, str], set[tuple[str, str]]]:
     """For each of the analysis `frames`, an `ops_` id with its `ocv_`, every version it was
     computed from, and those its analysis roots were, at any depth. A frame's versions are the
@@ -142,17 +136,16 @@ def recipe_roots_of(
     names, and any doubt closes it with every dataset that has the version. A sum or cut of a version, in either, gives that version in its own place: a render makes
     it again, so revoking it alone withdraws no analysis. A root named by a
     posted id finds the sum recorded under a served id bound to it (`datasets.spec_alias`).
-    `unstored` has the roots of the recipes that come with a frame and are not stored yet, which
-    say what an input is of as stored ones do. `frames_without_inputs` says which frames neither
+    `frames_without_inputs` says which frames neither
     covers. One statement reads them all."""
     return {
         frame: {(dataset, base) for dataset, base, _ in read}
-        for frame, read in _read_inputs(tx, frames, unstored=unstored).items()
+        for frame, read in _read_inputs(tx, frames).items()
     }
 
 
 def _read_inputs(
-    tx: Transaction, frames: Set[tuple[str, str]], *, unstored: UnstoredRoots = MappingProxyType({})
+    tx: Transaction, frames: Set[tuple[str, str]]
 ) -> dict[tuple[str, str], set[tuple[str, str, str]]]:
     """The roots of `recipe_roots_of`, each its dataset, its version, and the version the recipe
     or the record names, which is another one when it names a sum or cut."""
@@ -160,18 +153,6 @@ def _read_inputs(
     if not frames:
         return roots
     datasets, versions = zip(*sorted(frames), strict=True)
-    given = sorted(unstored)
-    recipes = [
-        json.dumps(
-            {
-                "roots": [
-                    {"dataset": {"spec_id": spec_id or None, "content_version": version or None}}
-                    for spec_id, version in unstored[frame]
-                ]
-            }
-        )
-        for frame in given
-    ]
     rows = tx.fetch_all(
         """
         WITH RECURSIVE root(frame_dataset, frame_version, dataset, version, named) AS (
@@ -206,13 +187,7 @@ def _read_inputs(
                 LEFT JOIN datasets.version_record held ON held.content_version = input.version
                 WHERE v.subject_id = root.dataset AND v.content_version = root.version
                 AND NOT EXISTS (
-                    SELECT 1 FROM (
-                        SELECT subject_id, content_version, recipe FROM datasets.frame_recipe
-                        UNION ALL
-                        SELECT given.dataset, given.version, given.recipe::jsonb
-                        FROM unnest(%s::text[], %s::text[], %s::text[])
-                            AS given(dataset, version, recipe)
-                    ) AS r
+                    SELECT 1 FROM datasets.frame_recipe r
                     WHERE r.subject_id = root.dataset AND r.content_version = root.version
                     AND EXISTS (
                         SELECT 1 FROM jsonb_path_query(r.recipe, '$.roots[*]') AS named
@@ -245,9 +220,6 @@ def _read_inputs(
         (
             list(datasets),
             list(versions),
-            [dataset for dataset, _ in given],
-            [version for _, version in given],
-            recipes,
         ),
     )
     for row in rows:
@@ -368,21 +340,16 @@ def is_recorded(tx: Transaction, frame: tuple[str, str]) -> bool:
 
 
 def withdrawn_frame(
-    tx: Transaction,
-    frames: Sequence[tuple[str, str]],
-    *,
-    unstored: UnstoredRoots = MappingProxyType({}),
+    tx: Transaction, frames: Sequence[tuple[str, str]]
 ) -> tuple[tuple[str, str], Literal["revoked", "unknown"]] | None:
     """The first of `frames`, each a dataset or `ops_` id with its version, that may not be shown,
     and why: `revoked` when it is withdrawn, or is an analysis computed at any depth from a
     version that is, `unknown` when the store cannot name what an analysis was computed from. A
     withdrawn frame comes before one of unknown inputs. The withdrawals of every frame are read
-    together, and so are the inputs of every analysis (`recipe_roots_of`, which takes `unstored`). A
+    together, and so are the inputs of every analysis (`recipe_roots_of`). A
     card, a slot and a stored analysis
     frame's own addresses are all judged here."""
-    inputs = recipe_roots_of(
-        tx, {frame for frame in frames if frame[1].startswith("ocv_")}, unstored=unstored
-    )
+    inputs = recipe_roots_of(tx, {frame for frame in frames if frame[1].startswith("ocv_")})
     drawn = {frame: {frame} | inputs.get(frame, set()) for frame in frames}
     return refused_inputs(tx, drawn)
 

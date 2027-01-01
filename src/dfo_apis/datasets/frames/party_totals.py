@@ -54,9 +54,8 @@ import itertools
 import json
 import math
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
-from enum import Enum
 from typing import Any, cast
 
 import numpy as np
@@ -70,7 +69,6 @@ from dfo_frame_grammar import (
     VALUE_COLUMN,
     Frame,
     UnitCell,
-    unit_cell_from_json,
     unit_cell_to_json,
     unit_cells,
     unit_codes,
@@ -142,17 +140,6 @@ def open_party_roles(identity: object, entity_columns: Sequence[str]) -> tuple[s
     )
 
 
-class _EveryProvenance(Enum):
-    """The provenance key of refs left out of the rows of every provenance, which a trace entry
-    recorded without a `provenance` names (`PartyTotalsCut.of_trace_entries`)."""
-
-    EVERY = "every"
-
-
-EVERY_PROVENANCE = _EveryProvenance.EVERY
-
-type _Provenance = str | _EveryProvenance | None
-
 type _Series = tuple[tuple[str, str | None], ...]
 """A series of a role: each column of the frame's grain but the role, `time_period` and
 `provenance`, with its cell as text (`_text_column`), in column-name order."""
@@ -160,7 +147,7 @@ type _Series = tuple[tuple[str, str | None], ...]
 type _Cell = tuple[str, _Series]
 """A cell of a role: a `time_period` value and a series."""
 
-type _LeftOut = Mapping[str, Mapping[_Provenance, Mapping[str, frozenset[_Cell]]]]
+type _LeftOut = Mapping[str, Mapping[str | None, Mapping[str, frozenset[_Cell]]]]
 """Each open party role that lost rows, mapped to each provenance it lost rows in, mapped to
 each ref it lost there and the cells in which that ref's rows stayed, empty when they left
 every cell."""
@@ -169,35 +156,9 @@ every cell."""
 @dataclass(frozen=True)
 class PartyTotalsCut:
     """The totals a cut leaves out of a frame (`_LeftOut`). The provenance is `None` for the
-    rows of a frame without a `provenance` column and the rows whose cell is null, and
-    `EVERY_PROVENANCE` for the rows of any provenance, which only a cut rebuilt from a trace
-    entry without a `provenance` contains."""
+    rows of a frame without a `provenance` column and the rows whose cell is null."""
 
     left_out: _LeftOut
-
-    @classmethod
-    def of_trace_entries(cls, entries: Iterable[Mapping[str, object]]) -> PartyTotalsCut:
-        """The cut whose `trace_entries` are `entries`, as a version's trace recorded them,
-        whatever the code index now declares of their parties. An entry without a `provenance`,
-        as versions recorded before the cut keyed totals on the dataset, leaves its refs out of
-        the rows of every provenance, as the cut that minted them did. An entry without
-        `kept_in`, as every version recorded before the cut kept whole totals, leaves its refs
-        out of every cell."""
-        left_out: dict[str, dict[_Provenance, dict[str, frozenset[_Cell]]]] = {}
-        for entry in entries:
-            recorded = entry.get("provenance", EVERY_PROVENANCE)
-            provenance = (
-                recorded if recorded is None or recorded is EVERY_PROVENANCE else str(recorded)
-            )
-            kept = frozenset(
-                cell
-                for item in cast("list[object]", entry.get("kept_in", []))
-                for cell in _recorded_cells(cast("Mapping[str, object]", item))
-            )
-            refs = left_out.setdefault(str(entry["role"]), {}).setdefault(provenance, {})
-            for ref in cast("list[object]", entry["entities"]):
-                refs[str(ref)] = kept
-        return cls(left_out=left_out)
 
     def chunks(self, frame_chunks: Callable[[], Iterator[Frame]]) -> Callable[[], Iterator[Frame]]:
         """A fresh pass over `frame_chunks` less the rows `left_out` names, on each call. A
@@ -219,19 +180,18 @@ class PartyTotalsCut:
         out of one dataset's rows is named for that dataset alone, so a frame that keeps its
         rows from another dataset indicates so. An entry's `kept_in` lists each observation group in which its
         refs stayed with the `time_period` values where they stayed (`_kept_in`), so refs that
-        stayed in different cells take an entry each. Refs left out of every provenance keep
-        the `{role, entities}` entry they were rebuilt from, after the role's other entries."""
+        stayed in different cells take an entry each."""
         entries: list[PartyTotalsLeftOutModel] = []
         for role, by_dataset in sorted(self.left_out.items()):
             for dataset, by_ref in sorted(by_dataset.items(), key=lambda item: _order(item[0])):
                 for kept, refs in sorted(
                     _refs_by_kept(by_ref).items(), key=lambda item: _kept_order(item[0])
                 ):
-                    entry: PartyTotalsLeftOutModel = (
-                        {"role": role, "entities": refs}
-                        if dataset is EVERY_PROVENANCE
-                        else {"role": role, "provenance": dataset, "entities": refs}
-                    )
+                    entry: PartyTotalsLeftOutModel = {
+                        "role": role,
+                        "provenance": dataset,
+                        "entities": refs,
+                    }
                     if kept:
                         entry["kept_in"] = _kept_in(kept)
                     entries.append(entry)
@@ -298,7 +258,7 @@ def cut_party_totals(
 
     A ref that loses a row in a dataset is recorded with the text periods it keeps there, so its
     rows there with a null period leave with the rows it loses."""
-    left_out: dict[str, dict[_Provenance, dict[str, frozenset[_Cell]]]] = {}
+    left_out: dict[str, dict[str | None, dict[str, frozenset[_Cell]]]] = {}
     if (found := _frame_series(frame_chunks, roles=roles, parties=parties)) is None:
         return PartyTotalsCut(left_out=left_out)
     series, masks, periods = found
@@ -835,28 +795,6 @@ def _unit_text(cell: UnitCell | None) -> str | None:
     return rfc8785.dumps(unit_cell_to_json(cell)).decode()  # ty: ignore[invalid-argument-type]  # rfc8785 checks values
 
 
-def _recorded_cells(recorded: Mapping[str, object]) -> Iterator[_Cell]:
-    """The cells a trace entry's `kept_in` item records (`_kept_in`): each of its
-    `time_periods` in its `series`."""
-    series = tuple(
-        sorted(
-            (
-                str(name),
-                (
-                    None
-                    if value is None
-                    else _unit_text(unit_cell_from_json(value))
-                    if name == UNIT_COLUMN
-                    else str(value)
-                ),
-            )
-            for name, value in cast("Mapping[str, object]", recorded["series"]).items()
-        )
-    )
-    for period in cast("list[object]", recorded["time_periods"]):
-        yield str(period), series
-
-
 def _kept_in(kept: frozenset[_Cell]) -> list[PartyTotalsKeptSeriesModel]:
     """`kept` as an entry's `kept_in` items: one per observation group, with its `series`, each column
     mapped to its cell, a `unit` cell in its JSON form and a null cell as null, and the
@@ -925,22 +863,17 @@ def _distinct(values: pa.Array | pa.ChunkedArray) -> list[object]:
     return pc.unique(values).drop_null().to_pylist()
 
 
-def _order(provenance: _Provenance) -> tuple[int, str]:
-    """The order of `provenance` among a role's trace entries: `None`, the named provenances,
-    then `EVERY_PROVENANCE`."""
-    if provenance is None:
-        return 0, ""
-    if provenance is EVERY_PROVENANCE:
-        return 2, ""
-    return 1, provenance
+def _order(provenance: str | None) -> tuple[bool, str]:
+    """The order of `provenance` among a role's trace entries: `None`, then the named
+    provenances."""
+    return provenance is not None, provenance or ""
 
 
 def _without(chunk: Frame, left_out: _LeftOut) -> Frame:
     """`chunk` less each row whose party on a role of `left_out` is one of that role's refs,
     unless the row lies in a cell the ref kept (`_kept_rows`). A null cell matches no ref. A
-    ref left out in a provenance leaves out its rows of that provenance alone, one left out for
-    `None` its rows with no provenance, and one left out for `EVERY_PROVENANCE` its rows of any
-    provenance. The rows leave in one filter."""
+    ref left out in a provenance leaves out its rows of that provenance alone, and one left
+    out for `None` its rows with no provenance. The rows leave in one filter."""
     table = chunk.table
     left: np.ndarray | None = None
     for role, by_dataset in left_out.items():
@@ -1006,18 +939,18 @@ def _kept_rows(
 
 
 def _party_rows(
-    table: pa.Table, role: str, dataset: _Provenance, refs: Sequence[str]
+    table: pa.Table, role: str, dataset: str | None, refs: Sequence[str]
 ) -> pa.ChunkedArray | None:
     """The mask of `table`'s rows of `dataset` whose `role` party is one of `refs`, or `None`
     when `table` has no row of `dataset`."""
     match = pc.is_in(_text(table.column(role)), value_set=pa.array(refs, pa.string()))
-    if dataset is not EVERY_PROVENANCE and PROVENANCE_COLUMN in table.column_names:
+    if PROVENANCE_COLUMN in table.column_names:
         # A `None` dataset matches the null cells, and a named one no null cell.
         in_dataset = pc.is_in(
             _text(table.column(PROVENANCE_COLUMN)), value_set=pa.array([dataset], pa.string())
         )
         match = pc.and_(match, in_dataset)
-    elif dataset is not None and dataset is not EVERY_PROVENANCE:
+    elif dataset is not None:
         return None
     # Two column operands give a column. The stubs widen it to a scalar too.
     return cast("pa.ChunkedArray", match)
@@ -1036,7 +969,6 @@ def _join_keys(columns: Sequence[pa.Array | pa.ChunkedArray]) -> pa.Table:
 
 
 __all__ = [
-    "EVERY_PROVENANCE",
     "TRACE_KEY",
     "YEARS_DIMENSION",
     "CutFrame",

@@ -4,30 +4,14 @@ Includes reader doubles, row builders, and a helper for mounting one door on a p
 
 from __future__ import annotations
 
-import threading
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import cast
 
 from dfo_apis.datasets.versions.storage.version_store import (
-    LiveVersionRecordWriter,
     enriched_rendering_key,
-    insert_artifact,
-)
-from dfo_apis.datasets.wire.records.versions import (
-    NULL_VERSION_RECORD_WRITER,
-    ArtifactRecord,
-    BuildStart,
-    NullVersionRecordWriter,
-    VersionRecord,
-    VersionRecordWriter,
-    VersionWrite,
-    WrittenVersion,
-    unlinked_state,
 )
 from dfo_apis.stores.artifacts.store import Tier
-from dfo_apis.stores.database.clock import Clock, utc_now
 from dfo_apis.stores.dataset_records.snapshot import (
     Revocation,
     StoredArtifactLocation,
@@ -67,29 +51,6 @@ class FakeSpecReader:
 
     def read_served_spec_ids(self, spec_id: str) -> tuple[str, ...] | None:
         return () if spec_id in self._spec_ids else None
-
-
-class BlockingFakeSpecReader(FakeSpecReader):
-    """Block `read_definition` and `read_served_spec_ids` on `release` so backpressure tests
-    can occupy an executor slot.
-
-    Other reads use `FakeSpecReader` behavior.
-    """
-
-    def __init__(self, *, spec_ids: Sequence[str] = ()) -> None:
-        super().__init__(spec_ids=spec_ids)
-        self.entered = threading.Event()
-        self.release = threading.Event()
-
-    def read_definition(self, spec_id: str, *, schema_version: int | None = None):
-        self.entered.set()
-        self.release.wait(timeout=5.0)
-        return super().read_definition(spec_id, schema_version=schema_version)
-
-    def read_served_spec_ids(self, spec_id: str) -> tuple[str, ...] | None:
-        self.entered.set()
-        self.release.wait(timeout=5.0)
-        return super().read_served_spec_ids(spec_id)
 
 
 @dataclass
@@ -143,166 +104,6 @@ class FakeSnapshotReader:
             revocation=revocation,
             locations=self.read_artifact_locations(subject_id, content_version),
         )
-
-
-@dataclass
-class StoreBackedSnapshotReader(FakeSnapshotReader):
-    """Lists a pinned location for every linked digest the store holds in the pinned tier, as
-    the live join over `datasets.artifact_location` does once `copy` records the destination.
-    """
-
-    store: FakeArtifactStore = field(default_factory=FakeArtifactStore)
-
-    def read_artifact_locations(
-        self, subject_id: str, content_version: str
-    ) -> list[StoredArtifactLocation]:
-        linked = super().read_artifact_locations(subject_id, content_version)
-        listed = {(location.artifact_digest, location.tier) for location in linked}
-        promoted = [
-            replace(location, tier=Tier.pinned.value)
-            for location in linked
-            if (location.artifact_digest, Tier.pinned.value) in self.store._objects
-            and (location.artifact_digest, Tier.pinned.value) not in listed
-        ]
-        return linked + promoted
-
-
-@dataclass
-class RecordingVersionWriter:
-    """`inner`, whose writes this writer also records into `reader`. `make_app` and `fake_deps`
-    wire it beside a fake reader.
-
-    Every call answers as `inner` does, the null writer by default, so the serve path runs as
-    under it. `reader` gains each written version, keeping one it already holds, and a working
-    location stored at `now()` for each artifact a write links, so a door reading the version
-    it just served (`dfo_apis.datasets.render.retention`) finds it, as it does against the live store.
-    """
-
-    reader: FakeSnapshotReader
-    inner: VersionRecordWriter = NULL_VERSION_RECORD_WRITER
-    now: Clock = utc_now
-
-    def _record(self, record: VersionRecord) -> None:
-        self.reader.versions.setdefault(
-            (record.subject_id, record.content_version), unlinked_state(record).version
-        )
-        for artifact in record.artifacts:
-            self.link(record.subject_id, record.content_version, artifact)
-
-    def link(self, subject_id: str, content_version: str, artifact: ArtifactRecord) -> None:
-        key = enriched_rendering_key(artifact.rendering, artifact.enrichment_digest)
-        linked = self.reader.locations.setdefault((subject_id, content_version), [])
-        linked[:] = [location for location in linked if location.rendering_key != key]
-        stored_at = self.now()
-        linked.append(
-            _location(
-                digest=artifact.artifact_digest,
-                stored_at=stored_at,
-                created_at=stored_at,
-                rendering_key=key,
-                rendering=artifact.rendering,
-                media_type=artifact.media_type,
-            )
-        )
-        rows = [
-            row
-            for location in linked
-            if location.artifact_digest == artifact.artifact_digest
-            for row in location.move_facts
-        ]
-        self._set_rows(subject_id, content_version, artifact.artifact_digest, rows)
-        if artifact.move_facts is not None:
-            self.record_move_facts(
-                subject_id=subject_id,
-                content_version=content_version,
-                move_facts=artifact.move_facts,
-            )
-
-    def _set_rows(
-        self,
-        subject_id: str,
-        content_version: str,
-        digest: str,
-        rows: Sequence[Mapping[str, object]],
-    ) -> None:
-        linked = self.reader.locations.setdefault((subject_id, content_version), [])
-        unique: dict[tuple[object, object], Mapping[str, object]] = {}
-        for row in rows:
-            unique.setdefault((row.get("stamp"), row.get("judged")), row)
-        linked[:] = [
-            replace(location, move_facts=tuple(unique.values()))
-            if location.artifact_digest == digest
-            else location
-            for location in linked
-        ]
-
-    def record_move_facts(
-        self, *, subject_id: str, content_version: str, move_facts: Mapping[str, object]
-    ) -> None:
-        """Insert the row as the live store does, keeping a row of the same key."""
-        digest = str(move_facts["artifact_digest"])
-        held = next(
-            (
-                location.move_facts
-                for location in self.reader.locations.get((subject_id, content_version), [])
-                if location.artifact_digest == digest
-            ),
-            (),
-        )
-        self._set_rows(subject_id, content_version, digest, [*held, dict(move_facts)])
-        self.inner.record_move_facts(
-            subject_id=subject_id, content_version=content_version, move_facts=move_facts
-        )
-
-    def record_version(self, record: VersionRecord, *, trace_id: str | None = None) -> bool:
-        self._record(record)
-        return self.inner.record_version(record, trace_id=trace_id)
-
-    def refuse_blocked(self, subject_id: str) -> BuildStart:
-        return self.inner.refuse_blocked(subject_id)
-
-    def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
-        self._record(write.record)
-        return self.inner.write_version(write, trace_id=trace_id)
-
-    def record_rendering_names(self, names) -> None:
-        self.inner.record_rendering_names(names)
-
-
-def link_artifact(
-    writer: VersionRecordWriter,
-    *,
-    subject_id: str,
-    content_version: str,
-    artifact: ArtifactRecord,
-) -> str:
-    """Link `artifact` to a stored version in the store `writer` writes, as version 1 linked a
-    rendering made after its version, and return the digest the link has."""
-    if isinstance(writer, RecordingVersionWriter):
-        writer.link(subject_id, content_version, artifact)
-        writer = writer.inner
-    if not isinstance(writer, LiveVersionRecordWriter):
-        return artifact.artifact_digest
-    with writer._store.transaction() as tx:
-        return insert_artifact(
-            tx,
-            subject_id=subject_id,
-            content_version=content_version,
-            artifact=artifact,
-            now=writer._now(),
-        )
-
-
-def offline_version_pair(*, version_writer: object, snapshot_reader: object) -> dict[str, object]:
-    """The `version_writer` and `snapshot_reader` of an offline app or `Deps`. An omitted reader
-    is an empty `FakeSnapshotReader` and an omitted writer the null writer. A fake reader sees
-    what the writer writes (`RecordingVersionWriter`), as the live reader sees the live
-    writer's rows."""
-    reader = snapshot_reader if snapshot_reader is not None else FakeSnapshotReader()
-    writer = version_writer if version_writer is not None else NullVersionRecordWriter()
-    if isinstance(reader, FakeSnapshotReader):
-        writer = RecordingVersionWriter(reader=reader, inner=cast(VersionRecordWriter, writer))
-    return {"version_writer": writer, "snapshot_reader": reader}
 
 
 def version_body(content_version: str = "cv1") -> dict[str, object]:
