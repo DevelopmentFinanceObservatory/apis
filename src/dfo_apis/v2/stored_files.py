@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Query, Request, Response
 
 from dfo_apis.datasets.admission.principals import Principals
+from dfo_apis.datasets.execution.licences import restricted_sources
 from dfo_apis.datasets.frames.frame_name import METADATA_KEY, is_statistics_rendering
 from dfo_apis.datasets.render.renditions import (
     FRAME_LAYOUT,
@@ -245,7 +246,12 @@ def _resolve_export(runtime, export_id: str) -> str:
         if row is None:
             raise _unknown()
         with _identity_problems():
-            export = servable_export(row, store=runtime.store, spec_reader=deps.spec_reader)
+            export = servable_export(
+                row,
+                store=runtime.store,
+                spec_reader=deps.spec_reader,
+                restricted=restricted_sources(),
+            )
         if export == "licence_not_redistributable":
             raise ProblemError(export)
         if not isinstance(export, StoredExport):

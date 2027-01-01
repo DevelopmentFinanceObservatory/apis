@@ -11,9 +11,9 @@ from fastapi.testclient import TestClient
 
 from dfo_apis.datasets.admission.principals import Grant
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
-from dfo_apis.datasets.serving.reads import stored_exports
 from dfo_apis.stores.database import pinned_map
 from dfo_apis.stores.specs.reader import LiveSpecReader
+from dfo_apis.v2 import stored_files
 from dfo_apis.v2.mount import RequestLine
 from dfo_apis.v2.problems import install_problem_handlers
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
@@ -876,7 +876,7 @@ def test_an_export_answers_its_file_until_its_version_is_withdrawn(store, monkey
     unknown = client.get(path.replace("e" * 32, "f" * 32), headers=headers)
     assert (unknown.status_code, unknown.json()["code"]) == (404, "version_unknown")
     with monkeypatch.context() as patched:
-        patched.setattr(stored_exports, "restricted_sources", lambda: {"open": "closed since"})
+        patched.setattr(stored_files, "restricted_sources", lambda: {"open": "closed since"})
         refused = client.get(path, headers=headers)
     assert (refused.status_code, refused.json()["code"]) == (403, "licence_not_redistributable")
     with store.transaction() as tx:

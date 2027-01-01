@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from dfo_apis.datasets.serving.reads import stored_exports
+from dfo_apis.maintenance import cited_files
 from dfo_apis.maintenance.cited_files import check_cited_files
 from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError, ArtifactNotFoundError
 from dfo_apis.stores.artifacts.inventory import ArtifactLocation
@@ -101,7 +101,7 @@ def test_each_cited_file_is_counted_by_what_its_link_gives(store, capsys, monkey
     if broken:
         failures |= {_digest("3"): gone, _digest("4"): other}
 
-    monkeypatch.setattr(stored_exports, "restricted_sources", lambda: {"closed": "its licence"})
+    monkeypatch.setattr(cited_files, "restricted_sources", lambda: {"closed": "its licence"})
 
     assert check_cited_files(store=store, artifact_store=_Artifacts(failures)) == int(broken)
 

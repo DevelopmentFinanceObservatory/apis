@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Container, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal, cast
 
 from pydantic import BaseModel
 
-from dfo_apis.datasets.execution.licences import restricted_sources
 from dfo_apis.datasets.wire.records.subject_ids import served_subject_ids
 from dfo_apis.stores.database.saved_frames import SavedFrameRefusal
 from dfo_apis.stores.database.store import DatasetStore
@@ -47,9 +46,14 @@ class StoredExport:
 
 
 def servable_export(
-    row: Mapping[str, Any], *, store: DatasetStore, spec_reader: SpecReader
+    row: Mapping[str, Any],
+    *,
+    store: DatasetStore,
+    spec_reader: SpecReader,
+    restricted: Container[str],
 ) -> StoredExport | FileRefusal | SavedFrameRefusal | Literal["licence_not_redistributable"]:
     """The file of the `datasets.export` row `row` (`EXPORT_COLUMNS`), or why it may not be served.
+    `restricted` has the sources whose licence forbids it.
 
     Raises:
         SpecNotFound: The id the export was asked under is not registered.
@@ -73,7 +77,7 @@ def servable_export(
         )
     if refusal is not None:
         return refusal
-    if any(licence.source in restricted_sources() for licence in body.licences):
+    if any(licence.source in restricted for licence in body.licences):
         return "licence_not_redistributable"
     return StoredExport(
         digest=cast(str, row["artifact_digest"]),

@@ -9,6 +9,7 @@ from typing import cast
 
 from pydantic import ValidationError
 
+from dfo_apis.datasets.execution.licences import restricted_sources
 from dfo_apis.datasets.serving.reads.stored_exports import (
     EXPORT_COLUMNS,
     StoredExport,
@@ -77,7 +78,12 @@ def check_cited_files(*, store: DatasetStore, artifact_store: ArtifactStore) -> 
         named = {name: row[name] for name in ("export_id", "subject_id", "content_version")}
         digest = cast(str, row["artifact_digest"])
         try:
-            export = servable_export(row, store=store, spec_reader=LiveSpecReader(store=store))
+            export = servable_export(
+                row,
+                store=store,
+                spec_reader=LiveSpecReader(store=store),
+                restricted=restricted_sources(),
+            )
         except IdentityQuarantined:
             result = "quarantined"
         except (SpecNotFound, ValidationError):
