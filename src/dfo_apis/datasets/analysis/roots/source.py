@@ -20,8 +20,7 @@ Every root is planned from records (`LiveRootSource._planned`) to the version it
 options it is read with and its statistical variables (`RootPlan`), or to the fact the records
 leave open (`Needs`): statistical variables only the version's stored frame names, or a rendering
 no stored file serves. The source acquires that fact (`LiveRootSource._acquire`) and
-plans the root again once it is, at most `MOST_PLANS` times. A root refused for its pin reads
-nothing more, since its pin is checked first (`planning._pin_verdict`).
+plans the root again once it is, at most `MOST_PLANS` times.
 
 Nothing is written: a rendering no stored file serves is planned from records, and made in memory
 from that plan where the verification resolves the `RenderNeeded`, under its reservation.
@@ -68,7 +67,6 @@ from dfo_apis.datasets.analysis.roots.recorded import (
 )
 from dfo_apis.datasets.analysis.roots.rendering import (
     listed_base,
-    pinned_handle,
     recorded_groups,
     rendered_count,
     reported_through,
@@ -80,19 +78,15 @@ from dfo_apis.datasets.analysis.roots.rendering import (
 )
 from dfo_apis.datasets.analysis.roots.version_facts import (
     VersionFacts,
-    sum_refused,
 )
 from dfo_apis.datasets.analysis.runner.covering import bilateral_flows_alone
 from dfo_apis.datasets.analysis.runner.requests import (
     DatasetRoot,
     Latest,
     LocatedRoot,
-    PinnedRootRevoked,
     RenderNeeded,
     ResolvedRoot,
     RootExpired,
-    RootPin,
-    SpecRoot,
     StatVarsNeeded,
 )
 from dfo_apis.datasets.frames.frame_layout import frame_from_frame_layout
@@ -127,12 +121,11 @@ from dfo_apis.datasets.versions.manifests.manifest import (
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database.version_facts import ManifestFacts
-from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked, StoredArtifactLocation
+from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import summable_axes
 from dfo_data_tools.indexes.code_index.views.additivity import is_ratio
 from dfo_data_tools.materialise.output.profile import OutputProfile
-from dfo_data_tools.materialise.output.reshape import RollupNotSummableError
 
 
 class LiveRootSource:
@@ -175,15 +168,7 @@ class LiveRootSource:
     def rules(self) -> None:
         """None: the cells of its frames decide."""
 
-    def resolve(
-        self,
-        root: SpecRoot | DatasetRoot,
-        *,
-        latest: Latest,
-        trace_id: str | None,
-        path_words: frozenset[str] | None = None,
-        codes: Mapping[str, Sequence[str]] | None = None,
-    ) -> ResolvedRoot:
+    def resolve(self, root: DatasetRoot, *, latest: Latest) -> ResolvedRoot:
         """The version `root` is read at (`RootSource.resolve`), planned from records
         (`_planned`). A stated groupby the code index cannot serve refuses first
         (`check_options_supported`), before any version, stored rendering or answer is looked
@@ -191,70 +176,42 @@ class LiveRootSource:
 
         Raises:
             QueryOptionsInvalid: As `check_options_supported` refuses `root`'s rendering.
-            StatVarsNeeded: The root's options wait on its version's statistical variables. Its
+            StatVarsNeeded: The root's sum waits on its version's statistical variables. Its
                 `read` reads them and resolves the root again.
             RenderNeeded: No stored file serves the root's rendering. Its `read` makes it.
-            TypeError: `root` names no version, or `latest` asks for another than it names. Every
-                root of a stored recipe has a version, and `AnalysisRequest` refuses a
-                verification that asks for `latest`.
+            TypeError: `latest` asks for another version than `root` names.
         """
-        if latest is not False or not isinstance(root, DatasetRoot):
+        if latest:
             raise TypeError(f"a verification reads the versions its roots name, not {root!r}")
-        return self._resolve_root(root, path_words=path_words, codes=codes)
+        return self._resolve_root(root)
 
-    def _resolve_root(
-        self,
-        root: DatasetRoot,
-        *,
-        path_words: frozenset[str] | None,
-        codes: Mapping[str, Sequence[str]] | None,
-        count: bool = False,
-    ) -> ResolvedRoot:
+    def _resolve_root(self, root: DatasetRoot, *, count: bool = False) -> ResolvedRoot:
         """`resolve`, reading a version's `stat_var` column with `count`. The root is planned from
         records (`_planned`). A plan that waits on a fact (`Needs`) acquires it (`_acquire`) and
         the root is planned again, so each plan has more than the last, and at most `MOST_PLANS`
-        are made. Every plan decides the pin's verdict from the link again
-        (`RootPlanner.pinned_link`)."""
+        are made."""
         try:
             for _ in range(MOST_PLANS):
-                planned = self._planned(root, path_words=path_words, codes=codes)
+                planned = self._planned(root)
                 if not isinstance(planned, Needs):
                     return self._final(planned)
                 self._acquire(planned, count=count)
         except StatVarsNeeded as needed:
-            needed.read = partial(
-                self._resolve_root, root, path_words=path_words, codes=codes, count=True
-            )
+            needed.read = partial(self._resolve_root, root, count=True)
             raise
-        except SnapshotRevoked as revoked:
-            if (pinned := _pinned_revocation(revoked, root.artifact_digest)) is None:
-                raise
-            raise pinned from revoked
         raise RuntimeError(f"{root!r} still waits on a fact after {MOST_PLANS} plans")
 
-    def _planned(
-        self,
-        root: DatasetRoot,
-        *,
-        path_words: frozenset[str] | None,
-        codes: Mapping[str, Sequence[str]] | None,
-    ) -> RootPlan | Needs:
+    def _planned(self, root: DatasetRoot) -> RootPlan | Needs:
         """The plan of `root` from its records (`RootPlanner.resolution`), or the fact it waits
         on: statistical variables only the version's stored frame names (`stat_vars`), or a
         rendering that no stored file serves (`render`)."""
-        plan = self._planner.resolution(root, path_words=path_words, codes=codes)
-        if plan.pin_refused is not None or plan.render == "none":
+        plan = self._planner.resolution(root)
+        if plan.render == "none":
             return plan
         return Needs(kind="stat_vars" if plan.render == "count" else "render", plan=plan)
 
     def _final(self, plan: RootPlan) -> ResolvedRoot:
-        """The root the records serve for a final `plan`.
-
-        Raises:
-            PinnedFileReplaced: The plan has its pin's refusal (`RootPlan.pin_refused`).
-        """
-        if plan.pin_refused is not None:
-            raise plan.pin_refused
+        """The root the records serve for a final `plan`."""
         served = plan.served
         assert served is not None, "a root the records serve names what serves it"
         content_version = plan.named.content_version
@@ -309,7 +266,6 @@ class LiveRootSource:
             content_version,
             MintOptions.model_validate(plan.options),
             stored,
-            pinned=plan.pinned,
         )
         raise RenderNeeded(
             spec_id=spec_id,
@@ -320,24 +276,12 @@ class LiveRootSource:
             charge=planned.charge.bytes,
         )
 
-    @staticmethod
-    def _folds_implied(resolution: RootPlan) -> bool:
-        """Whether `resolution` reads the sum the planner implied, so a fold refusing it reads
-        the root unsummed (`VersionFacts.record_refusal`), where a stated sum's refusal stands."""
-        return resolution.implied is not None and resolution.sum_refused is None
-
     def _finished(self, resolution: RootPlan, root: ResolvedRoot) -> ResolvedRoot:
-        """`root`, read as `resolution` says, with its recorded sum refusal and the
-        file its request root pins, its verdict decided already (`RootPlanner.pinned_link`)."""
-        return pinned_handle(
-            replace(
-                root,
-                sum_refused=resolution.sum_refused,
-                pinned=resolution.pinned,
-                newest_year=partial(self._newest_year, resolution),
-                bilateral_flows_alone=partial(self._bilateral_flows_alone, resolution),
-            ),
-            resolution.pinned if resolution.pin_linked is not None else None,
+        """`root`, read as `resolution` says."""
+        return replace(
+            root,
+            newest_year=partial(self._newest_year, resolution),
+            bilateral_flows_alone=partial(self._bilateral_flows_alone, resolution),
         )
 
     def _bilateral_flows_alone(self, resolution: RootPlan) -> bool:
@@ -360,12 +304,10 @@ class LiveRootSource:
             of=lambda held: self._selected(held, resolution.options.get("groupby") or {}),
         )
 
-    def _in_memory(self, resolution: RootPlan, planned: UnstoredPlan) -> ResolvedRoot | None:
+    def _in_memory(self, resolution: RootPlan, planned: UnstoredPlan) -> ResolvedRoot:
         """The root `resolution` reads with its rendering made in memory by the plan `planned`
         from the version's stored frame (`current.render_unstored`), storing nothing and reading
-        no record, for a verification, which has the reservation that prices it. A fold
-        refusing the implied sum is kept for the request (`VersionFacts.record_refusal`) and answers
-        `None`, so the next plan reads the root unsummed.
+        no record, for a verification, which has the reservation that prices it.
 
         Raises:
             RootExpired: The version's stored frame cannot make the rendering.
@@ -374,28 +316,19 @@ class LiveRootSource:
         """
         named, stored = resolution.named, resolution.stored
         spec_id, content_version = named.spec_id, named.content_version
-        try:
-            unstored = render_unstored(
-                subject_id=spec_id,
-                content_version=content_version,
-                planned=planned,
-                manifest=stored,
-                deps=self._deps,
-                coverage_snapshot=self._deps.coverage.snapshot(),
-            )
-        except RollupNotSummableError as refused:
-            if not self._folds_implied(resolution):
-                raise
-            self._version_facts.record_refusal(
-                spec_id, content_version, resolution.options, sum_refused(refused)
-            )
-            return None
+        unstored = render_unstored(
+            subject_id=spec_id,
+            content_version=content_version,
+            planned=planned,
+            manifest=stored,
+            deps=self._deps,
+            coverage_snapshot=self._deps.coverage.snapshot(),
+        )
         if unstored is None:
             raise RootExpired(
                 spec_id=spec_id,
                 content_version=content_version,
                 reason="its stored frame has expired, so its rendering cannot be made",
-                pin=resolution.pinned,
             )
         return self._finished(
             resolution,
@@ -416,8 +349,6 @@ class LiveRootSource:
         content_version: str,
         options: MintOptions,
         stored: Manifest,
-        *,
-        pinned: RootPin | None,
     ) -> UnstoredPlan:
         """The plan of an in-memory rendering of `options` from the version
         `content_version`, whose manifest is `stored` (`current.plan_unstored`), read from
@@ -442,7 +373,6 @@ class LiveRootSource:
                 spec_id=spec_id,
                 content_version=content_version,
                 reason="its stored frame has expired, so its rendering cannot be made",
-                pin=pinned,
             )
         return planned
 
@@ -612,15 +542,6 @@ class LiveRootSource:
             SnapshotRevoked: The version is taken down.
             OverCeilingError: `bytes`, for a frame1 document past the bound.
         """
-        try:
-            return self._located(root)
-        except SnapshotRevoked as revoked:
-            pin = None if root.pinned is None else root.pinned.artifact_digest
-            if (pinned := _pinned_revocation(revoked, pin)) is None:
-                raise
-            raise pinned from revoked
-
-    def _located(self, root: ResolvedRoot) -> LocatedRoot:
         if isinstance(root.source, Handle):
             return LocatedRoot.of(root)
         spec_id, content_version = root.dataset.spec_id, root.dataset.content_version
@@ -631,7 +552,6 @@ class LiveRootSource:
                 spec_id=spec_id,
                 content_version=content_version,
                 reason="its stored frame has expired",
-                pin=root.pinned,
             )
         refuse_frame1_past_decode_bound(
             location, max_bytes=self._deps.settings.frame1_decode_max_bytes
@@ -659,9 +579,6 @@ class LiveRootSource:
         store = self._deps.artifact_store
         spec_id, content_version = root.dataset.spec_id, root.dataset.content_version
         if isinstance(handle, FrameLayoutFile):
-            assert handle.pin is None or handle.artifact.artifact_digest == handle.pin, (
-                "a root reads only the file its pin names"
-            )
             try:
                 data = store.get(
                     artifact_digest=handle.artifact.artifact_digest, tier=Tier(handle.artifact.tier)
@@ -671,7 +588,6 @@ class LiveRootSource:
                     spec_id=spec_id,
                     content_version=content_version,
                     reason="its file is gone",
-                    pin=root.pinned,
                 ) from None
             return frame_from_frame_layout(data)
         location = handle.location
@@ -682,7 +598,6 @@ class LiveRootSource:
                 spec_id=spec_id,
                 content_version=content_version,
                 reason="its stored frame is gone",
-                pin=root.pinned,
             ) from None
         return read_stored_frame(
             data, media_type=location.media_type, digest=location.artifact_digest
@@ -697,12 +612,3 @@ __all__ = [
     "LiveRootSource",
     "frame_from_frame_layout",
 ]
-
-
-def _pinned_revocation(revoked: SnapshotRevoked, pin: str | None) -> PinnedRootRevoked | None:
-    """`revoked`, met by a root that pins the file `pin`, as the refusal that names its fix
-    (`PinnedRootRevoked`), `None` for a root that pins none or a refusal that names it
-    already."""
-    if pin is None or isinstance(revoked, PinnedRootRevoked):
-        return None
-    return PinnedRootRevoked(revoked, artifact_digest=pin)

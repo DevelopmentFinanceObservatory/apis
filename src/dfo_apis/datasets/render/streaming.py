@@ -763,9 +763,8 @@ def with_root_enrichment(
 ) -> pa.Table | None:
     """`cells`, rows of a frame-layout file of a frame of the roles `entity_columns`, with each
     column of the default enrichment of `roles`, the version's, they lack
-    (`default_enrichment.with_default_enrichment`), the columns a root that leaves its columns
-    to the default reads (`analysis_roots.record_options`). `cells` with every one come back
-    as they are. Each missing cell is read as that root's render reads it, by
+    (`default_enrichment.with_default_enrichment`). `cells` with every one come back
+    as they are. Each missing cell is read by
     `reshape_select_pivot_enrich` through `reads`, from the row's roles, `time_period` and
     `provenance`.
 

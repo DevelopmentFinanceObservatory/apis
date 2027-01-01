@@ -39,7 +39,7 @@ change of code that can give such a dataset other rows from the same reads. Each
 number it was made under (`BuildFacts.rules`). A dataset whose latest version has a lower number
 is built again (`staleness.StaleReason.RULES`)."""
 
-CALCULATION_RULES = 3
+CALCULATION_RULES = 4
 """The version of the rules by which a build computes the rows of a derived version, used as
 `BUILD_RULES` is. A rebuild of a version by its id builds under the current number. The rules of
 the check for a double count, which change no rows, have a number of their own

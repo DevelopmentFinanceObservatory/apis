@@ -17,8 +17,7 @@ rows its version's coverage records, so `analysis.locate_roots` checks the run's
 first.
 It renders nothing and refreshes nothing, so a run through it writes to no store. It serves
 expanded recipe roots alone, the dataset roots each recipe it reads names
-(`replay_verdict.recorded_roots`), kept with their records as `recipe` reads them; a Spec root,
-which the runner would serve by building it, raises `RootRenderingUnreadable`.
+(`replay_verdict.recorded_roots`), kept with their records as `recipe` reads them.
 
 `replay_recipe` computes one stored recipe again through the runner's path
 (`analysis.compute_analysis` on the derived root alone, `latest` false) and compares the
@@ -100,7 +99,6 @@ from dfo_apis.datasets.analysis.runner.computing import (
     matched_root_variables,
 )
 from dfo_apis.datasets.analysis.runner.requests import (
-    AnalysisRequest,
     AnalysisTooLarge,
     DatasetRoot,
     DerivedRoot,
@@ -112,7 +110,6 @@ from dfo_apis.datasets.analysis.runner.requests import (
     RootExpired,
     RootNotStored,
     RootRenderingUnreadable,
-    SpecRoot,
 )
 from dfo_apis.datasets.execution.definition import classify_definition_exception
 from dfo_apis.datasets.frames.frame_name import complete_rendering, is_statistics_rendering
@@ -204,22 +201,13 @@ class StoredRootSource:
             self._records.extend(zip(roots, body["roots"], strict=True))
         return read
 
-    def resolve(
-        self,
-        root: SpecRoot | DatasetRoot,
-        *,
-        latest: Latest,
-        trace_id: str | None,
-        path_words: frozenset[str] | None = None,
-        codes: Mapping[str, Sequence[str]] | None = None,
-    ) -> ResolvedRoot:
-        """`root` as its stored recipe's record names it. A recipe's roots have no path words
-        (`analysis.PlannedRoot`), so `path_words` and `codes` stay `None`."""
+    def resolve(self, root: DatasetRoot, *, latest: Latest) -> ResolvedRoot:
+        """`root` as its stored recipe's record names it."""
         record = next((held for seen, held in self._records if seen == root), None)
         if record is None or latest:
             raise RootRenderingUnreadable(
                 spec_id=root.spec_id,
-                content_version=getattr(root, "content_version", ""),
+                content_version=root.content_version,
                 reason="only a stored recipe's own root versions are read",
             )
         dataset = FrameRef.model_validate(record["dataset"])
@@ -655,12 +643,11 @@ def _computed(
 ) -> _ComputedFacts | tuple[ReplayOutcome, str]:
     """The facts of the recipe computed again under `permit`, or the outcome and detail a
     computation that failed answers once the stored frame has been read."""
-    request = AnalysisRequest(tree=DerivedRoot(spec_id=spec_id, content_version=content_version))
     try:
         return compute_analysis(
-            request,
+            DerivedRoot(spec_id=spec_id, content_version=content_version),
             source=source,
-            permit=lambda _price: permit(),
+            permit=permit,
             then=functools.partial(_computed_facts, recipe["roots"]),
         )
     except (FrameUnavailable, RecipeFrozen) as unreadable:

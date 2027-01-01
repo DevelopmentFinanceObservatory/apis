@@ -4,25 +4,16 @@ recipe root it cannot read, and a root under `latest` read in the rendering it r
 
 from __future__ import annotations
 
-import ast
-import copy
-import functools
 import hashlib
-import importlib
-import importlib.machinery
-import importlib.util
-import inspect
 import io
 import json
 from collections.abc import Sequence
 from datetime import UTC, datetime
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pyarrow as pa
 import pyarrow.parquet as pq
-import pydantic_settings
 import pytest
 import rfc8785
 from dfo_frame_grammar import build_frame_from_arrow
@@ -39,7 +30,6 @@ from dfo_apis.datasets.analysis.roots import source as analysis_roots
 from dfo_apis.datasets.analysis.roots.frame_refs import (
     frame_ref_for,
     frame_ref_under,
-    record_options,
 )
 from dfo_apis.datasets.analysis.roots.planning import RootPlanner
 from dfo_apis.datasets.analysis.roots.rendering import (
@@ -59,7 +49,6 @@ from dfo_apis.datasets.analysis.runner.requests import (
     RenderNeeded,
     ResolvedRoot,
     RootExpired,
-    SpecRoot,
 )
 from dfo_apis.datasets.frames.default_enrichment import coverage_roles, enrichment_columns
 from dfo_apis.datasets.models.manifest import CoverageModel, WarningModel
@@ -71,7 +60,6 @@ from dfo_apis.datasets.wire.records.versions import RENDER_FORMAT, SUM_RULE
 from dfo_apis.datasets.wire.warnings import reporters_summed_message
 from dfo_data_tools.materialise.frames.content_version import mint_version
 from dfo_data_tools.materialise.output.profile import ColumnProfile, OutputProfile
-from dfo_data_tools.materialise.output.reshape import SUM_FOLD_VERSION
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._deps_doubles import Unwired
 from tests.apis.datasets._groupby_index_doubles import _hierarchical_code_index
@@ -141,7 +129,6 @@ def test_mint_options_name_the_root_s_columns_cut_and_sorted_groupby() -> None:
         "format": "parquet",
         "bundle": False,
         "layout": "frame",
-        "enrichment": "default",
         "without_party_totals": True,
     }
     assert mint_options(
@@ -154,35 +141,7 @@ def test_mint_options_name_the_root_s_columns_cut_and_sorted_groupby() -> None:
     }
 
 
-@pytest.mark.parametrize(
-    ("roles", "expected"),
-    [
-        pytest.param(
-            ("financingProvider", "financingRecipient"),
-            {"columns": list(_FLOW_COLUMNS), "without_party_totals": True},
-            id="flow",
-        ),
-        pytest.param(
-            ("observationAbout",),
-            {"columns": ["observationAbout_type"], "without_party_totals": True},
-            id="place",
-        ),
-        pytest.param(("recipient",), {"without_party_totals": True}, id="untyped-role"),
-    ],
-)
-def test_a_record_keeps_the_columns_a_default_enrichment_resolved_to(
-    roles: tuple, expected: dict
-) -> None:
-    """In the key order a root naming those columns records."""
-    options = mint_options(RootRendering(without_party_totals=True))
-
-    recorded = record_options(options, coverage=_coverage(*roles))
-
-    assert recorded == {"format": "parquet", "bundle": False, "layout": "frame", **expected}
-    assert list(recorded) == ["format", "bundle", "layout", *expected]
-
-
-def _root(columns: tuple[str, ...] | None = None) -> DatasetRoot:
+def _root(columns: tuple[str, ...] = ()) -> DatasetRoot:
     """A root at the stored version `_CV`."""
     return DatasetRoot(spec_id=_SPEC, content_version=_CV, rendering=RootRendering(columns=columns))
 
@@ -207,63 +166,13 @@ def _recorded_deps() -> Any:
     )
 
 
-def test_a_verification_refuses_a_root_that_names_no_version() -> None:
-    """A stored recipe names a version for every root, so a root or a request asking for the
-    newest one is a fault of the caller, met before any store is read."""
+def test_a_verification_refuses_to_read_the_newest_version() -> None:
+    """A stored recipe names a version for every root, so asking for the newest one is a fault
+    of the caller, met before any store is read."""
     roots = LiveRootSource(deps=Unwired("deps"), recipes=Unwired("recipes"))  # ty: ignore[invalid-argument-type]
 
     with pytest.raises(TypeError):
-        roots.resolve(SpecRoot(spec_id=_SPEC), latest=False, trace_id=None)
-    with pytest.raises(TypeError):
-        roots.resolve(_root(), latest=True, trace_id=None)
-
-
-@pytest.mark.parametrize(
-    ("identity", "roles", "columns"),
-    [
-        pytest.param(
-            {"entities": {}},
-            ("financingProvider", "financingRecipient"),
-            list(_FLOW_COLUMNS),
-            id="flow-binding-and-opening-no-role",
-        ),
-        pytest.param(
-            {"entities": {"observationAbout": ["country/KEN"]}},
-            ("observationAbout",),
-            ["observationAbout_type"],
-            id="place",
-        ),
-    ],
-)
-def test_a_root_records_the_default_enrichment_of_the_version_it_reads(
-    monkeypatch: pytest.MonkeyPatch, identity: dict, roles: tuple, columns: list
-) -> None:
-    """A root that names no columns is read in the default enrichment, its columns resolved
-    against the roles of the version it names, as the record keeps them."""
-    stored = SimpleNamespace(
-        content_version=_CV, coverage=_coverage(*roles), artifacts=[], trace={}
-    )
-    monkeypatch.setattr(roots_planning, "load_stored", lambda **_: stored)
-    rendered: list[dict] = []
-
-    def stored_rendering(self: object, resolution: Any, **__: Any):
-        root, options = resolution.named, resolution.options
-        rendered.append(dict(options))
-        pair = FrameRef(spec_id=root.spec_id, content_version=root.content_version)
-        return ResolvedRoot(
-            frame=pair, dataset=pair, record={"options": dict(options)}, rendering={}
-        )
-
-    monkeypatch.setattr(RootPlanner, "read_of", stored_rendering)
-    _reads_as_resolved(monkeypatch)
-    roots = LiveRootSource(deps=_recorded_deps(), recipes=Unwired("recipes"))  # ty: ignore[invalid-argument-type]
-
-    resolved = roots.resolve(_root(), latest=False, trace_id=None)
-
-    assert rendered == [
-        {"format": "parquet", "bundle": False, "layout": "frame", "columns": columns}
-    ]
-    assert resolved.dataset == FrameRef(spec_id=_SPEC, content_version=_CV)
+        roots.resolve(_root(), latest=True)
 
 
 def _profile(stat_vars: int | None, *, within: bool | None) -> OutputProfile:
@@ -347,7 +256,7 @@ def test_a_root_read_from_its_stored_frame_is_read_only_once_located(
     # The version's stored profile is a record read, which this test leaves out.
     monkeypatch.setattr(LiveRootSource, "_stored_profile", lambda *_: None)
     roots = LiveRootSource(deps=_recorded_deps(), recipes=Unwired("recipes"))  # ty: ignore[invalid-argument-type]
-    resolved = roots.resolve(_root(columns=()), latest=False, trace_id=None)
+    resolved = roots.resolve(_root(columns=()), latest=False)
     assert "columns" not in resolved.record["options"]
 
     with pytest.raises(TypeError):
@@ -402,7 +311,6 @@ def test_a_root_that_expires_once_resolved_counts_nothing_against_the_render_bou
     expired = roots.resolve(
         DatasetRoot(spec_id=_SPEC, content_version=expired_cv, rendering=RootRendering(columns=())),
         latest=False,
-        trace_id=None,
     )
     with pytest.raises(RootExpired):
         roots.locate(expired)
@@ -412,7 +320,6 @@ def test_a_root_that_expires_once_resolved_counts_nothing_against_the_render_bou
         roots.resolve(
             DatasetRoot(spec_id=_SPEC, content_version=rendered_cv, rendering=summed),
             latest=False,
-            trace_id=None,
         )
     # The fake renders nothing, so the root is refused as expired once it has been rendered.
     with pytest.raises(RootExpired):
@@ -433,7 +340,7 @@ def _planned(**_: object) -> current.UnstoredPlan:
 def _rendered(roots: LiveRootSource, root: DatasetRoot) -> ResolvedRoot:
     """`root` as a verification resolves it once it makes the rendering `resolve` asks for."""
     with pytest.raises(RenderNeeded) as needed:
-        roots.resolve(root, latest=False, trace_id=None)
+        roots.resolve(root, latest=False)
     resolved = needed.value.read()
     assert resolved is not None
     return resolved
@@ -609,7 +516,7 @@ def test_a_root_rendered_in_memory_keeps_its_version_s_stored_reporters_summed(
 
     root = DatasetRoot(spec_id=_SPEC, content_version=_CV, rendering=rendering)
     if rendering.groupby is None:
-        resolved = roots.resolve(root, latest=False, trace_id=None)
+        resolved = roots.resolve(root, latest=False)
     else:
         resolved = _rendered(roots, root)
 
@@ -892,7 +799,6 @@ def test_a_root_that_selects_columns_is_one_read_of_the_posted_list(
     resolved = roots.resolve(
         _root(columns=_SELECTING),
         latest=False,
-        trace_id=None,
     )
 
     assert [options["columns"] for options in read] == [sorted(_SELECTING)]
@@ -904,9 +810,6 @@ def test_a_root_that_selects_columns_is_one_read_of_the_posted_list(
 
 def _refusing_source(**deps: Any) -> LiveRootSource:
     class Lister:
-        def record_sum_refused(self, *_: object, **__: object) -> None:
-            raise DatasetsStoreUnavailable("insert failed")
-
         def record_frame_stat_vars(self, *_: object, **__: object) -> None:
             raise DatasetsStoreUnavailable("insert failed")
 
@@ -922,15 +825,6 @@ def _refusing_source(**deps: Any) -> LiveRootSource:
     return LiveRootSource(
         deps=full,  # ty: ignore[invalid-argument-type]
         recipes=Unwired("recipes"),  # ty: ignore[invalid-argument-type]
-    )
-
-
-def test_a_failed_record_of_a_refusal_does_not_fail_the_read() -> None:
-    """A refused sum's record is a cache: a store that fails its insert leaves the read going."""
-    source = _refusing_source()
-
-    source._version_facts.record_refusal(
-        _SPEC, _CV, {"by": ["x"]}, {"axis": "a", "precondition": "p"}
     )
 
 
@@ -967,40 +861,6 @@ def test_an_old_trace_version_with_no_stored_frame_keys_from_its_trace_on_every_
     assert again == [["A", "B"], ["A", "B"]]
 
 
-def test_two_planned_roots_of_one_request_root_needing_one_version_count_its_rows_once() -> None:
-    """A version whose options are known only once its frame is read (`StatVarsNeeded`),
-    reached under two word sets by one request root, holds its rows once, the most either
-    could hold, in the root-row bound."""
-
-    class Needing:
-        code_index = None
-
-        def resolve(self, root: Any, **_: object) -> Any:
-            return root
-
-        def locate(self, root: Any) -> Any:
-            rows = 10 if root.content_version == _CV else 20
-            raise analysis.StatVarsNeeded(
-                spec_id=root.spec_id, content_version=_CV, rows=rows, options={}
-            )
-
-    root = DatasetRoot(spec_id=_SPEC, content_version=_CV)
-    planned = [
-        PlannedRoot(root=root, path_words=frozenset({"recipient"})),
-        PlannedRoot(root=root, path_words=frozenset({"year"})),
-    ]
-
-    staged = verification.staged_roots(
-        planned,
-        source=Needing(),  # ty: ignore[invalid-argument-type]
-        trace_id=None,
-        unavailable=verification.Unavailable(),
-        cap=10,
-    )
-
-    assert len(staged) == 2
-
-
 @pytest.mark.parametrize(
     ("second", "refused"),
     [({"columns": ["origin"]}, False), ({"columns": ["destination"]}, True)],
@@ -1014,7 +874,7 @@ def test_request_roots_needing_one_version_s_stat_vars_count_once_per_rendering(
     since the run reads two frames."""
     staged = [
         (
-            PlannedRoot(root=DatasetRoot(spec_id=_SPEC, content_version=_CV), path_words=None),
+            PlannedRoot(root=DatasetRoot(spec_id=_SPEC, content_version=_CV)),
             analysis.StatVarsNeeded(spec_id=_SPEC, content_version=_CV, rows=6, options=options),
         )
         for options in ({"columns": ["origin"]}, second)
@@ -1047,249 +907,7 @@ def test_a_rendered_root_that_still_needs_a_render_is_refused_by_name() -> None:
 
     with pytest.raises(AssertionError, match=_CV):
         verification.made_in_memory(
-            [(PlannedRoot(root=root, path_words=None), needed)],
+            [(PlannedRoot(root=root), needed)],
             source=Rendering(),  # ty: ignore[invalid-argument-type]
             unavailable=verification.Unavailable(),
         )
-
-
-# The modules whose functions raise `rollup_not_summable` when a groupby sum refuses.
-_FOLD_MODULES = (
-    "dfo_data_tools.materialise.output.reshape",
-    "dfo_data_tools.materialise.output.groupby_codes",
-    "dfo_apis.datasets.frames.groupby",
-    "dfo_apis.datasets.frames.reporter_checks",
-    "dfo_apis.datasets.render.reshape",
-    "dfo_apis.datasets.render.render_and_store",
-    "dfo_apis.datasets.render.streaming",
-)
-
-# Definitions no refusing function calls by name that still decide a refusal: `member_coverage`
-# builds the `MemberCoverage` that the groupby reshapes take as their `member_coverage` argument.
-_FOLD_HELPERS = (("dfo_apis.datasets.render.collapse", "member_coverage"),)
-
-# The fingerprint of those functions (`_fold_fingerprint`) under each `SUM_FOLD_VERSION`.
-_FOLD_FINGERPRINTS = {
-    1: "5213c3acb69a25e77fad8858a70cc836084db8c046fc2d3caf393530ec4a6e41",
-    2: "c3a2f6cbd2a08832ca7fb1cc2c52d8957c8e109bc50767e8eb1e6bf98b794686",
-    3: "4ecfd12c6ca3e9be09e632f19486f4ce92e59f047f70f848bef2dd10391e48d2",
-    4: "73fa6edacaafceda7a1513eb10d0a173cdbb8f3fb78be7e3e6d285ce409ecdd2",
-    5: "47760bdba7d24fb09b74383c8ce024342ef0ff1c497c021ce2757a44f6892f31",
-    6: "a4d92287a1936bf4af275423d3c69e4f9a4ade201f5fa196d62addb2e047b0ed",
-    7: "0d117ff38f3231356ca68af9edb9ca4dcee484e06abaffed608901bb36b79787",
-    8: "7359c4d08fb64007bf5998ab4fbe3e41e6f71ce82d94cd07c49bf03c425b482b",
-    # Moving spec-kit into the workspace extends the traversal to the existing
-    # grammar and spec helpers. The refusal rules themselves are unchanged.
-    9: "5a44dafa8888c0b3e23ddeff9763c3c48ea3d33f8629e4fe5613073d4d9ddf8c",
-    10: "5ded29cf379963c05aa5a1e3da5a025eccd1fbfc58286c5f43d529ee436c2e32",
-}
-
-# The checkout's root, whose source files outside `.venv` hold the repository's own modules.
-_REPOSITORY = Path(__file__).resolve().parents[3]
-
-# A top-level function or class of a module.
-_Definition = ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
-
-
-def _without_docstrings(node: ast.AST) -> ast.AST:
-    """`node` with the docstring of each function and class in it removed."""
-    node = copy.deepcopy(node)
-    for held in ast.walk(node):
-        if not isinstance(held, _Definition):
-            continue
-        first = held.body[0]
-        if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant):
-            held.body = held.body[1:] or [ast.Pass()]
-    return node
-
-
-def _module_spec(name: str) -> importlib.machinery.ModuleSpec | None:
-    """The spec of module `name`, or `None` when no module has that name."""
-    try:
-        return importlib.util.find_spec(name)
-    except (ImportError, ValueError):
-        return None
-
-
-def _own_module(name: str) -> bool:
-    """Whether `name` is a module whose source file is in the repository."""
-    spec = _module_spec(name)
-    if spec is None or spec.origin is None or not spec.origin.endswith(".py"):
-        return False
-    origin = Path(spec.origin).resolve()
-    return origin.is_relative_to(_REPOSITORY) and not origin.is_relative_to(_REPOSITORY / ".venv")
-
-
-@functools.cache
-def _module_names(name: str) -> tuple[dict[str, _Definition], dict[str, tuple[str, str | None]]]:
-    """The top-level functions and classes module `name` defines, and each name it imports as
-    the module and attribute it imports (`None` for a module bound by `import`)."""
-    module = importlib.import_module(name)
-    tree = ast.parse(inspect.getsource(module))
-    defined = {node.name: node for node in tree.body if isinstance(node, _Definition)}
-    imported: dict[str, tuple[str, str | None]] = {}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom):
-            base = importlib.util.resolve_name(
-                "." * node.level + (node.module or ""), module.__package__ or ""
-            )
-            for alias in node.names:
-                imported[alias.asname or alias.name] = (base, alias.name)
-        elif isinstance(node, ast.Import):
-            for alias in node.names:
-                bound = alias.asname or alias.name.split(".")[0]
-                imported[bound] = (alias.name if alias.asname else bound, None)
-    return defined, imported
-
-
-def _definition(module: str, name: str) -> tuple[str, str] | None:
-    """The repository module and top-level function or class that `name` in `module` names,
-    following re-exports, or `None` for anything outside the repository."""
-    seen: set[tuple[str, str]] = set()
-    while _own_module(module) and (module, name) not in seen:
-        seen.add((module, name))
-        defined, imported = _module_names(module)
-        if name in defined:
-            return module, name
-        if name not in imported:
-            return None
-        module, attribute = imported[name]
-        if attribute is None or _module_spec(f"{module}.{attribute}") is not None:
-            return None
-        name = attribute
-    return None
-
-
-def _named_module(module: str, node: ast.expr) -> str | None:
-    """The module that the dotted expression `node` in `module` names, or `None`."""
-    parts: list[str] = []
-    while isinstance(node, ast.Attribute):
-        parts.append(node.attr)
-        node = node.value
-    if not isinstance(node, ast.Name):
-        return None
-    _, imported = _module_names(module)
-    if node.id not in imported:
-        return None
-    base, attribute = imported[node.id]
-    dotted = ".".join([base if attribute is None else f"{base}.{attribute}", *reversed(parts)])
-    return dotted if _module_spec(dotted) is not None else None
-
-
-def _called(module: str, node: ast.AST) -> set[tuple[str, str]]:
-    """The repository functions and classes that `node` of `module` calls by name, through a
-    module (`groupby.declared_axes_present(...)`) or on a class (`Spec.parse(...)`)."""
-    called: set[tuple[str, str]] = set()
-    for held in ast.walk(node):
-        if not isinstance(held, ast.Call):
-            continue
-        target = held.func
-        if isinstance(target, ast.Name):
-            found = _definition(module, target.id)
-        elif isinstance(target, ast.Attribute):
-            named = _named_module(module, target.value)
-            if named is not None:
-                found = _definition(named, target.attr)
-            elif isinstance(target.value, ast.Name):
-                found = _definition(module, target.value.id)
-            else:
-                found = None
-        else:
-            found = None
-        if found is not None:
-            called.add(found)
-    return called
-
-
-def _holds_values_only(module: str, node: _Definition) -> bool:
-    """Whether `node` of `module` is a pydantic settings class or a class with no method. A
-    value it holds reaches the fold as an argument, and a changed value is not changed code."""
-    if not isinstance(node, ast.ClassDef):
-        return False
-    cls = getattr(importlib.import_module(module), node.name)
-    if isinstance(cls, type) and issubclass(cls, pydantic_settings.BaseSettings):
-        return True
-    return not any(isinstance(held, ast.FunctionDef | ast.AsyncFunctionDef) for held in node.body)
-
-
-def _raises_refusal(node: ast.AST) -> bool:
-    """Whether `node` constructs a `RollupNotSummableError`."""
-    return any(
-        isinstance(held, ast.Call)
-        and isinstance(held.func, ast.Name)
-        and held.func.id == "RollupNotSummableError"
-        for held in ast.walk(node)
-    )
-
-
-def _fold_definitions() -> dict[tuple[str, str], _Definition]:
-    """Every top-level function and class of `_FOLD_MODULES` that raises
-    `RollupNotSummableError`, or calls a repository function that raises it, and every function
-    and class of the repository it calls, directly or through another, keyed by module and
-    name. A function that decides a refusal and has a helper raise it (`refuse_no_summable_axis`)
-    is covered as one that raises it. A call into a settings class or a class that holds data
-    alone is not followed."""
-    pending: list[tuple[str, str]] = []
-    for name in _FOLD_MODULES:
-        defined, _ = _module_names(name)
-        raising = [
-            key
-            for key, node in defined.items()
-            if _raises_refusal(node)
-            or any(
-                _raises_refusal(_module_names(module)[0][called])
-                for module, called in _called(name, node)
-            )
-        ]
-        assert raising, f"{name} raises no RollupNotSummableError"
-        pending.extend((name, key) for key in raising)
-    pending.extend(_FOLD_HELPERS)
-    kept: dict[tuple[str, str], _Definition] = {}
-    while pending:
-        module, name = pending.pop()
-        if (module, name) in kept:
-            continue
-        kept[module, name] = node = _module_names(module)[0][name]
-        pending.extend(
-            found
-            for found in _called(module, node)
-            if not _holds_values_only(found[0], _module_names(found[0])[0][found[1]])
-        )
-    return kept
-
-
-def _fold_fingerprint() -> str:
-    """The SHA-256 of the code, docstrings and comments aside, of `_fold_definitions`."""
-    digest = hashlib.sha256()
-    for (module, name), node in sorted(_fold_definitions().items()):
-        digest.update(f"{module}.{name}\n".encode())
-        digest.update(ast.unparse(_without_docstrings(node)).encode())
-    return digest.hexdigest()
-
-
-@pytest.mark.parametrize(
-    ("module", "name"),
-    [
-        ("dfo_apis.datasets.frames.groupby", "declared_axes_present"),
-        ("dfo_apis.datasets.frames.groupby", "contributing_dcids"),
-        ("dfo_data_tools.indexes.code_index.model.types", "summable_axes"),
-        ("dfo_data_tools.indexes.code_index.views.members", "absent_member_reads_zero"),
-        ("dfo_apis.datasets.frames.decode", "build_decode_plan"),
-        ("dfo_frame_grammar.columnar", "unit_cells"),
-    ],
-)
-def test_the_sum_fold_fingerprint_covers_helpers_in_other_modules(module: str, name: str) -> None:
-    """A helper another module imports into a refusing function decides the refusal as much as
-    the function does, so the fingerprint covers it."""
-    assert (module, name) in _fold_definitions()
-
-
-def test_the_sum_fold_version_moves_with_the_code_that_refuses_a_sum() -> None:
-    """A refused sum is recorded under `SUM_FOLD_VERSION`, so the code that decides a refusal
-    changes only with it. On a failure, raise `SUM_FOLD_VERSION` beside `groupby_sum` and pin
-    the printed fingerprint under it."""
-    fingerprint = _fold_fingerprint()
-
-    assert _FOLD_FINGERPRINTS.get(SUM_FOLD_VERSION) == fingerprint, (
-        f"pin {SUM_FOLD_VERSION}: {fingerprint!r}"
-    )

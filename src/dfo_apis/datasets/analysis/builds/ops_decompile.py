@@ -209,8 +209,6 @@ _BOUNDS = ("window_start", "window_end")
 _SPARSE = "allow_sparse_breakdowns"
 _LEAVE_OUT = "leave_out"
 _COMPARISONS = {"gt": ">", "gte": ">=", "lt": "<", "lte": "<=", "eq": "=", "ne": "!="}
-# The parameters that list columns of a verb's `frame_ref` slot (`planning._COLUMN_LISTS`).
-_COLUMN_LISTS = ("group_by", "entity_by", "rank_by", "partition_by", "numerator_by", "join_keys")
 # The derived node slots: frame references, which no definition step states.
 _FRAME_SLOTS = frozenset({"frame_ref", "right_frame_ref", "denominator_frame_ref"})
 # The parameter that cuts each slot of a two-sided verb to one member.
@@ -948,12 +946,9 @@ def compiled_recipe(
         rendering = RootRendering.model_validate(
             {} if read.groupby is None else {"groupby": read.groupby}
         )
-        # A read resolves `enrichment` to the version's columns (`frame_refs.record_options`),
-        # which the comparison leaves out.
-        options = {k: v for k, v in mint_options(rendering).items() if k != "enrichment"}
         record = {
             "dataset": {"spec_id": read.dataset_id, "content_version": read.version_id},
-            "options": options,
+            "options": mint_options(rendering),
         }
         key = rfc8785.dumps(record)
         if key not in numbered:
@@ -1227,8 +1222,8 @@ def _comparable(
     is kept in its canonical spelling with `populations`, and left out without.
 
     `summed` is whether the step over `normal` reads a root of several statistical variables as
-    their sum with none stated (`runner.planning.plan_node`), as the build does
-    (`StoredVersions`), so a root that states that sum (`_TOTAL`) is one that states none."""
+    their sum with none stated, as the build does (`StoredVersions`), so a root that states that
+    sum (`_TOTAL`) is one that states none."""
     if "verb" not in normal:
         rendering = stated_options(normal.get("rendering") or {})
         if summed and rendering.get("groupby") == _TOTAL:

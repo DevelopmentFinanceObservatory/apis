@@ -90,21 +90,12 @@ def test_sync_budget_requests_env_override(monkeypatch: pytest.MonkeyPatch) -> N
     assert DatasetsBuildSettings().sync_budget_requests == 7
 
 
-@pytest.mark.parametrize(
-    "field",
-    [
-        # Revisions that cannot read `groupby.codes` may still serve.
-        "analysis_sum_selected_codes",
-        # Writers of version 1 recipes may still serve until the reference gate passes.
-        "analysis_refuse_unmigrated_recipes",
-    ],
-)
-def test_an_analysis_switch_is_off_until_the_environment_turns_it_on(
-    monkeypatch: pytest.MonkeyPatch, field: str
+def test_unmigrated_recipes_are_refused_only_when_the_environment_turns_it_on(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    assert getattr(DatasetsBuildSettings(), field) is False
-    monkeypatch.setenv(f"DATASETS_{field.upper()}", "true")
-    assert getattr(DatasetsBuildSettings(), field) is True
+    assert DatasetsBuildSettings().analysis_refuse_unmigrated_recipes is False
+    monkeypatch.setenv("DATASETS_ANALYSIS_REFUSE_UNMIGRATED_RECIPES", "true")
+    assert DatasetsBuildSettings().analysis_refuse_unmigrated_recipes is True
 
 
 def test_the_recipe_write_fence_is_on_only_when_the_environment_turns_it_on(

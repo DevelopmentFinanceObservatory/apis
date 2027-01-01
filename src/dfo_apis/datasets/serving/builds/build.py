@@ -20,8 +20,8 @@ the build as v1 describes a version (`facts.describe_build`) and computes the ve
 freed before the reservation's bytes go back to the ledger. Publication then runs on that
 value alone: `publication.refuse_withdrawn` for a withdrawn `cv_`, else
 `publication.publish_version` with the v1 manifest facts the description gives, encoded as
-v1's version record stores them (`build_record.BuildRecord`), which Presentation's v1
-doors load the version from, and with the version's description record under its `cv_`
+v1's version record stores them (`build_record.BuildRecord`), which Presentation's frame
+store loads the version from, and with the version's description record under its `cv_`
 (`BuiltVersion.description`).
 
 A version 2 definition stating `party_totals: left_out` is cut as v1 cuts a `without_party_totals`

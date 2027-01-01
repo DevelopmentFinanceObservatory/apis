@@ -116,9 +116,8 @@ SUMMED_READ = MintOptions(
     layout=FRAME_LAYOUT,
     groupby=GroupbyOptions(by=list(SUMMED_READ_BY), op="sum"),
 )
-"""The options of the summed read an analysis root of two or more StatVars makes of a frame
-that states no `groupby` (`analysis_roots.implied_groupby`) when its steps name no axis: the
-frame-layout file the root reads, so the read refuses as a render of that file refuses,
+"""The options of the summed read that the move facts of a file of two or more StatVars
+describe: the frame-layout file, so the read refuses as a render of that file refuses,
 `unsummed_axis_values` included (`groupby.refuse_frameless_sum`)."""
 
 

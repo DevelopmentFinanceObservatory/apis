@@ -22,15 +22,11 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Annotated, Any, cast
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_apis.datasets.models.options import (
-    PARTY_TOTALS,
     GroupbyOptions,
-    fold_party_totals,
-    party_totals_field,
-    refuse_unfolded_party_totals,
     without_party_totals_field,
 )
 from dfo_data_tools.platform.wire.response_model import is_none
@@ -74,8 +70,7 @@ def read_options(record: Mapping[str, Any]) -> Mapping[str, Any]:
 
 
 class RootRendering(BaseModel):
-    """How a dataset root's frame is read. `columns` left out takes the enrichment its
-    dataset's roles need (`default_enrichment`); `[]` reads the stored frame
+    """How a dataset root's frame is read. Empty `columns` read the stored frame
     alone. A frame-layout file holds the frame's `reporting_organisation` column when the
     frame has one, whatever `columns` names, so a step can count the reporting organisations
     it adds. `groupby` reads the frame summed as a mint with that `options.groupby` sums it."""
@@ -83,13 +78,8 @@ class RootRendering(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     without_party_totals: bool = without_party_totals_field()
-    # Input only: folded into `without_party_totals` and left out of every dump, so the root's
-    # identity is the same for either spelling.
-    party_totals: bool | None = party_totals_field()
-    _fold_party_totals = model_validator(mode="before")(fold_party_totals)
-    _refuse_unfolded_party_totals = field_validator(PARTY_TOTALS)(refuse_unfolded_party_totals)
-    columns: tuple[Annotated[str, Field(min_length=1, max_length=200)], ...] | None = Field(
-        default=None, max_length=32
+    columns: tuple[Annotated[str, Field(min_length=1, max_length=200)], ...] = Field(
+        default=(), max_length=32
     )
     groupby: GroupbyOptions | None = None
 
@@ -107,24 +97,20 @@ ARTIFACT_DIGEST_PATTERN = r"^sha256:[0-9a-f]{64}$"
 
 
 def artifact_digest_field() -> Any:
-    """A root's `artifact_digest`: the frame-layout file its version links for the rendering
-    it names, pinned. Left out of every dump when unset, so an unpinned root's form states
-    only its pair and rendering."""
+    """A root's `artifact_digest`: the frame-layout file its record names. Left out of every dump
+    when unset, so such a root's form states only its pair and rendering."""
     return Field(
         default=None,
         pattern=ARTIFACT_DIGEST_PATTERN,
         exclude_if=is_none,
-        description="the digest of the frame-layout file the root's version links for the "
-        "rendering the root names, the file data-mcp names its frame by. While that link "
-        "holds it, the root reads, whatever file the run reads its rows from; once the link "
-        "names another file or none that is served, the root refuses `artifact_expired`. "
-        "Left out, the root reads whatever its version links",
+        description="the digest of the frame-layout file the root's record names. A replay "
+        "reads that file, and two records that name two files are two roots",
     )
 
 
 class DatasetRoot(BaseModel):
-    """A dataset version, as a ref member names it. `artifact_digest` pins the file its
-    version links for its rendering (`artifact_digest_field`)."""
+    """A dataset version, as a ref member names it. `artifact_digest` is the file
+    its record names (`artifact_digest_field`)."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -155,18 +141,14 @@ def record_rendering(record: object) -> RootRendering | None:
 
 
 def mint_options(rendering: RootRendering) -> dict[str, Any]:
-    """The mint `options` a root of `rendering` is read with. A rendering that leaves `columns`
-    to the default asks for `enrichment: "default"` in their place, which
-    `analysis_roots.record_options` resolves against the version read, as the mint resolves it.
+    """The mint `options` a root of `rendering` is read with.
 
     `columns` are sorted and each listed once, the order `frame_ref_for` names the frame by, so
     the frame pair, the frame-layout file, the record and the recipe's normal form all see one
     order, and two roots that list the same columns in another order are one root. `groupby.by`
     is sorted for the same reason."""
     options: dict[str, Any] = dict(BASE_OPTIONS)
-    if rendering.columns is None:
-        options["enrichment"] = "default"
-    elif rendering.columns:
+    if rendering.columns:
         options["columns"] = sorted(set(rendering.columns))
     if rendering.without_party_totals:
         options["without_party_totals"] = True
@@ -176,7 +158,7 @@ def mint_options(rendering: RootRendering) -> dict[str, Any]:
     return options
 
 
-_ROUTE_BASE_OPTIONS = mint_options(RootRendering(columns=()))
+_ROUTE_BASE_OPTIONS = mint_options(RootRendering())
 """The members every root request the v1 API wrote holds: the frame-layout Parquet
 file of `BASE_OPTIONS`."""
 

@@ -9,10 +9,8 @@ cell, and the frame-layout reader drops `status` (`dfo_apis.datasets.frames.fram
 over the cells are the facts over the file's frame, the growth the facts run over its values
 (`calls.move_facts`) included. `rows` is the file's count.
 
-A root that leaves its columns to the default reads the file of the default enrichment of the
-roles of its version's coverage (`default_enrichment.coverage_roles`,
-`analysis_roots.record_options`), so the facts describe the cells with that enrichment, read
-for the same roles. A file whose `columns` name none of it, or part of it, has the rest read
+The facts describe the cells with the default enrichment of the roles of the version's
+coverage (`default_enrichment.coverage_roles`). A file whose `columns` name none of it, or part of it, has the rest read
 for its cells as that root's render reads it (`render.with_root_enrichment`), once the cells
 the facts describe are known, so at most `MOVE_FACTS_MAX_CELLS` of them. A file whose
 `columns` name anything else states no facts, since the frame-layout reader reads every column
@@ -39,8 +37,8 @@ distinct values together. A file of more than `MOVE_FACTS_MAX_DISTINCT` statisti
 whatever its cells. Both log `MOVE_FACTS_SKIPPED_MARKER` and are no deferral: the same bytes
 have the same values whatever a later read's time.
 
-A root with two or more statistical variables is read summed (`analysis_roots.implied_groupby`, `{"by":
-["time_period"], "op": "sum"}`), which writes one row per group of the other columns under the
+The summed read of a file of two or more statistical variables (`{"by":
+["time_period"], "op": "sum"}`) writes one row per group of the other columns under the
 definition's `StatVar` ref, `dcid:<subject_id>`, and drops the `stat_var_<code system>`
 columns. The facts of a file of several statistical variables describe that read when it sums. Once the file
 is written, the tap runs the read's checks over the frame the file was rendered from

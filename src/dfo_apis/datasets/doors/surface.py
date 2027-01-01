@@ -12,7 +12,7 @@ from contextlib import asynccontextmanager, contextmanager
 from fastapi import APIRouter, FastAPI
 
 from dfo_apis.datasets.admission.allowance import SharedAllowanceLedger
-from dfo_apis.datasets.analysis.recipes.store import RecipeStore
+from dfo_apis.datasets.analysis.recipes.store import RecipeReader
 from dfo_apis.datasets.execution.deps import DepsCell, DepsOverrides, open_deps
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.task_client import TaskClient
@@ -48,7 +48,7 @@ def datasets_surface(
     spec_reader: SpecReader | None = None,
     snapshot_reader: SnapshotReader | None = None,
     version_lister: VersionLister | None = None,
-    recipe_store: RecipeStore | None = None,
+    recipe_store: RecipeReader | None = None,
     reference_writer: ArtifactReferenceWriter | None = None,
     allowances: SharedAllowanceLedger | None = None,
     graph: GraphReader | None = None,

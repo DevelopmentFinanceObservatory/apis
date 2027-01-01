@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import copy
 import dataclasses
-import functools
 import gc
 import hashlib
 import io
@@ -36,7 +35,6 @@ from dfo_apis.datasets.analysis.runner.computing import (
 )
 from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisBounds,
-    AnalysisRequest,
     DerivedRoot,
     FrameUnavailable,
     RootExpired,
@@ -131,11 +129,7 @@ def _store_root(stores: Stores, spec_id: str, content_version: str, frame: Frame
 
 def _analysed(stores: Stores, *trees: dict[str, Any]) -> None:
     for tree in trees:
-        run_analysis(
-            AnalysisRequest.model_validate({"tree": tree}),
-            source=source(stores),
-            stores=stores,
-        )
+        run_analysis(tree, source=source(stores), stores=stores)
 
 
 def _diff(stores: Stores) -> tuple[int, list[dict[str, Any]]]:
@@ -231,7 +225,7 @@ def test_a_recipe_whose_rolling_entry_does_not_parse_is_unreadable_by_its_verdic
         window_end={"anchor": "latest", "offset": 0},
     )
     ref = run_analysis(
-        AnalysisRequest.model_validate({"tree": tree}),
+        tree,
         source=source(stores),
         stores=stores,
     ).evaluation.ref
@@ -398,11 +392,7 @@ def test_a_row_cap_refusal_is_over_ceiling_unless_the_output_outgrew_the_stored_
     _store_root(stores, POPULATION, POPULATION_V1, population_frame())
     _analysed(stores, _PER_PERSON)
     if bound == "root_rows":
-        monkeypatch.setattr(
-            recipe_replay,
-            "compute_analysis",
-            functools.partial(compute_analysis, bounds=AnalysisBounds(max_root_rows=1)),
-        )
+        monkeypatch.setattr(computing, "DEFAULT_BOUNDS", AnalysisBounds(max_root_rows=1))
     else:
         monkeypatch.setattr(computing, "MAX_OUTPUT_ROWS", 1)
 
@@ -726,8 +716,8 @@ class _FormatNamedSource(FakeRootSource):
         self.render_format = render_format
         self.artifact_digest = artifact_digest
 
-    def resolve(self, root, *, latest, trace_id, path_words=None):
-        resolved = super().resolve(root, latest=latest, trace_id=trace_id, path_words=path_words)
+    def resolve(self, root, *, latest):
+        resolved = super().resolve(root, latest=latest)
         options = resolved.record["options"]
         frame = frame_ref_under(
             spec_id=resolved.dataset.spec_id,
@@ -773,7 +763,7 @@ def _purpose_recipe(
         },
         "inputs": {"data": _PURPOSE_ROOT},
     }
-    return run_analysis(AnalysisRequest.model_validate({"tree": keep}), source=held, stores=stores)
+    return run_analysis(keep, source=held, stores=stores)
 
 
 @pytest.mark.parametrize(
@@ -853,9 +843,9 @@ def test_a_root_whose_format_s_file_is_not_held_is_unreadable(
         now=lambda: stores.now,
         frame1_max_bytes=DEFAULT_FRAME1_DECODE_MAX_BYTES,
     )
-    tree = DerivedRoot(spec_id=stored.spec_id, content_version=stored.content_version)
+    derived = DerivedRoot(spec_id=stored.spec_id, content_version=stored.content_version)
     with pytest.raises(unreadable):
-        compute_analysis(AnalysisRequest(tree=tree), source=replay)
+        compute_analysis(derived, source=replay)
 
 
 @pytest.mark.parametrize("rendering_alone", [False, True], ids=["file-stated", "rendering-alone"])
@@ -919,9 +909,9 @@ def test_a_digest_named_root_whose_file_is_gone_is_unreadable(
         now=lambda: stores.now,
         frame1_max_bytes=DEFAULT_FRAME1_DECODE_MAX_BYTES,
     )
-    tree = DerivedRoot(spec_id=stored.spec_id, content_version=stored.content_version)
+    derived = DerivedRoot(spec_id=stored.spec_id, content_version=stored.content_version)
     with pytest.raises(RootExpired):
-        compute_analysis(AnalysisRequest(tree=tree), source=replay)
+        compute_analysis(derived, source=replay)
 
 
 @pytest.mark.parametrize("sum_rule", [None, SUM_RULE], ids=["before-the-rule", "under-the-rule"])
@@ -1031,9 +1021,7 @@ def _copied_label_only_recipe(stores: Stores) -> tuple[str, str]:
     )
     root = {**dataset(AID, AID_V1), "rendering": {"columns": _LABEL_ONLY}}
     tree = step("aggregate", root, aggregation="sum", group_by=["financingRecipient"])
-    evaluation = run_analysis(
-        AnalysisRequest.model_validate({"tree": tree}), source=held, stores=stores
-    ).evaluation
+    evaluation = run_analysis(tree, source=held, stores=stores).evaluation
     ref = evaluation.ref
     stored = stores.recipe_store.read_recipe(
         spec_id=ref.spec_id, content_version=ref.content_version
@@ -1137,7 +1125,7 @@ def _located(stores: Stores, pair: tuple[str, str]) -> list[str]:
     located: list[str] = []
     for root in roots:
         try:
-            resolved = replay.resolve(root, latest=False, trace_id=None)
+            resolved = replay.resolve(root, latest=False)
         except FrameUnavailable as unread:
             located.append(type(unread).__name__)
             continue

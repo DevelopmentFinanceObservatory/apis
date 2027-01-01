@@ -41,18 +41,16 @@ from dfo_apis.datasets.analysis.recipes.root_options import read_options
 from dfo_apis.datasets.analysis.runner.computing import (
     compute_analysis,
     locate_roots,
-    plan_roots,
     resolve_roots,
 )
+from dfo_apis.datasets.analysis.runner.planning import plan_recipe
 from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisBounds,
-    AnalysisRequest,
     DatasetRoot,
     DerivedRoot,
     Latest,
     LocatedRoot,
     ResolvedRoot,
-    SpecRoot,
 )
 from dfo_apis.maintenance.recipes.replay import StoredRootSource, frame_facts
 from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation
@@ -113,9 +111,9 @@ def record_case(
     location = source.locate_output(spec_id=spec_id, content_version=content_version)
     if recipe is None or location is None:
         return CaseOutcome.NOT_HELD
-    request = AnalysisRequest(tree=DerivedRoot(spec_id=spec_id, content_version=content_version))
-    _, roots = plan_roots(request, source=source, bounds=_BOUNDS, pinned_records=True)
-    resolved = resolve_roots(roots, source=source, latest=False, trace_id=None)
+    derived = DerivedRoot(spec_id=spec_id, content_version=content_version)
+    _, plan = plan_recipe(derived, source=source, max_nodes=_BOUNDS.max_nodes, pinned=True)
+    resolved = resolve_roots(plan.roots, source=source, latest=False)
     located = locate_roots(resolved, source=source, cap=_BOUNDS.max_root_rows)
     with permit():
         return _recorded(
@@ -229,17 +227,8 @@ class FixtureRootSource:
                 self._seen.append((root, held))
         return recipe
 
-    def resolve(
-        self,
-        root: SpecRoot | DatasetRoot,
-        *,
-        latest: Latest,
-        trace_id: str | None,
-        path_words: frozenset[str] | None = None,
-        codes: Mapping[str, Sequence[str]] | None = None,
-    ) -> ResolvedRoot:
-        """`root` as its stored recipe's record names it. A recipe's roots have no path words
-        (`analysis.PlannedRoot`), so `path_words` and `codes` stay `None`."""
+    def resolve(self, root: DatasetRoot, *, latest: Latest) -> ResolvedRoot:
+        """`root` as its stored recipe's record names it."""
         held = next(held for seen, held in self._seen if seen == root)
         record = {key: value for key, value in held.items() if key != "file"}
         return ResolvedRoot(
@@ -279,9 +268,7 @@ def replay_case(case: Path) -> tuple[dict[str, str], dict[str, str]]:
     source = FixtureRootSource.load(case)
     body = source.body
     computed = compute_analysis(
-        AnalysisRequest(
-            tree=DerivedRoot(spec_id=body["spec_id"], content_version=body["content_version"])
-        ),
+        DerivedRoot(spec_id=body["spec_id"], content_version=body["content_version"]),
         source=source,
     )
     facts = {

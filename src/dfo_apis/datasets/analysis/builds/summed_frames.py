@@ -59,8 +59,7 @@ from dfo_data_tools.materialise.output.formats import (
 )
 
 TOTAL = {"by": [TIME_PERIOD_COLUMN], "op": "sum"}
-"""The sum of every statistical variable, which v1 reads a root of several with
-(`analysis_roots.implied_groupby`)."""
+"""The sum of every statistical variable, which v1 reads a root of several with."""
 
 
 def keeping_apart(index: CodeIndex, by: Collection[str]) -> CodeIndex:

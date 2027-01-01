@@ -223,21 +223,3 @@ class VersionLister(Protocol):
         as a version 1 analysis recorded them (`datasets.version_stat_vars`), or `None` when none
         did."""
         ...
-
-    def read_sum_refused(
-        self,
-        subject_id: str,
-        content_version: str,
-        *,
-        options_sha256: str,
-        rendered_under: str,
-        fold_version: int,
-        method_status: str,
-    ) -> dict[str, str] | None:
-        """Return the `{axis, precondition}` of the `rollup_not_summable` a read of the version
-        with the mint options whose RFC 8785 JSON hashes to `options_sha256` met under
-        `rendered_under` (`rendering_stamp`), the fold `fold_version`
-        (`dfo_data_tools.materialise.output.reshape.SUM_FOLD_VERSION`) and the measurement-method classification
-        `method_status` (`dfo_data_tools.indexes.source_facts.method_status.method_status_classes_digest`), or `None`
-        when none is recorded."""
-        ...

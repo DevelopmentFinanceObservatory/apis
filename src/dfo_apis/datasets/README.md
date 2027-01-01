@@ -106,7 +106,6 @@ Request logs show the grants used for authorisation in `principal_grants`. The `
 | `DATASETS_ANALYSIS_MAX_NODES` | Integer | `64` | Steps and roots in one analysis tree, derived roots expanded. |
 | `DATASETS_ANALYSIS_MAX_ROOT_ROWS` | Integer | `2000000` | Rows an analysis tree's roots have together. |
 | `DATASETS_ANALYSIS_MAX_JOIN_ROWS` | Integer | `250000` | Rows a `join` step writes. |
-| `DATASETS_ANALYSIS_SUM_SELECTED_CODES` | Boolean | `false` | Whether a sum the planner infers for a root checks only the codes that the filters over it keep. |
 | `DATASETS_ANALYSIS_REFUSE_UNMIGRATED_RECIPES` | Boolean | `false` | Read by nothing. The deployed environment sets it for an image that stores analysis answers ([deploy/README.md](../../../deploy/README.md)). |
 | `DATASETS_RECIPE_WRITE_FENCE` | Boolean | `false` | Read by nothing. The deployed environment sets it for an image that writes recipes. |
 | `DATASETS_MINT_MEMBER_MAX_CONCURRENCY` | Integer | `16` | SDMX requests in flight for one build and for the instance. |
