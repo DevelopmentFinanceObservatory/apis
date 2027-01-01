@@ -50,6 +50,7 @@ from dfo_analysis_engine.kernel.common import (
     FacetSelection,
     KeyPairs,
     PooledParties,
+    Units,
     combine_exclusions,
     entity_roles,
     narrow_and_resolve,
@@ -59,17 +60,19 @@ from dfo_analysis_engine.kernel.common import (
     require_single_stat_var,
     role_columns,
     series_rows,
+    split_party_totals,
     validate_entity_columns,
-    without_party_totals,
+    with_gaps,
 )
 from dfo_analysis_engine.kernel.memberships import Memberships, parties_of
+from dfo_analysis_engine.kernel.row_codes import row_codes
 from dfo_analysis_engine.verbs.aggregate import (
     ComposedUnitSumError,
     refuse_untyped_code_groups,
     refuse_untyped_code_matches,
 )
 from dfo_analysis_engine.verbs.side_read import SideRead, described
-from dfo_analysis_engine.vocabulary.place_type import told_apart_by
+from dfo_analysis_engine.vocabulary.place_type import PARTY_ROLES, PLACE_ROLE, told_apart_by
 from dfo_analysis_engine.vocabulary.sums import summed_total
 
 type Side = Literal["numerator", "denominator"]
@@ -203,7 +206,8 @@ class SideSums:
     whole frame's sole `stat_var`. `table` is the side's narrowed rows,
     `row_cells` the cell (`int64`) each row of `table` sums into, and
     `pooled_roles` the flow party roles outside `entity` and `by`, which
-    `pooled_over` reads.
+    `pooled_over` reads. `totals_left_out` are the rows of the group totals the side leaves
+    out of each role it pools.
     """
 
     stat_var: str
@@ -217,6 +221,7 @@ class SideSums:
     table: pa.Table
     row_cells: pa.Array
     pooled_roles: tuple[str, ...]
+    totals_left_out: Mapping[str, pa.Table]
 
     def pooled_over(self, cells: pa.Array) -> tuple[PooledParties, ...]:
         """What the sums of `cells`, the cell positions a result divides,
@@ -296,6 +301,7 @@ def sum_side(
     numerator_by: Sequence[str] = (),
     memberships: Memberships | None = None,
     summed: SummedRows | None = None,
+    whole_lacks: Mapping[str, pa.Table] | None = None,
 ) -> SideSums:
     """Narrow `frame` to `entity`'s rows, resolve unit/facets over
     exactly that slice, then sum (`sums.summed_total`) every remaining row sharing
@@ -315,12 +321,15 @@ def sum_side(
     sum them, since every ratio over it would divide by the same amounts several times.
     A flow party that totals other parties is left out of the side, whether
     the side sums across its role or keys by it, unless `entity` binds that
-    role (`without_party_totals`). A whole total beside members of other
+    role (`split_party_totals`). A whole total beside members of other
     classes stays, summed across or its key. A whole total that may contain
     a member is left out of a role in `by` or `numerator_by` and refused on
     any other. A denominator passes its numerator's `numerator_by`, so a role
     the numerator keys by keeps the same rows on both sides even where the
     denominator sums across it.
+    Given `memberships`, a numerator keyed by a role that its denominator pools leaves out each
+    figure of a total of which the denominator lacks a row (`whole_lacks`, its
+    `SideSums.totals_left_out`), since that figure is no part of the whole.
 
     Cells are summed a column at a time (`_cell_sums`), and a sum that
     overflows refuses (`NonFiniteCellError`) for the first such cell, keys
@@ -334,11 +343,11 @@ def sum_side(
     elif side == "denominator":
         pooled = [column for column in role_columns(frame) if column not in (*entity, *by)]
         require_one_place_level(frame, pooled)
-    frame, party_exclusions = without_party_totals(
+    frame, party_exclusions, left_out = split_party_totals(
         frame,
         (column for column in role_columns(frame) if column not in entity),
-        # The rule `memberships` selects gives a role the same rows whether a side keys by it
-        # or sums it, so a denominator's sum over a numerator's key is checked as a sum.
+        # The rule `memberships` selects counts the same parties of a cell whether a side keys by
+        # the role or sums it, so a denominator's sum over a numerator's key is checked as a sum.
         keyed=by if memberships is not None else (*by, *numerator_by),
         told_apart=told_apart_by((*by, *numerator_by), roles=role_columns(frame)),
         side=side,
@@ -349,6 +358,18 @@ def sum_side(
     table, resolved, exclusions = narrow_and_resolve(
         frame, entity=entity, pinned_unit=pinned_unit, exclude_unitless=True, side=side
     )
+    pooled_roles = tuple(column for column in role_columns(frame) if column not in (*entity, *by))
+    left_out = {
+        role: _of_slice(left_out[role], entity, resolved.unit)
+        for role in pooled_roles
+        if role in left_out
+    }
+    party_exclusions = with_gaps(party_exclusions, left_out, table, members=parties_of(memberships))
+    for role, rows in (whole_lacks or {}).items():
+        if role in by:
+            table, party_exclusions = _without_figures(
+                table, rows, role=role, by=by, side=side, exclusions=party_exclusions
+            )
     exclusions = combine_exclusions(party_exclusions, exclusions)
     if summed is not None:
         summed(side, table, (*by, TIME_PERIOD_COLUMN))
@@ -376,10 +397,74 @@ def sum_side(
         exclusions=exclusions,
         table=table,
         row_cells=groups.codes,
-        pooled_roles=tuple(
-            column for column in role_columns(frame) if column not in (*entity, *by)
-        ),
+        pooled_roles=pooled_roles,
+        totals_left_out=left_out,
     )
+
+
+def sum_sides(
+    numerator: Callable[[Mapping[str, pa.Table]], SideSums],
+    denominator: Callable[[], SideSums],
+    *,
+    pooled: bool,
+) -> tuple[SideSums, SideSums]:
+    """Both sides, the `numerator` given the group totals that a `pooled` denominator left out."""
+    if not pooled:
+        return numerator({}), denominator()
+    whole = denominator()
+    return numerator(whole.totals_left_out), whole
+
+
+def _of_slice(rows: pa.Table, entity: Mapping[str, str], unit: UnitCell | None) -> pa.Table:
+    """Those of `rows` of one `entity` and `unit`."""
+    for column, value in entity.items():
+        rows = rows.filter(array_kernel("equal", rows.column(column), value))
+    return rows.filter(Units.of(rows).mask(unit)) if rows.num_rows else rows
+
+
+def rows_of_totals(table: pa.Table, left_out: pa.Table, *, role: str) -> pa.Array:
+    """Whether each row of `table` is of a total of `role`, a period and the other places and parties
+    that a row of `left_out` is of."""
+    columns = [
+        name
+        for name in (role, TIME_PERIOD_COLUMN, *sorted({*PARTY_ROLES, PLACE_ROLE} - {role}))
+        if name in table.column_names and name in left_out.column_names
+    ]
+    mine, theirs = row_codes(
+        [(table.column(name), left_out.column(name)) for name in columns],
+        counts=(table.num_rows, left_out.num_rows),
+    )
+    return array_kernel("is_in", mine, value_set=theirs)
+
+
+def _without_figures(
+    table: pa.Table,
+    lacking: pa.Table,
+    *,
+    role: str,
+    by: Sequence[str],
+    side: Side,
+    exclusions: Exclusions,
+) -> tuple[pa.Table, Exclusions]:
+    """`table` less each figure, its rows of one period and the values `by`, that a row of
+    `lacking` is of, and `exclusions` with those totals of `role` as one record."""
+    columns = [name for name in (*by, TIME_PERIOD_COLUMN) if name in lacking.column_names]
+    mine, theirs = row_codes(
+        [(table.column(name), lacking.column(name)) for name in columns],
+        counts=(table.num_rows, lacking.num_rows),
+    )
+    gone = array_kernel("is_in", mine, value_set=theirs)
+    dropped = table.filter(gone)
+    parties = distinct(dropped, role)
+    exclusions = record_counted_exclusion(
+        exclusions,
+        reason="party_total",
+        row_count=dropped.num_rows,
+        entities={role: parties},
+        parties=tuple(parties),
+        side=side,
+    )
+    return table.filter(array_kernel("invert", gone)), exclusions
 
 
 def _cell_sums(table: pa.Table, groups: GroupCodes, rows: pa.Array) -> pa.Array:
@@ -608,6 +693,13 @@ def keys_of_totals_left_out(
         for key in keys
         if not left_out.isdisjoint(zip(columns, key, strict=True))
     )
+
+
+def totals_the_whole_lacks(numerator: SideSums) -> tuple[str, ...]:
+    """The group totals that `numerator` has alone, all of which its whole left out
+    (`SideSums.totals_left_out`), and none where it has any other row."""
+    lacking = {party for _, party in _totals_left_out(numerator.exclusions)}
+    return () if numerator.cells.keys else tuple(sorted(lacking))
 
 
 def _totals_left_out(exclusions: Exclusions) -> set[tuple[str, str]]:

@@ -39,7 +39,7 @@ from dfo_apis.datasets.analysis.runner.verification import (
 )
 from dfo_apis.datasets.serving.builds.keeping import file_location
 from dfo_apis.stores.database import v2_versions
-from dfo_apis.stores.database.stored_facts import BUILD_RULES, build_facts
+from dfo_apis.stores.database.stored_facts import CALCULATION_RULES, build_facts
 from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked
 
 if TYPE_CHECKING:
@@ -188,7 +188,7 @@ def _verify_native(
         if not unavailable:
             missing_proof: InputUnreadable | None = None
             try:
-                if not stored.inputs or build_facts(stored.facts).rules != BUILD_RULES:
+                if not stored.inputs or build_facts(stored.facts).rules != CALCULATION_RULES:
                     raise InputUnreadable("the version has no supported recorded calculation")
                 replayed = reproduce(
                     stored,

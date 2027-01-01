@@ -18,7 +18,7 @@ from dfo_apis.datasets.serving.operations.amounts_check import AmountsCheck
 from dfo_apis.maintenance import upkeep
 from dfo_apis.stores.database import dataset_blocks, v2_versions
 from dfo_apis.stores.database.errors import PoolTimeoutError
-from dfo_apis.stores.database.stored_facts import BUILD_RULES, BuildFacts, CheckFacts
+from dfo_apis.stores.database.stored_facts import CALCULATION_RULES, BuildFacts, CheckFacts
 from dfo_apis.stores.database.v2_versions import Dataset, Head, Version, VersionSource, Withdrawal
 from dfo_apis.v2 import builds
 from dfo_apis.v2.problems import ProblemError
@@ -35,6 +35,7 @@ _REFUSAL = Refusal(
     inputs={"aid": _OF_INPUT},
     activation=1,
     read_at=_READ,
+    build_rules=CALCULATION_RULES,
 )
 
 
@@ -75,7 +76,7 @@ def _stored(kind: str) -> tuple[Dataset, Version]:
     """A dataset and its latest version, a calculation, that is stale as `kind` says. One that is
     `short-of-places` is so by its input."""
     dataset = _dataset(_DATASET, _LATEST)
-    rules, checked = BUILD_RULES, SHARED_AMOUNTS_RULES
+    rules, checked = CALCULATION_RULES, SHARED_AMOUNTS_RULES
     read: dict[str, str] = {}
     match kind:
         case "marked":

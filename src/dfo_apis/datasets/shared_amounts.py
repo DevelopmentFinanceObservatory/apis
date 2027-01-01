@@ -197,15 +197,26 @@ _NOUN_OF_ROLE = {"financingProvider": "donor", "financingRecipient": "recipient"
 
 
 def share_part_outside(
-    part: str, whole: str, *, whole_inside_part: bool = False, coded_under_whole: bool = False
+    part: str,
+    whole: str,
+    *,
+    whole_inside_part: bool = False,
+    larger_total: bool = False,
+    coded_under_whole: bool = False,
 ) -> SharedAmountsRefusal:
     """The refusal of a share whose `whole` has nothing of its `part`, or with `whole_inside_part`
-    one whose two sides are the wrong way round. `coded_under_whole` says that the code of the part
-    is under that of the whole, whose rows are those coded to it alone."""
+    one whose two sides are the wrong way round. With `larger_total` the part is of a group total
+    that the whole leaves out, and is larger than the whole. `coded_under_whole` says that the code
+    of the part is under that of the whole, whose rows are those coded to it alone."""
     edit = _AS_A_RATIO
     if whole_inside_part:
         fault = f"{_opening(part)} includes {whole}, so the total of this share is inside its part."
         edit = f"Swap the two to get the share. {edit}"
+    elif larger_total:
+        fault = (
+            f"{_opening(part)} is larger than {whole}, which leaves that group total out, so it "
+            "cannot be a share of it."
+        )
     elif coded_under_whole:
         fault = (
             f"{_opening(whole)} has only the amounts coded to it directly, which leave out those of {part}, "
@@ -301,6 +312,22 @@ def own_figure_message(name: str, figure: str, *, period: str, role: str) -> str
         return f"{owner} has its own figure for {period}, {figure}, which covers both."
     owner = f"{name}'" if name.endswith("s") else f"{name}'s"
     return f"{owner} own figure for {period}, {figure}, covers both."
+
+
+def total_gap_message(
+    total: str, counted: str | None, *, role: str, beside: Sequence[str], period: str
+) -> str:
+    """What the group `total` left out of a sum of a `role` amounts to, where the parties it may
+    include fall furthest short of it, in the `period` and with the other members (`beside`), and
+    what those `counted` in its place add up to, `None` where its members are not declared."""
+    parties = f"{_NOUN_OF_ROLE.get(role, 'place')}s"
+    lacks = (
+        f"and the data does not say which {parties} it includes"
+        if counted is None
+        else f"and the {parties} counted in its place add up to {counted}"
+    )
+    where = " for ".join([period, *beside])
+    return f"The largest gap is in {where}. {total} is left out, {lacks}."
 
 
 def series_overlap_message(

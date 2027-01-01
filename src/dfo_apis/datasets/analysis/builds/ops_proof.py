@@ -4,8 +4,8 @@ the run that writes it (`stores.database.ops_proofs`).
 A recipe is proven by its normal form, since many `ops_` ids share one. Its roots are mapped
 first: each root names a dataset version (`replay_verdict.Replayable`), and its dataset maps to
 the version 2 dataset `datasets.id_map` gives it with kind `spec_v1`, or to itself when the
-registry records it at identity version 2. Each mapped dataset must have a head that is not
-stale and was built under the release the proof runs on, read for the lines its definition
+registry records it at identity version 2. Each mapped dataset must have a head that holds
+under the release the proof runs on (`staleness.holds_under`), read for the lines its definition
 gives (`stored_inputs.input_lines`) and the columns of its frame as the derived build reads it, summed
 over its slots as `tree.derived_request` states: its role columns (`planning.role_columns`),
 which name each column a step states, and every column, which a rolling population binds.
@@ -118,6 +118,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
 )
 from dfo_apis.datasets.frames.query_options import QueryOptionsInvalid
 from dfo_apis.datasets.serving.builds.engine_query import DefinitionNotBuildable
+from dfo_apis.datasets.serving.builds.staleness import ServingRelease, holds_under
 from dfo_apis.datasets.serving.builds.unstated_parties import parties_read_with_totals
 from dfo_apis.datasets.wire.codes.materialise import CapabilityUnavailable
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
@@ -482,11 +483,13 @@ def rows_digests(
 @dataclass(kw_only=True)
 class OpsProver:
     """Proves the recipes of `ops_` ids over `store`, reading input frames through `source`,
-    on the graph release `release`, under the identity `rules`."""
+    on the graph release `release`, which `serving` judges the heads by, under the identity
+    `rules`."""
 
     store: DatasetStore
     source: StoredVersions
     release: str
+    serving: ServingRelease
     rules: IdentityRules
     compute: Compute = _computed_digest
     proven: dict[str, OpsProof | Unproven] = field(default_factory=dict)
@@ -529,10 +532,10 @@ class OpsProver:
         )
 
     def recipe_proof(self, recipe: StoredRecipe) -> OpsProof | Unproven:
-        """Why `recipe` is unproven when it is ineligible (`ineligible`), its inputs have no
-        fresh head, or check 1 refuses it, else its proof under this run's inputs: the one this
-        run already made under the same identity (`proof_identity`), or one made now by check
-        2, or why none."""
+        """Why `recipe` is unproven when it is ineligible (`ineligible`), an input has no
+        head that holds under the release, or check 1 refuses it, else its proof under this
+        run's inputs: the one this run already made under the same identity (`proof_identity`),
+        or one made now by check 2, or why none."""
         if (refused := ineligible(recipe)) is not None:
             return refused
         at = f"{recipe.subject_id}@{recipe.content_version}"
@@ -671,14 +674,14 @@ class OpsProver:
         return Inputs(roots=roots, heads=heads)
 
     def _head(self, tx: Transaction, dataset_id: str) -> v2_versions.Version | None:
-        """The dataset's head when it is fresh: not stale, and built under this release."""
+        """The dataset's latest version, where it holds under the release the proof runs on."""
         head = v2_versions.get_head(tx, dataset_id)
-        if head is None or head.dataset.latest_version is None or head.dataset.stale_at:
+        if head is None or head.dataset.latest_version is None:
             return None
-        version = v2_versions.get_version(tx, head.dataset.latest_version)
-        if version is None or version.release != self.release:
+        now = v2_versions.database_now(tx)
+        if not holds_under(tx, head, serving=self.serving, now=now):
             return None
-        return version
+        return v2_versions.get_version(tx, head.dataset.latest_version)
 
     def _frame(self, version: v2_versions.Version, lines: Lines, dataset_id: str) -> Frame:
         """`version`'s frame as the derived build reads it: summed over its slots when its
