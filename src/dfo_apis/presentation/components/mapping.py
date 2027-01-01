@@ -764,7 +764,7 @@ class _Mapper:
             record, _ = self.saved_card(card_id, card_revision)
             shown = {_frame(slot), _frame(slot, prefix="served_"), _own_frame(record)}
             for frame in filter(None, shown):
-                if (named := self.named.get(frame)) is None and not self.has_version(frame):
+                if (named := self.named.get(frame)) is None and not self.versioned(frame):
                     self.named[frame] = dataset_id
                 elif named not in {None, dataset_id}:
                     raise MappingDeferred(
@@ -803,7 +803,7 @@ class _Mapper:
             )
         return self.stored_with[key]
 
-    def has_version(self, frame: Frame) -> bool:
+    def versioned(self, frame: Frame) -> bool:
         with suppress(MappingDeferred):
             self.resolve(frame)
             return True
