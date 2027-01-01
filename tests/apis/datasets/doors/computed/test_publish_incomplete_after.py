@@ -19,10 +19,10 @@ from dfo_apis.datasets.versions.manifests.manifest import version_document
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
-    FrameLineage,
     LiveSnapshotReader,
     SnapshotReader,
 )
+from dfo_apis.stores.dataset_records.version_facts import FrameLineage
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.assembler.mint.provenance import partial_period
 from dfo_data_tools.assembler.testing.frames import build_resolved_frame

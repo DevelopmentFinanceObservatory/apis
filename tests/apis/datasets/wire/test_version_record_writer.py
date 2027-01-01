@@ -15,10 +15,9 @@ from dfo_apis.datasets.wire.records.versions import (
     VersionRecord,
     VersionWrite,
 )
-from dfo_apis.stores.dataset_records.snapshot import (
-    EVERY_FACTS_ROW,
+from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
+from dfo_apis.stores.dataset_records.version_facts import (
     FrameLineage,
-    LiveSnapshotReader,
     ManifestFacts,
     VersionFactsMissing,
 )

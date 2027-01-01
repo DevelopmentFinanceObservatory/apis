@@ -63,6 +63,7 @@ from tests.apis.datasets.analysis.builds.test_ops_decompile import (
     _canonical as canonical_definition,
 )
 from tests.apis.datasets.analysis.builds.test_tree import _Frames
+from tests.apis.datasets.support.stand_ins import version_stand_in
 from tests.apis.v2.support import facts_of, schema_errors
 
 _A = InputVersion(dataset_id="spec_" + "a" * 32, version_id="cv_" + "a" * 32)
@@ -481,7 +482,7 @@ class _Flows(StoredVersions):
     dataset_id: str
 
     def version(self, version_id: str) -> Any:
-        return SimpleNamespace(
+        return version_stand_in(
             dataset_id=self.dataset_id,
             version_id=version_id,
             inputs={},

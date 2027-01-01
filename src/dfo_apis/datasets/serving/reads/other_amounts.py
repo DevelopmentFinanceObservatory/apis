@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from types import MappingProxyType
-from typing import Any, Final, cast
+from typing import Final, cast
 
 from dfo_apis.datasets.frames.groupby import bare_dcid
 from dfo_apis.datasets.serving.reads.persisted_responses import refs_from_resolved_stat_vars
@@ -14,6 +14,7 @@ from dfo_apis.datasets.wire.warnings import (
     UNIT_NOT_AS_STATED_SEVERITY,
 )
 from dfo_apis.stores.database.v2_versions import Version
+from dfo_apis.stores.dataset_records.build_record import BuildRecord
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.stores.specs.v2 import FIVE_TUPLE_FIELDS
@@ -73,11 +74,9 @@ def other_amounts_caution(
 
 def stored_amounts_caution(version: Version) -> dict[str, object] | None:
     """`other_amounts_caution` of a stored base `version`, by the definition and the statistical
-    variables that its manifest records. A version built before the warning existed states none."""
-    manifest = version.manifest or {}
-    definition = cast("Mapping[str, Any]", manifest.get("definition") or {})
-    identity = definition.get("identity") or {}
-    facets = identity.get("facets") or {}
+    variables that its build recorded. A version built before the warning existed states none."""
+    query = version.record.query or {}
+    facets = query.get("facets") or {}
     asked = (facets.get("unit") or {}).get("request")
     if version.inputs or not asked:
         return None
@@ -87,9 +86,9 @@ def stored_amounts_caution(version: Version) -> dict[str, object] | None:
         asked["prices"],
         asked.get("base_year"),
     )
-    trace = cast("Mapping[str, Any]", manifest.get("trace") or {})
+    trace = version.record.trace or {}
     refs = refs_from_resolved_stat_vars(trace.get("resolved_stat_vars") or []) or ()
-    return _caution(_other_amounts(((ref, unit) for ref in refs), identity.get("shape") or {}))
+    return _caution(_other_amounts(((ref, unit) for ref in refs), query.get("shape") or {}))
 
 
 def _caution(found: OtherAmounts | None) -> dict[str, object] | None:
@@ -111,13 +110,12 @@ def declared_names(refs: Sequence[str], shape: Mapping[str, object]) -> list[str
     return [*map(bare_dcid, refs), population, measure, "|".join(five_tuple)]
 
 
-def names_read(manifest: Mapping[str, Any] | None) -> frozenset[str]:
+def names_read(record: BuildRecord) -> frozenset[str]:
     """The names that a table can declare something by, of the series and the provenances that the
-    base version with `manifest` read."""
-    trace = (manifest or {}).get("trace") or {}
-    identity = ((manifest or {}).get("definition") or {}).get("identity") or {}
+    base version with `record` read."""
+    trace = record.trace or {}
     refs = refs_from_resolved_stat_vars(trace.get("resolved_stat_vars") or [])
-    named = declared_names(refs, identity.get("shape") or {})
+    named = declared_names(refs, (record.query or {}).get("shape") or {})
     return frozenset([*named, *map(bare_dcid, source_refs_of(trace))])
 
 
@@ -128,7 +126,7 @@ def names_under(
     rows of versions and is asked once for each level of inputs."""
     names, seen = frozenset[str](), set[str]()
     while level := list(level):
-        names = names.union(*(names_read(each.manifest) for each in level if not each.inputs))
+        names = names.union(*(names_read(each.record) for each in level if not each.inputs))
         below = {each for version in level for each in version.inputs.values()} - seen
         seen |= below
         level = read(below)

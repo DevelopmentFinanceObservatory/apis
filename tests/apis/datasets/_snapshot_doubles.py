@@ -32,9 +32,9 @@ from dfo_apis.stores.dataset_records.snapshot import (
     Revocation,
     StoredArtifactLocation,
     StoredVersion,
-    VersionFacts,
     VersionState,
 )
+from dfo_apis.stores.dataset_records.version_facts import VersionFacts
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.indexes.binding.release import bound_served_release
 from dfo_data_tools.indexes.code_index.model.shared import get_index

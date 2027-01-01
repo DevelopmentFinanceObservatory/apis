@@ -70,6 +70,7 @@ from tests.apis.datasets.analysis.builds._inputs import (
     warnings_of,
     words_of,
 )
+from tests.apis.datasets.support.stand_ins import version_stand_in
 from tests.apis.v2.support import facts_of
 
 _CURRENT = UnitRequest(currency="USD", prices="current")
@@ -152,7 +153,7 @@ def _version(
             native_prices(dataset_id, identity=identity, trace=trace, code_index=None)
         )
     )
-    return SimpleNamespace(
+    return version_stand_in(
         dataset_id=dataset_id,
         version_id=version_id,
         inputs=inputs or {},
@@ -2132,7 +2133,7 @@ def test_a_refused_unit_names_the_base_year_of_a_series_declared_by_its_populati
     assert "SERIES-NA_GDPCOD is in US dollars at constant 2020 prices" in str(error.value)
     # A version stored before the refusal says the same of its figures, at its build and later.
     facets = {"unit": {"request": {"currency": "USD", "prices": "constant", "base_year": 2015}}}
-    stored = SimpleNamespace(
+    stored = version_stand_in(
         inputs={},
         manifest={
             "definition": {"identity": {"shape": shape, "facets": facets}},

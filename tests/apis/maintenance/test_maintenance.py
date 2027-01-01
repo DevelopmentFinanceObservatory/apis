@@ -72,10 +72,10 @@ from dfo_apis.stores.database.migrate import MIGRATIONS_DIR
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
     WORKING_TIER_RETENTION,
-    FrameLineage,
     LiveSnapshotReader,
     StoredArtifactLocation,
 )
+from dfo_apis.stores.dataset_records.version_facts import FrameLineage
 from dfo_data_tools.indexes.binding.release import URI_ENV_VAR, bound_release_or_none
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.output.formats import (

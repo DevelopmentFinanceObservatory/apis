@@ -44,7 +44,8 @@ from dfo_apis.datasets.render.renditions import (
 )
 from dfo_apis.datasets.render.reshape import FrameMode
 from dfo_apis.datasets.wire.records.versions import HeadVersion, link_stamp
-from dfo_apis.stores.dataset_records.snapshot import ManifestFacts, StoredVersion
+from dfo_apis.stores.dataset_records.snapshot import StoredVersion
+from dfo_apis.stores.dataset_records.version_facts import ManifestFacts
 from dfo_data_tools.platform.wire.problem import Refusal
 
 _GROUPBY_KEY = "groupby"

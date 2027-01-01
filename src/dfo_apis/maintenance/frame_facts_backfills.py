@@ -52,11 +52,11 @@ from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
     LiveSnapshotReader,
-    ManifestFacts,
     StoredArtifactLocation,
     StoredVersion,
 )
 from dfo_apis.stores.dataset_records.trace_sources import provenance_refs_of
+from dfo_apis.stores.dataset_records.version_facts import ManifestFacts
 from dfo_data_tools.indexes.binding.release import bound_served_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index

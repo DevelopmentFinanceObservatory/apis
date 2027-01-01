@@ -167,15 +167,15 @@ from dfo_apis.stores.database.stored_facts import BuildFacts, stored_facts
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, Version
 from dfo_apis.stores.database.version_id import base_version_id
 from dfo_apis.stores.database.write_grants import WriteGrant
+from dfo_apis.stores.dataset_records.build_record import BuildRecord
 from dfo_apis.stores.dataset_records.snapshot import (
     NO_FACTS,
     LiveSnapshotReader,
-    ManifestFacts,
     SnapshotReader,
     StoredArtifactLocation,
     StoredVersion,
-    manifest_facts_document,
 )
+from dfo_apis.stores.dataset_records.version_facts import ManifestFacts
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.frames.statistics import (
     SeriesStatisticsSink,
@@ -765,7 +765,7 @@ def planned_keep(
             basis.stored, frame, dataset_id=basis.dataset_id, rows_sha256=rows_sha256, files=files
         ),
         files=files,
-        manifest=manifest_facts_document(facts),
+        manifest=BuildRecord.of(facts).document,
     )
     mapping = PinnedMapping(
         old_dataset=pin.subject_id,

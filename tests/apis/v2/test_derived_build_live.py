@@ -96,6 +96,7 @@ from dfo_apis.stores.database.stored_facts import (
     cautions_of,
 )
 from dfo_apis.stores.database.version_id import derived_version_id
+from dfo_apis.stores.dataset_records.build_record import BuildRecord
 from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.stores.specs.definition import public_definition
 from dfo_apis.stores.specs.errors import SpecRegistryUnavailable
@@ -236,7 +237,7 @@ def _restamp(*version_ids: str) -> None:
             "UPDATE datasets.v2_version SET facts = jsonb_set(jsonb_set(facts, '{build,amounts}', "
             "%s::jsonb), '{build,declared}', to_jsonb(%s::text)) WHERE id = %s",
             json.dumps(price_basis.stored_amounts(known).document),
-            series_prices.declared_digest(names_read(manifest)),
+            series_prices.declared_digest(names_read(BuildRecord(manifest))),
             version_id,
         )
 

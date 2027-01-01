@@ -36,6 +36,7 @@ from dfo_apis.v2.versions import decode_page_token
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
+from tests.apis.datasets.support.stand_ins import version_stand_in
 from tests.apis.v2.support import facts_of
 
 
@@ -279,7 +280,7 @@ def test_a_components_rows_are_the_json_page_rows_of_the_same_parquet() -> None:
         trace={},
         code_index=None,
     )
-    version = SimpleNamespace(
+    version = version_stand_in(
         version_id="cv_example",
         dataset_id="spec_example",
         facts=facts_of(build=BuildFacts(amounts=stored_amounts(prices))),

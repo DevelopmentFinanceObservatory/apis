@@ -25,7 +25,7 @@ from dfo_apis.stores.artifacts.signing import (
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import saved_frames
 from dfo_apis.stores.dataset_records.saved_file_inputs import FileRefusal, read_saved_file
-from dfo_apis.stores.dataset_records.snapshot import ManifestFacts
+from dfo_apis.stores.dataset_records.version_facts import ManifestFacts
 from dfo_apis.stores.specs.errors import IdentityQuarantined, SpecRegistryError
 from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.problems import ProblemError

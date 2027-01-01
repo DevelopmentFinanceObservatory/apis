@@ -39,13 +39,13 @@ from dfo_apis.datasets.wire.records.versions import (
 from dfo_apis.stores.artifacts.inventory import InventoryBatch, InventoryEntry
 from dfo_apis.stores.artifacts.store import ArtifactStore
 from dfo_apis.stores.dataset_records.snapshot import (
-    FrameLineage,
     SnapshotReader,
     SnapshotRevoked,
     StoredArtifactLocation,
     StoredVersion,
     VersionState,
 )
+from dfo_apis.stores.dataset_records.version_facts import FrameLineage
 from dfo_data_tools.description.records.steps import Step
 from dfo_data_tools.materialise.output.formats import FRAME1_MEDIA_TYPE
 from dfo_data_tools.materialise.output.unit_cells import shared_unit_key

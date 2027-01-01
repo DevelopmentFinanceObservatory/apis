@@ -31,10 +31,10 @@ from dfo_apis.search.runtime.observation_settings import ObservationSettings
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.dataset_records.snapshot import (
     WORKING_TIER_RETENTION,
-    ManifestFacts,
     Revocation,
     StoredVersion,
 )
+from dfo_apis.stores.dataset_records.version_facts import ManifestFacts
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue

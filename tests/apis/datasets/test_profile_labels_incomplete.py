@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 import pytest
 
 from dfo_apis.datasets.serving.reads.serve import with_rebuilt_reads
-from dfo_apis.stores.dataset_records.snapshot import ManifestFacts
+from dfo_apis.stores.dataset_records.version_facts import ManifestFacts
 
 """Past the default 900-second recheck window, inside the maximum age."""
 

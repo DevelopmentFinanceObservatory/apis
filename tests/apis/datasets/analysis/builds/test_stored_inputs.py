@@ -19,6 +19,7 @@ from dfo_data_tools.indexes.code_index.model.declarations import (
     DAC2A,
     DAC2A_BILATERAL,
 )
+from tests.apis.datasets.support.stand_ins import version_stand_in
 from tests.apis.v2.support import facts_of
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 
@@ -42,7 +43,7 @@ def store(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     under = {"top": {"a": "mid", "b": "low"}, "mid": {"a": "low", "b": "gone"}}
     trace = {"continuations": [{"method": "Estimated"}]}
     rows = {
-        name: SimpleNamespace(
+        name: version_stand_in(
             version_id=name,
             dataset_id=f"spec_{name}",
             inputs=under.get(name, {}),
@@ -167,7 +168,7 @@ def test_the_lines_of_a_version_say_by_which_parties_its_ratios_differ(
     store, monkeypatch, dataset, unit, stated, recipients, wholes
 ):
     definition = {**_BASE, "roles": {"provider": ["country/FRA"]}, "open_roles": ["recipient"]}
-    version = SimpleNamespace(
+    version = version_stand_in(
         version_id="low",
         dataset_id="spec_low",
         inputs={},

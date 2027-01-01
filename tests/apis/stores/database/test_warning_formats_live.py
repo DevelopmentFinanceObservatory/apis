@@ -22,7 +22,7 @@ from dfo_apis.maintenance.upkeep import run_rewrite_warnings
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.dataset_records import warning_formats
-from dfo_apis.stores.dataset_records.snapshot import ManifestFacts
+from dfo_apis.stores.dataset_records.version_facts import ManifestFacts
 from dfo_apis.stores.dataset_records.warning_formats import OLD_FORMATS, count_old_format_rows
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 from tests.apis.stores.database._warning_refs import (

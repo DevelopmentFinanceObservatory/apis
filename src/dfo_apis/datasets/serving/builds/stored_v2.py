@@ -9,7 +9,7 @@ A door reads the v1 records first. When they have no such version (`SnapshotNotF
 `DFO_V2_KEEPING` or `DFO_V2_MOUNT_DATASETS` is on (`v2_serving.v2_serving_enabled`), so with
 both off a door answers its v1 refusal and reads no row. A failed read of the row answers
 `503`, as a failed spec read does. The row's `manifest` gives the version's facts as
-v1's version record stores them (`snapshot.manifest_facts_from_document`), and its canonical
+v1's version record stores them (`BuildRecord.facts`), and its canonical
 Parquet and its CSV are the version's two servable locations (`V2FileLocation`), in the bucket
 `keeping.file_location` names and listed under `sha256:<files[format].sha256>`. The Parquet is
 the canonical frame (`CANONICAL_FRAME_RENDERING`). The CSV has the frame's columns and the
@@ -45,7 +45,6 @@ from dfo_apis.stores.dataset_records.snapshot import (
     SnapshotRevoked,
     StoredArtifactLocation,
     StoredVersion,
-    manifest_facts_from_document,
 )
 from dfo_apis.stores.specs.errors import SpecRegistryStoreError, SpecRegistryUnavailable
 from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE
@@ -159,9 +158,7 @@ def servable_v2_version(
         subject_kind="spec",
         content_version=version.version_id,
         schema_version=_V2_SCHEMA_VERSION,
-        facts=manifest_facts_from_document(
-            version.manifest, subject_id=version.dataset_id, content_version=version.version_id
-        ),
+        facts=version.record.facts(dataset_id=version.dataset_id, version_id=version.version_id),
         frame_sha256=_rows_sha256(version),
     )
     locations: list[StoredArtifactLocation] = [

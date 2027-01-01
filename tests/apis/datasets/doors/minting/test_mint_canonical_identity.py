@@ -19,7 +19,7 @@ from dfo_apis.datasets.identities.adapter import resolve_definition_members
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.versions.storage.head_store import LiveHeadStore
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
-from dfo_apis.stores.dataset_records.snapshot import VERSION_FACT_COLUMNS
+from dfo_apis.stores.dataset_records.version_facts import VERSION_FACT_COLUMNS
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.indexes.code_index.model.shared import get_index

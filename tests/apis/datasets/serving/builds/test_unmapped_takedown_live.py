@@ -35,10 +35,10 @@ from dfo_apis.stores.database.v2_versions import read_withdrawn_datasets
 from dfo_apis.stores.database.version_id import base_version_id
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
-    FrameLineage,
     LiveSnapshotReader,
     SnapshotRevoked,
 )
+from dfo_apis.stores.dataset_records.version_facts import FrameLineage
 from dfo_apis.stores.specs.issued import admitting
 from dfo_apis.stores.specs.runtime import (
     import_search_query,

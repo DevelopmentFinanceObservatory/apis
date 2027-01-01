@@ -20,7 +20,7 @@ from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWr
 from dfo_apis.maintenance import cli, overlaps, upkeep
 from dfo_apis.presentation.shares.withdrawn_cards import PublicVersions
 from dfo_apis.stores.database import dataset_blocks, same_data, v2_versions
-from dfo_apis.stores.dataset_records.snapshot import FrameLineage
+from dfo_apis.stores.dataset_records.version_facts import FrameLineage
 from dfo_data_tools.materialise.output.formats import (
     CANONICAL_FRAME_MEDIA_TYPE,
     write_canonical_frame,

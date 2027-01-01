@@ -38,10 +38,10 @@ from dfo_apis.datasets.versions.manifests.manifest import (
     version_document,
 )
 from dfo_apis.datasets.wire.records.versions import VersionRecord
-from dfo_apis.stores.dataset_records.snapshot import (
+from dfo_apis.stores.dataset_records.snapshot import StoredVersion
+from dfo_apis.stores.dataset_records.version_facts import (
     FrameLineage,
     ManifestFacts,
-    StoredVersion,
     manifest_facts_document,
     manifest_facts_from_document,
 )

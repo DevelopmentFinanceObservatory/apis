@@ -24,7 +24,8 @@ from dfo_apis.maintenance import cli, upkeep, withhold_rows
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import dataset_blocks, v2_versions, withheld_rows
 from dfo_apis.stores.database.withheld_rows import WithheldRows
-from dfo_apis.stores.dataset_records.snapshot import FrameLineage, SnapshotRevoked
+from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked
+from dfo_apis.stores.dataset_records.version_facts import FrameLineage
 from dfo_data_tools.indexes.code_index.model.declarations import CRS, CRS_INCLUSIVE
 from tests.apis.datasets.serving.builds._support import (
     _STAT_VAR,

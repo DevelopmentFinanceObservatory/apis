@@ -72,15 +72,13 @@ from dfo_apis.stores.database.errors import DatasetStoreConnectionError
 from dfo_apis.stores.database.v2_versions import LIVE_SHARE_REFERENCE_KIND
 from dfo_apis.stores.dataset_records.snapshot import (
     ArtifactNotFound,
-    FrameLineage,
-    ManifestFacts,
     Revocation,
     SnapshotRevoked,
     StoredArtifactLocation,
     StoredVersion,
-    VersionFacts,
     VersionState,
 )
+from dfo_apis.stores.dataset_records.version_facts import FrameLineage, ManifestFacts, VersionFacts
 from dfo_apis.stores.specs.errors import (
     IdentityQuarantined,
     SpecRegistryStoreError,

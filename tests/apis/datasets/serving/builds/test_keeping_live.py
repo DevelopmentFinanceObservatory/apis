@@ -43,11 +43,8 @@ from dfo_apis.stores.database.errors import DatasetStoreConnectionError, PoolTim
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore, Transaction
 from dfo_apis.stores.database.write_grants import WriteGrant
-from dfo_apis.stores.dataset_records.snapshot import (
-    SnapshotNotFound,
-    StoredVersion,
-    manifest_facts_from_document,
-)
+from dfo_apis.stores.dataset_records.snapshot import SnapshotNotFound, StoredVersion
+from dfo_apis.stores.dataset_records.version_facts import manifest_facts_from_document
 from dfo_apis.stores.specs.errors import (
     SpecRegistryStoreError,
     SpecRegistryUnavailable,

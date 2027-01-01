@@ -42,6 +42,7 @@ from tests.apis.datasets.analysis.builds._inputs import (
 from tests.apis.datasets.analysis.builds.test_ops_decompile import _canonical
 from tests.apis.datasets.analysis.builds.test_place_overlaps import _dataset, _enrichment
 from tests.apis.datasets.analysis.builds.test_tree import _counts, _uk_headline_aid
+from tests.apis.datasets.support.stand_ins import version_stand_in
 from tests.apis.v2.support import facts_of
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 
@@ -81,7 +82,7 @@ class _Headline(OwnInputs, StoredVersions):
     def _row(self, version_id: str) -> Any:
         name = version_id[-1]
         origin = self.stored[name][0] if name in self.stored else None
-        return SimpleNamespace(
+        return version_stand_in(
             dataset_id=_dataset(name),
             version_id=version_id,
             inputs={each: _version(each).version_id for each in origin or ""},

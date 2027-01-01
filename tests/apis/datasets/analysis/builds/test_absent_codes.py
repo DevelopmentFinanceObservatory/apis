@@ -62,6 +62,7 @@ from tests.apis.datasets.render.test_render_groupby_declaration import (
     _SOUTH,
     _ledger_index,
 )
+from tests.apis.datasets.support.stand_ins import version_stand_in
 from tests.apis.v2.support import facts_of, schema_errors
 
 _A = InputVersion(dataset_id="spec_" + "a" * 32, version_id="cv_" + "a" * 32)
@@ -202,7 +203,7 @@ def _stored(
         checks_codes=True,
     )
     source.stored_inputs.versions[_A.version_id] = as_built(
-        SimpleNamespace(
+        version_stand_in(
             dataset_id=_A.dataset_id,
             version_id=_A.version_id,
             inputs={},
@@ -512,7 +513,7 @@ def test_a_total_over_a_stored_filter_lacks_the_codes_its_base_does(
     base.stored_inputs.definitions[stored.dataset_id] = filtered
     base.stored_inputs.versions[stored.version_id] = cast(
         Any,
-        SimpleNamespace(
+        version_stand_in(
             dataset_id=stored.dataset_id,
             version_id=stored.version_id,
             inputs={"a": _A.version_id},

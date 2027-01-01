@@ -43,6 +43,7 @@ from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.telemetry.job_output import key_digest
 from dfo_data_tools.platform.web.compression import BufferedGzipMiddleware
 from dfo_data_tools.platform.web.static_response import strong_etag
+from tests.apis.datasets.support.stand_ins import version_stand_in
 from tests.apis.v2.support import contract, facts_of, schema_errors
 from tests.apis.v2.token_support import install_signer
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
@@ -654,7 +655,7 @@ def test_the_component_pass_bounds_a_saved_card_as_its_v2_read_does(
     passed = outcome(
         lambda: component_pass._check_draw(
             {"kind": "table", "editing_state": state},
-            SimpleNamespace(
+            version_stand_in(
                 dataset_id="spec_example",
                 version_id="version_next",
                 inputs={},

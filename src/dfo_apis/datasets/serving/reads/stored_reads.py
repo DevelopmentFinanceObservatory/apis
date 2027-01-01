@@ -71,12 +71,9 @@ from dfo_apis.datasets.wire.capabilities import build_capabilities
 from dfo_apis.datasets.wire.records.versions import ArtifactRecord, link_digest, rendering_stamp
 from dfo_apis.datasets.wire.warnings import REPORTER_CODES
 from dfo_apis.stores.artifacts.store import ArtifactStore
-from dfo_apis.stores.dataset_records.snapshot import (
-    ManifestFacts,
-    StoredArtifactLocation,
-    StoredVersion,
-)
+from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation, StoredVersion
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
+from dfo_apis.stores.dataset_records.version_facts import ManifestFacts
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.materialise.frames.statistics import SeriesFigures
 from dfo_data_tools.materialise.output.profile import MeasuredProfile, OutputProfile

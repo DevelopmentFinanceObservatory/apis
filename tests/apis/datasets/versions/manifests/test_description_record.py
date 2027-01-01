@@ -53,7 +53,7 @@ from dfo_apis.datasets.versions.manifests.description_steps import (
 )
 from dfo_apis.datasets.versions.manifests.version_descriptions import mint_title
 from dfo_apis.datasets.wire.records.versions import VersionRecord
-from dfo_apis.stores.dataset_records.snapshot import FrameLineage, ManifestFacts
+from dfo_apis.stores.dataset_records.version_facts import FrameLineage, ManifestFacts
 from dfo_data_tools.description.records.facts import (
     CaveatFact,
     CodeIndexStamp,

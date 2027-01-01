@@ -62,11 +62,11 @@ from dfo_apis.stores.artifacts.inventory import InventoryBatch, LiveArtifactInve
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
-    FrameLineage,
     LiveSnapshotReader,
     SnapshotRevoked,
     select_servable_locations,
 )
+from dfo_apis.stores.dataset_records.version_facts import FrameLineage
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.output.formats import (
     CANONICAL_FRAME_MEDIA_TYPE,

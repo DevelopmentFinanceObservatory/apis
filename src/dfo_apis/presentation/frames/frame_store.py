@@ -128,12 +128,12 @@ from dfo_apis.stores.artifacts.store import ArtifactStore
 from dfo_apis.stores.database.clock import Clock, utc_now
 from dfo_apis.stores.dataset_records.snapshot import (
     ArtifactReferenceWriter,
-    ManifestFacts,
     ServableVersion,
     SnapshotReader,
     StoredArtifactLocation,
     StoredVersion,
 )
+from dfo_apis.stores.dataset_records.version_facts import ManifestFacts
 from dfo_apis.stores.specs.reader import SpecReader
 from dfo_data_tools.assembler.core.frame_view import (
     continuation_known,

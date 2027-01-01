@@ -52,10 +52,10 @@ from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
     WORKING_TIER_RETENTION,
     LiveSnapshotReader,
-    ManifestFacts,
     StoredArtifactLocation,
     working_tier_expired,
 )
+from dfo_apis.stores.dataset_records.version_facts import ManifestFacts
 from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE, FRAME1_MEDIA_TYPE
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.platform.publication.jobs import emit
