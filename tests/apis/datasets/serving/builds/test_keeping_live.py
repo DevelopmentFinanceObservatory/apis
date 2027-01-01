@@ -528,7 +528,7 @@ def test_a_rebuild_of_an_expired_once_kept_version_reads_and_keeps_its_new_files
         pytest.param("tombstoned", id="the-old-input-is-withdrawn"),
     ],
 )
-def test_a_rebuild_during_the_copy_leaves_the_keep_to_recover_the_new_files(
+def test_a_keep_copies_the_files_a_rebuild_gave_the_version_during_its_copy(
     store, working, copies, old_objects
 ):
     old = _publish(store, working)
@@ -545,23 +545,41 @@ def test_a_rebuild_during_the_copy_leaves_the_keep_to_recover_the_new_files(
                     "UPDATE datasets.v2_version SET inputs = '{}' WHERE id = %s", (_VERSION,)
                 )
                 v2.insert_withdrawal(tx, version_id=old_input, withdrawn_by="ops", reason="bad")
-            raise CopyDiffers(bucket="working", object_name="tombstoned")
+            for recorded in old.files.values():
+                name = recorded.object_name
+                assert working.delete(name)
+                with working.create(name, grant=grant_for(working, name), content_type="") as sink:
+                    sink.write(b"tombstone")
         if old_objects == "deleted":
             for recorded in old.files.values():
                 assert working.delete(recorded.object_name)
 
-    with pytest.raises(keeping.KeepUnfinished):
-        keeping.keep(store, _HookedCopies(copies, rebuild), version_id=_VERSION, holder=_HOLDER)
-    unkept, holds = _read(store)
-    assert unkept.kept_at is None and len(holds) == 1
+    keeping.keep(store, _HookedCopies(copies, rebuild), version_id=_VERSION, holder=_HOLDER)
 
-    recovered = keeping.recover_keeps(store, copies, older_than=timedelta(0))
-
-    version, _ = _read(store)
-    assert recovered == keeping.RecoveredKeeps(finished=1, expired=0, failed=0)
-    assert version.kept_at is not None
+    version, holds = _read(store)
+    assert version.kept_at is not None and len(holds) == 1
     assert sorted(copies.copied[-2:]) == sorted(f.object_name for f in rebuilt.values())
     assert _pinned_bytes(copies, version) == _FILES
+
+
+def test_a_keep_copies_a_file_prepared_during_its_copy(store, working, copies):
+    """A publication queues the version's xlsx and the pass that keeps it together."""
+    _publish(store, working)
+    name = f"{_VERSION}/job_2.1/xlsx"
+    prepared = v2.RecordedFile(name, len(b"sheet"), hashlib.sha256(b"sheet").hexdigest())
+
+    def prepare() -> None:
+        with working.create(name, grant=grant_for(working, name), content_type="") as sink:
+            sink.write(b"sheet")
+        with store.transaction() as tx:
+            assert v2.record_file(tx, version_id=_VERSION, file_format="xlsx", file=prepared)
+
+    kept = keeping.keep(store, _HookedCopies(copies, prepare), version_id=_VERSION, holder=_HOLDER)
+
+    version, _ = _read(store)
+    assert version.kept_at is not None
+    assert kept.copied == len(version.files) == len(_FILES) + 1
+    assert _pinned_bytes(copies, version) == {**_FILES, "xlsx": b"sheet"}
 
 
 def _withdraw(store: LiveDatasetStore, version_id: str = _VERSION) -> None:

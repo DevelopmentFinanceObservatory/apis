@@ -359,7 +359,21 @@ def test_a_table_names_the_units_of_a_quotient_as_its_rows_do(monkeypatch, label
     assert any(shown.startswith(each.rstrip("…")) and len(each) > 10 for each in text)
 
 
-@pytest.mark.parametrize(("kind", "size"), [("bar", 22), ("line", 28)])
+def test_every_bar_is_named_and_an_axis_of_periods_thins_its_labels(monkeypatch):
+    names = [f"Country number {number:02}" for number in range(16)]
+    text = _drawn_text(monkeypatch)
+    rows = [{"recipient": name, "time_period": "2023", "value": 5} for name in names]
+    component_png({"kind": "bar", "payload": {"rows": rows}})
+    assert [one for one in text if one in names] == names
+
+    text.clear()
+    years = [str(year) for year in range(2008, 2024)]
+    rows = [{"recipient": "Ghana", "time_period": year, "value": 5} for year in years]
+    component_png({"kind": "bar", "payload": {"rows": rows}})
+    assert sorted(one for one in text if one in years) == ["2008", "2015", "2023"]
+
+
+@pytest.mark.parametrize(("kind", "size"), [("bar", 32), ("line", 28)])
 def test_two_series_of_one_long_name_print_different_labels(monkeypatch, kind, size):
     name = "Official development assistance disbursements"
     series = [
@@ -454,7 +468,7 @@ def test_bars_of_ranks_drawn_from_rows_have_rank_1_first(monkeypatch):
     draw_text = ImageDraw.ImageDraw.text
 
     def text(self, xy, value, *args, **kwargs):
-        placed[value] = xy[0]
+        placed[value] = xy[1]
         return draw_text(self, xy, value, *args, **kwargs)
 
     monkeypatch.setattr(ImageDraw.ImageDraw, "text", text)
@@ -520,6 +534,45 @@ def test_the_value_axis_of_a_line_ends_at_its_stated_range(monkeypatch, scale, b
     assert (next(iter(printed)), list(printed)[-1]) == ends
     assert (printed[ends[0]], printed[ends[1]]) == pytest.approx((bottom, top))
     assert all(top <= y <= bottom for y in points)
+
+
+@pytest.mark.parametrize("named", [True, False])
+@pytest.mark.parametrize(
+    ("scale", "bounds", "lengths"),
+    [
+        ("linear", (None, None), (0.5, 1)),
+        ("linear", (20, 100), (0.25, 0.75)),
+        ("linear", (-80, 80), (0.25, 0.5)),
+        ("log", (4, 400), (0.5, 0.651)),
+    ],
+)
+def test_bars_start_at_zero_or_at_the_edge_of_a_range_without_it(
+    monkeypatch, scale, bounds, lengths, named
+):
+    """The length of the bars of 40 and 80, as a share of the value axis. Bars with names lie
+    across the image, and bars of periods stand."""
+    bars = []
+    draw_bar = ImageDraw.ImageDraw.rectangle
+
+    def rectangle(self, xy, *args, **kwargs):
+        bars.append((xy[2] - xy[0]) / (766 - 290) if named else (xy[3] - xy[1]) / (314 - 102))
+        return draw_bar(self, xy, *args, **kwargs)
+
+    monkeypatch.setattr(ImageDraw.ImageDraw, "rectangle", rectangle)
+    series = [
+        {
+            "id": f"s_{at if named else 0}",
+            "label": f"Country {at}" if named else "Kenya",
+            "points": [{"period": "2020" if named else str(2020 + at), "value": value}],
+        }
+        for at, value in enumerate((40, 80))
+    ]
+    axis = {"scale": scale, "range": dict(zip(("min", "max"), bounds, strict=True))}
+    chart = {"resolved_payload": {"component": {"series": series, "value_axis": axis}}}
+
+    component_png({"kind": "bar", "payload": {"rows": [], "chart": chart}})
+
+    assert bars == pytest.approx(lengths, abs=0.001)
 
 
 def test_a_source_card_names_its_sources_their_licences_and_its_citation_link(monkeypatch):

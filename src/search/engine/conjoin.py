@@ -3,7 +3,7 @@
 Every input region yields a Part in query order. Definite regions share a spec
 only after a successful same-shape collapse. Folded parts receive
 ``BINDING_FOLDED``. Non-definite and refused regions keep their payloads.
-``combine_regions`` returns the post-collapse regions for task reconciliation.
+``combine_collapsed`` returns the post-collapse regions for task reconciliation.
 This module does not make any graph or LLM calls.
 """
 
@@ -62,7 +62,6 @@ from dfo_apis.search.retrieval.units.conversion import conversion_unavailable_wa
 from dfo_apis.search.retrieval.units.departures import surviving_facts
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.sources import compile_part_sources
-from dfo_apis.stores.specs.issued import IdentityVersion
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.declarations import CONTAINING_TOTALS, DAC1
 from dfo_data_tools.indexes.code_index.model.scope_conventions import OECD_HEADLINE
@@ -86,9 +85,6 @@ from search.engine.envelope import make_diagnostics, make_query_echo, make_respo
 from search.engine.region.scope_decision import carries_withheld, stated_scope_warnings
 from search.engine.region.source_choice import scope_records
 from search.engine.same_shape import (
-    FacetOptionsReader,
-    ScopeReader,
-    collapse_same_shape,
     fold_key,
 )
 
@@ -96,8 +92,6 @@ if TYPE_CHECKING:
     from dfo_apis.search.models.parts.envelope import QueryEcho
     from dfo_apis.search.models.response import Part
     from dfo_apis.search.models.spec.scope import PartScope
-    from dfo_apis.search.models.terms.grammar import GraphRef
-    from search.engine.region.composite_answer import ComponentReads
     from search.engine.region.result import AmbiguousEntityCandidate as EngineCandidate
     from search.engine.region.result import AmbiguousSource, RegionResult
 
@@ -1298,70 +1292,6 @@ def assemble_region(
 # ---------------------------------------------------------------------------
 
 
-def combine_regions(
-    regions: list[RegionResult],
-    *,
-    identity_version: IdentityVersion,
-    extra_warnings: list[Warning],
-    start_ms: int,
-    engine_build: str,
-    max_candidates: int,
-    include_observations: bool = False,
-    include_skills: bool = False,
-    skills_index: SkillsIndex | None = None,
-    llm_usage: dict | None = None,
-    echo: QueryEcho | None = None,
-    query: str = "",
-    set_ref_for: Callable[[list[str]], GraphRef | None] | None = None,
-    facet_options_for: FacetOptionsReader | None = None,
-    scope_for: ScopeReader | None = None,
-    preview_reads: ComponentReads | None = None,
-) -> tuple[Resolution, list[RegionResult]]:
-    """Combine regions into one response, with one part per input in query order.
-
-    Same-shape definite regions merge only when collapse succeeds. Merged
-    non-first parts share the representative spec and get ``binding_folded``.
-    Refused groups and other regions keep their payloads.
-
-    Returns the response and post-collapse regions. Untouched entries retain
-    object identity. Its graph reads go through the injected ``set_ref_for``, ``facet_options_for`` and
-    ``preview_reads``. A same-shape merge calls the first two, and ``scope_for`` builds a
-    merged region's scope, which every part it folds states. A merge of composite answers
-    answers the composite over its merged identity, and composite answers stay apart without
-    ``preview_reads``. When members embed previews, fetch a preview for the merged region through ``preview_reads``, the request's clients, in the calling thread
-    (`same_shape._read_merged_previews`), so the caller runs this function off the event
-    loop.
-
-    ``llm_usage`` is summed by the caller. A supplied ``echo`` is used
-    verbatim. Otherwise a raw-text echo is built from ``query``. Skills-index
-    warnings are added once on the envelope. The entry door lists each part's sources on
-    the response (`sources.wire.listed_sources`).
-    """
-    collapsed, residual_texts = collapse_same_shape(
-        [r for r in regions if r.status == "definite"],
-        identity_version=identity_version,
-        set_ref_for=set_ref_for,
-        facet_options_for=facet_options_for,
-        scope_for=scope_for,
-        preview_reads=preview_reads,
-    )
-    return combine_collapsed(
-        regions,
-        collapsed,
-        residual_texts,
-        extra_warnings=extra_warnings,
-        start_ms=start_ms,
-        engine_build=engine_build,
-        max_candidates=max_candidates,
-        include_observations=include_observations,
-        include_skills=include_skills,
-        skills_index=skills_index,
-        llm_usage=llm_usage,
-        echo=echo,
-        query=query,
-    )
-
-
 def combine_collapsed(
     regions: list[RegionResult],
     collapsed: list[RegionResult],
@@ -1378,8 +1308,14 @@ def combine_collapsed(
     echo: QueryEcho | None = None,
     query: str = "",
 ) -> tuple[Resolution, list[RegionResult]]:
-    """Combine `regions` into one response as `combine_regions` does, over `collapsed` and
-    `residual_texts`, what `collapse_same_shape` returned for their definite regions."""
+    """Combine `regions` into one response, one part each in query order, over `collapsed` and
+    `residual_texts`, what `collapse_same_shape` returned for their definite regions. A merged
+    part after the first shares the representative's Spec and gets ``binding_folded``.
+
+    Returns the response and the post-collapse regions. Untouched entries keep their object
+    identity. It reads nothing, so the caller can assemble again over the same collapse.
+    ``llm_usage`` is the caller's sum, and the entry door lists each part's sources
+    (`sources.wire.listed_sources`)."""
     definite = [r for r in regions if r.status == "definite"]
     others = [r for r in regions if r.status != "definite"]
 

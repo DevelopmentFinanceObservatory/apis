@@ -22,6 +22,7 @@ from dfo_apis.datasets.serving.builds.staleness import (
     dataset_stale_reason,
     dataset_stale_reasons,
     judge,
+    judged_under,
     lacks_only_newer_data,
     restating_reason,
     stale_reason,
@@ -1122,6 +1123,9 @@ def test_a_refusal_stands_while_the_inputs_state_what_the_refused_build_read():
     )
     stored = Refusal.of(replace(_dataset(), head_refused=refusal.document))
     assert stored is not None
+    for activation, latest in ((_ACTIVATION - 1, _ACTIVATION), (_ACTIVATION + 1, _ACTIVATION + 1)):
+        refused = replace(refusal, activation=activation)
+        assert judged_under(replace(_dataset(), head_refused=refused.document)) == latest
 
     def stands(*inputs: Version) -> bool:
         return stored.stands(_dataset(), activation=1, declared="", read=inputs)

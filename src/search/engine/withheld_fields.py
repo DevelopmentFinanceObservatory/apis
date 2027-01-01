@@ -51,6 +51,7 @@ _WORLD: Final = "Earth"
 DEPARTURES: Final[Mapping[DepartureCode, bool]] = {
     "closest_match": True,
     "measure_not_applied": True,
+    "answer_unconfirmed": True,
     # Names the codes the figures add.
     "codes_summed": False,
     "operation_not_applied": True,

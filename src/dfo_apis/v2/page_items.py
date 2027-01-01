@@ -200,8 +200,9 @@ def _shown_as(
     originals: Mapping[Frame, str],
 ) -> NewItem | _Draft:
     """The page item that shows `component` as `item` states it: `component` itself, or a copy
-    that `caller` owns. The copy is for an item whose words or view differ, or that saves a drawing
-    of another owner, who alone may keep that drawing."""
+    that `caller` owns. The copy is for an item whose words or view differ, that is to follow the
+    dataset of a component drawn on one version (`live`), or that saves a drawing of another owner,
+    who alone may keep that drawing."""
     if item["revision"] != component.revision:
         raise ProblemError(
             "request_invalid", detail="The item changed. Read it again.", cause="item_changed"
@@ -212,6 +213,14 @@ def _shown_as(
             "request_invalid", detail="The item has no drawing to save.", cause="item_undrawn"
         )
     changes = _changes(component, item)
+    if "live" in item:
+        source = component.editing_state.get("source")
+        if source is None:
+            raise ProblemError(
+                "request_invalid", detail="The item has no dataset to follow.", pointer="/live"
+            )
+        if "version" in source:
+            changes["source"] = {"dataset": source["dataset"]}
     if not changes and not saved:
         return NewItem(PageItem(id=component.id))
     if not changes and owns(caller, component):

@@ -18018,7 +18018,7 @@
      },
      "changed": {
       "type": "array",
-      "description": "On a rebuild that returns another cv_. Names what moved, such as source_revision or build_rule. A name the client does not know still means that thing moved, and the client shows it as written.",
+      "description": "On a rebuild that returns another cv_. Names what moved, such as source_revision or build_rule. Absent when the rows differ and the stored versions record no cause. A name the client does not know still means that thing moved, and the client shows it as written.",
       "items": {
        "type": "string"
       }
@@ -22683,7 +22683,8 @@
       "$ref": "#/components/schemas/ComponentSourceRequest"
      },
      "select": {
-      "$ref": "#/components/schemas/ComponentSelect"
+      "$ref": "#/components/schemas/ComponentSelect",
+      "description": "What the component shows of its source. Leave it out for a titled chart of the whole dataset, or its plain rows on a version that such a chart cannot draw. The component then has no select in a response, and what it shows is chosen again on each version it moves to. An empty object asks for the plain rows. A key number that would show several series answers 422 binding_invalid."
      },
      "published": {
       "type": "boolean",
@@ -22699,7 +22700,7 @@
      "from",
      "revision"
     ],
-    "description": "An existing component, shown on the page as this item states it. The item is the component itself where it states nothing else than the component has. A title, text or view that differs, or a note, makes a copy with that change, on the same source and selection, in the same request. The caller owns the copy, which is published when the component is and never listed, and it counts as a component made. Anyone who can read a component can copy it, and the component does not change. Only its owner can save a component's drawing on a page, so an item that saves another owner's is a copy too. A page or a citation is never copied, and an item that needs a copy of one answers 400 request_invalid.",
+    "description": "An existing component, shown on the page as this item states it. The item is the component itself where it states nothing else than the component has. A title, text or view that differs, or a note, makes a copy with that change, on the same source and selection, in the same request. So does live, on the same dataset without a version. The caller owns the copy, which is published when the component is and never listed, and it counts as a component made. Anyone who can read a component can copy it, and the component does not change. Only its owner can save a component's drawing on a page, so an item that saves another owner's is a copy too. A page or a citation is never copied, and an item that needs a copy of one answers 400 request_invalid.",
     "properties": {
      "from": {
       "$ref": "#/components/schemas/ComponentId"
@@ -22712,6 +22713,10 @@
      "saved": {
       "const": true,
       "description": "Saves the item on the page at that revision and at the version the component draws now, which a copy names in its source. A note or a page has no version and is saved at its revision. Without it the item follows the component. A component with a source and no drawing answers 400 request_invalid with cause item_undrawn at the item."
+     },
+     "live": {
+      "const": true,
+      "description": "Makes the item follow its dataset. A component whose source names a version stays on it, so the item is a copy whose source names the dataset alone, drawn on the latest version. A component without a version in its source follows its dataset already, and is shown itself unless its words or view differ. A component without a source, as a note or a page is, answers 400 request_invalid at /items/N/live, N the item's place from 0. An item is saved or live. One with both answers 400 request_invalid at the item."
      },
      "title": {
       "type": "string",
@@ -22733,9 +22738,19 @@
      }
     },
     "not": {
-     "required": [
-      "text",
-      "note"
+     "anyOf": [
+      {
+       "required": [
+        "text",
+        "note"
+       ]
+      },
+      {
+       "required": [
+        "saved",
+        "live"
+       ]
+      }
      ]
     }
    },
@@ -24663,7 +24678,7 @@
      },
      "changed": {
       "type": "array",
-      "description": "On a rebuild that returns another cv_. Names what moved, such as source_revision or build_rule. A name the client does not know still means that thing moved, and the client shows it as written.",
+      "description": "On a rebuild that returns another cv_. Names what moved, such as source_revision or build_rule. Absent when the rows differ and the stored versions record no cause. A name the client does not know still means that thing moved, and the client shows it as written.",
       "items": {
        "type": "string"
       }

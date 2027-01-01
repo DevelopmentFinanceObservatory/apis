@@ -8,9 +8,11 @@ import operator
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from contextvars import copy_context
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from io import BytesIO
 from threading import Barrier
 from types import SimpleNamespace
 
@@ -29,8 +31,10 @@ from dfo_apis.datasets.wire.warnings import stored_fault_caution
 from dfo_apis.presentation.components import chart, component_pass, row_projection
 from dfo_apis.presentation.components import selection as selection_bounds
 from dfo_apis.presentation.components.saved_on import OriginalBusy
+from dfo_apis.presentation.components.selection import FrameDiffers, FrameUnread
 from dfo_apis.presentation.store import v2_components
 from dfo_apis.presentation.store.shares import LiveShareStore, ShareIdTaken
+from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
 from dfo_apis.stores.database import provider, v2_versions
 from dfo_apis.stores.database.pinned_map import PinnedMapping, insert_pinned_mapping
@@ -2642,6 +2646,111 @@ def _fix(client, url, headers, *, etag=None, **body):
     return client.post(f"{url}/fix", json=body, headers=wire)
 
 
+def _fail_frames(patch, rig, *, fault):
+    """Make every read of a frame drop its connection, find the object gone, or give a byte the
+    version did not record."""
+
+    class Stream(BytesIO):
+        def read(self, size=-1):
+            if fault == "gone":
+                raise ObjectMissing(bucket="working", object_name="frame")
+            raise ConnectionError("reset")
+
+    def failing(open_file):
+        @contextmanager
+        def opened(*args, **kwargs):
+            with open_file(*args, **kwargs) as stream:
+                data = bytearray(stream.read())
+            data[len(data) // 4] ^= 1
+            yield BytesIO(data) if fault == "changed" else Stream(data)
+
+        return opened
+
+    files, reads = rig.runtime.files, rig.runtime.build_services.reads
+    patch.setattr(type(files), "open", failing(type(files).open))
+    for bucket in {type(each): each for each in reads.values()}:
+        patch.setattr(bucket, "open_reader", failing(bucket.open_reader))
+
+
+def test_a_chart_without_a_selection_is_titled_where_one_fits_and_follows_its_data(
+    store, presentation, tmp_path, monkeypatch
+):
+    """The bars of four countries over one year have a titled chart. Over two years they have none,
+    so the chart shows its plain rows there: on a refresh, a read, an edit of its source and a
+    copy."""
+    from tests.apis.presentation.components.test_component_pass_live import PASS_LABELS
+
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    website = _drawing_client(presentation, rig)
+    base = version_fixtures._built(rig)["id"]
+    one, two = "cv_" + "6" * 32, "cv_" + "7" * 32
+    countries = [f"country/{code}" for code in ("ETH", "KEN", "UGA", "TZA")]
+    source = {"dataset": rig.dataset}
+
+    def create(**body):
+        made = client.post(_PATH, json={"source": source, "published": True, **body}, headers=owner)
+        assert made.status_code == 201, made.text
+        assert made.json().get("select") == body.get("select")
+        return made.json()["id"]
+
+    def shown(component_id):
+        """The version, whether a chart is drawn, and the rows."""
+        body = client.get(f"{_PATH}/{component_id}").json()
+        drawn = website.get(DRAWING_PATH.format(component_id=component_id), headers=_FIRST_PARTY)
+        payload = drawn.json()["payload"]
+        assert payload["rows"] == body["payload"]["rows"]
+        return body["drawn_on"]["version"], "chart" in payload, payload["rows"]
+
+    _publish_countries(store, rig, base, one, countries)
+    bar, plain = create(kind="bar"), create(kind="bar", select={})
+    for kind in ("bar", "table"):
+        chart = shown(create(kind=kind))
+        assert chart == shown(create(kind=kind, select={"intent": {}})), kind
+        assert chart[:2] == (one, True)
+    assert shown(plain)[:2] == (one, False)
+
+    _publish_countries(store, rig, base, two, countries, periods=("2024", "2025"))
+    services = rig.runtime.build_services
+    deps = component_pass.PassDeps(
+        presentation, store, services.copies, services.reads, definition=PASS_LABELS
+    )
+
+    def switched(component_id):
+        return component_pass.switch_component(
+            deps=deps, component_id=component_id, dataset_id=rig.dataset, target=two
+        )
+
+    # A read that fails says nothing of the version: no reader gets plain rows for it, and no
+    # refresh keeps the earlier drawing for good.
+    for fault, status, error in (
+        ("dropped", 503, FrameUnread),
+        ("changed", 503, FrameDiffers),
+        ("gone", 410, ObjectMissing),
+    ):
+        with monkeypatch.context() as patch:
+            _fail_frames(patch, rig, fault=fault)
+            assert client.get(f"{_PATH}/{bar}").status_code == status, fault
+            with pytest.raises(error):
+                switched(bar)
+        assert shown(bar)[:2] == (one, True)
+    assert [switched(bar), switched(plain)] == ["switched", "switched"]
+    assert shown(bar) == shown(plain) == shown(create(kind="bar"))
+    assert shown(bar)[:2] == (two, False) and len(shown(bar)[2]) == 8
+
+    url = f"{_PATH}/{bar}"
+    for version, titled in ((one, True), (two, False)):
+        etag = client.get(url, headers=owner).headers["etag"]
+        fixed = _patch(client, url, {"source": {**source, "version": version}}, owner, etag=etag)
+        assert fixed.status_code == 200, fixed.text
+        assert shown(bar)[:2] == (version, titled)
+    copied = {"from": bar, "revision": fixed.json()["revision"], "title": "Copy"}
+    page = client.post(_PATH, json={"kind": "page", "items": [copied]}, headers=owner)
+    assert page.status_code == 201, page.text
+    [copy] = client.get(page.headers["location"] + "?expand=items", headers=owner).json()["items"]
+    assert (copy["title"], copy["payload"]["rows"]) == ("Copy", shown(bar)[2])
+
+
 def test_a_revision_checks_the_validator_and_can_replay_the_same_edit(
     store, presentation, tmp_path, monkeypatch
 ):
@@ -3376,6 +3485,69 @@ def test_a_page_shows_a_card_itself_or_a_copy_with_the_change_an_item_states(
     assert not {copy["id"] for copy in copies} & {worded, bare}
 
 
+def test_a_live_item_of_a_page_follows_the_dataset_of_a_fixed_card(
+    store, presentation, tmp_path, monkeypatch
+):
+    from tests.apis.datasets import test_component_retention_live as dataset
+    from tests.apis.presentation.components import test_component_pass_live as publications
+
+    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
+    monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "false")
+    owner = install_signer(tmp_path, monkeypatch)()
+    dataset.copies.__wrapped__(store, tmp_path)
+    client, rig = _writer_client(store, presentation, tmp_path)
+    jobs, copies = rig.runtime.job_store, rig.runtime.build_services.copies
+    before, after = publications._A, publications._B
+    publications._publish(store, copies, jobs, before)
+
+    def create(body, key):
+        return client.post(_PATH, json=body, headers=owner | {"Idempotency-Key": key * 16})
+
+    def shown(location):
+        page = client.get(location + "?expand=items").json()
+        assert not schema_errors("Component", page)
+        return page["live"], [
+            (item["drawn_on"]["version"], len(item["payload"]["rows"])) for item in page["items"]
+        ]
+
+    source = {"dataset": dataset._DATASET}
+    drawn = {"kind": "line", "select": {"series": "region"}, "title": "Aid", "text": "Words"}
+    fixed, follows = (
+        create({**drawn, "source": each}, key).json()["id"]
+        for each, key in (({**source, "version": before}, "a"), (source, "b"))
+    )
+    counted = _component_count()
+    page = {
+        "kind": "page",
+        "items": [
+            {"from": fixed, "revision": 1, "note": "Mine", "live": True},
+            {"from": fixed, "revision": 1},
+            {"from": follows, "revision": 1, "live": True},
+        ],
+    }
+    made, again = create(page, "c"), create(page, "c")
+    assert (made.status_code, again.status_code) == (201, 200), made.text
+    assert again.json() == made.json() and _component_count() == counted + 2
+    copy, *themselves = made.json()["items"]
+    assert copy != fixed and themselves == [fixed, follows]
+    location = made.headers["location"]
+    assert shown(location) == (True, [(before, 1)] * 3)
+
+    newest = publications._publish(store, copies, jobs, after, groups=2, step=1)
+    publications._run(presentation, store, copies, jobs, newest)
+    assert shown(location) == (True, [(after, 2), (before, 1), (after, 2)])
+    read = client.get(f"{_PATH}/{copy}").json()
+    assert (read["title"], read["text"]) == ("Aid", "Words\n\nMine")
+    assert "version" not in read["source"] and read["select"] == drawn["select"]
+    assert read["drawn_on"]["stale"] is False
+    assert [each["version"] for each in read["history"]] == [after, before]
+
+    etag = client.get(location, headers=owner).headers["etag"]
+    assert client.delete(location, headers=owner | {"If-Match": etag}).status_code == 200
+    left = [client.get(f"{_PATH}/{each}").status_code for each in (copy, fixed, follows)]
+    assert left == [410, 200, 200]
+
+
 def test_a_refused_item_of_a_page_is_named_and_leaves_nothing(
     store, presentation, tmp_path, monkeypatch
 ):
@@ -3435,10 +3607,13 @@ def test_a_refused_item_of_a_page_is_named_and_leaves_nothing(
         ({"from": inner, "revision": 1, "note": "Mine"}, "", None),
         ({"from": note, "revision": 1, "note": "A" * 992}, "/note", None),
         ({"from": card, "revision": 1, "note": "Invalid\x1b"}, "/note", None),
+        ({"from": note, "revision": 1, "live": True}, "/live", None),
+        ({"from": inner, "revision": 1, "live": True}, "/live", None),
     ):
         assert refuse(owner, item) == [(f"/items/1{at}", "request_invalid", cause)], item
     for item in (
         {"from": card, "revision": 1, "text": "Other", "note": "Mine"},
+        {"from": card, "revision": 1, "saved": True, "live": True},
         {"kind": "note", "text": "Read me", "note": "Mine"},
     ):
         both = client.post(_PATH, json={"kind": "page", "items": [first, item]}, headers=owner)
@@ -3856,12 +4031,18 @@ _LATEST = {"anchor": "latest", "offset": 0}
 _MEMBERS = {"line": "line_chart", "bar": "bar_chart", "table": "table", "key_number": "stat_card"}
 
 
-def _publish_countries(store, rig, base, version, countries, *, warnings=None):
+def _publish_countries(store, rig, base, version, countries, *, warnings=None, periods=("2024",)):
     """Make `version` the dataset's latest: the facts of version `base`, with `warnings` when
-    given, over one value for each of `countries` in 2024."""
+    given, over one value for each of `countries` in each of `periods`."""
     from tests.apis.presentation.components.test_chart import source
 
-    stream, _ = source(*((country, "2024", place) for place, country in enumerate(countries, 1)))
+    stream, _ = source(
+        *(
+            (country, period, place)
+            for place, country in enumerate(countries, 1)
+            for period in periods
+        )
+    )
     data, objects = stream.getvalue(), rig.runtime.build_services.objects
     name = f"{version}/job_1.1/frame.parquet"
     with objects.create(name, grant=grant_for(objects, name), content_type="") as sink:
@@ -5046,9 +5227,9 @@ def test_a_page_of_many_cards_runs_the_statements_of_a_page_of_few(
         {
             "kind": "line" if place % 4 < 2 else "table",
             "source": {"dataset": dataset},
+            "select": {"intent": {}} if place % 4 < 2 else {},
         }
         | ({"saved": True} if place % 3 == 0 else {})
-        | ({"select": {"intent": {}}} if place % 4 < 2 else {})
         for place, (dataset, _) in enumerate(sources)
     ]
     pages = {}
@@ -5077,7 +5258,7 @@ def test_a_page_of_many_cards_runs_the_statements_of_a_page_of_few(
             ]
             assert all(card["payload"]["rows"] for card in cards)
             assert ["description" in card for card in cards] == [
-                "select" in item for item in items[:count]
+                bool(item["select"]) for item in items[:count]
             ]
         assert counts == {3: statements, 24: statements}
     lookups = {}

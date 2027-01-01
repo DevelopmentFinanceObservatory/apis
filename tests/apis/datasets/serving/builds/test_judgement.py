@@ -237,7 +237,7 @@ def test_each_caller_acts_on_the_one_judgement_of_a_stored_version(monkeypatch, 
     # The dataset and the version it follows, their versions and the one definition.
     assert sorted(reads) == sorted({*reads})
     _, mode, failed = v2_jobs._latest_to_read(_DATASET, store=cast(Any, _Store()))
-    due = upkeep.stale_live_datasets(cast(Any, _Store()), lambda _tx: [_DATASET])
+    due = upkeep.stale_live_datasets(cast(Any, _Store()), lambda _tx: [_DATASET], serving=None)
 
     at = _KINDS.index(kind)
     assert {

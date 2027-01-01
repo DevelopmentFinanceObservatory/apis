@@ -38,9 +38,9 @@ _HOUR = SpendSettings().anonymous_hourly_micros
 @pytest.mark.parametrize(
     ("parser_service_url", "binder", "one_part", "six_parts", "in_flight"),
     [
-        ("", "jev", 53_419, 94_707, (12, 7)),
+        ("", "jev", 56_172, 97_460, (11, 6)),
         ("", "gemini", 111_210, 441_450, (5, 1)),
-        ("http://parser.invalid", "jev", 8_258, 49_546, (80, 13)),
+        ("http://parser.invalid", "jev", 11_011, 52_299, (60, 12)),
         ("http://parser.invalid", "gemini", 66_049, 396_289, (10, 1)),
     ],
     ids=["fallback-jev", "fallback-gemini", "service-jev", "service-gemini"],
@@ -318,8 +318,8 @@ def test_the_query_read_is_reserved_at_admission_only_without_a_parser_service()
 def test_a_part_the_read_finds_tops_up_the_primary_route_and_fallbacks_their_stages():
     settings = SearchSettings(binder="jev", jev_traffic_pct=100)
     by_name = {row.name: row.micros(settings) for row in ANSWER_PATHS}
-    assert by_name["parts the read finds past those asked"] == answer_reserve_micros(
-        SearchSettings(binder="jev", jev_traffic_pct=100, parser_service_url="http://p"), parts=1
+    assert by_name["parts the read finds past those asked"] == sum(
+        stage.micros for stage in part_stages(settings)
     )
     gemini = answer_reserve_micros(
         SearchSettings(binder="gemini", parser_service_url="http://p"), parts=1

@@ -12,12 +12,15 @@ import threading
 import time
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from types import SimpleNamespace
 from typing import cast
+from unittest.mock import MagicMock
 
 import pytest
 from dfo_frame_grammar import mint_content_version
 
+from dfo_apis.datasets.execution.build_rule import V2_BUILD_RULE
 from dfo_apis.datasets.serving.builds import publication, takedown
 from dfo_apis.datasets.serving.builds.publication import Published, Refused
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
@@ -25,6 +28,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     GUEST_QUEUE_FULL,
     OOM_ATTEMPTS_TO_FAIL,
     LiveJobStore,
+    guest_options,
 )
 from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
@@ -49,6 +53,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
     LiveSnapshotReader,
     SnapshotRevoked,
 )
+from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY
 from dfo_data_tools.platform.wire.store_errors import store_failure_is_permanent
 from tests.apis.datasets._version_record_store import TEST_BASIS, materialisation_record
@@ -480,7 +485,9 @@ def test_no_build_is_queued_for_a_blocked_dataset(store, jobs, buckets, monkeypa
     dataset = register_definition(build_deps(store))
     _publish(store, jobs, buckets, dataset, _BASE)
     _sql("UPDATE datasets.v2_dataset SET stale_at = now()")
-    assert upkeep.stale_live_datasets(store, lambda tx: [dataset]) == [(dataset, "latest")]
+    assert upkeep.stale_live_datasets(store, lambda tx: [dataset], serving=None) == [
+        (dataset, "latest")
+    ]
     # So is one that a live card's calculation waits for, but not soon after the build failed.
     queued = FakeTaskClient()
     assert upkeep.build_calculations(store, {dataset}, task_client=queued) == (1, 0)
@@ -536,8 +543,146 @@ def test_no_build_is_queued_for_a_blocked_dataset(store, jobs, buckets, monkeypa
         assert upkeep.build_calculations(store, {dataset}, task_client=queued) == (0, 0)
     _take_down(store, buckets)
 
-    assert upkeep.stale_live_datasets(store, lambda tx: [dataset]) == []
+    assert upkeep.stale_live_datasets(store, lambda tx: [dataset], serving=None) == []
     assert upkeep.build_calculations(store, {dataset}, task_client=queued) == (0, 0)
+
+
+def test_a_release_has_every_live_dataset_it_moved_built_through_a_full_queue(
+    store, jobs, buckets, monkeypatch
+):
+    """The queue has one place. The daily task takes it for the oldest dataset, and `recover` goes
+    on with the other, with a build that failed once its wait is over, and with nothing that the
+    served release makes fresh. A release that moved nothing is opened once, and a dataset that has
+    no build to wait for opens none."""
+    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
+    deps = build_deps(store)
+    first = register_definition(deps)
+    second = register_definition(deps, window={"kind": "latest"})
+    source = VersionSource(source="OECD_DAC2A", revision="r1", known_by="release")
+    for dataset, version in ((first, _BASE), (second, _NEXT)):
+        _publish(store, jobs, buckets, dataset, version, sources=(source,), activation=1)
+        _sql("INSERT INTO datasets.component_hold (component_id) VALUES (%s)", version)
+        _sql(
+            "INSERT INTO datasets.component_live_subscription (component_id, dataset_id) "
+            "VALUES (%s, %s)",
+            version,
+            dataset,
+        )
+    client = FakeTaskClient()
+    monkeypatch.setattr(client, "close", lambda: None, raising=False)
+    monkeypatch.setattr(upkeep, "TaskClientSettings", MagicMock())
+    monkeypatch.setattr(upkeep, "build_live_task_client", lambda **_: client)
+    monkeypatch.setattr(upkeep, "shared_pool", lambda: store.connections)
+    monkeypatch.setattr(upkeep, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(upkeep, "LiveJobStore", partial(LiveJobStore, backlog_max=1))
+    release = MagicMock()
+    monkeypatch.setattr(upkeep, "get_release_service", release)
+    pointer = 2
+    monkeypatch.setattr(upkeep, "read_activated_pointer", lambda _uri: (None, pointer))
+    served = "r1"
+    monkeypatch.setattr(
+        ServingRelease,
+        "of",
+        classmethod(lambda cls, release: cls(activation=pointer, revision=lambda source: served)),
+    )
+
+    def queued() -> list[str]:
+        rows = _sql("SELECT dataset FROM datasets.operation WHERE state = 'pending'")
+        return [dataset for (dataset,) in rows]
+
+    def recovered(*, opens: bool = True) -> list[str]:
+        release.reset_mock()
+        assert upkeep.queue_live_builds(store, task_client=client)[1] == 0
+        assert release.called is opens
+        return queued()
+
+    def ended(state: str, *, minutes: int) -> None:
+        _sql(
+            "UPDATE datasets.operation SET state = %s, "
+            f"updated_at = now() - interval '{minutes} minutes' WHERE state = 'pending'",
+            state,
+        )
+
+    assert recovered() == []
+    assert recovered(opens=False) == []
+    pointer = 3
+    assert upkeep.refresh_live_components_command() == 0
+    assert recovered(opens=False) == []
+    served, pointer = "r2", 4
+    assert upkeep.refresh_live_components_command() == 0
+    assert recovered(opens=False) == [first]
+
+    ended("failed", minutes=30)
+    assert recovered() == [second]
+    ended("done", minutes=0)
+    assert recovered(opens=False) == []
+    _sql("UPDATE datasets.operation SET updated_at = now() - interval '61 minutes'")
+    assert recovered() == [first]
+    ended("failed", minutes=61)
+    assert recovered(opens=False) == []
+    _sql("UPDATE datasets.operation SET updated_at = now() - interval '121 minutes'")
+    keep_head = "UPDATE datasets.v2_dataset SET head_kept_at = now() - interval '%s minutes'"
+    _sql(keep_head % 0)
+    assert recovered() == []
+    _sql(keep_head % 16)
+    _sql(
+        "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
+        "VALUES (%s, %s, 'version_withdrawn', 'test')",
+        first,
+        _BASE,
+    )
+    assert recovered(opens=False) == []
+    _sql("DELETE FROM datasets.dataset_block")
+    assert recovered() == [first]
+
+
+@pytest.mark.parametrize(
+    ("backlog_max", "options"), [(2, None), (4, guest_options(None))], ids=["caller", "guest"]
+)
+def test_the_refresh_of_live_datasets_leaves_a_place_for_the_build_of_a_reader(
+    store, jobs, buckets, monkeypatch, backlog_max, options
+):
+    """Five live datasets are due. Each time a build ends, `recover` fills the place again, and a
+    reader's build is queued beside it."""
+    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
+    deps = build_deps(store)
+    for number in range(5):
+        dataset = register_definition(
+            deps, window={"kind": "range", "start_year": 2000 + number, "end_year": 2020}
+        )
+        version = f"cv_{number}" + "a" * 31
+        _publish(store, jobs, buckets, dataset, version)
+        _sql("INSERT INTO datasets.component_hold (component_id) VALUES (%s)", version)
+        _sql(
+            "INSERT INTO datasets.component_live_subscription (component_id, dataset_id) "
+            "VALUES (%s, %s)",
+            version,
+            dataset,
+        )
+    _sql("UPDATE datasets.v2_dataset SET stale_at = now()")
+    queue = LiveJobStore(store=store, backlog_max=backlog_max)
+    monkeypatch.setattr(upkeep, "LiveJobStore", lambda *, store: queue)
+    monkeypatch.setattr(upkeep, "served_release", lambda: None)
+
+    refreshed = set()
+    for number in range(4):
+        assert upkeep.queue_live_builds(store, task_client=FakeTaskClient()) == (1, 0)
+        [(queued,)] = _sql("SELECT dataset FROM datasets.operation WHERE state = 'pending'")
+        refreshed.add(queued)
+        _, inserted = queue.create_or_join(
+            kind="build",
+            dataset=f"spec_{number:032x}",
+            mode="latest",
+            build_rule=V2_BUILD_RULE,
+            estimate=Estimate(rows=0, requests=0),
+            inline=False,
+            caller=f"reader {number}",
+            options=options,
+        )
+        assert inserted
+        assert upkeep.queue_live_builds(store, task_client=FakeTaskClient()) == (0, 0)
+        _sql("UPDATE datasets.operation SET state = 'done' WHERE state = 'pending'")
+    assert len(refreshed) == 4
 
 
 # v1 versions, whose ids are digests of their rows alone.

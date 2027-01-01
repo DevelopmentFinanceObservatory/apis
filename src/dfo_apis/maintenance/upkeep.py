@@ -31,14 +31,18 @@ from dfo_apis.datasets.serving.builds.expiry import (
 )
 from dfo_apis.datasets.serving.builds.keeping import KeepingDeps, RecoveredKeeps, recover_keeps
 from dfo_apis.datasets.serving.builds.share_holds import (
+    held_datasets,
     holder_slot,
     holders_to_repair,
     slot_digest,
 )
 from dfo_apis.datasets.serving.builds.staleness import (
+    ServingRelease,
     VersionReads,
     judge,
+    judged_under,
     restating_reason,
+    unmoved_by,
 )
 from dfo_apis.datasets.serving.builds.takedown import (
     RELIST_AFTER_PURGE,
@@ -56,6 +60,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     JOB_KINDS,
     KEEP_RETRY_AFTER,
     LiveJobStore,
+    built_lately,
     failed_lately,
     rebuild_mode,
 )
@@ -152,6 +157,7 @@ from dfo_apis.stores.specs.reader import LiveSpecReader, read_stored_definitions
 from dfo_apis.stores.specs.registry import LiveSpecRegistry, V2Stored, store_v2_definition
 from dfo_apis.stores.specs.runtime import enabled_rules, import_digest
 from dfo_apis.stores.specs.v2 import Taxonomy, prepare_definition
+from dfo_data_tools.indexes.binding.release import release_uri
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.platform.publication.jobs import emit
 from dfo_data_tools.platform.telemetry.job_output import (
@@ -160,6 +166,8 @@ from dfo_data_tools.platform.telemetry.job_output import (
     failure_trace,
     key_digest,
 )
+from dfo_data_tools.release.format import read_activated_pointer
+from dfo_data_tools.release.serving.service import get_release_service
 
 
 def revoking_ids(datasets: DatasetStore, spec_id: str) -> tuple[str, ...] | None:
@@ -458,8 +466,8 @@ def run_recover(
             action=(
                 "with DFO_TAKEDOWN_COMPONENTS on, run each `command`, which withdraws the "
                 "components, queues a failed component pass again and purges the cached copies. "
-                "Let a dataset whose head was withdrawn since build again first: a live share "
-                "slot that waits for its next version is withdrawn for good by a run before "
+                "Let a dataset whose head was withdrawn since build again first: a live "
+                "chart that waits for its next version is withdrawn for good by a run before "
                 "that. `--serving` in it is the commit of the image this job ran on: give the one "
                 "the apis service names in `x-dfo-commit` now. No store keeps the count given to "
                 "--accept-unnamed, so the run asks for it again"
@@ -495,6 +503,17 @@ def run_recover(
                 "the first takedown of a version needs, and the commit that serves as --serving, so v2 withdraws the version kept from each pair v1 revoked"
             ),
         )
+    # Last, since the first opens the graph release, and its builds go before the checks.
+    live_builds, live_builds_failed = step(
+        step="queue_live_builds",
+        run=lambda: queue_live_builds(store, task_client=task_client),
+        fallback=(0, 0),
+    )
+    pinned_checks, pinned_checks_failed = step(
+        step="queue_pinned_checks",
+        run=lambda: queue_pinned_checks(store, task_client=task_client),
+        fallback=(0, 0),
+    )
     emit(
         "datasets_recovered",
         finished_keeps=recovered.finished,
@@ -522,6 +541,10 @@ def run_recover(
         failed_legacy_mapping=mapping_failed,
         calculation_builds=calculation_builds,
         failed_calculation_builds=calculation_builds_failed,
+        live_builds=live_builds,
+        failed_live_builds=live_builds_failed,
+        pinned_checks=pinned_checks,
+        failed_pinned_checks=pinned_checks_failed,
         task_lookups=jobs.lookups,
         failed_task_lookups=jobs.failed_lookups,
         denied_task_lookups=jobs.denied_lookups,
@@ -541,6 +564,8 @@ def run_recover(
         + component_writes.failed
         + mapping_failed
         + calculation_builds_failed
+        + live_builds_failed
+        + pinned_checks_failed
         + len(checked.late)
         + len(checked.failed)
         + len(overdue)
@@ -950,12 +975,12 @@ def map_components_command(
     return run_over_artifacts("admin map-components", run)
 
 
-CALCULATION_RETRY = timedelta(hours=1)
-"""How long after a failed build of a dataset that live cards wait for the next one is queued. Each
-further failure in a row doubles it, up to `CALCULATION_RETRY_LONGEST`."""
+LIVE_BUILD_RETRY = timedelta(hours=1)
+"""How long after a failed build of a dataset that live cards show or wait for `recover` queues the
+next one. Each further failure in a row doubles it, up to `LIVE_BUILD_RETRY_LONGEST`."""
 
-CALCULATION_RETRY_LONGEST = timedelta(days=1)
-"""The daily refresh tries the dataset of a card that moved as often."""
+LIVE_BUILD_RETRY_LONGEST = timedelta(days=1)
+"""The daily refresh tries a stale dataset as often."""
 
 
 def build_calculations(
@@ -966,7 +991,7 @@ def build_calculations(
     the first version, or the next one where the latest is stale, withdrawn or expired
     (`staleness.judge`): the daily refresh reaches a dataset only once a live card follows it. A
     dataset that a block refuses gets none, nor does one whose last build failed lately
-    (`CALCULATION_RETRY`). A full background queue leaves the rest to a later run, which is no
+    (`LIVE_BUILD_RETRY`). A full background queue leaves the rest to a later run, which is no
     failure."""
     if not awaited:
         return 0, 0
@@ -978,50 +1003,133 @@ def build_calculations(
             mode: str | None = "latest"
             if head is not None and head.dataset.latest_version is not None:
                 mode = judge(tx, head, serving=None, now=now, newest=newest, by_content=False).due
-            if mode is not None and not failed_lately(
-                tx,
-                dataset=dataset_id,
-                mode=mode,
-                build_rule=V2_BUILD_RULE,
-                within=CALCULATION_RETRY,
-                longest=CALCULATION_RETRY_LONGEST,
-            ):
+            if mode is not None and not _live_build_waits(tx, dataset_id, mode):
                 due.append((dataset_id, mode))
     return enqueue_live_refresh(
         due,
         jobs=LiveJobStore(store=store),
         task_client=task_client,
         refusal_event="datasets_calculation_builds_left",
-        full_fails=False,
     )
 
 
+def _live_build_waits(tx: Transaction, dataset_id: str, mode: str) -> bool:
+    return failed_lately(
+        tx,
+        dataset=dataset_id,
+        mode=mode,
+        build_rule=V2_BUILD_RULE,
+        within=LIVE_BUILD_RETRY,
+        longest=LIVE_BUILD_RETRY_LONGEST,
+    )
+
+
+def live_datasets(tx: Transaction) -> set[str]:
+    """The datasets that live shares and live components follow."""
+    return {*held_datasets(tx), *component_live.datasets(tx)}
+
+
+def queue_live_builds(store: DatasetStore, *, task_client: TaskClient) -> tuple[int, int]:
+    """Queue the builds of `live_datasets` that are due (`stale_live_datasets`) and that the daily
+    tasks left out for a full queue, or whose last one failed and has waited `LIVE_BUILD_RETRY`.
+    One that is queued, or ended well in the last day, is left to those tasks: a dataset can stay
+    due after a build, as one with a list of places that cannot be read does. The release is opened
+    only where a build has a place and a dataset that can have one was not yet judged by the release
+    the pointer names (`staleness.judged_under`)."""
+    jobs = LiveJobStore(store=store)
+    if jobs.upkeep_waits():
+        return 0, 0
+
+    def free(tx: Transaction, dataset_id: str, mode: str) -> bool:
+        return not _live_build_waits(tx, dataset_id, mode) and not built_lately(
+            tx,
+            dataset=dataset_id,
+            mode=mode,
+            build_rule=V2_BUILD_RULE,
+            within=LIVE_BUILD_RETRY_LONGEST,
+        )
+
+    with store.transaction() as tx:
+        live = live_datasets(tx)
+        # A release makes the `latest` build due, which a block refuses.
+        open_to_builds = live - refused_among(tx, live)
+        heads = [
+            v2_versions.get_dataset(tx, each) for each in open_to_builds if free(tx, each, "latest")
+        ]
+    judged = [under for head in heads if head and (under := judged_under(head))]
+    serving = served_release() if _pointer_moved_since(judged) else None
+    stale = stale_live_datasets(store, lambda _: live, serving=serving, report=False)
+    with store.transaction() as tx:
+        due = [(dataset_id, mode) for dataset_id, mode in stale if free(tx, dataset_id, mode)]
+    return enqueue_live_refresh(due, jobs=jobs, task_client=task_client)
+
+
+def queue_pinned_checks(store: DatasetStore, *, task_client: TaskClient) -> tuple[int, int]:
+    """Queue the checks of kept versions (`enqueue_pinned_checks`) where one has a place."""
+    jobs = LiveJobStore(store=store)
+    if jobs.upkeep_waits(check=True):
+        return 0, 0
+    return enqueue_pinned_checks(store, jobs=jobs, task_client=task_client)
+
+
+def _pointer_moved_since(activations: Collection[int]) -> bool:
+    """Whether the release pointer moved after the earliest of `activations`. It reads the pointer
+    alone. `True` where that cannot be read, so that `served_release` reports why."""
+    if not activations:
+        return False
+    try:
+        pointer = read_activated_pointer(release_uri() or "")
+    except Exception:
+        return True
+    return pointer is None or pointer[1] > min(activations)
+
+
+def served_release() -> ServingRelease | None:
+    """The release the services serve, by which the daily refresh judges. `None`, with one `ERROR`
+    line, where it cannot be read: the refresh then goes by the marks and the age of the data."""
+    try:
+        return ServingRelease.of(get_release_service().snapshot())
+    except Exception as exc:
+        emit("datasets_live_release_unread", severity="ERROR", error=failure_text(exc))
+        return None
+
+
 def stale_live_datasets(
-    store: DatasetStore, discover: Callable[[Transaction], Iterable[str]]
+    store: DatasetStore,
+    discover: Callable[[Transaction], Iterable[str]],
+    *,
+    serving: ServingRelease | None,
+    report: bool = True,
 ) -> list[tuple[str, str]]:
     """The stale live datasets that a build is due for (`staleness.judge`), oldest first, each
     with the mode of that build, regardless of holder kind. A dataset a block refuses, by id alone,
-    since this process can have no release, has none due, and one whose next version would be
-    refused again has the check of the version it keeps alone. A version that is withdrawn or
-    expired makes no build due here by itself: the next request asks for it. A
-    `datasets_live_versions_refused` line counts and names every dataset whose charts keep an
-    earlier version while the refusal of the next one stands."""
+    has none due, and one whose next version would be refused again has the check of the version it
+    keeps alone. A version that is withdrawn or expired makes no build due here by itself: the next
+    request asks for it. With `report`, a `datasets_live_versions_refused` line counts and names
+    every dataset whose charts keep an earlier version while the refusal of the next one stands. A
+    head that `serving` leaves unchanged is recorded as held under it (`staleness.unmoved_by`), so
+    that no later run reads the release for it."""
+    unmoved: list[v2_versions.Dataset] = []
     stale: list[tuple[v2_versions.Dataset, str]] = []
     refused: list[str] = []
     with store.transaction() as tx:
         now = v2_versions.database_now(tx)
-        # This process has no release, and a refusal stands until a build has recorded a later one.
-        newest = v2_versions.newest_activation(tx)
+        # Without a release, a refusal stands until a build has recorded a later one.
+        newest = v2_versions.newest_activation(tx) if serving is None else None
         for dataset_id in discover(tx):
             head = v2_versions.get_head(tx, dataset_id)
             if head is None or head.dataset.latest_version is None:
                 continue
-            judged = judge(tx, head, serving=None, now=now, newest=newest, by_content=False)
+            judged = judge(tx, head, serving=serving, now=now, newest=newest, by_content=False)
             if judged.refusal is not None:
                 refused.append(dataset_id)
             if judged.reason is not None and judged.due is not None:
                 stale.append((head.dataset, judged.due))
-    if refused:
+            if serving is not None and unmoved_by(tx, head, serving=serving, now=now):
+                unmoved.append(head.dataset)
+        if serving is not None and serving.activation is not None:
+            v2_versions.hold_heads(tx, unmoved, activation=serving.activation)
+    if refused and report:
         emit(
             "datasets_live_versions_refused",
             severity="WARNING",
@@ -1071,13 +1179,12 @@ def enqueue_pinned_checks(
     store: DatasetStore, *, jobs: LiveJobStore, task_client: TaskClient
 ) -> tuple[int, int]:
     """Queue the rebuilds of `pinned_checks_due` as `enqueue_live_refresh` queues builds. A caller
-    runs it after the builds of the live datasets, which take the free places of the backlog first."""
+    runs it after the builds of the live datasets, which take all but one of the places first."""
     return enqueue_live_refresh(
         pinned_checks_due(store),
         jobs=jobs,
         task_client=task_client,
         refusal_event="datasets_pinned_checks_left",
-        full_fails=False,
     )
 
 
@@ -1086,14 +1193,13 @@ def enqueue_live_refresh(
     *,
     jobs: LiveJobStore,
     task_client: TaskClient,
-    refusal_event: str = "datasets_live_build_refused",
-    full_fails: bool = True,
+    refusal_event: str = "datasets_live_builds_left",
 ) -> tuple[int, int]:
     """Join or enqueue the background build of each dataset `due`, in its mode. Stop when the
-    background backlog is full, which counts as a failure unless `full_fails` is off. Return how many
-    builds were joined or enqueued, and how many failures there were. A build that ran out of memory
-    lately answers for the next one (`LiveJobStore.create_or_join`) and is in neither count, as
-    none is queued."""
+    background backlog is full, which leaves the rest to a later run and is no failure. Return how
+    many builds were joined or enqueued, and how many failures there were. A build that ran out of
+    memory lately answers for the next one (`LiveJobStore.create_or_join`) and is in neither count,
+    as none is queued."""
     builds = failed = 0
     for index, (dataset_id, mode) in enumerate(due):
         try:
@@ -1114,7 +1220,7 @@ def enqueue_live_refresh(
                 error=failure_text(exc),
                 left=len(due) - index,
             )
-            return builds, failed + full_fails
+            return builds, failed
         if job.state == "failed":
             continue
         builds += 1
@@ -1125,13 +1231,19 @@ def enqueue_live_refresh(
 
 
 def run_refresh_live_components(
-    *, store: DatasetStore, task_client: TaskClient, job_store: LiveJobStore | None = None
+    *,
+    store: DatasetStore,
+    task_client: TaskClient,
+    serving: ServingRelease | None = None,
+    job_store: LiveJobStore | None = None,
 ) -> tuple[int, int]:
     """Refresh subscribed components without opening Presentation or visiting v1 slots, then queue
     the checks that kept versions are due (`enqueue_pinned_checks`)."""
     jobs = job_store if job_store is not None else LiveJobStore(store=store)
     builds, failed = enqueue_live_refresh(
-        stale_live_datasets(store, component_live.datasets), jobs=jobs, task_client=task_client
+        stale_live_datasets(store, component_live.datasets, serving=serving),
+        jobs=jobs,
+        task_client=task_client,
     )
     checks, checks_failed = enqueue_pinned_checks(store, jobs=jobs, task_client=task_client)
     return builds + checks, failed + checks_failed
@@ -1168,7 +1280,9 @@ def refresh_live_components_command() -> int:
     )
     store = LiveDatasetStore(connections=shared_pool())
     try:
-        builds, failed = run_refresh_live_components(store=store, task_client=task_client)
+        builds, failed = run_refresh_live_components(
+            store=store, task_client=task_client, serving=served_release()
+        )
         emit("datasets_live_components_refreshed", builds=builds, failed=failed)
         return failed
     finally:

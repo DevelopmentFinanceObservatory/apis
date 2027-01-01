@@ -35,6 +35,9 @@ type ContributionRecipient = Literal["party", "total", "residual"]
 multilateral agencies, or the DAC's line for the agencies it does not name."""
 
 
+Unconfirmed = Literal["measure", "place", "year", "condition", "part"]
+
+
 @dataclass(frozen=True, slots=True)
 class UndirectedReading:
     """The flow axis a place named without a direction is read on, and the rule that settled
@@ -217,6 +220,8 @@ class DepartureFact:
         - `defaulted_from` and `last_year` (`dataset_defaulted`): the labels of the datasets the
           part reads by default, and the last year they publish at any place, before the start
           of the years asked. `shown` is the label of the dataset that answers.
+        - `unconfirmed` (`answer_unconfirmed`): what the question and the
+          answer seem to differ in (`answer_check.unconfirmed_facts`).
     """
 
     code: DepartureCode
@@ -282,6 +287,7 @@ class DepartureFact:
     last_year: int | None = None
     totalled: bool = False
     named: bool = False
+    unconfirmed: Unconfirmed | None = None
 
 
 def ordered_facts(facts: Iterable[DepartureFact]) -> tuple[DepartureFact, ...]:

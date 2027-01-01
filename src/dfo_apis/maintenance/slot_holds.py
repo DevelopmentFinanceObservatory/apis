@@ -15,9 +15,8 @@ observation first (`head_read_at`, a dataset with none first, then by id), and f
 or joins the build that is due at `background` priority and dispatches it at once, so a worker can
 run it while the rest are inserted. A read of a slot the pass keeps runs no check, so this
 build is what moves a slot over data no other caller builds. The first build the backlog cap
-refuses ends the run's builds, since every later insert meets the same cap; a build moves its
-dataset's head observation to the back, so the next run starts with the datasets this one
-left. Then, in the places of the backlog left free, it queues the check for amounts counted twice of
+refuses ends the run's builds, since every later insert meets the same cap, and `recover` queues
+the rest as places come free (`upkeep.queue_live_builds`). Then, in the places of the backlog left free, it queues the check for amounts counted twice of
 the versions that a card, a share or a citation keeps (`upkeep.enqueue_pinned_checks`).
 
 It then reads the keeps of a snapshot share of a v2 answer
@@ -43,10 +42,10 @@ from dfo_apis.datasets.serving.builds.keeping import KeepingDeps
 from dfo_apis.datasets.serving.builds.share_holds import (
     answer_holder,
     answer_holds,
-    held_datasets,
     holder_slot,
     share_holders,
 )
+from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.operations.dispatch import dispatch_job_if_due
 from dfo_apis.datasets.serving.operations.jobs import Job, LiveJobStore
 from dfo_apis.datasets.serving.operations.task_client import (
@@ -57,7 +56,9 @@ from dfo_apis.datasets.serving.operations.task_client import (
 from dfo_apis.maintenance.upkeep import (
     enqueue_live_refresh,
     enqueue_pinned_checks,
+    live_datasets,
     run_over_artifacts,
+    served_release,
     stale_live_datasets,
 )
 from dfo_apis.presentation.shares.slot_pass import SlotDeps, settle_slot
@@ -66,8 +67,7 @@ from dfo_apis.presentation.store.provider import shared_pool as presentation_sha
 from dfo_apis.presentation.store.shares import LiveShareStore, ShareNotFound, live_share_frames
 from dfo_apis.stores.artifacts.named import NamedCopies
 from dfo_apis.stores.artifacts.store import ArtifactStore, LiveArtifactStore, Tier
-from dfo_apis.stores.database import component_live
-from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
+from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
 from dfo_data_tools.platform.publication.jobs import emit
 from dfo_data_tools.platform.telemetry.job_output import failure_text, key_digest
 
@@ -164,11 +164,12 @@ def run_reconcile_slot_holds(
     copies: NamedCopies,
     task_client: TaskClient,
     presentation: DatasetStore,
+    serving: ServingRelease | None = None,
     job_store: LiveJobStore | None = None,
 ) -> Reconciled:
     """Settle every slot, then build the stale datasets live shares keep, by the steps of the
-    module docstring. `copies` copies a kept version to the pinned bucket, and `presentation`
-    is Presentation's database."""
+    module docstring. `copies` copies a kept version to the pinned bucket, `presentation`
+    is Presentation's database, and `serving` is the release the services serve."""
     jobs = job_store if job_store is not None else LiveJobStore(store=store)
     deps = SlotDeps.over(
         KeepingDeps(store=store, copies=copies, objects={}),
@@ -207,14 +208,10 @@ def run_reconcile_slot_holds(
             passes.add(done.job.id)
             dispatch(done.job)
 
-    def discover(tx: Transaction) -> set[str]:
-        return {*held_datasets(tx), *component_live.datasets(tx)}
-
     builds, build_failures = enqueue_live_refresh(
-        stale_live_datasets(store, discover),
+        stale_live_datasets(store, live_datasets, serving=serving),
         jobs=jobs,
         task_client=task_client,
-        refusal_event="datasets_slot_build_refused",
     )
     checks, check_failures = enqueue_pinned_checks(store, jobs=jobs, task_client=task_client)
     builds += checks
@@ -259,6 +256,7 @@ def reconcile_slot_holds_command() -> int:
             copies=artifact_store.named_copies(source=Tier.working, target=Tier.pinned),
             task_client=task_client,
             presentation=presentation,
+            serving=served_release(),
         )
         emit("datasets_slot_holds_reconciled", **done._asdict())
         return done.failed
