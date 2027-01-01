@@ -52,10 +52,10 @@ the share and for `reconcile-slot-holds`. The slot's version is its check's fram
 card's frame, and none for a share taken down or a snapshot, an empty slot, a note and a v1
 frame, and none for every slot while the setting is off. It keeps that version and ends the
 slot's other `hold` rows. A keep that is refused ends them too, so the slot then holds that
-version, when it held it already, or none. When the version is the dataset's head and the slot has no check it
-writes one `current`, inside a dataset store transaction fenced by `unservable`, so a takedown
-commits before the fence, which then writes no check, or after the check. When it is not the head it inserts a pass job to the head
-(`jobs.insert_pass_job`) that visits the slot's `hold` row again, and returns it for the caller
+version, when it held it already, or none. When the version is the dataset's head and the slot has
+no `current` check it writes one, inside a dataset store transaction fenced by `unservable`, so a
+takedown commits before the fence, which then writes no check, or after the check. When it is not
+the head it inserts a pass job to the head (`jobs.insert_pass_job`) that visits the slot's `hold` row again, and returns it for the caller
 to dispatch.
 
 `repair_slot` ends a holder's `hold` rows on every version other than its check's, for the
@@ -63,8 +63,8 @@ to dispatch.
 version is left alone and logged at ERROR.
 
 `run_pass_job` is the worker's entry point for a `pass` job. It reads 100 `hold` rows at a time
-(`share_holds.pass_batch`), from the job's cursor, switches each slot, then moves the cursor
-past the batch and renews the lease (`jobs.advance_pass`). In that transaction, with the job
+(`share_holds.pass_batch`), from the job's cursor, switches slots for up to `BATCH_SECONDS`, then
+moves the cursor past those it visited and renews the lease (`jobs.advance_pass`). In that transaction, with the job
 row locked, it reads the batch's span again, and a `hold` row there that committed after the
 batch was read moves the cursor back behind it. A slot whose switch fails stays
 behind the cursor, and the job succeeds. An empty batch, or a head other than the job's
@@ -81,6 +81,7 @@ from __future__ import annotations
 import contextvars
 import logging
 import threading
+import time
 from collections.abc import Callable, Mapping
 from concurrent.futures import Executor, ThreadPoolExecutor
 from concurrent.futures import TimeoutError as DrawTimeout
@@ -151,6 +152,7 @@ from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.telemetry.job_output import key_digest
 
 __all__ = [
+    "BATCH_SECONDS",
     "DRAW_TIMEOUT_S",
     "LiveSlotPass",
     "PassDeps",
@@ -167,9 +169,13 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-DRAW_TIMEOUT_S = 1.0
-"""How long one draw of a card on the target may take before it counts as a failed draw, so a
-batch of `share_holds.PASS_BATCH` slots ends inside the job's lease."""
+DRAW_TIMEOUT_S = 10.0
+"""How long one draw of a card on the target may take before it counts as a failed draw. The
+first draw on a version reads its labels from the graph, which can take seconds."""
+
+BATCH_SECONDS = 60.0
+"""How long a batch may switch slots before it ends early, which leaves the last switch's two
+draws and its copy the rest of the job's lease (`jobs.JOB_LEASE_SECONDS`)."""
 
 # The draws of one pass at a time. A draw that timed out keeps its thread until it returns.
 _DRAW_THREADS = 4
@@ -520,6 +526,38 @@ def _settled_version(share_id: str, slot: int, deps: SlotDeps) -> tuple[_Slot, s
     return read, read.on.content_version
 
 
+def _check_current(share_id: str, slot: int, read: _Slot, deps: SlotDeps) -> None:
+    """Write the check of a slot on its dataset's head `current`, unless it is. A read-time
+    check that failed or waited before the setting went on, or a failed switch to a head since
+    replaced, leaves another word there, and a pass visits no slot that is on the head already.
+    The caller holds the slot's lock."""
+    if read.check is not None and read.check.freshness == "current":
+        return
+    holder = slot_holder(share_id, slot)
+    version = read.on.content_version
+    with deps.keeping.store.transaction() as tx:
+        # The fence: a takedown or a head move commits before these reads or after the write.
+        if unservable(tx, {holder.id: version}):
+            logger.warning(
+                "Share digest %s slot %s: %s was withdrawn or is no longer held; no check is "
+                "written",
+                key_digest("share", share_id),
+                slot,
+                version,
+            )
+        elif _fence_head(tx, dataset_id=read.frame.spec_id, version_id=version):
+            now = deps.now()
+            deps.share_store.set_slot_check(
+                share_id=share_id,
+                slot=slot,
+                card=read.card,
+                check=SlotCheck(
+                    frame=read.on, freshness="current", checked_at=now, next_check_at=now
+                ),
+                read=read.check.frame if read.check is not None else None,
+            )
+
+
 def settle_slot(share_id: str, slot: int, deps: SlotDeps) -> Job | None:
     """Bring the `hold` rows of slot `slot` of share `share_id` in line with the share, by the
     rule of the module docstring. Returns the pass job it inserted, for the caller to
@@ -562,8 +600,6 @@ def settle_locked_slot(share_id: str, slot: int, deps: SlotDeps) -> Job | None:
         return None
     _end_other_holds(holder, kept=version, deps=deps)
     with store.transaction() as tx:
-        # The fence: a takedown commits before this read or after the check below.
-        refused = bool(unservable(tx, {holder.id: version}))
         dataset = v2_versions.get_dataset(tx, read.frame.spec_id)
         if dataset is None or dataset.latest_version is None:
             return None
@@ -575,27 +611,7 @@ def settle_locked_slot(share_id: str, slot: int, deps: SlotDeps) -> Job | None:
                 version_id=dataset.latest_version,
                 rewind_to=kept - 1,
             )
-        if read.check is not None:
-            return None
-        if refused:
-            logger.warning(
-                "Share digest %s slot %s: %s was withdrawn or is no longer held; no check is "
-                "written",
-                key_digest("share", share_id),
-                slot,
-                version,
-            )
-            return None
-        now = deps.now()
-        deps.share_store.set_slot_check(
-            share_id=share_id,
-            slot=slot,
-            card=read.card,
-            check=SlotCheck(
-                frame=read.frame, freshness="current", checked_at=now, next_check_at=now
-            ),
-            read=None,
-        )
+    _check_current(share_id, slot, read, deps)
     return None
 
 
@@ -676,7 +692,11 @@ def run_pass_job(*, job: Job, job_store: JobStore, deps: PassDeps) -> PassRun:
                 extra={JSON_FIELDS_ATTR: {str(key): value for key, value in outcomes.items()}},
             )
             return PassRun(outcomes=outcomes, completed=True)
-        for hold in batch:
+        ends_at = time.monotonic() + BATCH_SECONDS
+        for visited, hold in enumerate(batch, start=1):
+            if time.monotonic() >= ends_at:
+                batch = batch[: visited - 1]
+                break
             parsed = holder_slot(hold.holder_id)
             if parsed is None:
                 logger.error(
