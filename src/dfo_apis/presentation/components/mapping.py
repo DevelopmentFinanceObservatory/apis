@@ -357,10 +357,13 @@ def check_follow(
                 "JOIN presentation.v2_component_revision r "
                 "ON r.component_id = c.id AND r.revision = c.current_revision "
                 "WHERE m.kind = 'slot' AND starts_with(m.old_id, s.id || ':') "
-                "AND EXISTS (SELECT 1 FROM presentation.v2_page_item i WHERE i.item_id = c.id) "
+                "AND c.withdrawn_at IS NULL "
+                # Slots and pages take the share's revision numbers, so the page shows this card.
+                "AND EXISTS (SELECT 1 FROM presentation.v2_page_item i "
+                "WHERE i.item_id = c.id AND i.page_revision >= r.revision) "
                 "AND r.editing_state->>'legacy_component_id' = sl.component_id "
                 "AND r.editing_state->>'legacy_revision' = sl.component_revision::text "
-                "ORDER BY c.withdrawn_at IS NOT NULL, c.updated_at DESC LIMIT 1) AS follows FROM presentation.share_slot sl "
+                "ORDER BY c.updated_at DESC LIMIT 1) AS follows FROM presentation.share_slot sl "
                 "JOIN presentation.share s ON s.id = sl.share_id "
                 "WHERE s.id || ':' || sl.slot = %s AND s.mode = 'live' "
                 "ORDER BY sl.revision DESC LIMIT 1",
