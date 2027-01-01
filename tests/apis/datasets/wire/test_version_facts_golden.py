@@ -38,13 +38,13 @@ from dfo_apis.datasets.versions.manifests.manifest import (
     version_document,
 )
 from dfo_apis.datasets.wire.records.versions import VersionRecord
-from dfo_apis.stores.dataset_records.snapshot import StoredVersion
-from dfo_apis.stores.dataset_records.version_facts import (
+from dfo_apis.stores.database.version_facts import (
     FrameLineage,
     ManifestFacts,
     manifest_facts_document,
     manifest_facts_from_document,
 )
+from dfo_apis.stores.dataset_records.snapshot import StoredVersion
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp

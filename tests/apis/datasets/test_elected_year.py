@@ -42,8 +42,8 @@ from dfo_apis.datasets.versions.storage.head_store import LiveHeadStore
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.records.versions import Trigger, VersionRecord
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
+from dfo_apis.stores.database.version_facts import ManifestFacts
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
-from dfo_apis.stores.dataset_records.version_facts import ManifestFacts
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import LiveSpecReader, StoredDefinition
 from dfo_apis.stores.specs.registry import LiveSpecRegistry

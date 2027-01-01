@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 
-from dfo_apis.stores.dataset_records.build_record import BuildRecord
+from dfo_apis.stores.database.build_record import BuildRecord
 
 
 def version_stand_in(*, manifest: dict | None = None, **fields: object) -> SimpleNamespace:

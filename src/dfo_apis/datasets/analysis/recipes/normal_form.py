@@ -61,8 +61,8 @@ from dfo_apis.datasets.models.recipe import MAX_RECIPE_BYTES, recipe_body_bytes
 from dfo_apis.datasets.versions.manifests.contributors import recorded_contributors
 from dfo_apis.datasets.versions.manifests.description_steps import stored_unit_request
 from dfo_apis.datasets.versions.manifests.manifest import stored_series_conversions
+from dfo_apis.stores.database.version_facts import ManifestFacts, VersionFactsMissing
 from dfo_apis.stores.dataset_records.snapshot import LiveSnapshotReader
-from dfo_apis.stores.dataset_records.version_facts import ManifestFacts, VersionFactsMissing
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.errors import IdentityQuarantined
 from dfo_apis.stores.specs.identity import recompute_identity

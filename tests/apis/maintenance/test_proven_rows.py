@@ -14,8 +14,8 @@ import pytest
 from dfo_frame_grammar import Frame
 
 from dfo_apis.maintenance.pin_migration import Outcome, PinSkipped, proven_rows
+from dfo_apis.stores.database.version_facts import ManifestFacts
 from dfo_apis.stores.dataset_records.snapshot import StoredVersion
-from dfo_apis.stores.dataset_records.version_facts import ManifestFacts
 from dfo_data_tools.materialise.output.formats import write_canonical_frame
 
 _LINEAGE = {

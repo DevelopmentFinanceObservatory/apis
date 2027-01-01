@@ -59,6 +59,7 @@ from dfo_apis.stores.database.connection import default_is_broken
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
+from dfo_apis.stores.database.version_facts import FrameLineage
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
     LiveSnapshotReader,
@@ -67,7 +68,6 @@ from dfo_apis.stores.dataset_records.snapshot import (
     VersionState,
     select_servable_locations,
 )
-from dfo_apis.stores.dataset_records.version_facts import FrameLineage
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.description.records.facts import (
     SCHEMA_VERSION,

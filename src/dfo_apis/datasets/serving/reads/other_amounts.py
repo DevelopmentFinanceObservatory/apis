@@ -13,8 +13,8 @@ from dfo_apis.datasets.wire.warnings import (
     UNIT_NOT_AS_STATED,
     UNIT_NOT_AS_STATED_SEVERITY,
 )
+from dfo_apis.stores.database.build_record import BuildRecord
 from dfo_apis.stores.database.v2_versions import Version
-from dfo_apis.stores.dataset_records.build_record import BuildRecord
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.stores.specs.v2 import FIVE_TUPLE_FIELDS

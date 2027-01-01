@@ -10,8 +10,8 @@ from pydantic import MISSING, ValidationError
 
 from dfo_apis.datasets.render.reporter_counts import overlapping_reporters
 from dfo_apis.datasets.versions.manifests.description_steps import composed_variables
+from dfo_apis.stores.database.version_facts import FrameLineage
 from dfo_apis.stores.dataset_records.snapshot import StoredVersion
-from dfo_apis.stores.dataset_records.version_facts import FrameLineage
 from dfo_data_tools.assembler.core.frame_view import dimension_columns, facet_dimension_names
 from dfo_data_tools.description.records.facts import ComposedVariable, DescriptionRecord
 from dfo_data_tools.description.text.steps_text import bound_entities

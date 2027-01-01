@@ -70,6 +70,7 @@ from dfo_apis.stores.artifacts.inventory import ArtifactLocation
 from dfo_apis.stores.artifacts.store import ArtifactSink, CopyBounds, StoredArtifact, Tier
 from dfo_apis.stores.database.errors import DatasetStoreConnectionError
 from dfo_apis.stores.database.v2_versions import LIVE_SHARE_REFERENCE_KIND
+from dfo_apis.stores.database.version_facts import FrameLineage, ManifestFacts, VersionFacts
 from dfo_apis.stores.dataset_records.snapshot import (
     ArtifactNotFound,
     Revocation,
@@ -78,7 +79,6 @@ from dfo_apis.stores.dataset_records.snapshot import (
     StoredVersion,
     VersionState,
 )
-from dfo_apis.stores.dataset_records.version_facts import FrameLineage, ManifestFacts, VersionFacts
 from dfo_apis.stores.specs.errors import (
     IdentityQuarantined,
     SpecRegistryStoreError,

@@ -29,7 +29,7 @@ from typing import Protocol, cast
 
 from dfo_apis.stores.database.ops_proofs import withdrawn_frame
 from dfo_apis.stores.database.store import DatasetStore, Transaction
-from dfo_apis.stores.dataset_records.version_facts import (
+from dfo_apis.stores.database.version_facts import (
     VERSION_FACT_COLUMNS,
     VersionFacts,
     facts_of_columns,
