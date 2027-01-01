@@ -192,7 +192,7 @@ def card_answers(presentation: DatasetStore, card_id: str, revision: int) -> boo
         return (
             component is not None
             and component.public
-            and component.withdrawn_at is None
+            and not component.withdrawn
             and mapped_revision(tx, component_id, card_id, revision) is not None
         )
 

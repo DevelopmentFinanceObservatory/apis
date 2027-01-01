@@ -2560,6 +2560,12 @@ def test_a_withdrawn_or_replaced_version_answers_its_410(store, tmp_path, replac
         assert followed.status_code == 200
         assert followed.json()["id"] == _REPLACEMENT
 
+    page = rig.client.get(f"/v/{cv}", headers={"Accept": "text/html"})
+    assert (page.status_code, page.headers["content-type"]) == (410, "text/html; charset=utf-8")
+    assert (page.headers["cache-control"], page.headers["vary"]) == ("no-store", "Accept")
+    assert cv in page.text and ("href=" in page.text) is (replacement == "stored")
+    assert rig.client.get(f"/v/{cv}").json()["code"] == code
+
 
 def test_no_dataset_route_states_the_stored_description(store, tmp_path):
     rig = _rig(store, tmp_path)

@@ -25,6 +25,7 @@ from dfo_apis.presentation.store.v2_component_reads import (
     ReadPageItem,
     RevisionEntry,
     StoredComponent,
+    withdrawn_or_closed,
 )
 from dfo_apis.stores.database.store import REQUEST_DEADLINE, RequestDeadline
 from dfo_apis.stores.database.v2_versions import AnsweredVersion
@@ -86,7 +87,7 @@ class Store:
                 "fallback": None,
                 "history": [],
                 "created_at": NOW,
-                "withdrawn_at": None,
+                "withdrawn": False,
             }
             for key, kind, revision in ((NOTE, "note", 2), (PAGE, "page", 1), (OTHER, "note", 1))
         }
@@ -177,8 +178,8 @@ class Store:
                 for key, ceiling in zip(*args, strict=True)
                 for entry in self._entries(key, ceiling)
             ]
-        assert "c.withdrawn_at IS NULL" in sql, sql
-        if "c.owner_kind" in sql:
+        assert f"NOT {withdrawn_or_closed('c')}" in sql, sql
+        if "c.owner_kind = %s" in sql:
             candidates = [key for key, head in self.heads.items() if head["owner"] == args[1]]
         else:
             candidates = [key for key, head in self.heads.items() if head["listed"]]
@@ -320,7 +321,7 @@ def test_page_expansion_uses_the_saved_revision_and_requires_current_public_visi
     # A private item, withdrawn or not, is given as one that does not exist.
     head = store.heads.pop(NOTE)
     assert client.get(path).content == other.content
-    store.heads[NOTE] = head | {"withdrawn_at": NOW}
+    store.heads[NOTE] = head | {"withdrawn": True}
     assert client.get(path).content == other.content
 
     store.heads[NOTE]["published"] = True
@@ -923,7 +924,7 @@ def test_a_first_party_drawing_answers_each_410_its_operation_lists(
         raise ProblemError(code)
 
     if code == "component_withdrawn":
-        legacy_card.heads[NOTE]["withdrawn_at"] = NOW
+        legacy_card.heads[NOTE]["withdrawn"] = True
     else:
         monkeypatch.setattr(f"dfo_apis.v2.{drawn_by}", refuse)
     gone = _client(legacy_card).get(path.format(component_id=NOTE), headers=_FIRST_PARTY)

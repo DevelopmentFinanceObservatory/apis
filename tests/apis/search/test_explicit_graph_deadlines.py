@@ -31,7 +31,7 @@ def test_a_read_gets_all_the_time_its_deadlines_leave(kind, monkeypatch):
                 return httpx.Response(200, json=data)
         else:
             assert request.url.path.endswith("/observation")
-            data = {"byVariable": {}}
+            data = {"byVariable": {"Count_Person": {}}}
         seen.append(request.extensions["timeout"]["read"])
         return httpx.Response(200, json=data)
 
@@ -85,7 +85,7 @@ def test_required_standard_retrieval_uses_request_budget(monkeypatch):
 
     def respond(request):
         timeouts.append(request.extensions["timeout"]["read"])
-        return httpx.Response(200, json={"byVariable": {}})
+        return httpx.Response(200, json={"byVariable": {"Count_Person": {}}})
 
     with LiveGraphClient(base="https://graph.invalid") as client:
         transport = client._client._ours._transport._client._transport

@@ -302,6 +302,7 @@ _STATUSES = {
     45: "api_row_withdrawals_present",
     46: "withheld_contents_present",
     47: "withheld_rows_present",
+    48: "closed_account_components_present",
 }
 """Images of every age return these, so a row may be added here, and none may change or go."""
 

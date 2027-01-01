@@ -57,20 +57,6 @@ def test_entities_with_data_union_keeps_a_single_variable_member(monkeypatch) ->
     assert result == ["country/GTM", "country/USA"]
 
 
-def test_entities_with_data_missing_variable_key_contributes_nothing(monkeypatch) -> None:
-    """A variable entirely absent from byVariable contributes no entities to the
-    union, but does not erase what another variable already contributed."""
-
-    def fake_post(self, path, payload, *, deadline=None):
-        return {"byVariable": {"sv/A": {"byEntity": {"country/GTM": {}}}}}  # sv/B missing
-
-    monkeypatch.setattr(GraphTransport, "post", fake_post)
-    client = GraphClient(base_url="http://fake/core/api")
-
-    result = client.entities_with_data(["sv/A", "sv/B"], ["country/GTM"])
-    assert result == ["country/GTM"]
-
-
 def test_entities_with_data_empty_inputs_no_post(monkeypatch) -> None:
     post_called = []
 
@@ -228,20 +214,6 @@ def test_entities_with_data_by_variable_keeps_variables_apart(monkeypatch) -> No
     assert result == {"sv/A": ["country/GTM", "country/USA"], "sv/B": ["country/GTM"]}
 
 
-def test_entities_with_data_by_variable_missing_variable_key_is_empty(monkeypatch) -> None:
-    """A variable entirely absent from byVariable maps to [], never fabricated
-    as having the same presence as a sibling variable."""
-
-    def fake_post(self, path, payload, *, deadline=None):
-        return {"byVariable": {"sv/A": {"byEntity": {"country/GTM": {}}}}}  # sv/B missing
-
-    monkeypatch.setattr(GraphTransport, "post", fake_post)
-    client = GraphClient(base_url="http://fake/core/api")
-
-    result = client.entities_with_data_by_variable(["sv/A", "sv/B"], ["country/GTM"])
-    assert result == {"sv/A": ["country/GTM"], "sv/B": []}
-
-
 def test_entities_with_data_by_variable_empty_inputs_no_post(monkeypatch) -> None:
     post_called = []
 
@@ -272,7 +244,7 @@ def test_entities_with_data_by_variable_passes_its_deadline_to_the_post(monkeypa
 
     def fake_post(self, path, payload, *, deadline=None):
         seen_deadlines.append(deadline)
-        return {"byVariable": {}}
+        return {"byVariable": {"sv/GDP": {}}}
 
     monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api")

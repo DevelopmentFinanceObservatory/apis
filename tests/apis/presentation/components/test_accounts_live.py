@@ -179,7 +179,7 @@ def test_the_upkeep_finishes_a_deletion_that_was_cut_off(
     assert _finish(presentation, store, monkeypatch) == accounts.FinishedDeletions()
 
 
-def test_a_deletion_that_fails_again_does_not_stop_the_others(
+def test_a_closed_account_whose_deletion_fails_is_finished_later_and_does_not_stop_the_others(
     presentation, store, copies, monkeypatch
 ):
     subjects = ("account-1", "account-2")
@@ -193,24 +193,43 @@ def test_a_deletion_that_fails_again_does_not_stop_the_others(
     beside = _write(presentation, store, copies, again).component_id
     # Withdrawals go in the order of the ids, so the one that fails comes first.
     owned["account-1"], beside = sorted([owned["account-1"], beside])
+
+    def no_database(*args, **kwargs):
+        raise OSError("the database is unavailable")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(accounts.v2_components, "fence_subject", no_database)
+        with pytest.raises(OSError):
+            accounts.delete_account(presentation=presentation, datasets=store, user="account-1")
+    assert _finish(presentation, store, monkeypatch) == accounts.FinishedDeletions()
     with presentation.transaction() as tx:
-        for subject in subjects:
-            fence_subject(tx, Owner(kind="user", subject=subject))
+        fence_subject(tx, Owner(kind="user", subject="account-2"))
     withdraw_one = accounts.withdraw_component
 
     def refuse_the_first(**kwargs):
         if kwargs["component_id"] == owned["account-1"]:
-            raise OSError("the database is unavailable")
+            no_database()
         return withdraw_one(**kwargs)
 
     with monkeypatch.context() as patch:
         patch.setattr(accounts, "withdraw_component", refuse_the_first)
+        closed = accounts.delete_account(
+            presentation=presentation, datasets=store, user="account-1"
+        )
+        assert not closed.erased
+        with pytest.raises(SubjectInactive):
+            _write(
+                presentation, store, copies, again.model_copy(update={"dedup_key": "after-closing"})
+            )
         assert _finish(presentation, store, monkeypatch) == accounts.FinishedDeletions(
             finished=1, failed=1
         )
     for gone in (beside, owned["account-2"]):
         assert writer_fixtures._component(presentation, gone)["withdrawn_at"] is not None
     assert _finish(presentation, store, monkeypatch) == accounts.FinishedDeletions(finished=1)
+    assert writer_fixtures._component(presentation, owned["account-1"])["withdrawn_at"] is not None
+    assert _holders(store, _DERIVED) == _holders(store, _INPUT) == set()
+    assert _finish(presentation, store, monkeypatch) == accounts.FinishedDeletions()
 
 
 def test_deleting_an_account_erases_what_the_person_wrote(presentation, store, copies, monkeypatch):

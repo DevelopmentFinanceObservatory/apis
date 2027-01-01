@@ -16,9 +16,10 @@ row and, while its `files` are still exactly the ones that read gave, records th
 Parquet with the three new files (`v2_versions.replace_files`), fails the version's
 live xlsx and bundle jobs with `jobs.FILES_REPLACED`, so a running attempt records nothing, and
 queues new ones, which the `recover` task dispatches. An xlsx or bundle recorded before is dropped
-with the CSV it was written from, and each object a kept version no longer names is logged
-(`publication.log_orphaned_pinned`). The version's id, its canonical Parquet, its `release`,
-`kept_at`, `expires_at` and `hold` rows and every other fact stay, and no version is deleted.
+with the CSV it was written from, and the pinned objects a kept version's new `files` do not name
+are logged (`publication.log_orphaned_pinned`) and go with the version. The version's id, its
+canonical Parquet, its `release`, `kept_at`, `expires_at` and `hold` rows and every other fact stay,
+and no version is deleted.
 
 Our graph and the UN's each name their own nodes. When three reads of one of them fail in a row,
 the run asks it for nothing more (`enrichment.NamesByServer`): each later version that needs a

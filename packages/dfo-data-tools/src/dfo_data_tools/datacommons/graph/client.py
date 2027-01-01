@@ -257,6 +257,7 @@ class GraphClient:
             obs_cache_size=obs_cache_size,
             observation_get_url_budget_bytes=observation_get_url_budget_bytes,
             entities_with_data_variable_chunk_size=entities_with_data_variable_chunk_size,
+            read_error_cls=read_error_cls,
         )
 
     def close(self) -> None:

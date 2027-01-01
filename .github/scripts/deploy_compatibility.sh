@@ -179,6 +179,7 @@ code_name() {
     45) echo api_row_withdrawals_present ;;
     46) echo withheld_contents_present ;;
     47) echo withheld_rows_present ;;
+    48) echo closed_account_components_present ;;
     *) echo "a code newer than this script" ;;
   esac
 }

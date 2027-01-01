@@ -55,6 +55,7 @@ from dfo_data_tools.datacommons.graph.errors import (
     GraphDeadlineExceededError,
     GraphReadError,
 )
+from dfo_data_tools.datacommons.graph.wire.observations import whole_observations
 from dfo_data_tools.datacommons.graph.wire.records import (
     SubjectPage,
 )
@@ -377,7 +378,7 @@ class _Run:
             splittable=len(places) > 1,
         )
         found: dict[str, list[str]] = {place: [] for place in places}
-        for variable, entry in body.get("byVariable", {}).items():
+        for variable, entry in body["byVariable"].items():
             for place in entry.get("byEntity", {}):
                 if place in found:
                     found[place].append(variable)
@@ -474,7 +475,7 @@ class _Run:
         )
         facets = body.get("facets", {})
         found: dict[str, _Facets] = {}
-        for variable, entry in body.get("byVariable", {}).items():
+        for variable, entry in body["byVariable"].items():
             ordered = entry.get("byEntity", {}).get(place, {}).get("orderedFacets", [])
             present = {
                 provenance
@@ -503,7 +504,7 @@ class _Run:
     def _read(self, payload: dict, *, splittable: bool) -> dict:
         """One observation read. A 5xx, a request timeout or the byte cap on
         a splittable read raises `_SplitBatch`, since a smaller read may
-        succeed. A transport error or 429 is retried, and so is a 5xx or
+        succeed. A transport error, a malformed reply or a 429 is retried, and so is a 5xx or
         timeout on a single item. Anything else, a read out of attempts, or
         the build deadline raises `EnumerationError`."""
         backoff = self.settings.retry_backoff_seconds
@@ -514,9 +515,11 @@ class _Run:
             with self._lock:
                 self._requests += 1
             try:
-                return self.graph.post_capped_bytes(
+                body = self.graph.post_capped_bytes(
                     OBSERVATION_PATH, payload, max_bytes=RESPONSE_CAP_BYTES, deadline=self.deadline
                 )
+                variables = payload.get("variable", {}).get("dcids", ())
+                return whole_observations(body, variables, error=GraphReadError)
             except GraphCapExceededError as exc:
                 if splittable:
                     raise _SplitBatch from exc

@@ -38,7 +38,7 @@ A `POST` sends JSON with `Content-Type: application/json`. A request body can be
 
 ## Keys and limits
 
-Requests work without a key and are then counted by address. A key from your account gives you the account's limits. Send it as `Authorization: Bearer <key>`. [Use an API key](../hub/build/api-keys.md) covers creating one.
+Requests work without a key and are then counted by address. A key from your account gives you the account's limits. Send it as `Authorization: Bearer <key>`. [Use an API key](../hub/build/keys-and-limits.md) covers creating one.
 
 `GET /v2` states the limits in force. This prints those of a caller without a key.
 
@@ -160,4 +160,4 @@ curl -fsS "$DFO_API/v2/openapi.json" | jq '.components.schemas.DatasetCreateRequ
 
 ## Next
 
-[Get started with the API](quickstart.md) runs a question through to a file.
+[How to get a dataset](get-a-dataset.md) turns a dataset id into a file.

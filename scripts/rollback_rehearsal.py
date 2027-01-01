@@ -47,8 +47,8 @@ What the rehearsal does not prove:
   without it answers 200 and leaves the row, and no leg runs a v2 job.
 - Both trees serve one graph release, built once by the previous tree's test support, since
   that support differs between the trees; neither tree's own release builder is checked.
-- The leg 7 seeds are shaped so no approval precondition but the withdrawal's matches (the job
-  finished), so leg 7 shows no other precondition refusal and leg 8 shows the job's.
+- The leg 7 seeds are shaped so no approval precondition but those of a withdrawal and of a
+  deleted account matches (the job finished), so leg 7 shows no other precondition refusal and leg 8 shows the job's.
 - It runs the two source trees with their own locked environments, not the built images.
 - Search is left out of the smoke app, since its startup warms the resolver and calls Gemini.
 - It calls each store's `migrate verify-compatible` itself. The deploy script
@@ -153,6 +153,7 @@ STATE_CODES = {
         "component_withdrawals_present": WITHDRAWAL_MIGRATION,
         "slot_withdrawals_present": "withdrawn_versions_in_shares",
         "operator_withdrawals_present": "withdrawn_components_and_inputs_in_shares",
+        "closed_account_components_present": "closed_accounts_in_components",
     },
 }
 """Per store, each v2 state code the head's check must refuse with and its trigger, a

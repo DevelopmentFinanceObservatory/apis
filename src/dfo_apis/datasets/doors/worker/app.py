@@ -72,11 +72,10 @@ from dfo_apis.datasets.runtime.config import (
 )
 from dfo_apis.datasets.runtime.generation import enter_shared_generation, register_place_scope_memo
 from dfo_apis.datasets.runtime.profile_breadth import open_profile_breadth
-from dfo_apis.datasets.serving.builds.build import BuildServices
+from dfo_apis.datasets.serving.builds.build import BuildServices, JobDispatch
 from dfo_apis.datasets.serving.operations.dispatch import dispatch_job_if_due, dispatch_waiters
 from dfo_apis.datasets.serving.operations.jobs import (
     JOB_ID_PREFIX,
-    Job,
     JobKind,
     JobStore,
     LiveJobStore,
@@ -155,12 +154,12 @@ RUN_ROUTE_PATH = "/internal/datasets/operations/{operation_id}/run"
 
 def _file_job_dispatch(
     job_store: LiveJobStore, task_client: TaskClient | None
-) -> Callable[[Job], object] | None:
+) -> JobDispatch | None:
     """The dispatch of the file jobs a publication leaves, on `task_client`, or `None`
     without one, which leaves them to the `recover` task."""
     if task_client is None:
         return None
-    return lambda job: dispatch_job_if_due(job, job_store=job_store, task_client=task_client)
+    return partial(dispatch_job_if_due, job_store=job_store, task_client=task_client)
 
 
 def live_deps_factory(
