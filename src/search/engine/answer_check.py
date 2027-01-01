@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Sequence
 from typing import Final
 
 from typesafe_sdk import NoulCriteria, NoulModel
@@ -90,7 +91,7 @@ _KINDS: Final[dict[str, Unconfirmed]] = {
 _STATED: Final[dict[str, frozenset[DepartureCode]]] = {
     "quantity": frozenset({"closest_match", "measure_not_applied"}),
     "form": frozenset({"closest_match", "measure_not_applied", "operation_not_applied"}),
-    "place": frozenset({"entity_unavailable", "direction_discarded"}),
+    "place": frozenset({"entity_unavailable", "direction_discarded", "official_donors_read"}),
     "year": frozenset({"year_unavailable"}),
     "condition": frozenset(
         {"measure_not_applied", "breakdown_not_applied", "operation_not_applied"}
@@ -101,9 +102,21 @@ _STATED: Final[dict[str, frozenset[DepartureCode]]] = {
 
 def _stated(question: str, part: DefinitePart) -> bool:
     return any(
-        departure.code in _STATED[question] and departure.binding_ref != UNIT_REF
+        departure.code in _STATED[question]
+        and departure.binding_ref != UNIT_REF
+        # Without the request's words it states a convention, on most aid answers.
+        and (departure.code != "official_donors_read" or departure.asked is not None)
         for departure in part.departures
     )
+
+
+def _table(sentence: str, parts: Sequence[DefinitePart]) -> str:
+    """`sentence` and the places the parts show, which a heading counts past a few
+    ("4 recipients")."""
+    places = dict.fromkeys(
+        entity.label for part in parts for entity in part.spec.resolved.entities if entity.label
+    )
+    return f"{sentence} Places shown: {', '.join(places)}." if len(places) > 3 else sentence
 
 
 async def unconfirmed_facts(
@@ -126,7 +139,7 @@ async def unconfirmed_facts(
     budget = time.monotonic() + CHECK_S
     try:
         nouls, _call = await jev.judge(
-            {"question": query, "table": response.rendered_sentence},
+            {"question": query, "table": _table(response.rendered_sentence, parts)},
             _QUESTIONS,
             deadline=budget if deadline is None else min(budget, deadline - CHECK_S),
         )
@@ -142,7 +155,7 @@ async def unconfirmed_facts(
         _KINDS[question]
         for question in _QUESTIONS
         if nouls.get(question, 0.0) >= UNCONFIRMED_BAR
-        and not all(_stated(question, part) for part in parts)
+        and not any(_stated(question, part) for part in parts)
     }
     if not kinds:
         return ()
