@@ -3657,21 +3657,32 @@ def test_two_slots_with_one_card_each_follow_the_dataset_named_for_them(
     _card_revision(presentation, 1, _DERIVED)
     _share(presentation, "liveOneA", mode="live", kind="canvas")
     _serve(presentation, "liveOneA", _calculation(store, "1"))
+    follow = {"liveOneA:1": _DATASET, "liveOneA:2": second}
+    values = {"columns": ["recipient"], "rows": [["country/KEN"]], "labels": {}}
+
+    def deferred():
+        mapping.check_follow(presentation, store, {s: d for s, d in follow.items() if s in slots})
+        return _map(presentation, store, copies, originals=lambda _: values, follow=follow).deferred
+
+    slots = {"liveOneA:1"}
+    assert deferred() == 0
+    # The card is added a second time, and a run stops between the new slot and the page.
+    _share(presentation, "liveOneA", revision=2, mode="live", kind="canvas")
     with presentation.transaction() as tx:
-        for table, frame in (
-            ("share_slot", (_DATASET, _DERIVED)),
-            ("share_slot_check", _calculation(store, "2")),
+        for table, frame, match in (
+            ("share_slot", (_DATASET, _DERIVED), {"revision": 2}),
+            ("share_slot_check", _calculation(store, "2"), {}),
         ):
             tx.execute(
                 f"INSERT INTO presentation.{table} SELECT (jsonb_populate_record(row, %s)).* "
-                f"FROM presentation.{table} row",
-                ({"slot": 2, "frame_spec_id": frame[0], "frame_content_version": frame[1]},),
+                f"FROM presentation.{table} row WHERE to_jsonb(row) @> %s",
+                ({"slot": 2, "frame_spec_id": frame[0], "frame_content_version": frame[1]}, match),
             )
-    follow = {"liveOneA:1": _DATASET, "liveOneA:2": second}
-    values = {"columns": ["recipient"], "rows": [["country/KEN"]], "labels": {}}
-    assert (
-        _map(presentation, store, copies, originals=lambda _: values, follow=follow).deferred == 0
-    )
+    slots = follow.keys()
+    with _stopping_at_the_page(monkeypatch):
+        assert deferred() == 1
+    assert mapping.mapped_component_id(presentation, "liveOneA:2")
+    assert deferred() == 0
 
     def only_these():
         mapping.check_follow(presentation, store, follow)
@@ -3688,4 +3699,14 @@ def test_two_slots_with_one_card_each_follow_the_dataset_named_for_them(
     etag = client.get(path, headers=headers).headers["etag"]
     edited = client.patch(path, json={"title": "Aid"}, headers={**headers, "If-Match": etag})
     assert edited.status_code == 200, edited.text
+    only_these()
+    # An edit of what the slot draws drops the card it came from.
+    connection = _connect_as_migrator(presentation)
+    connection.cursor().execute(
+        "UPDATE presentation.v2_component_revision SET editing_state = editing_state "
+        "- 'legacy_component_id' - 'legacy_revision' WHERE component_id = %s",
+        (path.rsplit("/", 1)[1],),
+    )
+    connection.commit()
+    connection.close()
     only_these()

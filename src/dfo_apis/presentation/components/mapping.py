@@ -395,30 +395,29 @@ def check_follow(
                 raise JobRefusal(
                     f"no live share has the slot of digest {key_digest('share', slot)}"
                 )
-            share_id = cast(str, shown["id"])
-            # A card taken from a share moves the later ones up a slot.
-            cards = tx.fetch_all(
-                "SELECT c.id, c.source_dataset FROM presentation.v2_component_map m "
+            slot_card = tx.fetch_one(
+                "SELECT c.id, c.source_dataset, m.authority = 'v2' AS edited, "
+                "r.editing_state->>'legacy_component_id' = %s "
+                "AND r.editing_state->>'legacy_revision' = %s AS same_card "
+                "FROM presentation.v2_component_map m "
                 "JOIN presentation.v2_component c ON c.id = m.comp_id "
                 "JOIN presentation.v2_component_revision r "
                 "ON r.component_id = c.id AND r.revision = c.current_revision "
-                "WHERE m.kind = 'slot' AND starts_with(m.old_id, %s) AND c.withdrawn_at IS NULL "
-                "AND r.editing_state->>'legacy_component_id' = %s "
-                "AND r.editing_state->>'legacy_revision' = %s "
-                "ORDER BY m.old_id = %s DESC, c.updated_at DESC",
-                (share_id + ":", shown["component_id"], str(shown["component_revision"]), slot),
+                "WHERE m.kind = 'slot' AND m.old_id = %s AND c.withdrawn_at IS NULL",
+                (shown["component_id"], str(shown["component_revision"]), slot),
             )
-            follows = next(
-                (
-                    card["source_dataset"]
-                    for card in cards
-                    if _on_page(tx, share_id, cast(str, card["id"]))
-                ),
-                None,
+            # The run leaves a slot that was edited on `/v2`, or that its page shows, as it is.
+            stays = slot_card is not None and (
+                slot_card["edited"]
+                or (
+                    slot_card["same_card"]
+                    and _on_page(tx, cast(str, shown["id"]), cast(str, slot_card["id"]))
+                )
             )
-        if follows not in {None, dataset_id}:
+        if slot_card and stays and (follows := slot_card["source_dataset"]) != dataset_id:
             raise JobRefusal(
-                f"the slot of digest {key_digest('share', slot)} follows {follows} already"
+                f"the slot of digest {key_digest('share', slot)} "
+                f"follows {follows or 'no dataset'} already"
             )
         with datasets.transaction(deadline=bounded_deadline(None)) as tx:
             if v2_versions.get_dataset(tx, dataset_id) is None:
