@@ -7,12 +7,10 @@ import time
 from collections.abc import Sequence
 from dataclasses import replace
 
-import httpx
 import pytest
 
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.graph.wire.records import ProvenanceRefresh
-from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.facets.candidates import (
@@ -25,9 +23,6 @@ from dfo_data_tools.materialise.facets.facets import (
 )
 from dfo_data_tools.materialise.reads import (
     place_scope,
-)
-from dfo_data_tools.materialise.run.pipeline import (
-    materialise_group,
 )
 from dfo_data_tools.materialise.run.request import (
     MaterialisationRequest,
@@ -652,111 +647,3 @@ def test_probe_collection_facets_role_bearing_without_coverage_raises_before_any
         probe_collection_facets(requests, availability=NO_SCOPE_READ, settle=True, graph=graph)
 
     assert graph.calls["observation_facets_batch_many"] == 0
-
-
-def _single_variable_sdmx_client(bare_stat_var: str) -> SdmxClient:
-    def handler(request: httpx.Request) -> httpx.Response:
-        header = (
-            "STRUCTURE,STRUCTURE_ID,ACTION,variableMeasured,observationAbout,unit,"
-            "measurementMethod,observationPeriod,provenance,TIME_PERIOD,OBS_VALUE,"
-            "scalingFactor,facetId\r\n"
-        )
-        row = (
-            f"dataflow,DC:DF_OBS(1.0.0),I,{bare_stat_var},{_COUNTRIES[0]},USD,GrantEquivalent,"
-            f"NotApplicable,OECD_DAC2A,2015,1000,,facet-{bare_stat_var}\r\n"
-        )
-        return httpx.Response(
-            200,
-            text=header + row,
-            headers={"content-type": "application/vnd.sdmx.data+csv;version=2.0.0"},
-        )
-
-    return SdmxClient(
-        base_url="https://datacommons.one.org/core/api", transport=httpx.MockTransport(handler)
-    )
-
-
-def test_materialise_group_single_member_precomputed_probe_skips_the_network_call():
-    stat_var = _member_stat_vars(1)[0]
-    bare_stat_var = stat_var.removeprefix("dcid:")
-    graph = FakeGraphReader(
-        facets={
-            (bare_stat_var, country): [_facet(f"facet-{bare_stat_var}")] for country in _COUNTRIES
-        }
-    )
-    request = _shared_scope_request(stat_var)
-    probe = probe_collection_facets([request], availability=NO_SCOPE_READ, settle=True, graph=graph)
-    assert graph.calls["observation_facets_batch_many"] == 1
-
-    sdmx = _single_variable_sdmx_client(bare_stat_var)
-
-    result = materialise_group(
-        [request],
-        sdmx=sdmx,
-        graph=graph,
-        parties={},
-        materialiser_build="build-123",
-        capability_version="cap-v1",
-        precomputed_probe=probe,
-    )
-
-    assert graph.calls["observation_facets_batch_many"] == 1
-    assert graph.calls["variable_facets_batch"] == 0
-    assert result.coverage.rows == 1
-
-
-def test_materialise_group_multi_member_precomputed_probe_skips_every_probe_call():
-    stat_vars = _member_stat_vars(2)
-    bare_stat_vars = [sv.removeprefix("dcid:") for sv in stat_vars]
-    graph = FakeGraphReader(
-        facets={
-            (bare, country): [_facet("shared-facet")]
-            for bare in bare_stat_vars
-            for country in _COUNTRIES
-        }
-    )
-    requests = [_shared_scope_request(sv) for sv in stat_vars]
-    probe = probe_collection_facets(requests, availability=NO_SCOPE_READ, settle=True, graph=graph)
-    assert graph.calls["observation_facets_batch_many"] == 1
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        # Both members share `_shared_scope_request`'s own entity scope, so
-        # `_plan_collection_chunks` puts them in one chunk. `_generate_chunk`
-        # sends one combined request naming both stat_vars, comma-joined.
-        requested_vars = str(request.url.params.get("c[variableMeasured]")).split(",")
-        header = (
-            "STRUCTURE,STRUCTURE_ID,ACTION,variableMeasured,observationAbout,unit,"
-            "measurementMethod,observationPeriod,provenance,TIME_PERIOD,OBS_VALUE,"
-            "scalingFactor,facetId\r\n"
-        )
-        rows = "".join(
-            f"dataflow,DC:DF_OBS(1.0.0),I,{stat_var},{_COUNTRIES[0]},USD,GrantEquivalent,"
-            f"NotApplicable,OECD_DAC2A,2015,1000,,shared-facet\r\n"
-            for stat_var in requested_vars
-        )
-        return httpx.Response(
-            200,
-            text=header + rows,
-            headers={"content-type": "application/vnd.sdmx.data+csv;version=2.0.0"},
-        )
-
-    sdmx = SdmxClient(
-        base_url="https://datacommons.one.org/core/api", transport=httpx.MockTransport(handler)
-    )
-
-    result = materialise_group(
-        requests,
-        sdmx=sdmx,
-        graph=graph,
-        parties={},
-        materialiser_build="build-123",
-        capability_version="cap-v1",
-        precomputed_probe=probe,
-    )
-
-    # `_generate_group` probes each member individually when no precomputed
-    # probe is given. With one, none of those per-member calls happen, so
-    # the count stays at the one call the standalone probe above made.
-    assert graph.calls["observation_facets_batch_many"] == 1
-    assert graph.calls["variable_facets_batch"] == 0
-    assert result.coverage.rows == 2

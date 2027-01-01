@@ -2,14 +2,14 @@
 
 `read_snapshot_manifest` reads the stored version and its servable artefacts in one
 `read_servable_version` transaction and lists each artefact under the path that names it, signing
-nothing. A version is refused `snapshot_revoked` when it is revoked under the id asked for or under
-one of `revoked_under`, the ids the registry binds to it, before expiry is checked. `output_options`
-uses the current capability document. Each listed file states the move facts stored for it
-(`ArtifactEntryModel.move_facts`), so a reader picks one rendering's facts by its digest when the
-files state different ones and the manifest's shared `move_facts` is absent. A listed file with no
-read of its facts stored under the serving key, as after the code index or the release coverage
-moved the facts stamp, states none. Working artefacts expire 30 days after `stored_at`. Pinned
-artefacts are permanent. An empty servable listable-artefact set raises `ArtifactExpired`.
+nothing. A version is refused `snapshot_revoked` when it is revoked under the id asked for, before
+expiry is checked. `output_options` uses the current capability document. Each listed file states
+the move facts stored for it (`ArtifactEntryModel.move_facts`), so a reader picks one rendering's
+facts by its digest when the files state different ones and the manifest's shared `move_facts` is
+absent. A listed file with no read of its facts stored under the serving key, as after the code
+index or the release coverage moved the facts stamp, states none. Working artefacts expire 30 days
+after `stored_at`. Pinned artefacts are permanent. An empty servable listable-artefact set raises
+`ArtifactExpired`.
 
 `servable_snapshot_manifest` gives the same manifest of a version its caller read itself
 (`analysis.roots.recorded`), and `read_snapshot_currency` the manifest with no file listed.
@@ -52,7 +52,7 @@ from dfo_apis.datasets.versions.manifests.manifest import (
     stored_output_profile,
 )
 from dfo_apis.datasets.wire.capabilities import build_capabilities
-from dfo_apis.datasets.wire.codes.snapshot import ArtifactExpired, SpecNotFound
+from dfo_apis.datasets.wire.codes.snapshot import ArtifactExpired
 from dfo_apis.datasets.wire.records.artifact_delivery import LISTABLE_MEDIA_TYPES
 from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.stores.artifacts.store import Tier
@@ -66,7 +66,6 @@ from dfo_apis.stores.dataset_records.snapshot import (
     select_servable_locations,
 )
 from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
-from dfo_apis.stores.specs.reader import SpecReader
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.platform.runtime.build import build_commit
@@ -101,36 +100,6 @@ def _stored_snapshot_manifest(
             if profile is not None
             else None
         ),
-    )
-
-
-def read_stored_version(
-    *,
-    id: str,
-    content_version: str,
-    spec_reader: SpecReader | None,
-    snapshot_reader: SnapshotReader,
-    now: datetime,
-    revoked_under: Sequence[str] = (),
-) -> ServableVersion:
-    """The stored version at `content_version` of a registered `id`, neither it nor its base
-    version revoked under `id` or any id in `revoked_under`, with its locations judged
-    servable at `now` (`read_servable_version`).
-
-    `spec_reader` checks that `id` is registered first. `None` skips that read, for a caller
-    that has already read the definition.
-
-    Raises `SpecNotFound` for an unregistered id, `SnapshotNotFound` for an unknown version,
-    and `SnapshotRevoked` for a revoked one.
-    """
-    if spec_reader is not None and spec_reader.read_definition(id) is None:
-        raise SpecNotFound(id=id)
-    return read_servable_version(
-        snapshot_reader,
-        subject_id=id,
-        content_version=content_version,
-        now=now,
-        revoked_under=revoked_under,
     )
 
 
@@ -249,20 +218,17 @@ def read_snapshot_manifest(
     *,
     id: str,
     content_version: str,
-    spec_reader: SpecReader | None,
     snapshot_reader: SnapshotReader,
     now: Clock,
     settings: DatasetsBuildSettings,
     rendering_keys: Callable[[Manifest], tuple[str, ...]] | None = None,
     enrichment_digest: str | None,
     code_index: CodeIndex,
-    revoked_under: Sequence[str] = (),
     move_facts_stamp: str | None = None,
 ) -> Manifest:
     """Load a snapshot and list its servable artefacts under the paths that name them.
 
-    `spec_reader` checks the id is registered (`read_stored_version`), and `revoked_under`
-    names further ids whose revocation withdraws the version. One
+    The caller has read the definition, so no registry row is read here. One
     `read_servable_version` transaction checks the version and its revocation and reads its
     locations. Listing signs nothing.
 
@@ -289,13 +255,8 @@ def read_snapshot_manifest(
     manifest's `output_options`.
     """
     read_at = now()
-    stored = read_stored_version(
-        id=id,
-        content_version=content_version,
-        spec_reader=spec_reader,
-        snapshot_reader=snapshot_reader,
-        now=read_at,
-        revoked_under=revoked_under,
+    stored = read_servable_version(
+        snapshot_reader, subject_id=id, content_version=content_version, now=read_at
     )
     return servable_snapshot_manifest(
         stored,
@@ -359,24 +320,16 @@ def read_snapshot_currency(
     *,
     id: str,
     content_version: str,
-    spec_reader: SpecReader | None,
     snapshot_reader: SnapshotReader,
     now: Clock,
     settings: DatasetsBuildSettings,
     code_index: CodeIndex,
-    revoked_under: Sequence[str] = (),
 ) -> Manifest:
-    """Load stored manifest fields for write-free definition currency checks. `revoked_under`
-    and `dfo_data_tools.indexes.code_index` are `read_snapshot_manifest`'s.
+    """Load stored manifest fields for write-free definition currency checks.
 
-    Check spec, version, and revocation once, then return an empty artefact list.
+    Check version and revocation once, then return an empty artefact list.
     """
-    stored = read_stored_version(
-        id=id,
-        content_version=content_version,
-        spec_reader=spec_reader,
-        snapshot_reader=snapshot_reader,
-        now=now(),
-        revoked_under=revoked_under,
+    stored = read_servable_version(
+        snapshot_reader, subject_id=id, content_version=content_version, now=now()
     )
     return _stored_snapshot_manifest(stored.version, settings=settings, code_index=code_index)

@@ -36,11 +36,10 @@ from the materialisation's result, which includes the ones its facet probe read.
 the scope again (`_refusal_scopes`) to cover every place a country-only fallback could serve.
 
 A mint materialises inside `dfo_data_tools.indexes.binding.catalogue.recording_un_blocked_places`, whose record has
-what UN observation reads could not serve. These are places the UN front door refuses, and UN
-reads that failed inside a read that served our variables. A facet probe made
-before the record opened includes its record, and the materialisation that reuses the probe
-adds it to this one, so the record covers the probe at every door. `un_unavailable_warnings`
-counts those places as `un_system_unavailable`. Each warning has an `OriginGap` beside it, the
+what UN observation reads could not serve, its facet probe's included. These are places the UN
+front door refuses, and UN reads that failed inside a read that served our variables.
+`un_unavailable_warnings` counts those places as `un_system_unavailable`. Each warning has an
+`OriginGap` beside it, the
 places it names as the manifest's trace records them. A UN member with no candidate, or with no
 default on a facet axis, refuses `upstream_error` (`UnSystemUnavailable`) at such a place,
 since its probe says nothing about data there. A member that binds no entity covers every
@@ -235,23 +234,10 @@ def _un_unavailable(
     return UnSystemUnavailable(variable=variable, places=places) if places else None
 
 
-def un_unavailable_warnings(
-    blocked: UnBlockedPlaces, *, request: MaterialisationRequest | None = None
-) -> tuple[WarningModel, ...]:
+def un_unavailable_warnings(blocked: UnBlockedPlaces) -> tuple[WarningModel, ...]:
     """`un_system_unavailable` counting the places `blocked` recorded, when there are any
-    (`un_system_unavailable_warning`).
-
-    With `request`, the warning is that member's alone: none for a variable outside the UN, and
-    for a plain-bound member only the recorded places among its entities."""
-    if request is None:
-        places = _un_unserved(blocked)
-    else:
-        bound = _subject_binding(request)
-        places = _un_unserved(
-            blocked,
-            variable=request.stat_var.removeprefix(_DCID_REF_PREFIX),
-            entities=None if bound is None else bound[1],
-        )
+    (`un_system_unavailable_warning`)."""
+    places = _un_unserved(blocked)
     return (un_system_unavailable_warning(places),) if places else ()
 
 
@@ -268,7 +254,7 @@ def un_system_unavailable_warning(places: Sequence[str]) -> WarningModel:
 
 
 def un_unavailable_gaps(blocked: UnBlockedPlaces) -> tuple[OriginGap, ...]:
-    """The places `un_unavailable_warnings` names without a `request`, as an `OriginGap`."""
+    """The places `un_unavailable_warnings` names, as an `OriginGap`."""
     places = _un_unserved(blocked)
     return (OriginGap(code="un_system_unavailable", entities=places),) if places else ()
 

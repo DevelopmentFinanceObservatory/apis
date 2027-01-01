@@ -12,15 +12,15 @@ its cap:
 - `CallerClass.background`, a background mint, has at most its cap, never waits, and is
   refused while any caller is queued.
 
-Waiters are granted in arrival order within their class, and a grant stays in its class until
-the caller returns it. An outside waiter that cannot have its bytes blocks only the
-outside asks behind it, so a Studio ask passes it. A Studio waiter blocks every ask behind it, since
-any later grant would take from the bytes it waits on. An ask above its class's cap raises
-`AskAboveCap`: no holder may have more than its class may, so a caller prices its work
-(`pricing`) and refuses it past the cap before it asks. A holder has the bytes live now and
-never grows: a context has at most one reservation on a ledger, and a slot entered while it
-has one raises (`admission.bounded_materialise_slot`). A holder returns bytes it has freed (`Reservation.shrink_to`). The settings keep every configured charge within each
-class cap (`config.DatasetsBuildSettings`). The settings keep a render that folds a frame at the fold
+Waiters are granted in arrival order within their class, and a grant stays in its class until the
+caller returns it. An outside waiter that cannot have its bytes blocks only the outside asks behind
+it, so a Studio ask passes it. A Studio waiter blocks every ask behind it, since any later grant
+would take from the bytes it waits on. An ask above its class's cap raises `AskAboveCap`: no holder
+may have more than its class may, so a caller prices its work (`pricing`) and refuses it past the
+cap before it asks. A holder has the bytes live now and never grows: a context has at most one
+reservation on a ledger, and a slot entered while it has one raises
+(`admission.bounded_materialise_slot`). The settings keep every configured charge within each class
+cap (`config.DatasetsBuildSettings`). The settings keep a render that folds a frame at the fold
 ceiling to one group within the outside class's cap (`config.fold_rows_fitting`), and a frame1
 document's decode within the flat charge (`config.frame1_decode_fitting`). A fold that keeps more
 groups refuses on its price (`pricing.render`). A release swap is the only exclusive reservation
@@ -35,21 +35,14 @@ ledger with a Studio reserve keeps one holder more for Studio, as it keeps bytes
 may take any holder free, so a Studio ask that finds its bytes free also finds a holder, beside
 outside holders of a few kilobytes each.
 
-A reservation lasts as long as the bytes it prices. A holder whose bytes outlive
-the block that reserved them, as a file sent after its render ends, hands the reservation to
-the code that frees them (`Reservation.hand_over`), which gives the bytes back when it frees
-them. The hand-over shrinks the reservation to the bytes that code keeps and takes it out of
-the holders `most_holders` counts, since that code reads no store, so a client that reads
-slowly has its bytes and no holder. A release swap waits on holders alone, never on a client:
-its exclusive ask cuts off at once every hand-over made before it queued
-(`HandedBytes.on_cut_off`), whose code stops and gives its bytes back, and a hand-over while it
-is queued or active fails with a retryable refusal (`MintBackpressure`). So the swap waits for the holders
-granted before it, each of which waits only on the store reads and writes it prices, and the
-requests queued behind the swap also wait for the swap to finish.
+A reservation lasts as long as the bytes it prices, which the block that reserved them frees.
+A release swap waits for the holders granted before it, each of which waits only on the store
+reads and writes it prices, and the requests queued behind the swap also wait for the swap to
+finish.
 
 A give-back never blocks, never raises into its caller and never runs ledger code inside ledger
-code. Garbage collection can free a handed-over owner, close an abandoned slot or end an
-abandoned coroutine between any two bytecodes on any thread, so every operation that returns
+code. Garbage collection can close an abandoned slot or end an abandoned coroutine
+between any two bytecodes on any thread, so every operation that returns
 bytes (a release, the end of an exclusive reservation) only queues itself and applies the queue when
 no thread is inside the ledger. When one is, that thread applies it as it leaves (`ByteLedger._give_back`). A give-back that returns more than
 the class reserved changes nothing and logs `LEDGER_RETURN_FAILED`, and a second release of one
@@ -75,7 +68,6 @@ import queue
 import sys
 import threading
 import time
-import weakref
 from collections import deque
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
@@ -85,7 +77,6 @@ from enum import StrEnum
 from types import TracebackType
 from typing import Self
 
-from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.wire.caller import (
@@ -102,7 +93,7 @@ more than a class holds, which leaves every balance as it was (`ByteLedger._drai
 
 LEDGER_RELEASED_TWICE = "datasets_ledger_released_twice"
 """The event of the WARNING line the ledger logs for a second release of one reservation, which
-it skips, as when an explicit release races its owner's finalizer (`Reservation.release`)."""
+it skips (`Reservation.release`)."""
 
 
 class Tier(StrEnum):
@@ -204,7 +195,7 @@ class _ReturnKind(StrEnum):
     """What a give-back returns (`_Return`)."""
 
     release = "release"
-    """A reservation's bytes and holder, or a handed-over reservation's kept bytes."""
+    """A reservation's bytes and holder."""
     swap = "swap"
     """The whole ledger an exclusive hold held (`ByteLedger.exclusive`)."""
 
@@ -226,53 +217,13 @@ class _Depth(threading.local):
     n = 0
 
 
-class HandedBytes:
-    """The bytes a reservation handed over to the code that frees them
-    (`Reservation.hand_over`). Calling it gives them back, once. A release swap cuts them off
-    (`ByteLedger.exclusive`): the receiver registers a callback (`on_cut_off`) that stops its work
-    and returns the reserved bytes."""
-
-    def __init__(self, give_back: Callable[[], object] = lambda: None) -> None:
-        self._give_back = give_back
-        self._lock = threading.Lock()
-        self._cut = False
-        self._on_cut: Callable[[], object] | None = None
-
-    def __call__(self) -> None:
-        self._give_back()
-
-    @property
-    def cut(self) -> bool:
-        """Whether a release swap cut the bytes off."""
-        return self._cut
-
-    def on_cut_off(self, cut_off: Callable[[], object]) -> None:
-        """Call `cut_off` once a release swap cuts these bytes off, at once when one already
-        has, from the thread that cuts them off. It must not wait."""
-        with self._lock:
-            self._on_cut = cut_off
-            cut = self._cut
-        if cut:
-            cut_off()
-
-    def cut_off(self) -> None:
-        """Cut the bytes off: call what `on_cut_off` registered, once."""
-        with self._lock:
-            if self._cut:
-                return
-            self._cut = True
-            on_cut = self._on_cut
-        if on_cut is not None:
-            on_cut()
-
-
 @dataclass(eq=False)
 class Reservation:
     """Bytes the ledger granted one operation. Entering it associates the reservation with the current context, so
     a slot entered inside it raises (`admission.bounded_materialise_slot`). Exiting it gives
-    the bytes back, unless they were handed over (`hand_over`).
+    the bytes back.
 
-    `ask` is the granted byte count minus any bytes returned by shrinking (`shrink_to`). `kind` names
+    `ask` is the granted byte count. `kind` names
     the holder it was priced for (`pricing.PriceKind`), as the slot that took it records it
     (`admission.bounded_materialise_slot`), for the log.
 
@@ -285,45 +236,10 @@ class Reservation:
     kind: str = "bytes"
     _released: bool = field(default=False, init=False)
     _token: Token[Reservation | None] | None = field(default=None, init=False)
-    # Set once handed over, when the reservation leaves the holders `most_holders` counts.
-    _handed: HandedBytes | None = field(default=None, init=False)
 
     def _release_item(self) -> _Return:
         """The give-back that releases it (`ByteLedger._give_back`)."""
         return _Return(_ReturnKind.swap if self.exclusive else _ReturnKind.release, self)
-
-    def hand_over(self, owner: object, *, keep: int) -> HandedBytes:
-        """Keep `keep` reserved bytes past the block that entered the
-        reservation, for bytes the block hands on, as a response body sent after the work ends,
-        and give the rest back now (`shrink_to`, never growing). The reservation then leaves
-        the holders the ledger counts (`ByteLedger.most_holders`): the code it hands to frees
-        bytes and reads no store, so a client that reads slowly pins no holder. The bytes kept
-        are given back once: by the returned call, by `owner`, the object that has them,
-        being freed, or by the block ending on an error, whichever comes first. An owner freed
-        by garbage collection gives them back from its finaliser, which only queues the
-        release (`ByteLedger._give_back`). A release swap cuts them off
-        (`HandedBytes.on_cut_off`). A second hand-over returns the first one's bytes and
-        changes nothing.
-
-        Raises:
-            MintBackpressure: A release swap waits for the ledger or has it, so the bytes
-                could not outlive the block without stalling it. Nothing changes.
-            ValueError: As `shrink_to`, for a reservation that is exclusive or released, or a
-                negative `keep`.
-            RuntimeError: Called inside the ledger, as `ByteLedger.reserve`.
-        """
-        ledger = self.ledger
-        with ledger._section():
-            if self._handed is None:
-                if self.exclusive or self._released or keep < 0:
-                    raise ValueError("a held, shared reservation shrinks to at most what it holds")
-                if ledger._swaps:
-                    raise MintBackpressure(for_swap=True)
-                finalizer = weakref.finalize(owner, ledger._give_back, self._release_item())
-                handed = HandedBytes(finalizer)
-                ledger._hand_over(handed, self, kept=min(keep, self.ask))
-                self._handed = handed
-            return self._handed
 
     @property
     def released(self) -> bool:
@@ -336,20 +252,6 @@ class Reservation:
         the ledger applies at once or as the thread inside it leaves (`ByteLedger._give_back`).
         A second release is skipped and logged (`LEDGER_RELEASED_TWICE`)."""
         self.ledger._give_back(self._release_item())
-
-    def shrink_to(self, kept: int) -> None:
-        """Keep `kept` reserved bytes and return the rest immediately, granting
-        the waiters they free, for a holder whose work freed bytes before it ends.
-
-        Raises:
-            ValueError: The reservation is exclusive or released, or `kept` is negative or more
-                than it reserved.
-            RuntimeError: Called inside the ledger, as `ByteLedger.reserve`.
-        """
-        with self.ledger._section():
-            if self.exclusive or self._released or not 0 <= kept <= self.ask:
-                raise ValueError("a held, shared reservation shrinks to at most what it holds")
-            self.ledger._shrink(self, kept)
 
     def __enter__(self) -> Self:
         self._token = held_reservation_var.set(self)
@@ -365,20 +267,7 @@ class Reservation:
             if self._token is not None:
                 held_reservation_var.reset(self._token)
         finally:
-            if self._handed is None:
-                self.release()
-            elif exc_type is not None:
-                self._handed()
-
-
-def hand_over_held(owner: object, *, keep: int) -> HandedBytes:
-    """`Reservation.hand_over` of the reservation in the current context, keeping `keep` bytes, or
-    bytes that give back nothing and are never cut off where it has none, as on a process
-    with no ledger."""
-    reservation = held_reservation_var.get()
-    if reservation is None:
-        return HandedBytes()
-    return reservation.hand_over(owner, keep=keep)
+            self.release()
 
 
 def holding() -> bool:
@@ -434,9 +323,7 @@ class ByteLedger:
         self._non_studio_holders = 0
         self._exclusive_held = False
         self._queue: deque[Waiter] = deque()
-        # Bytes handed over and not given back (`Reservation.hand_over`), and the release
-        # swaps queued or with the ledger (`exclusive`).
-        self._handing: set[HandedBytes] = set()
+        # The release swaps queued or with the ledger (`exclusive`).
         self._swaps = 0
 
     @classmethod
@@ -502,9 +389,9 @@ class ByteLedger:
             self._leave()
 
     def _give_back(self, item: _Return) -> None:
-        """Queue `item` and pump. Every give-back enters here, whoever calls it: a release, a
-        handed-over reservation's finaliser and the end of an exclusive reservation. It never blocks and never raises, and it acquires no lock, so
-        garbage collection may run it anywhere, inside a critical section included."""
+        """Queue `item` and pump. Every give-back enters here, whoever calls it: a release and the
+        end of an exclusive reservation. It never blocks and never raises, and it acquires no lock,
+        so garbage collection may run it anywhere, inside a critical section included."""
         self._returns.put(item)
         self._pump()
 
@@ -593,11 +480,7 @@ class ByteLedger:
                 )
             )
             return
-        if reservation._handed is None:
-            self._give(reservation.ask, caller=reservation.caller, exclusive=reservation.exclusive)
-        else:
-            # A handed-over reservation left the holders when it was handed over.
-            self._return(reservation.ask, caller=reservation.caller, handed=reservation._handed)
+        self._give(reservation.ask, caller=reservation.caller, exclusive=reservation.exclusive)
         if item.kind is _ReturnKind.swap:
             # After the give-back, so one that raises leaves the swap counted.
             self._swaps -= 1
@@ -608,8 +491,7 @@ class ByteLedger:
         if self._exclusive_held or self._holders >= self.most_holders:
             return False
         if waiter.exclusive:
-            # A handed-over reservation has bytes and no holder (`Reservation.hand_over`).
-            return self._holders == 0 and not any(self._held.values())
+            return self._holders == 0
         if (
             waiter.caller is not CallerClass.studio
             and self._non_studio_holders >= self._non_studio_holder_cap
@@ -674,40 +556,9 @@ class ByteLedger:
         if exclusive:
             self._exclusive_held = False
         self._held[caller] -= returned
-        self._drop_holder(caller)
-
-    def _drop_holder(self, caller: CallerClass) -> None:
-        """Take one holder of `caller`'s class off the holders. Called with the lock already acquired."""
         self._holders -= 1
         if caller is not CallerClass.studio:
             self._non_studio_holders -= 1
-
-    def _hand_over(self, handed: HandedBytes, reservation: Reservation, *, kept: int) -> None:
-        """Shrink `reservation` to `kept` and take it off the holders, retaining the reservation for those bytes until `handed` gives them back (`Reservation.hand_over`). Called with the
-        lock."""
-        self._held[reservation.caller] -= reservation.ask - kept
-        reservation.ask = kept
-        self._drop_holder(reservation.caller)
-        self._handing.add(handed)
-
-    def _shrink(self, reservation: Reservation, kept: int) -> None:
-        """Shrink `reservation` to `kept`, at most its current reservation. Called
-        with the lock."""
-        self._held[reservation.caller] -= reservation.ask - kept
-        reservation.ask = kept
-
-    def _return(self, returned: int, *, caller: CallerClass, handed: HandedBytes) -> None:
-        """Take `returned` bytes off `caller`'s reserved bytes, leaving the holder count, for the
-        release of a reservation handed over (`handed`), which left the holders then. Called
-        with the lock (`_apply`).
-
-        Raises:
-            ValueError: A return exceeding the class reservation. Nothing changes.
-        """
-        if returned > self._held[caller]:
-            raise ValueError("the ledger was given back more than it granted")
-        self._held[caller] -= returned
-        self._handing.discard(handed)
 
     def _waiter(self, ask: int, caller: CallerClass) -> Waiter:
         held = held_reservation_var.get()
@@ -835,15 +686,12 @@ class ByteLedger:
     @contextmanager
     def exclusive(self) -> Generator[None]:
         """Wait until the ledger is empty, then reserve its full budget for the block. The
-        block runs without any frame holders or bytes reserved by hand-overs. A graph release
+        block runs without any frame holders. A graph release
         swap runs under it, since the old and new release's views are both resident while the
         new one loads, and the budget is the room they load in.
         It is charged to Studio, so it blocks every ask queued behind it.
 
-        It waits on holders alone, never on a client: when it queues it cuts off every
-        hand-over made before (`HandedBytes.cut_off`), whose code gives its bytes back as it
-        stops, and a hand-over while the exclusive reservation is queued or active fails (`Reservation.hand_over`). So
-        it waits as long as the holders granted before it take to finish, and the asks behind
+        It waits as long as the holders granted before it take to finish, and the asks behind
         it for those holders and the block to finish.
 
         Raises:
@@ -853,13 +701,7 @@ class ByteLedger:
         with self._section():
             self._swaps += 1
             self._queue.append(waiter)
-            handed = list(self._handing)
         try:
-            for bytes_ in handed:
-                try:
-                    bytes_.cut_off()
-                except Exception:
-                    logger.exception("ledger: cutting off handed-over bytes for a swap failed")
             self._await_grant(waiter, None)
         except BaseException:
             self._withdraw(waiter)
@@ -910,11 +752,9 @@ __all__ = [
     "ByteLedger",
     "CallerClass",
     "CapacityOverCeiling",
-    "HandedBytes",
     "Reservation",
     "admitting_as",
     "caller_class",
-    "hand_over_held",
     "holding",
     "rss_bytes",
 ]

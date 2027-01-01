@@ -24,12 +24,12 @@ from dfo_apis.datasets.versions.storage.version_store import (
 from dfo_apis.datasets.wire.records.versions import (
     carries_party_kind,
     enrichment_stamp,
-    link_digest,
 )
 from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.vocabulary import roles
+from tests.apis.datasets._v1_rows import link_digest
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE
 
 _CHANGED_PARTY = "DACAfricaUnallocated"

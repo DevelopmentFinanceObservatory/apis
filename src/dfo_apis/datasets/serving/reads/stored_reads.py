@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from typing import cast
 
@@ -68,15 +68,12 @@ def load_stored(
     deps: DefinitionDeps,
     include_artifacts: bool,
     rendering_keys: Callable[[Manifest], tuple[str, ...]] | None = None,
-    revoked_under: Sequence[str] = (),
 ) -> Manifest:
     """Load a stored version of the served definition through the snapshot loaders.
 
     The caller has read the definition, so the loaders read no registry row. Both check the
     version and its revocation through `read_servable_version`, in one transaction, under
-    `subject_id` and every id in `revoked_under`: a request naming the served id honours
-    revocations under it, and a request naming a posted id passes that id, so it honours
-    both.
+    `subject_id`.
     `include_artifacts=True` uses `read_snapshot_manifest`, which lists servable artefacts under
     their download links and refuses an expired version. Optional `rendering_keys` narrow
     artefacts to the requested rendering. `False` uses `read_snapshot_currency`, which does not return any
@@ -91,22 +88,18 @@ def load_stored(
             return read_snapshot_currency(
                 id=subject_id,
                 content_version=content_version,
-                spec_reader=None,
                 snapshot_reader=deps.snapshot_reader,
                 now=deps.now,
                 settings=deps.settings,
                 code_index=deps.code_index,
-                revoked_under=revoked_under,
             )
         return read_snapshot_manifest(
             id=subject_id,
             content_version=content_version,
-            spec_reader=None,
             snapshot_reader=deps.snapshot_reader,
             now=deps.now,
             settings=deps.settings,
             rendering_keys=rendering_keys,
-            revoked_under=revoked_under,
             enrichment_digest=deps.code_index.enrichment_digest,
             move_facts_stamp=deps.facts_stamp,
             code_index=deps.code_index,

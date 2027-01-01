@@ -149,8 +149,7 @@ def bounded_materialise_slot(
 ) -> Generator[Reservation | None]:
     """Reserve `charge`, a holder's price (`pricing`), on `ledger` for the request's caller
     class (`ledger.caller_class`), waiting up to the smaller of `wait_seconds` and the
-    remaining deadline, and yield the reservation, so a holder that frees bytes before its work
-    ends can shrink it (`ledger.Reservation.shrink_to`). It yields `None` with no ledger.
+    remaining deadline, and yield the reservation, or `None` with no ledger.
 
     `deadline` is an absolute monotonic timestamp. A past deadline makes one zero-wait attempt.
     Inside `refusing_materialise_waits` the wait is zero, and `limiting_materialise_waits` shortens

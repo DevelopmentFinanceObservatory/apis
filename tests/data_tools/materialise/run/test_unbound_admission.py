@@ -11,7 +11,6 @@ import pytest
 
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
-from dfo_data_tools.materialise.facets.facets import probe_collection_facets
 from dfo_data_tools.materialise.run.pipeline import (
     materialise_group,
     materialise_preview,
@@ -151,20 +150,12 @@ def test_a_preview_binding_no_entity_counts_a_facet_only_at_the_default_places_a
     assert _rows([preview.frame]) == [(BARE_B, _KEN, "2015")]
 
 
-@pytest.mark.parametrize("supply_probe", [False, True])
 @pytest.mark.parametrize("window", ["all", "latest"])
 def test_group_members_each_serve_at_their_own_places_under_their_own_admission(
-    window, supply_probe
+    window,
 ):
     graph = _graph()
     requests = [_unbound(BARE_B, window=window), _unbound(BARE_C, window=window)]
-    probe = (
-        probe_collection_facets(
-            requests, settle=True, graph=graph, availability=graph.scope_availability()
-        )
-        if supply_probe
-        else None
-    )
     sdmx, recorded = _sdmx()
 
     result = materialise_group(
@@ -172,7 +163,6 @@ def test_group_members_each_serve_at_their_own_places_under_their_own_admission(
         sdmx=sdmx,
         graph=graph,
         parties={},
-        precomputed_probe=probe,
         **_SERVICE,
     )
 

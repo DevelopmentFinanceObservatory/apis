@@ -19,7 +19,6 @@ from dfo_data_tools.materialise.conversion.convert import ConversionRecord
 from dfo_data_tools.materialise.conversion.member_conversion import MemberConversionPlan
 from dfo_data_tools.materialise.conversion.series_conversion import SeriesConversion, SeriesKey
 from dfo_data_tools.materialise.facets.candidates import (
-    CollectionFacetProbe,
     MemberProbe,
     default_scope_of,
 )
@@ -210,26 +209,19 @@ def _probe_group_members(
     graph: GraphReader,
     availability: AvailabilityReader,
     coverage_index: CoverageIndex | None,
-    precomputed_probe: CollectionFacetProbe | None,
     deadline: float | None,
 ) -> tuple[MemberProbe, ...]:
     """Returns every member's probe in request order, each with the places a member that
-    binds no entity is fetched at.
-
-    A precomputed probe needs one member probe per request in that order. Otherwise the group
-    is probed in batches by entity scope.
+    binds no entity is fetched at. The group is probed in batches by entity scope.
     """
-    if precomputed_probe is not None:
-        probed_members = precomputed_probe.members
-    else:
-        probed_members = probe_collection_candidates(
-            requests,
-            graph=graph,
-            availability=availability,
-            settle=True,
-            coverage=coverage_index,
-            deadline=deadline,
-        )
+    probed_members = probe_collection_candidates(
+        requests,
+        graph=graph,
+        availability=availability,
+        settle=True,
+        coverage=coverage_index,
+        deadline=deadline,
+    )
     return tuple(
         admitted(probe, request) for probe, request in zip(probed_members, requests, strict=True)
     )
@@ -1037,7 +1029,6 @@ def generate_group(
     # shorter `coverage: CoverageIndex | None = None` parameter name. This
     # is the only one with a same-scope collision to avoid.
     coverage_index: CoverageIndex | None = None,
-    precomputed_probe: CollectionFacetProbe | None = None,
     deadline: float | None = None,
     progress: RowProgress | None = None,
 ) -> GroupOutcome:
@@ -1061,8 +1052,7 @@ def generate_group(
     per-chunk breach, or the final pooled-coverage breach. See each
     function's docstring for its phase's rationale.
 
-    `precomputed_probe`/`coverage_index` are forwarded to
-    `_probe_group_members`; `progress` is forwarded to
+    `coverage_index` is forwarded to `_probe_group_members`; `progress` is forwarded to
     `GroupRowStreamer`, incremented once per closed row chunk by that
     chunk's row count. `deadline`, when supplied, is one absolute
     `time.monotonic()` timestamp forwarded to every phase's SDMX/graph
@@ -1074,7 +1064,6 @@ def generate_group(
         graph=graph,
         availability=sdmx,
         coverage_index=coverage_index,
-        precomputed_probe=precomputed_probe,
         deadline=deadline,
     )
     probe_empty = not any(member.candidates for member in probed)
@@ -1090,9 +1079,7 @@ def generate_group(
             deadline=deadline,
         )
     )
-    provenance_refresh = dispatch_refresh(
-        group_plan.selections, precomputed_probe=precomputed_probe, graph=graph
-    )
+    provenance_refresh = dispatch_refresh(group_plan.selections, graph=graph)
     ordered = order_group_by_dcid(
         requests,
         group_plan.plans,

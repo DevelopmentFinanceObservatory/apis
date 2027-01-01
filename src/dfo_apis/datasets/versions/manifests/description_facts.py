@@ -165,10 +165,6 @@ _DCID_PREFIX = "dcid:"
 YEARS_DIMENSION = "years"
 
 
-# A collapse's frame names each code axis its groupby keeps `stat_var_<property>`.
-AXIS_COLUMN_PREFIX = "stat_var_"
-
-
 # Each identity `shape` member a record keeps, and the graph property it names.
 _SHAPE_PROPERTIES = {
     "population_type": "populationType",

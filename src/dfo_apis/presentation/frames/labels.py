@@ -262,7 +262,6 @@ def resolve_labels(
             inputs=inputs,
             index=deps.code_index,
             indexed=indexed,
-            dimension_values=False,
         )
         order = {ref: position for position, ref in enumerate(step_named_refs(record))}
         described_refs = sorted(

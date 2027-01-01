@@ -13,7 +13,6 @@ import pytest
 from pydantic import ValidationError
 
 from dfo_apis.datasets.models.manifest import (
-    ArtifactEntryModel,
     CitationModel,
     CitationSource,
     CitedDataCommons,
@@ -646,7 +645,6 @@ def test_assemble_manifest_carries_the_materialisations_own_series_count():
     manifest = assemble_manifest(
         stored=stored,
         materialisation=result,
-        artifacts=[],
         provenance_refs=["OECD_DAC2A"],
         source_citations={},
         prepared_at=_PREPARED_AT,
@@ -675,7 +673,6 @@ def test_assemble_manifest_carries_code_index_stamp_beside_graph_revision():
     manifest = assemble_manifest(
         stored=stored,
         materialisation=result,
-        artifacts=[],
         provenance_refs=["OECD_DAC2A"],
         source_citations={},
         prepared_at=_PREPARED_AT,
@@ -697,7 +694,6 @@ def _assemble_fixture_manifest() -> Manifest:
     return assemble_manifest(
         stored=_fixture_stored_definition(spec_id="spec_fixture", identity_digest="sha256:f"),
         materialisation=_statistics_fixture_result(_statistics_fixture_frame()),
-        artifacts=[],
         provenance_refs=["OECD_DAC2A"],
         source_citations={},
         prepared_at=_PREPARED_AT,
@@ -769,7 +765,6 @@ def test_assemble_manifest_derives_output_options_and_writes_nothing():
     manifest = assemble_manifest(
         stored=stored,
         materialisation=result,
-        artifacts=[],
         provenance_refs=["OECD_DAC2A"],
         source_citations={},
         prepared_at=_PREPARED_AT,
@@ -788,16 +783,6 @@ def test_assemble_manifest_derives_output_options_and_writes_nothing():
         c.name for c in result.output_profile.columns
     ]
 
-
-_ARTIFACT_ENTRY = ArtifactEntryModel(
-    artifact_digest="sha256:" + "ab" * 32,
-    rendering={"format": "csv"},
-    bytes=12,
-    media_type="text/csv",
-    created_at="2026-10-04T12:00:00Z",
-    tier="working",
-    url="https://example.test/a.csv",
-)
 
 _CONVERSION_ENTRY = {
     "recipe": "ConversionRecipeDAC",
@@ -833,7 +818,6 @@ def test_a_manifest_citation_routes_through_the_dfo_as_the_version_s_steps_do(
     manifest = assemble_manifest(
         stored=_fixture_stored_definition(spec_id="spec_fixture", identity_digest="sha256:f"),
         materialisation=result,
-        artifacts=[],
         provenance_refs=["OECD_DAC2A"],
         source_citations={},
         prepared_at=_PREPARED_AT,
@@ -901,7 +885,6 @@ def test_definition_version_record_stores_its_facts(
     manifest = assemble_manifest(
         stored=stored,
         materialisation=result,
-        artifacts=[],
         provenance_refs=["OECD_DAC2A"],
         source_citations={},
         prepared_at=_PREPARED_AT,
@@ -914,7 +897,6 @@ def test_definition_version_record_stores_its_facts(
         manifest=manifest,
         stored=stored,
         materialisation=result,
-        artifacts=[],
     )
 
     facts = record.facts
@@ -946,38 +928,6 @@ def _stored_version(record: VersionRecord) -> StoredVersion:
         schema_version=1,
         facts=record.facts,
     )
-
-
-def test_a_version_record_links_its_artifacts_under_the_digest_they_were_rendered_under():
-    """A version links each file it lists under the digest the file was
-    rendered under, its `enrichment_stamp`, which salts the link key of a rendering with a
-    party-kind column."""
-    frame = _statistics_fixture_frame()
-    result = _statistics_fixture_result(frame)
-    stored = _fixture_stored_definition(spec_id="spec_fixture", identity_digest="sha256:fixture")
-    manifest = assemble_manifest(
-        stored=stored,
-        materialisation=result,
-        artifacts=[],
-        provenance_refs=["OECD_DAC2A"],
-        source_citations={},
-        prepared_at=_PREPARED_AT,
-        capability_version="dset_test",
-        materialiser_build="test-build",
-        code_index=get_index(),
-        settings=DatasetsBuildSettings(),
-    )
-    rendered = _ARTIFACT_ENTRY.model_copy(
-        update={"rendering": {"format": "csv", "bundle": False}, "enrichment_stamp": "current"}
-    )
-    written = definition_version_record(
-        manifest=manifest,
-        stored=stored,
-        materialisation=result,
-        artifacts=[rendered],
-    )
-
-    assert [artifact.enrichment_digest for artifact in written.artifacts] == ["current"]
 
 
 # The caller's injected CodeIndex must also supply the manifest capability stamp.
@@ -1037,7 +987,6 @@ def test_assemble_manifest_never_reads_the_process_singleton(monkeypatch):
     manifest = assemble_manifest(
         stored=stored,
         materialisation=result,
-        artifacts=[],
         provenance_refs=["OECD_DAC2A"],
         source_citations={},
         prepared_at=_PREPARED_AT,
@@ -1061,7 +1010,6 @@ def test_assemble_manifest_reports_the_injected_declarations_not_the_singletons(
     manifest = assemble_manifest(
         stored=stored,
         materialisation=result,
-        artifacts=[],
         provenance_refs=["OECD_DAC2A"],
         source_citations={},
         prepared_at=_PREPARED_AT,

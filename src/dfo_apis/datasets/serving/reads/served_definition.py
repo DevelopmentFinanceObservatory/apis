@@ -69,7 +69,6 @@ def resolve_served_definition(
     *,
     code_index: CodeIndex,
     registry: SpecRegistry,
-    trace_id: str | None = None,
 ) -> StoredDefinition:
     """The served definition of the registered definition `stored`: its canonical form
     (`served_identity`).
@@ -96,7 +95,6 @@ def resolve_served_definition(
         served=served,
         schema_version=stored.schema_version,
         posted_spec_id=stored.spec_id,
-        trace_id=trace_id,
     )
 
 

@@ -415,8 +415,8 @@ class StoredArtifactLocation:
     multiple renderings or both working and pinned locations. `created_at` records the digest's
     first sighting. Promotion leaves it unchanged. `stored_at` starts this tier's retention clock.
     `move_facts` has the rows stored of the move facts of the file of `artifact_digest` in
-    the version (`datasets.move_facts`), one per key the file was read under, each the JSON
-    `dfo_apis.datasets.models.manifest.facts_row` writes: the rows its reader's `facts_stamp` names
+    the version (`datasets.move_facts`), one per key the file was read under, each a JSON of
+    its `artifact_digest`, `stamp`, `judged` and `facts`: the rows its reader's `facts_stamp` names
     (`LiveSnapshotReader`).
     """
 

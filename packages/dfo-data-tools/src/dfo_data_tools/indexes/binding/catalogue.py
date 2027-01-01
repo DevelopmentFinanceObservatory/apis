@@ -204,8 +204,7 @@ class UnReadFailure:
 @dataclass(frozen=True, slots=True)
 class UnUnserved:
     """What an `UnBlockedPlaces` record stored when it was read (`UnBlockedPlaces.snapshot`):
-    the refused places in first-seen order, and the failed reads. A facet probe includes it to
-    the materialisation that reuses the probe."""
+    the refused places in first-seen order, and the failed reads."""
 
     places: tuple[str, ...] = ()
     failures: tuple[UnReadFailure, ...] = ()

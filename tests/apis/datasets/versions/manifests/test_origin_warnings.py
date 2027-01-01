@@ -769,20 +769,6 @@ class TestEmptyProbe:
         assert un_unavailable_warnings(blocked) == ()
         assert un_unavailable_gaps(blocked) == ()
 
-    def test_a_member_warning_names_only_its_own_refused_places(self):
-        with recording_un_blocked_places() as blocked:
-            note_un_blocked_places([_KEN, _UGA])
-
-        un_member = _request(f"dcid:{_UN_VARIABLE}", entities=(_KEN, _NGA))
-        (warning,) = un_unavailable_warnings(blocked, request=un_member)
-        assert _places(warning) == [_KEN]
-        assert un_unavailable_warnings(blocked, request=_request()) == ()
-        # A member binding no place covers every country, so every refused place is its own.
-        (unbound_warning,) = un_unavailable_warnings(
-            blocked, request=_unbound(f"dcid:{_UN_VARIABLE}")
-        )
-        assert _places(unbound_warning) == [_KEN, _UGA]
-
 
 class _WithholdingGraph(FakeGraphReader):
     """A graph holding no admitted facet, whose unfiltered re-read finds `dc/base/UN_SDG` at

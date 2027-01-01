@@ -108,7 +108,7 @@ def _code_covers(index: CodeIndex, code: str, *, system: str, depths: Collection
 
 def _labels(index: CodeIndex, codes: Collection[str], *, system: str) -> tuple[set[str], set[str]]:
     """The labels of `codes`, which a frame stored under the `axis_label` render format has as
-    cells in place of dcids (`versions.EARLIER_RENDER_FORMATS`): those naming only codes of
+    cells in place of dcids: those naming only codes of
     `codes`, then those another code of `system` shares. The first are part of the coverage the
     op-spec hashes, since a stored recipe over such a frame would sum other rows once a code is
     relabelled if it took its labels from the index of the day."""

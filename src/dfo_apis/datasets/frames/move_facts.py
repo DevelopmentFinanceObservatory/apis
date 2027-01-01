@@ -583,13 +583,13 @@ class MoveFactsTap:
         )
 
     def facts(self, *, deadline: float) -> MoveFactsModel | None:
-        """The move facts of the file, read by `deadline` (`render.move_facts_deadline`), the
-        one the summed read's fold and the type read stop at. `None` when the file has
-        no row or states none (see the module docstring), or reading them failed. Each
-        `None` is logged once, with `MOVE_FACTS_SKIPPED_MARKER` or
-        `MOVE_FACTS_FAILED_MARKER`. `deferred` is then set when they were left unread for
-        want of a priced summed read (`sum_deferred`), of time, of a fold within the process's ceiling
-        (`past_fold_ceiling`) or of an enrichment read that failed, so nothing is stored for them (`ArtifactEntryModel.stored_move_facts`)."""
+        """The move facts of the file, read by `deadline` (`render.move_facts_deadline`), the one
+        the summed read's fold and the type read stop at. `None` when the file has no row or states
+        none (see the module docstring), or reading them failed. Each `None` is logged once, with
+        `MOVE_FACTS_SKIPPED_MARKER` or `MOVE_FACTS_FAILED_MARKER`. `deferred` is then set when they
+        were left unread for want of a priced summed read (`sum_deferred`), of time, of a fold
+        within the process's ceiling (`past_fold_ceiling`) or of an enrichment read that failed, so
+        nothing is stored for them."""
         if not self._rows:
             logger.info(
                 "%s subject_id=%s: the file has no rows",

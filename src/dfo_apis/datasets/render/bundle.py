@@ -170,7 +170,7 @@ def stored_artifact_entry(
     `enrichment_digest` is the serving code index's (`CodeIndex.enrichment_digest`). The entry
     includes it as `enrichment_stamp` when the location is linked under the key it salts
     (`version_store.enriched_rendering_key`), which only a file with party-kind cells read
-    under it is (`versions.link_digest`). A file linked under any other key states no
+    under it is. A file linked under any other key states no
     stamp: the key does not say which index an older file was rendered under.
 
     `facts_key` is the serving key of the version's move facts: the serving code index's facts

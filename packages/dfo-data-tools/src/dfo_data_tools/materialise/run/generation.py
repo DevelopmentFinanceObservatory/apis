@@ -47,7 +47,6 @@ from dfo_data_tools.materialise.conversion.member_conversion import (
     without_unmapped,
 )
 from dfo_data_tools.materialise.facets.candidates import (
-    CollectionFacetProbe,
     CoverageAdmission,
     MemberProbe,
     RowAdmission,
@@ -392,15 +391,9 @@ def probe_member(
     graph: GraphReader,
     availability: AvailabilityReader,
     coverage: CoverageIndex | None,
-    precomputed_probe: CollectionFacetProbe | None = None,
     deadline: float | None,
 ) -> MemberProbe:
-    """Returns one member's probe (`facets.probe_facets`).
-
-    `precomputed_probe` is a one-request `CollectionFacetProbe` and skips the graph read.
-    """
-    if precomputed_probe is not None:
-        return precomputed_probe.members[0]
+    """Returns one member's probe (`facets.probe_facets`)."""
     return probe_facets(
         stat_var=bare_stat_var_ref(request.stat_var),
         bound_entities=flatten_bound_entities(request.role_bindings),
@@ -479,20 +472,13 @@ def dispatched_provenances(selections: Mapping[str, FacetSelection]) -> list[str
 
 
 def dispatch_refresh(
-    selections: Mapping[str, FacetSelection],
-    *,
-    precomputed_probe: CollectionFacetProbe | None,
-    graph: GraphReader,
+    selections: Mapping[str, FacetSelection], *, graph: GraphReader
 ) -> dict[str, ProvenanceRefresh]:
-    """The refresh dates of the provenances `selections` dispatch, called before the fetch so
-    a run's source tokens are never newer than its rows. Dates in `precomputed_probe`
-    serve as read. The rest come from one `node_arcs_many`. A declared dataset's id takes the
-    newest of its Dataset node's date and every member's (`facets._probe_provenance_refresh`)."""
-    refs = dispatched_provenances(selections)
-    known = precomputed_probe.provenance_refresh if precomputed_probe is not None else {}
-    missing = [ref for ref in refs if ref not in known]
-    read = probe_provenance_refresh(missing, graph=graph)
-    return {ref: known[ref] if ref in known else read[ref] for ref in refs}
+    """The refresh dates of the provenances `selections` dispatch, called before the fetch so a
+    run's source tokens are never newer than its rows, from one `node_arcs_many`. A declared
+    dataset's id takes the newest of its Dataset node's date and every member's
+    (`candidates.probe_provenance_refresh`)."""
+    return probe_provenance_refresh(dispatched_provenances(selections), graph=graph)
 
 
 def plan_conversion(
@@ -536,7 +522,6 @@ def generate_member(
     ceiling: int,
     rate_cache: RateTableCache | None,
     coverage: CoverageIndex | None = None,
-    precomputed_probe: CollectionFacetProbe | None = None,
     deadline: float | None = None,
     progress: RowProgress | None = None,
 ) -> MemberOutcome:
@@ -552,12 +537,9 @@ def generate_member(
     A probe with no candidate returns the empty outcome before any selection
     or conversion plan (`MemberOutcome.probe_empty`), since the requested places have no observations for its variable.
 
-    Conversion plans resolve before fetch. A supplied one-request
-    `precomputed_probe` skips the graph probe. Otherwise the function probes
-    (`probe_member`). Rows pass the probe's admission as well as the
-    selection. `coverage` supplies
-    probe counts and fetch filters. `deadline` is an absolute monotonic time
-    passed to SDMX. `progress` tracks non-latest survivors.
+    Conversion plans resolve before fetch. Rows pass the probe's admission (`probe_member`) as well
+    as the selection. `coverage` supplies probe counts and fetch filters. `deadline` is an absolute
+    monotonic time passed to SDMX. `progress` tracks non-latest survivors.
     """
     bare_stat_var = bare_stat_var_ref(request.stat_var)
     probe, coverage_gaps = national_currency_probe(
@@ -567,7 +549,6 @@ def generate_member(
             graph=graph,
             availability=sdmx,
             coverage=coverage,
-            precomputed_probe=precomputed_probe,
             deadline=deadline,
         ),
         graph=graph,
@@ -613,9 +594,7 @@ def generate_member(
         rate_cache=rate_cache,
         deadline=deadline,
     )
-    provenance_refresh = dispatch_refresh(
-        selections, precomputed_probe=precomputed_probe, graph=graph
-    )
+    provenance_refresh = dispatch_refresh(selections, graph=graph)
     dispatch_ids = joint_dispatch_facet_ids(probe.candidates, election, member=0)
 
     def shared(omitted: Sequence[tuple[str, str]]) -> SharedYear | None:

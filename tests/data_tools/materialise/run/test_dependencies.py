@@ -35,9 +35,6 @@ from dfo_data_tools.materialise.facets.candidates import (
     FacetBinding,
     probe_provenance_refresh,
 )
-from dfo_data_tools.materialise.facets.facets import (
-    probe_collection_facets,
-)
 from dfo_data_tools.materialise.frames.content_version import recipe_dependency_fingerprint
 from dfo_data_tools.materialise.frames.stated_unit import stated_unit_of
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
@@ -949,7 +946,6 @@ def _csv(request: httpx.Request) -> str:
 
 def _materialise(
     *,
-    with_probe: bool,
     refreshed_during_fetch: str | None = None,
     members: int = 1,
     other_provenance: str | None = None,
@@ -1010,17 +1006,6 @@ def _materialise(
         )
         for stat_var in stat_vars
     ]
-    probe = (
-        probe_collection_facets(
-            requests,
-            graph=graph,
-            availability=sdmx,
-            settle=True,
-            coverage=coverage,
-        )
-        if with_probe
-        else None
-    )
     reads_before = len(graph.node_arcs_many_calls)
     result = materialise_group(
         requests,
@@ -1030,7 +1015,6 @@ def _materialise(
         materialiser_build="build-1",
         capability_version="cap-1",
         coverage=coverage,
-        precomputed_probe=probe,
     )
     refresh_reads = [
         dcids
@@ -1040,27 +1024,21 @@ def _materialise(
     return result, refresh_reads, graph, requests
 
 
-def test_a_run_takes_source_tokens_from_its_probe_and_reads_them_without_one():
-    probed, probed_reads, _, _ = _materialise(with_probe=True)
-    unprobed, unprobed_reads, _, _ = _materialise(with_probe=False)
+def test_a_run_reads_its_sources_refresh_dates_once():
+    result, refresh_reads, _, _ = _materialise()
 
-    assert probed.dependencies.sources == (("OECD_DAC2A", "2026-10-07"),)
-    assert probed.dependencies == unprobed.dependencies
-    assert probed_reads == []
-    assert unprobed_reads == [("OECD_DAC2A",)]
+    assert result.dependencies.sources == (("OECD_DAC2A", "2026-10-07"),)
+    assert refresh_reads == [("OECD_DAC2A",)]
 
 
 @pytest.mark.parametrize("members", [1, 2], ids=["member", "group"])
-@pytest.mark.parametrize("with_probe", [True, False], ids=["probed", "unprobed"])
 def test_a_refresh_during_the_fetch_records_the_pre_fetch_token_and_the_next_check_sees_it(
-    with_probe, members
+    members,
 ):
     """A run records the refresh date it read before its first SDMX request, on the member
     path and the group path alike, so a source refresh that lands while the rows stream is
     caught by the next freshness check."""
-    result, _, graph, requests = _materialise(
-        with_probe=with_probe, refreshed_during_fetch="2026-10-11", members=members
-    )
+    result, _, graph, requests = _materialise(refreshed_during_fetch="2026-10-11", members=members)
 
     assert result.coverage.rows == members
     assert result.dependencies.sources == (("OECD_DAC2A", "2026-10-07"),)
@@ -1091,9 +1069,7 @@ def test_a_run_keys_on_no_import_when_its_election_ranked_a_facet_outside_dfo(
         )
     )
 
-    result, _, _, _ = _materialise(
-        with_probe=False, members=members, other_provenance=other_provenance
-    )
+    result, _, _, _ = _materialise(members=members, other_provenance=other_provenance)
 
     assert result.dependencies.sources == (("OECD_DAC2A", "2026-10-07"),)
     assert result.dependencies.imported_data == (current_release().imported_data if keyed else None)

@@ -787,47 +787,6 @@ def test_only_pricing_builds_a_price() -> None:
     assert built == []
 
 
-# Where bytes may be handed over to a send (`pricing`, rule 7): the derived file door, whose
-# response body outlives its render, and the ledger, which defines the hand-over.
-_HANDS_OVER = {"doors/computed/derived.py": "hand_over_held", "admission/ledger.py": "hand_over"}
-
-
-def _hand_overs(modules: list[tuple[Path, ast.Module]]) -> list[str]:
-    """Each call of `hand_over_held` or `hand_over` in `modules` outside the one module each
-    is allowed in (`_HANDS_OVER`)."""
-    return [
-        f"{_key(path)}:{node.lineno}: {ast.unparse(node)}"
-        for path, module in modules
-        for node in ast.walk(module)
-        if isinstance(node, ast.Call)
-        and _name(node.func) in {"hand_over_held", "hand_over"}
-        and _HANDS_OVER.get(_key(path)) != _name(node.func)
-    ]
-
-
-def test_only_the_derived_door_hands_bytes_over_to_a_send() -> None:
-    """Bytes handed over to a send are held by no holder (`pricing`, rule 7), so only the
-    derived file door hands a reservation over (`ledger.hand_over_held`), and only
-    `hand_over_held` calls `Reservation.hand_over`."""
-    assert _hand_overs(_modules()) == []
-
-
-@pytest.mark.parametrize(
-    ("where", "call"),
-    [
-        pytest.param("serving/reads/serve.py", "hand_over_held(body, keep=0)", id="held-elsewhere"),
-        pytest.param(
-            "doors/computed/derived.py", "held.hand_over(body, keep=0)", id="method-in-door"
-        ),
-        pytest.param("admission/ledger.py", "hand_over_held(body, keep=0)", id="held-in-ledger"),
-    ],
-)
-def test_the_hand_over_check_catches_a_call_outside_its_module(where: str, call: str) -> None:
-    module = ast.parse(f"def f(held, body):\n    {call}\n")
-
-    assert len(_hand_overs([(_SRC / where, module)])) == 1
-
-
 def test_only_pricing_and_config_compute_a_stored_render_s_bytes() -> None:
     """`config.stored_render_bytes` prices a render from a stored frame. A caller outside
     `pricing.py` and `config.py`, which defines it and derives the row bounds from it, would

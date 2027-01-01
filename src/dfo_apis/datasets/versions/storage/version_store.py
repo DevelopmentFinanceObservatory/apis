@@ -44,7 +44,7 @@ def json_key(keyed: Mapping[str, object]) -> str:
 
 def enriched_rendering_key(rendering: Mapping[str, object], enrichment_digest: str | None) -> str:
     """The key a file of `rendering` is linked under when it was rendered under
-    `enrichment_digest` (`versions.link_digest`).
+    `enrichment_digest`.
 
     A rendering that `carries_party_kind` is keyed by the rendering and the digest, so a change
     to a party's kind or whole markers leaves its old link matching no request, and the next
