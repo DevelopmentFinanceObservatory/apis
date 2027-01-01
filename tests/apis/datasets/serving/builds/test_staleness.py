@@ -21,10 +21,12 @@ from dfo_apis.datasets.serving.builds.staleness import (
     VersionReads,
     dataset_stale_reason,
     dataset_stale_reasons,
+    holds_under,
     judge,
     judged_under,
     lacks_only_newer_data,
     restating_reason,
+    rows_of_release,
     stale_reason,
 )
 from dfo_apis.datasets.serving.operations.amounts_check import (
@@ -37,6 +39,7 @@ from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.stored_facts import (
     BUILD_RULES,
+    CALCULATION_RULES,
     LABELS_UNREAD,
     BuildFacts,
     CheckFacts,
@@ -395,6 +398,7 @@ def test_a_check_due_of_a_calculation_or_its_input_rebuilds_a_version_with_curre
 @pytest.mark.parametrize(
     ("rules", "stale_at", "sources", "reason"),
     [
+        # A base dataset is not built again for a change of the rules of calculations alone.
         (BUILD_RULES, None, (_DFO,), None),
         (BUILD_RULES + 1, None, (_DFO,), None),
         (BUILD_RULES - 1, None, (_DFO,), StaleReason.RULES),
@@ -557,6 +561,90 @@ def test_a_calculation_lacks_only_newer_data_while_its_inputs_do(
 
     assert dataset_stale_reason(tx, head, serving=None, now=now) is StaleReason.INPUT
     assert lacks_only_newer_data(tx, head, serving=None, now=now) is lacks
+
+
+@pytest.mark.parametrize("derived", [False, True], ids=["base", "calculation"])
+@pytest.mark.parametrize("activation", [_ACTIVATION - 1, _ACTIVATION + 1], ids=["before", "after"])
+@pytest.mark.parametrize(
+    ("dataset", "revisions", "after", "holds"),
+    [
+        (_FRESH, _SAME, _HOUR, True),
+        (_FRESH, _SAME, 30 * _DAY, True),
+        (_SHORT, _SAME, _HOUR, True),
+        (_FRESH, _CRS_MOVED, _HOUR, False),
+        (_FRESH, _CRS_MOVED, 30 * _DAY, False),
+        (_MARKED, _SAME, _HOUR, False),
+        (_UNOBSERVED, _SAME, _HOUR, False),
+    ],
+    ids=["fresh", "aged", "short", "moved", "moved-and-aged", "marked", "unobserved"],
+)
+def test_a_head_holds_under_another_release_that_gives_its_sources_the_same_revisions(
+    monkeypatch, dataset, revisions, after, holds, activation, derived
+):
+    base, calculation = _chain(monkeypatch, _RULES, _RULES)
+    base = replace(
+        base,
+        dataset=replace(
+            dataset,
+            dataset_id=base.dataset.dataset_id,
+            latest_version=base.dataset.latest_version,
+        ),
+    )
+    heads = {each.dataset.dataset_id: each for each in (base, calculation)}
+    monkeypatch.setattr(v2_versions, "get_head", lambda _tx, dataset_id: heads[dataset_id])
+    serving = _serving(revisions, activation=activation)
+    assert serving is not None
+    head = calculation if derived else base
+
+    assert holds_under(cast(Any, None), head, serving=serving, now=_READ + after) is holds
+
+
+_UN = VersionSource(source="un/sdg", revision="", known_by="age")
+_CRS_LATER = replace(_DFO, revision="crs-2")
+
+
+@pytest.mark.parametrize(
+    ("built", "latest", "activation", "own"),
+    [
+        ((_DFO,), (_DFO,), _ACTIVATION + 1, True),
+        ((_DFO,), (_CRS_LATER,), _ACTIVATION + 1, True),
+        ((_CRS_LATER,), (_DFO,), _ACTIVATION + 1, True),
+        ((_CRS_LATER,), (_CRS_LATER,), _ACTIVATION + 1, False),
+        ((_CRS_LATER,), (_CRS_LATER,), _ACTIVATION - 1, False),
+        ((_CRS_LATER,), None, _ACTIVATION + 1, False),
+        ((_DFO,), None, _ACTIVATION + 1, True),
+        ((_DFO, _UN), (_DFO, _UN), _ACTIVATION + 1, False),
+        ((_DFO, _UN), (_DFO, _UN), _ACTIVATION, True),
+        ((), (), _ACTIVATION + 1, False),
+    ],
+    ids=[
+        "same",
+        "same-when-built",
+        "found-the-same-later",
+        "moved",
+        "of-a-later-release",
+        "replaced-and-moved",
+        "replaced",
+        "source-of-no-release",
+        "under-that-release",
+        "no-source",
+    ],
+)
+def test_the_rows_of_a_version_are_those_of_a_release_by_what_either_read(
+    monkeypatch, built, latest, activation, own
+):
+    """`built` are the sources as the version was built, `latest` as the head found its rows last,
+    `None` where the dataset has another version by now. The release has `crs-1`."""
+    dataset = _dataset()
+    version = replace(_version("cv_read"), dataset_id=dataset.dataset_id)
+    if latest is not None:
+        dataset = replace(dataset, latest_version=version.version_id)
+    monkeypatch.setattr(v2_versions, "sources_of_versions", lambda _tx, _ids: built)
+    monkeypatch.setattr(v2_versions, "get_head", lambda _tx, _id: Head(dataset, latest or built))
+    serving = _serving(_SAME, activation=activation)
+    assert serving is not None
+
+    assert rows_of_release(cast(Any, None), version, serving=serving) is own
 
 
 _PARTIAL = {"code": "years_not_final", "severity": "warn", "detail": "2025 is partial."}
@@ -1001,7 +1089,7 @@ def test_a_rebuild_ends_with_the_stored_version_where_only_one_under_it_is_stuck
         case "amounts-rules":
             build["check"] = CheckFacts(rules=_TODAY - 1).document
         case "build-rules":
-            build["rules"] = BUILD_RULES - 1
+            build["rules"] = CALCULATION_RULES - 1
         case "declared-tables":
             build["declared"] = "the digest of other tables"
     rows = _rows_of_a_job(monkeypatch, base, middle, top, now=lambda: _ENDED)
@@ -1119,6 +1207,7 @@ def test_a_refusal_stands_while_the_inputs_state_what_the_refused_build_read():
         inputs={"a": "cv_0"},
         activation=1,
         read_at=_READ,
+        build_rules=CALCULATION_RULES,
         input_cautions=cautions_read([read]),
     )
     stored = Refusal.of(replace(_dataset(), head_refused=refusal.document))
@@ -1132,3 +1221,19 @@ def test_a_refusal_stands_while_the_inputs_state_what_the_refused_build_read():
 
     assert stands(read) and stands()
     assert not stands(replace(read, facts=_cautioned()))
+
+
+@pytest.mark.parametrize(
+    ("inputs", "rules", "stands"),
+    [
+        ({}, BUILD_RULES, True),
+        ({}, BUILD_RULES - 1, False),
+        ({"a": "cv_0"}, CALCULATION_RULES, True),
+        ({"a": None}, CALCULATION_RULES, True),
+        ({"a": "cv_0"}, CALCULATION_RULES - 1, False),
+    ],
+)
+def test_a_refusal_stands_under_the_rules_of_its_kind_of_build(inputs, rules, stands):
+    refusal = Refusal(problem={}, inputs=inputs, activation=1, read_at=_READ, build_rules=rules)
+
+    assert refusal.stands(_dataset(), activation=1, declared="", read=()) is stands

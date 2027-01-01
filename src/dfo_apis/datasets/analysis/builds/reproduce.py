@@ -68,7 +68,6 @@ def reproduce(
         deadline=deps.deadline,
         recorded_years=recorded.years_reported,
         recorded_left_out=recorded.left_out,
-        release=version.release,
         checks_codes=checks_amounts(definition["steps"]),
         strict_replay=True,
     ).reading(definition, lines=lines, period=recorded.period)

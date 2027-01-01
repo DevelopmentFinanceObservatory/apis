@@ -26,7 +26,7 @@ from dfo_apis.datasets.analysis.builds.tree import (
     InputVersion,
 )
 from dfo_apis.stores.database.stored_facts import (
-    BUILD_RULES,
+    CALCULATION_RULES,
     LeftOutFacts,
     YearsReported,
     build_facts,
@@ -47,7 +47,7 @@ class Recorded:
     with a caution, where any other version is refused (`shared_series`). `years_reported` are the
     years its donors reported in, by which it counted those without a row (`absent_years`), empty
     for one that counted none. They are `None` for a build that is no rebuild, and for a rebuild of
-    a version made under other build rules (`stored_facts.BUILD_RULES`), which builds under today's
+    a version made under other build rules (`stored_facts.CALCULATION_RULES`), which builds under today's
     and so can give another version. `left_out` is what each member that a sum leaves out covered
     (`stored_facts.LeftOutFacts`), `None` for a build that is no rebuild."""
 
@@ -64,7 +64,7 @@ class Recorded:
         if version is None:
             return cls()
         built = build_facts(version.facts)
-        reported = built.years_reported if built.rules == BUILD_RULES else None
+        reported = built.years_reported if built.rules == CALCULATION_RULES else None
         resolved_periods = cast("Mapping[str, Any] | None", version.resolved_periods)
         if not resolved_periods:
             return cls(

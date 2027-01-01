@@ -58,6 +58,7 @@ from dfo_data_tools.platform.web.compression import BufferedGzipMiddleware
 from dfo_data_tools.platform.web.cors import PlatformCORSMiddleware
 from dfo_data_tools.platform.web.examples import openapi_example
 from dfo_data_tools.platform.web.request_metrics import RequestMetricsMiddleware
+from dfo_data_tools.platform.web.unfinished import UnfinishedBodyMiddleware
 from dfo_data_tools.platform.web.version import PLATFORM_CAPABILITY_VERSION
 from dfo_data_tools.platform.wire.caller import (
     CLIENT_HEADER,
@@ -505,9 +506,8 @@ def _install_trace_id_outermost_middleware_stack(
 
     def _build_middleware_stack() -> ASGIApp:
         stack = BaseHTTPMiddleware(base_build_middleware_stack(), dispatch=dispatch)
-        return InFlightMiddleware(
-            RequestMetricsMiddleware(stack) if request_metrics_enabled() else stack
-        )
+        measured = RequestMetricsMiddleware(stack) if request_metrics_enabled() else stack
+        return InFlightMiddleware(UnfinishedBodyMiddleware(measured))
 
     app.build_middleware_stack = _build_middleware_stack
 

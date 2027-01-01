@@ -115,7 +115,11 @@ from dfo_data_tools.materialise.output.reshape import (
     Table,
     fill_lookup_columns,
 )
-from dfo_data_tools.materialise.reads.enrichment import PARTY_KIND_FIELD, is_party_role
+from dfo_data_tools.materialise.reads.enrichment import (
+    PARTY_CLASS_FIELD,
+    PARTY_KIND_FIELD,
+    is_party_role,
+)
 from dfo_data_tools.materialise.vocabulary.progress import MaterialisationCancelled, RowProgress
 from dfo_data_tools.platform.telemetry.timings import phase
 from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
@@ -140,6 +144,13 @@ LABEL_FIELD = "label"
 CODE_FIELD = "code"
 CODE_SYSTEM_FIELD = "code_system"
 TYPE_FIELD = "type"
+DROPPABLE_FIELDS = (
+    LABEL_FIELD,
+    CODE_FIELD,
+    CODE_SYSTEM_FIELD,
+    PARTY_CLASS_FIELD,
+)
+"""The fields a download may leave out (`droppable_columns`). A row reads the same without them."""
 STAT_VAR_COLUMN = "stat_var"
 MONEY_COLUMNS = ("currency", "price_basis", "base_year")
 """The parts of the unit of an amount of money (`native_units.money_parts`), which a frame with a
@@ -275,6 +286,17 @@ def file_columns(names: Iterable[str], held: Sequence[str]) -> tuple[str, ...]:
     return tuple(
         file_column(name) if name in held or name.startswith(prefixes) else name for name in names
     )
+
+
+def droppable_columns(header: Sequence[str]) -> frozenset[str]:
+    """The columns of a CSV with `header` that a reader can do without: what the writers put beside
+    another column of it (`DROPPABLE_FIELDS`), and the amounts of a share. Any column the rule does
+    not know stays. So does one that has a label column, which the rows are by, such as the
+    `recipient_party_class` of a calculation by class."""
+    names = set(header)
+    beside = {f"{name}_{field}" for name in header for field in DROPPABLE_FIELDS}
+    own_label = {name for name in header if f"{name}_{LABEL_FIELD}" in names}
+    return frozenset(names & (beside | {*AMOUNT_COLUMNS}) - own_label)
 
 
 def csv_column_types(
@@ -797,6 +819,7 @@ __all__ = [
     "attempt_prefix",
     "codebook",
     "csv_column_types",
+    "droppable_columns",
     "encode_version_files",
     "enriched_chunks",
     "enrichment_requests",

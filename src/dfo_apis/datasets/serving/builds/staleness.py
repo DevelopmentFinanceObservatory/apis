@@ -25,7 +25,8 @@ A head is otherwise stale, checked in this order, when:
    activation: no build has established it, or a writer that records neither moved it
    (`Dataset.head_sources_read_at`, `Dataset.observed_activation`).
 3. Its version was made under earlier build rules than today's (`StaleReason.RULES`): its facts
-   state a lower number than `stored_facts.BUILD_RULES`, or none, or the declared tables have
+   state a lower number than `stored_facts.BUILD_RULES`, or for a derived version
+   `stored_facts.CALCULATION_RULES`, or none, or the declared tables have
    other rows for the series it read (`BuildFacts.declared`). So is a version with a change over a
    sum whose facts say nothing of the members of one year (`changed_sums`). The build that is due
    states today's, on the version it gives, which is the same one where the rules change none of its
@@ -131,6 +132,7 @@ names that follow each one."""
 from __future__ import annotations
 
 import json
+import sys
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -154,11 +156,11 @@ from dfo_apis.datasets.versions.manifests.excluded_series import serves_excluded
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.stored_facts import (
-    BUILD_RULES,
     ONE_YEAR_MEMBERS,
     LeftOutFacts,
     TriedFacts,
     build_facts,
+    build_rules,
 )
 from dfo_apis.stores.database.v2_versions import Dataset, Head, Version, VersionSource
 from dfo_apis.stores.dataset_records.trace_sources import trace_datasets
@@ -216,9 +218,10 @@ _RESTATING_FIRST = (
 ANSWERING_REASONS = RESTATING_REASONS | {StaleReason.SCOPE_UNSETTLED}
 """The reasons for which route 8 serves the head and queues the build that is due."""
 
-UNREFRESHED_REASONS = frozenset(
-    {StaleReason.RELEASE, StaleReason.DFO_WINDOW, StaleReason.BASE_WINDOW}
-)
+WINDOW_REASONS = frozenset({StaleReason.DFO_WINDOW, StaleReason.BASE_WINDOW})
+"""The reasons that hold by the time since the head was read, whether or not its data moved."""
+
+UNREFRESHED_REASONS = WINDOW_REASONS | {StaleReason.RELEASE}
 """The reasons that ask only for newer data, so the head's figures hold as of when they were read."""
 
 
@@ -264,11 +267,27 @@ def release_moved(
         and serving.activation is not None
         and head_activation is not None
         and serving.activation > head_activation
-        and any(
-            source.known_by == "release" and source.revision != serving.revision(source.source)
-            for source in sources
-        )
+        and any(each.known_by == "release" and not _unmoved(each, serving) for each in sources)
     )
+
+
+def _unmoved(source: VersionSource, serving: ServingRelease) -> bool:
+    return source.known_by == "release" and source.revision == serving.revision(source.source)
+
+
+def rows_of_release(tx: Transaction, version: Version, *, serving: ServingRelease) -> bool:
+    """Whether the rows of `version` are known to be those that `serving` has: it gives each source
+    the revision at which the version was built, or at which the latest build that found the same
+    rows read it. The rows of a source that no release knows are so under the activation that the
+    head is known to hold under."""
+    head = v2_versions.get_head(tx, version.dataset_id)
+    observed = [v2_versions.sources_of_versions(tx, [version.version_id])]
+    if head is not None and head.dataset.latest_version == version.version_id:
+        known = head.dataset.observed_activation
+        if known is not None and known == serving.activation:
+            return True
+        observed.append(head.sources or ())
+    return any(sources and all(_unmoved(each, serving) for each in sources) for sources in observed)
 
 
 def stale_reason(
@@ -504,6 +523,22 @@ def lacks_only_newer_data(
         now=now,
         settled=lambda _: False,
         overlooked=UNREFRESHED_REASONS,
+    )
+    return judged(head) in (None, *ANSWERING_REASONS)
+
+
+def holds_under(tx: Transaction, head: Head, *, serving: ServingRelease, now: datetime) -> bool:
+    """Whether a build under `serving` has no known cause to give `head` other figures: it is stale
+    for none but `WINDOW_REASONS` or `ANSWERING_REASONS`, and so are the inputs a calculation
+    follows. The release the version was first built under does not count, since a build that finds
+    the same rows keeps the version and moves only the head's observation. `serving` is compared with
+    a head of a later release too, whose rows can be others than its own."""
+    judged = _walk(
+        VersionReads(tx, heads=(head,)),
+        serving=replace(serving, activation=sys.maxsize),
+        now=now,
+        settled=lambda _: False,
+        overlooked=WINDOW_REASONS,
     )
     return judged(head) in (None, *ANSWERING_REASONS)
 
@@ -852,7 +887,7 @@ class VersionReads:
         tables for the series it read."""
         made = build_facts(version.facts)
         declared = declared_digest(names_under([version], self.many))
-        return made.rules < BUILD_RULES or made.declared != declared
+        return made.rules < build_rules(version.inputs) or made.declared != declared
 
     def declared_under(self, read: Sequence[Version]) -> str:
         """The digest of what the declared tables have for the series under the versions `read`."""
@@ -915,6 +950,7 @@ __all__ = [
     "dataset_stale_reason",
     "dataset_stale_reasons",
     "held_by_one_under",
+    "holds_under",
     "judge",
     "judged_under",
     "lacks_only_newer_data",
@@ -922,6 +958,7 @@ __all__ = [
     "own_reasons",
     "release_moved",
     "restating_reason",
+    "rows_of_release",
     "serves_excluded_head",
     "stale_reason",
     "tried_under",

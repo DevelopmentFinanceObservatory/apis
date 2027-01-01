@@ -44,6 +44,26 @@ def test_a_wait_is_open_while_its_caller_and_the_instance_have_room(held, caller
         assert reopened
 
 
+def test_a_wait_that_a_garbage_collection_ends_while_another_opens_does_not_block():
+    waits = OpenWaits(limit=1, instance_limit=2)
+    left = ExitStack()
+    left.enter_context(waits.holding("a"))
+
+    class Collected(str):
+        def __hash__(self) -> int:
+            left.close()
+            return super().__hash__()
+
+    def opens() -> None:
+        with waits.holding(Collected("b")) as opened:
+            assert opened
+
+    thread = threading.Thread(target=opens, daemon=True)
+    thread.start()
+    thread.join(5)
+    assert not thread.is_alive() and waits.total == 0
+
+
 @pytest.mark.parametrize(
     "failure",
     [DatasetStoreError("pool closed"), OSError("connection reset")],

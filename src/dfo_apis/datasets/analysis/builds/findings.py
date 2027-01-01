@@ -19,12 +19,13 @@ from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, S
 from dataclasses import dataclass, field, replace
 from typing import Any, ClassVar, Literal, cast
 
-from dfo_frame_grammar.grammar import unit_cell_to_json
+from dfo_frame_grammar.grammar import UnitCell, unit_cell_to_json
 
 from dfo_analysis_engine.definition import lines as line_rules
 from dfo_analysis_engine.definition.lines import Lines
 from dfo_analysis_engine.definition.periods import PERIOD, years_operation
 from dfo_analysis_engine.kernel.memberships import CountedTwice, CoveringAmount
+from dfo_analysis_engine.kernel.party_totals import TotalGap, widest_gap
 from dfo_analysis_engine.run.amounts import covering_amount
 from dfo_analysis_engine.run.evaluate import DropReason, EvaluatedStep, Evaluation, KeyPairs
 from dfo_analysis_engine.run.one_year import OneYearGroup, OneYearMembers
@@ -63,6 +64,7 @@ from dfo_apis.datasets.shared_amounts import (
     places_overlap_message,
     series_unchecked_message,
     share_unchecked_message,
+    total_gap_message,
     years_unchecked_message,
 )
 from dfo_apis.datasets.versions.manifests.description_facts import unit_from_cell
@@ -118,6 +120,11 @@ class Words:
 
     def node(self, ref: str) -> dict[str, str]:
         return labelled(ref, self.fields)
+
+    def member(self, ref: str) -> dict[str, str]:
+        """`ref` by the label of the code it is, or as `node` names it."""
+        row = self.codes.code_by_dcid(ref)
+        return self.node(ref) if row is None else {"id": ref, "label": row.label}
 
 
 @dataclass(frozen=True)
@@ -317,20 +324,25 @@ class TotalsLeftOut(Finding):
 @dataclass(frozen=True)
 class PartiesLeftOut(Finding):
     """The rows of flow parties one step of a tree left out: the engine verb it ran, the kind of
-    the parties, the role they are on, how many rows, and each party, sorted."""
+    the parties, the role they are on, how many rows, and each party, sorted. `gap` is where its
+    sums fall furthest short of a total among them, and `basis` what is known of its money."""
 
     verb: str
     left_out: Literal["total", "residual"]
     role: str
     rows: int
     parties: tuple[str, ...]
+    gap: TotalGap | None = None
+    basis: NativeBasis | None = None
 
     code = "members_left_out"
     kind = FindingKind.PARTIES_LEFT_OUT
 
     @property
     def refs(self) -> Sequence[str]:
-        return self.parties
+        if (gap := self.gap) is None:
+            return self.parties
+        return [*self.parties, *gap.beside, *([gap.unit] if isinstance(gap.unit, str) else [])]
 
     def stated(self, words: Words) -> Stated:
         """The `params` name the step where one step alone runs the verb."""
@@ -341,7 +353,22 @@ class PartiesLeftOut(Finding):
             "rows": self.rows,
             **({"step": names[0]} if len(names) == 1 else {}),
         }
-        return reader_words.parties_text(params), params
+        text = reader_words.parties_text(params)
+        if (gap := self.gap) is None:
+            return text, params
+        unit = unit_text(unit_cell_to_json(gap.unit), words.fields, basis=self.basis)
+        value, counted = (
+            None if each is None else _figure(each, gap.unit, unit, basis=self.basis)
+            for each in (gap.value, gap.counted)
+        )
+        short = total_gap_message(
+            f"{words.node(gap.total)['label']} ({value})",
+            counted,
+            role=self.role,
+            beside=[words.member(ref)["label"] for ref in gap.beside],
+            period=gap.period,
+        )
+        return f"{text} {short}", params
 
 
 _LEFT_OUT_KINDS: Mapping[str, Literal["total", "residual"]] = {
@@ -350,24 +377,33 @@ _LEFT_OUT_KINDS: Mapping[str, Literal["total", "residual"]] = {
 }
 
 
-def parties_left_out(steps: Iterable[EvaluatedStep]) -> list[PartiesLeftOut]:
+def parties_left_out(
+    steps: Iterable[EvaluatedStep],
+    basis_of: Callable[[object], NativeBasis | None] = lambda _series: None,
+) -> list[PartiesLeftOut]:
     """What each of `steps` left out of its flow roles (`EvaluatedStep.exclusions`), each once: a
-    step two others read is computed twice, and both sides of a share can read one input."""
-    found: dict[PartiesLeftOut, None] = {}
+    step two others read is computed twice, and both sides of a share can leave out the same. Of
+    their gaps, the one to state is kept (`widest_gap`)."""
+    found: dict[PartiesLeftOut, list[TotalGap | None]] = {}
     for step in steps:
+        rows: dict[PartiesLeftOut, int] = {}
+        gaps: dict[PartiesLeftOut, list[TotalGap | None]] = {}
         for record in step.exclusions.records:
             if (kind := _LEFT_OUT_KINDS.get(record.reason)) is None or record.parties is None:
                 continue
             (role,) = record.entities
             entry = PartiesLeftOut(
-                verb=step.verb,
-                left_out=kind,
-                role=role,
-                rows=record.row_count,
-                parties=record.parties,
+                verb=step.verb, left_out=kind, role=role, rows=0, parties=record.parties
             )
-            found[entry] = None
-    return list(found)
+            rows[entry] = max(rows.get(entry, 0), record.row_count)
+            gaps.setdefault(entry, []).append(record.gap)
+        for entry, count in rows.items():
+            found.setdefault(replace(entry, rows=count), []).extend(gaps[entry])
+    stated = {entry: widest_gap(gaps) for entry, gaps in found.items()}
+    return [
+        replace(entry, gap=gap, basis=None if gap is None else basis_of(gap.series))
+        for entry, gap in stated.items()
+    ]
 
 
 def left_out_totals(steps: Iterable[EvaluatedStep]) -> dict[str, frozenset[str]]:
@@ -633,21 +669,17 @@ class LeaveOutNotes(Finding):
         return self.members
 
     def stated(self, words: Words) -> Stated:
-        def node(ref: str) -> dict[str, str]:
-            row = words.codes.code_by_dcid(ref)
-            return words.node(ref) if row is None else {"id": ref, "label": row.label}
-
         params: dict[str, object] = {
             "step": self.step,
-            "members": [node(ref) for ref in self.members],
+            "members": [words.member(ref) for ref in self.members],
             **(
-                {"members_without_figures": [node(ref) for ref in self.absent]}
+                {"members_without_figures": [words.member(ref) for ref in self.absent]}
                 if self.absent
                 else {}
             ),
             **({"periods_without_figures": list(self.short)} if self.short else {}),
             **(
-                {"core_contributors": [node(ref) for ref in self.contributors]}
+                {"core_contributors": [words.member(ref) for ref in self.contributors]}
                 if self.contributors
                 else {}
             ),
@@ -1034,23 +1066,25 @@ class PlacesOverlap(Finding):
             "value": covering.value,
             **({} if unit is None else {"unit": unit}),
         }
-        figure = _figure(covering, unit, basis=self.basis)
+        figure = _figure(covering.value, covering.unit, unit, basis=self.basis)
         name = names.get(covering.member, "")
         own = own_figure_message(name, figure, period=found.period, role=found.dimension)
         return f"{own} {detail}", params
 
 
-def _figure(amount: CoveringAmount, unit: str | None, *, basis: NativeBasis | None) -> str:
-    """The value of `amount` in words, with its `unit` as the version labels it: money by its
+def _figure(
+    value: float, of: UnitCell | None, unit: str | None, *, basis: NativeBasis | None
+) -> str:
+    """The `value` in words, with its unit `of`, which the version labels `unit`: money by its
     currency and prices (`stated_unit`)."""
-    stated = stated_unit(amount.unit, basis)
-    cell = stated if isinstance(stated, dict) else unit_cell_to_json(amount.unit)
+    stated = stated_unit(of, basis)
+    cell = stated if isinstance(stated, dict) else unit_cell_to_json(of)
     if isinstance(cell, dict) and cell.get("prices") == "constant" and "base_year" not in cell:
         cell = None
     known = None if isinstance(stated, str) else unit_from_cell(cell)
     if isinstance(cell, str) and isinstance(known, SimpleUnit):
         known = known.model_copy(update={"label": unit})
-    said = value_words(amount.value, known, release_vocabulary({})) or f"{amount.value:g}"
+    said = value_words(value, known, release_vocabulary({})) or f"{value:g}"
     return said if known is not None or unit is None else f"{said} {mid_sentence(unit)}"
 
 
@@ -1175,7 +1209,7 @@ def findings_of_run(
     )
     found += leave_out_notes(evaluation, definition=definition)
     found += checked.cuts
-    found += parties_left_out(evaluation.steps)
+    found += parties_left_out(evaluation.steps, checked.basis_of)
     found += keys_left_out(evaluation, definition=definition, parties=parties)
     if checked.resolved and checked.resolved.get("newer"):
         found.append(NewerPeriod(checked.resolved))
