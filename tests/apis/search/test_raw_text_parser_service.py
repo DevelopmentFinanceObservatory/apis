@@ -379,7 +379,7 @@ def test_a_reading_broken_as_a_whole_is_asked_for_once_more(monkeypatch) -> None
 @pytest.mark.parametrize(
     ("samples", "raised", "reads"),
     [
-        ([_BROKEN, _BROKEN], QuestionUnread, 2),
+        ([_BROKEN, _BROKEN], EngineInputError, 2),
         ([_BROKEN, TimeoutError()], QuestionUnread, 2),
         # A call that failed or ran out of time is not made again.
         ([LLMInfraError("Gemini API error")], LLMInfraError, 1),
@@ -403,6 +403,17 @@ def test_an_unread_question_says_so_and_when_to_ask_again() -> None:
     assert spec.headers == {"Retry-After": "1"}
     problem = problem_of(QuestionUnread())
     assert (problem.code, problem.detail) == ("service_unavailable", QuestionUnread.detail)
+
+
+def test_a_question_whose_readings_never_fit_is_not_worth_asking_again(monkeypatch) -> None:
+    _serve(monkeypatch, url="")
+    with pytest.raises(EngineInputError) as caught:
+        _resolve(llm=_SamplingLLM(_BROKEN, _BROKEN))
+    spec = classify_refusal(caught.value)
+    assert spec is not None
+    assert (spec.status, spec.code, spec.retryable) == (400, "request_invalid", False)
+    problem = problem_of(caught.value)
+    assert (problem.code, problem.detail) == ("request_invalid", str(caught.value))
 
 
 _EXCEPT = "everything but fertility rate in Kenya"

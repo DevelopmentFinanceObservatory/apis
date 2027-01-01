@@ -274,10 +274,10 @@ async def read_query(
     (`_parser_reading`).
 
     Raises:
-        EngineInputError: The fallback measures what `query` leaves out, and the parser gave no
-            misreading.
+        EngineInputError: The fallback measures what `query` leaves out, or neither of its two
+            readings fits the contract, and the parser gave no misreading.
         LLMInfraError: The fallback's call failed, and the parser gave no misreading.
-        QuestionUnread: Neither of the fallback's two readings fits the contract, or it gave none
+        QuestionUnread: The fallback did not give a reading
             and no warning states what the parser's misreading leaves wrong, or no time is left.
         TimeoutError: The deadline passed before the fallback answered, and the parser gave no
             misreading.
@@ -319,8 +319,9 @@ async def read_query(
         except LLMOutputInvalid as exc:
             _log_invalid(exc, reader=reader)
             read = await _read_again(query, year=year, llm=llm, deadline=deadline, spent=exc.usage)
-    except (LLMInfraError, QuestionUnread, TimeoutError) as exc:
-        if misread is None:
+    except (LLMInfraError, QuestionUnread, EngineInputError, TimeoutError) as exc:
+        unreadable = isinstance(exc, EngineInputError)
+        if misread is None or (unreadable and misread.request is None):
             raise
         logger.warning("fallback gave no reading (%s): %s", reader, type(exc).__name__)
         return _standing_in(misread, t0=t0, deadline=deadline)
@@ -377,8 +378,9 @@ async def _read_again(
     Its usage has the tokens `spent` on the first.
 
     Raises:
-        QuestionUnread: The second reading does not fit the contract either, or the deadline
-            passed before it came.
+        EngineInputError: The second reading does not fit the contract either, which asking
+            again does not mend.
+        QuestionUnread: The deadline passed before it came.
         LLMInfraError: The call failed.
     """
     try:
@@ -387,7 +389,10 @@ async def _read_again(
         )
     except LLMOutputInvalid as exc:
         _log_invalid(exc, reader=fallback_reader_id())
-        raise QuestionUnread from exc
+        raise EngineInputError(
+            "The question could not be read. Ask for one thing at a time, in simpler words.",
+            code="request_invalid",
+        ) from exc
     except TimeoutError as exc:
         raise QuestionUnread from exc
     first, second = spent or {}, read.usage or {}
