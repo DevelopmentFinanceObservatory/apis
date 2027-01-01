@@ -3534,7 +3534,7 @@ def test_legacy_snapshot_retires_v2_live_slots_without_losing_saved_page(
 @pytest.mark.usefixtures("live_database")
 @pg
 @pytest.mark.parametrize("grouped", [False, True], ids=["calculation", "grouping"])
-def test_a_live_share_follows_the_dataset_an_operator_named_for_its_data(
+def test_a_live_share_follows_the_dataset_an_operator_named_for_its_slot(
     presentation, store, copies, grouped
 ):
     if grouped:
@@ -3567,22 +3567,16 @@ def test_a_live_share_follows_the_dataset_an_operator_named_for_its_data(
         result = _map(presentation, store, copies, check=check, originals=originals, **options)
         return {o.old_id: o.code if o.result == "deferred" else o.result for o in result.outcomes}
 
-    follow = {"follow": {saved: _DATASET}}
+    follow = {"follow": {"liveOneA:1": _DATASET}}
     unmapped = dict.fromkeys((_CARD, "liveOneA", "snapOneA"), "frame_unmapped")
     assert run() == unmapped
     assert run(check=differs, **follow) == unmapped | {"liveOneA": "values_differ"}
     assert run(originals=_no_originals, **follow) == unmapped | {"liveOneA": "frame_gone"}
     checked.clear()
-    for unknown in (
-        {("ops_" + "0" * 32, "ocv_" + "0" * 32): _DATASET},
-        {saved: "spec_" + "0" * 32},
-    ):
+    for unknown in ({"snapOneA:1": _DATASET}, {"liveOneA:1": "spec_" + "0" * 32}):
         with pytest.raises(JobRefusal):
             run(follow=unknown)
     assert _states(presentation) == checked == []
-
-    other = _calculation(store, "7", form="nf_" + "7" * 32)
-    assert run(follow={other: _DATASET}) == unmapped
 
     assert run(**follow) == unmapped | {"liveOneA": "mapped"}
     assert checked == [(*served, _OTHER)]
@@ -3593,6 +3587,12 @@ def test_a_live_share_follows_the_dataset_an_operator_named_for_its_data(
     # The card as it was saved keeps v1's figures, and the share stays moved without the word.
     assert not {"source", "select"} & card["editing_state"].keys()
     assert run() == dict.fromkeys((_CARD, "snapOneA"), "frame_unmapped")
+    # Its page gains an owner, and the share maps again on what its slot stored.
+    page = mapping.mapped_component_id(presentation, "liveOneA")
+    with presentation.transaction() as tx:
+        tx.execute("UPDATE presentation.share SET owner = 'other' WHERE id = 'liveOneA'")
+    assert run(originals=_no_originals)["liveOneA"] == "mapped"
+    assert mapping.mapped_component_id(presentation, "liveOneA") == page
 
     _share(presentation, "liveTwoA", mode="live", dataset=saved[0], version=saved[1])
     with presentation.transaction() as tx:
@@ -3601,5 +3601,5 @@ def test_a_live_share_follows_the_dataset_an_operator_named_for_its_data(
     with store.transaction() as tx:
         read = _DERIVED if grouped else _INPUT
         insert_withdrawal(tx, version_id=read, withdrawn_by="test", reason="test")
-    assert run(**follow)["liveTwoA"] == "version_withdrawn"
+    assert run(follow={"liveTwoA:1": _DATASET})["liveTwoA"] == "version_withdrawn"
     assert not _same_frame(store, selected, record.stored_intent["frame_ref"])

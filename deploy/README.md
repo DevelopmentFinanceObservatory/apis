@@ -1406,9 +1406,9 @@ A live share stays as `frame_unmapped` when `prove-ops` cannot read its calculat
 
 1. Read what the share shows: the recipe of its frame in `datasets.frame_recipe`, or its grouping in `datasets.rendering_name`.
 1. Ask `POST /v2/datasets` for the same data. A recipe of several predicates is one filter step for each, an entity pin is a filter before the step that had it, a unit pin is left out where the input has that unit alone, and a grouping is an aggregate step. Wait for the build.
-1. Write a JSON object of frames and dataset ids, such as `{"ops_.../ocv_...": "spec_..."}`, to a private object, and run `admin map-components --drain --dry-run --follow gs://BUCKET/OBJECT`, then the same without `--dry-run`. The `detail` of each `frame_unmapped` line names the frame. Later frames of the same recipe or grouping are covered by the name of one.
+1. Write a JSON object of share slots and dataset ids, such as `{"SHARE:1": "spec_..."}`, to a private object, since a share's id opens it. Run `admin map-components --drain --dry-run --follow gs://BUCKET/OBJECT`, then the same without `--dry-run`, and delete the object. Each `frame_unmapped` line gives the share's digest and its first slot, and the queries above find the share.
 
-The share moves only when `/v2` draws every card as v1 shows it now, as for a proven calculation. It keeps its link, title, owner and arrangement, and its saved cards keep v1's figures. The comparison covers what the card draws, so check the definition against the recipe too: a key number compares one figure. An unknown frame or dataset stops the run before it maps anything. The object is read on each run and stored nowhere. A moved share keeps following its dataset without it, and needs it again once its owner changes it.
+The share moves only when `/v2` draws every card as v1 shows it now, as for a proven calculation. It keeps its link, title, owner and arrangement, and its saved cards keep v1's figures. The comparison covers what the card draws, so check the definition against the recipe too: a key number compares one figure. An unknown slot or dataset stops the run before it maps anything. A later run keeps the dataset of a slot that has moved, until its owner puts another card or another revision of the card in it.
 
 ### Check the website's old share table
 

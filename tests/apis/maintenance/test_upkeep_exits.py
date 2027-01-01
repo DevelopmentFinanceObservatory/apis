@@ -332,12 +332,3 @@ def test_share_owners_come_from_a_file_or_an_object(monkeypatch, tmp_path):
     with pytest.raises(JobRefusal) as refused:
         upkeep.share_owners("gs://working-bucket/torn.json")
     assert "share_a" not in str(refused.value)
-
-
-def test_a_followed_dataset_is_named_by_its_v1_frame(tmp_path):
-    named = tmp_path / "follow.json"
-    named.write_text('{"ops_1/ocv_2": "spec_3"}')
-    assert upkeep._followed(str(named)) == {("ops_1", "ocv_2"): "spec_3"}
-    named.write_text('{"ops_1": "spec_3"}')
-    with pytest.raises(JobRefusal):
-        upkeep._followed(str(named))
