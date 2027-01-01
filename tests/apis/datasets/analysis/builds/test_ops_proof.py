@@ -6,6 +6,7 @@ a normal form's proof (`ops_proof.ineligible`, `ops_proof.live_recipe`)."""
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from types import SimpleNamespace
@@ -24,7 +25,12 @@ from dfo_analysis_engine.spec.recipe import (
     rolling_places,
 )
 from dfo_apis.datasets.analysis.builds import ops_proof, step_columns
-from dfo_apis.datasets.analysis.builds.ops_decompile import HeldReason, MappedRoot, Proven
+from dfo_apis.datasets.analysis.builds.ops_decompile import (
+    HeldReason,
+    MappedRoot,
+    Proven,
+    structural_proof,
+)
 from dfo_apis.datasets.analysis.builds.ops_proof import (
     Inputs,
     OpsProver,
@@ -39,8 +45,10 @@ from dfo_apis.datasets.analysis.builds.run import Shared
 from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, calculation_plan
 from dfo_apis.datasets.analysis.recipes.forms import FROZEN_MARK, PINNED_FILE, RECIPE_FORM
+from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.analysis.runner.planning import recipe_body
 from dfo_apis.datasets.analysis.runner.requests import (
+    AnalysisRequest,
     AnalysisTooLarge,
     DerivedRoot,
     LatestAsked,
@@ -54,14 +62,16 @@ from dfo_apis.datasets.serving.builds.engine_query import DefinitionNotBuildable
 from dfo_apis.datasets.wire.codes.materialise import CapabilityUnavailable
 from dfo_apis.stores.database.ops_proofs import StoredRecipe
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.materialise.output.reshape import ColumnUnknownError, RollupNotSummableError
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from tests.apis.datasets._analysis_doubles import CellRules
 from tests.apis.datasets._frame_chunks import frame_of_rows
-from tests.apis.datasets.analysis.builds._inputs import no_store
+from tests.apis.datasets.analysis.builds._inputs import OwnInputs, no_store
 from tests.apis.datasets.analysis.builds.test_absent_years import _REPORTED as AID_REPORTED
 from tests.apis.datasets.analysis.builds.test_absent_years import _ROWS as AID_ROWS
 from tests.apis.datasets.analysis.builds.test_absent_years import _source as aid_source
+from tests.apis.datasets.analysis.builds.test_build import _Flows as FlowVersions
 from tests.apis.datasets.analysis.builds.test_build import flow_source
 from tests.apis.datasets.analysis.builds.test_ops_decompile import (
     _BY_RECIPIENT,
@@ -316,6 +326,167 @@ def test_check_2_reads_the_columns_the_recipe_asked_for_and_no_other(columns, ag
     )
 
     assert (legacy == candidate) is agree
+
+
+class _TwoDonors(OwnInputs, FlowVersions):
+    """Aid of two donors to two recipients, whose definition no run reads."""
+
+    def _definition(self, dataset_id: str) -> Mapping[str, Any]:
+        return {}
+
+
+_FRA, _DEU, _KEN, _UGA = (f"country/{code}" for code in ("FRA", "DEU", "KEN", "UGA"))
+_BY = ("financingProvider", "financingRecipient")
+_PROVIDER, _RECIPIENT = _BY
+_BETWEEN = [
+    (_FRA, _KEN, "2019", 4.0),
+    (_FRA, _KEN, "2020", 10.0),
+    (_FRA, _UGA, "2019", 1.0),
+    (_FRA, _UGA, "2020", 30.0),
+    (_DEU, _KEN, "2019", 2.0),
+    (_DEU, _KEN, "2020", 7.0),
+    (_DEU, _UGA, "2019", 5.0),
+    (_DEU, _UGA, "2020", 9.0),
+    (_FRA, "DACAfrica", "2020", 99.0),
+    (_DEU, "DACAfrica", "2020", 99.0),
+]
+_KEPT = ["party_kind", "party_class", "party_whole"]
+_DONORS = ({_PROVIDER: _FRA}, {_PROVIDER: _DEU})
+_LATEST = {"anchor": "latest", "offset": 0}
+
+
+def _call(verb: str, *, data: Mapping[str, Any] | None = None, **arguments: Any) -> dict[str, Any]:
+    """A version 1 call of `verb` over `data`, the stored dataset where it is left out."""
+    data = data or {"spec_id": A, "content_version": _LEGACY_CV}
+    return {"verb": verb, "arguments": arguments, "inputs": {"data": data}}
+
+
+_IN_KENYA = {"kind": "category_match", "column": _RECIPIENT, "values": [_KEN]}
+
+
+def _ordered(column: str, op: str, value: object) -> dict[str, Any]:
+    return {"kind": "ordered_threshold", "column": column, "op": op, "value": value}
+
+
+@pytest.mark.parametrize(
+    ("verb", "arguments", "steps"),
+    [
+        ("aggregate", {"group_by": [_RECIPIENT], "aggregation": "sum", "unit": "USD"}, 1),
+        (
+            "filter",
+            {
+                "predicates": [
+                    _IN_KENYA,
+                    _ordered("time_period", "gte", "2020"),
+                    _ordered("value", "gt", 8),
+                ]
+            },
+            3,
+        ),
+        ("filter", {"predicates": [_IN_KENYA, _ordered("time_period", "eq", _LATEST)]}, 2),
+        ("compare", {"on": [_RECIPIENT], "left_entity": _DONORS[0], "right_entity": _DONORS[1]}, 5),
+        ("sum_of", {"on": [_RECIPIENT], "left_entity": _DONORS[0], "right_entity": _DONORS[1]}, 5),
+        (
+            "compare",
+            {
+                "left_entity": {**_DONORS[0], _RECIPIENT: _KEN},
+                "right_entity": {**_DONORS[0], _RECIPIENT: _UGA},
+            },
+            6,
+        ),
+        ("share_of", {"numerator_by": [_RECIPIENT]}, 1),
+        ("share_of", {"numerator_by": [_RECIPIENT], "numerator_entity": _DONORS[0]}, 2),
+        ("share_of", {"numerator_by": [], "numerator_entity": _DONORS[0]}, 2),
+        ("rank", {"rank_by": [_RECIPIENT], "aggregation": "sum"}, 2),
+        ("rank", {"rank_by": [_RECIPIENT], "aggregation": "max"}, 2),
+        (
+            "rank",
+            {
+                "rank_by": [_RECIPIENT],
+                "aggregation": "mean",
+                "window_start": _LATEST,
+                "window_end": _LATEST,
+            },
+            2,
+        ),
+        ("rank", {"rank_by": [_RECIPIENT], "aggregation": "mean", "per_period": True}, 2),
+        ("rank", {"rank_by": list(_BY), "aggregation": "sum"}, 1),
+        ("rank", {"rank_by": [_RECIPIENT], "aggregation": "mean"}, 2),
+        (
+            "rank",
+            {
+                "rank_by": [_RECIPIENT],
+                "aggregation": "mean",
+                "window_start": {"anchor": "latest", "offset": -1},
+                "window_end": _LATEST,
+            },
+            4,
+        ),
+        (
+            "compare",
+            {
+                "data": _call("quotient_of", numerator_by=list(_BY)),
+                "on": [_RECIPIENT],
+                "left_entity": _DONORS[0],
+                "right_entity": _DONORS[1],
+            },
+            6,
+        ),
+    ],
+    ids=[
+        "unit",
+        "predicates",
+        "predicates-latest",
+        "compare-donors",
+        "add-donors",
+        "compare-two-series",
+        "share-of-its-own-total",
+        "share-of-one-donor",
+        "one-donor-of-the-total",
+        "rank-of-sums",
+        "rank-of-highest",
+        "rank-of-means-in-one-year",
+        "rank-each-year",
+        "rank-every-column",
+        "rank-of-means-over-years",
+        "rank-of-means-over-the-last-years",
+        "compare-ratios",
+    ],
+)
+def test_a_version_1_call_is_proven_as_the_steps_that_do_what_it_does(verb, arguments, steps):
+    """`steps` is how many the definition has."""
+    version: Any = SimpleNamespace(dataset_id=A2, inputs={})
+    source = _TwoDonors(
+        stored_inputs=no_store(versions={_HEAD: version}, definitions={A2: None}),
+        reads={},
+        enrichment=cast(Any, None),
+        groupby_index=current_release().views.code_index,
+    )
+    _TwoDonors.roles, _TwoDonors.flows, _TwoDonors.dataset_id = _BY, _BETWEEN, A2
+    asked = _call(verb, **arguments)
+    root = cast(Any, SimpleNamespace(source="cv", rendering={}))
+    frame = source.asked_for(root, _KEPT, without_party_totals=False)
+    computed = compute_analysis(
+        AnalysisRequest.model_validate({"tree": asked}), source=_Frames({A: frame})
+    )
+    recipe = json.loads(json.dumps(recipe_body(computed.evaluation, computed.roots)))
+    for record in recipe["roots"]:
+        record["options"] = {"columns": _KEPT}
+    lines = Lines(keys=frozenset({"provider", "recipient"}), base=True)
+    mapped = MappedRoot(dataset_id=A2, lines=lines, columns=_BY, frame_columns=tuple(frame.columns))
+
+    proof = structural_proof(recipe, {A: mapped}, rules=RULES)
+
+    assert isinstance(proof, Proven)
+    assert len(proof.definition["steps"]) == steps
+    legacy, candidate = rows_digests(
+        _PAIR,
+        recipe,
+        proof.definition,
+        inputs=Inputs(roots={A: mapped}, heads={A2: _HEAD}),
+        source=source,
+    )
+    assert legacy == candidate
 
 
 @pytest.mark.parametrize(
