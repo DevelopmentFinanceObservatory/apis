@@ -947,7 +947,7 @@ def test_a_changed_table_raises_the_version_of_the_rules():
     tables = json.dumps([plain(table) for table in tables], sort_keys=True)
     digest = hashlib.sha256(tables.encode()).hexdigest()[:16]
 
-    assert (SHARED_AMOUNTS_RULES, digest) == (10, "6664ba15c177cd27"), (
+    assert (SHARED_AMOUNTS_RULES, digest) == (11, "6664ba15c177cd27"), (
         "raise SHARED_AMOUNTS_RULES, then record it here with the new digest"
     )
 

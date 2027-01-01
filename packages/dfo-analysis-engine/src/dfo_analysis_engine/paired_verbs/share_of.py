@@ -138,7 +138,9 @@ from dfo_analysis_engine.paired_verbs.two_sided import (
     result_coverage,
     split_keys,
     sum_side,
+    sum_sides,
     totals_only_one_side_keeps,
+    totals_the_whole_lacks,
 )
 from dfo_analysis_engine.verbs.side_read import SideRead, same_names
 from dfo_analysis_engine.vocabulary.unit_refs import PERCENT_UNIT
@@ -558,24 +560,28 @@ def run_share_of(
         denominator_columns = denominator_key_columns(
             numerator_by=numerator_by, denominator_by=denominator_by
         )
-        numerator = sum_side(
-            numerator_frame,
-            side="numerator",
-            entity=numerator_entity,
-            by=numerator_by,
-            pinned_unit=numerator_pinned_unit,
-            memberships=memberships,
-            summed=summed,
-        )
-        denominator = sum_side(
-            denominator_frame,
-            side="denominator",
-            entity=denominator_entity,
-            by=denominator_columns,
-            pinned_unit=denominator_pinned_unit,
-            numerator_by=numerator_by,
-            memberships=memberships,
-            summed=summed,
+        numerator, denominator = sum_sides(
+            lambda whole_lacks: sum_side(
+                numerator_frame,
+                side="numerator",
+                entity=numerator_entity,
+                by=numerator_by,
+                pinned_unit=numerator_pinned_unit,
+                memberships=memberships,
+                summed=summed,
+                whole_lacks=whole_lacks,
+            ),
+            lambda: sum_side(
+                denominator_frame,
+                side="denominator",
+                entity=denominator_entity,
+                by=denominator_columns,
+                pinned_unit=denominator_pinned_unit,
+                numerator_by=numerator_by,
+                memberships=memberships,
+                summed=summed,
+            ),
+            pooled=memberships is not None and not denominator_columns,
         )
     refuse_untyped_key_matches(
         numerator_frame,
@@ -601,6 +607,14 @@ def run_share_of(
     # "matched nothing" fault the un-keyed case already refuses, rather
     # than a pairing of no key silently returning a vacuous success.
     if numerator_by and not numerator_cells.keys:
+        if memberships is not None and (lacking := totals_the_whole_lacks(numerator)):
+            raise ShareOfKeyUnmatchedError(
+                numerator_keys=(),
+                denominator_keys=(),
+                numerator_key_count=0,
+                denominator_key_count=len(denominator_cells.keys),
+                totals_left_out=lacking,
+            )
         raise ShareOfGrainMismatchError(numerator_periods=(), denominator_periods=())
 
     # Both checks only run when both sides have rows -- an empty

@@ -403,6 +403,14 @@ def named_members(
     return tuple(named)
 
 
+def rows_covered(table: pa.Table, named: Sequence[NamedMember]) -> pa.Array:
+    """Whether one of `named` covers each row of `table`."""
+    covered = pa.repeat(pa.scalar(False), table.num_rows)
+    for one in named:
+        covered = array_kernel("or", covered, _is_one_of(table, one.column, one.refs))
+    return covered
+
+
 def without_members(
     table: pa.Table,
     named: Sequence[NamedMember],
@@ -425,12 +433,10 @@ def without_members(
         LeftOutMemberHeldError: A row that stays may include a member's amount.
         NoMemberLeftError: No row stays.
     """
-    removed = pa.array([False] * table.num_rows, type=pa.bool_())
     members: list[LeftOutMember] = []
     dropped = _totals_dropped(settled_out)
     for one in named:
-        covered = _is_one_of(table, one.column, one.refs)
-        rows = table.filter(covered)
+        rows = table.filter(_is_one_of(table, one.column, one.refs))
         went = distinct(rows, one.column)
         group = (
             _listed_group_without_members(one, table)
@@ -439,7 +445,6 @@ def without_members(
         )
         if group is not None:
             raise LeftOutGroupWithoutMembersError(column=one.column, member=one.member, group=group)
-        removed = array_kernel("or", removed, covered)
         whole, summed = _added(rows, one, table=table, memberships=memberships)
         members.append(
             LeftOutMember(
@@ -464,7 +469,7 @@ def without_members(
             raise LeftOutGroupWithoutMembersError(
                 column=one.column, member=one.member, group=one.member
             )
-    kept = table.filter(array_kernel("invert", removed))
+    kept = table.filter(array_kernel("invert", rows_covered(table, named)))
     if not kept.num_rows:
         raise NoMemberLeftError("leave_out names every member this sum adds, so none is left")
     pooled = [gone for one, gone in zip(named, members, strict=True) if not one.listed]
@@ -740,7 +745,7 @@ def _added(
         return (), rows
     if one.listed:
         # No total is settled on a listed column, and a sum over the list settles them.
-        left_out, _ = totals_left_out(table, role=one.column, members=memberships.parties)
+        left_out = totals_left_out(table, role=one.column, members=memberships.parties)
         read = table.filter(array_kernel("invert", left_out))
         rows = read.filter(_is_one_of(read, one.column, one.refs))
     classes = party_classes(table, one.column)

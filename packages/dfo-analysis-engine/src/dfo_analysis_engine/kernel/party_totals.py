@@ -9,18 +9,22 @@ party, one period, one variable and one unit.
 - A total is left out where a party of its cell may be inside it (`_Party.can_overlap`), however
   near the two amounts are. `TotalGap` states what a sum then lacks.
 - The other totals are read widest first: whole totals, then those with the most declared members,
-  then those with none declared, the larger amount first. Each counts unless it may overlap one
-  that counts already, so a cell of totals alone counts its widest.
+  the larger amount first. Each counts unless it is known to overlap one that counts already
+  (`_Party.overlaps`). Two that are not known to be apart or to overlap both count, which
+  `dfo_analysis_engine.run.amounts` finds.
 
 Parties that add up to a whole total are that total's whole population. They stand for every
 total inside it, whether or not the members of those are known.
 
 Two parties can overlap unless something says otherwise (`_Party.can_overlap`): neither is a
 total, their classes differ, the one is not a declared member of the other, or the declared
-members of two totals differ throughout.
+members of two totals differ throughout. Two totals are known to overlap where they have a declared
+member in common, where the one is a declared member of the other, or where one is whole and the
+other is of its class.
 
 A line that a verb keys by a total adds that total's own rows, such as DAC countries to Nigeria and
-to Kenya, so it keeps all of them where the rule keeps any.
+to Kenya, so it keeps all of them where the rule keeps any. A share of a whole that leaves any of
+them out has no such line (`dfo_analysis_engine.paired_verbs.two_sided.sum_side`).
 
 A row with no measurement method or source is read beside those that state the frame's one
 method or source (`_cells_with_totals`), as `kernel.common.resolve_facets` adds them.
@@ -105,7 +109,7 @@ class _Party:
 
     def can_overlap(self, other: _Party) -> bool:
         """Whether the two may include the same amounts."""
-        if self.ref == other.ref:
+        if self.ref == other.ref or self.holds(other) or other.holds(self):
             return True
         if not (self.is_total or other.is_total) or self.apart_by_class(other):
             return False
@@ -115,8 +119,21 @@ class _Party:
                 or other.members is None
                 or not self.members.isdisjoint(other.members)
             )
-        total, party = (self, other) if self.is_total else (other, self)
-        return total.members is None or party.ref in total.members
+        return (self if self.is_total else other).members is None
+
+    def holds(self, other: _Party) -> bool:
+        """Whether `other` is a declared member of this total."""
+        return self.members is not None and other.ref in self.members
+
+    def overlaps(self, other: _Party) -> bool:
+        """Whether this total and the total `other` are known to include the same amounts."""
+        if self.members and other.members and not self.members.isdisjoint(other.members):
+            return True
+        return any(
+            wider.holds(inner)
+            or (wider.is_whole and (not wider.classes or wider.classes == inner.classes))
+            for wider, inner in ((self, other), (other, self))
+        )
 
     def apart_by_class(self, other: _Party) -> bool:
         return bool(self.classes and other.classes) and self.classes.isdisjoint(other.classes)
@@ -130,20 +147,17 @@ class _Party:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class TotalGap:
     """The cell where a sum falls furthest short of a total it leaves out: the `value` of `total`,
-    what the parties `counted` in its place add up to, and the `unit`, variable (`series`) and
-    `period` of the cell, with what its other parties and codes are (`beside`)."""
+    what the parties `counted` in its place add up to, `None` where its members are not declared,
+    and the `unit`, variable (`series`) and `period` of the cell, with what its other parties and
+    codes are (`beside`), the variable among them where the sum has several."""
 
     total: str
     value: float
-    counted: float
+    counted: float | None
     unit: UnitCell | None
     series: str
     period: str
     beside: tuple[str, ...]
-
-    @property
-    def short(self) -> float:
-        return self.value - self.counted
 
 
 def party_overlaps(
@@ -209,16 +223,15 @@ def _adds_up(parties: Iterable[_Party], total: _Party) -> bool:
     return bool(values) and abs(fsum(values) - total.value) <= _SAME_TOTAL * size
 
 
-def _left_out_of(cell: Sequence[_Party]) -> tuple[set[str], tuple[_Party, float] | None]:
-    """The totals of `cell` left out, as the module docstring describes, and the one that exceeds
-    the parties counted in its place by the most, with what those add up to."""
+def _left_out_of(cell: Sequence[_Party]) -> set[str]:
+    """The totals of `cell` left out, as the module docstring describes."""
     counted = [party for party in cell if not party.is_total]
     totals = [party for party in cell if party.is_total]
-    stood_for: set[str] = set()
+    left_out: set[str] = set()
     for whole in totals:
         inside = [party for party in counted if not whole.apart_by_class(party)]
         if whole.is_whole and _adds_up(inside, whole):
-            stood_for.update(
+            left_out.update(
                 total.ref
                 for total in totals
                 if not whole.classes
@@ -227,9 +240,12 @@ def _left_out_of(cell: Sequence[_Party]) -> tuple[set[str], tuple[_Party, float]
                 # another class is beside it.
                 or not (total.classes or total.is_whole or len(inside) < len(counted))
             )
-    left_out: list[_Party] = []
+    left_out.update(
+        total.ref for total in totals if any(total.can_overlap(party) for party in counted)
+    )
+    widest: list[_Party] = []
     for total in sorted(
-        (total for total in totals if total.ref not in stood_for),
+        (total for total in totals if total.ref not in left_out),
         key=lambda total: (
             not total.is_whole,
             -len(total.members or ()),
@@ -237,15 +253,11 @@ def _left_out_of(cell: Sequence[_Party]) -> tuple[set[str], tuple[_Party, float]
             total.ref,
         ),
     ):
-        overlaps = any(total.can_overlap(party) for party in counted)
-        (left_out if overlaps else counted).append(total)
-    short = []
-    for total in left_out:
-        inside = [party for party in counted if total.can_overlap(party)]
-        if not _adds_up(inside, total):
-            short.append((total, fsum(party.value for party in inside)))
-    most = max(short, key=lambda each: each[0].value - each[1], default=None)
-    return stood_for.union(total.ref for total in left_out), most
+        if any(total.overlaps(wider) for wider in widest):
+            left_out.add(total.ref)
+        else:
+            widest.append(total)
+    return left_out
 
 
 def totals_left_out(
@@ -254,57 +266,93 @@ def totals_left_out(
     role: str,
     members: PartyMembers,
     keyed_by: Sequence[str] | None = None,
-) -> tuple[pa.Array, TotalGap | None]:
-    """Which rows of `table` are totals of `role` that a verb over it leaves out, and the largest
-    gap they leave in its sums: a sum, or with `keyed_by` a verb that groups its rows by those
-    columns, `role` among them, which leaves none. `table` has `role`'s kind column."""
-    members = cache(members)
+) -> pa.Array:
+    """Which rows of `table` are totals of `role` that a verb over it leaves out: a sum, or with
+    `keyed_by` a verb that groups its rows by those columns, `role` among them. `table` has
+    `role`'s kind column."""
+    parties = _parties(table, role, members)
     dropped = [False] * table.num_rows
-    gap: TotalGap | None = None
     for rows in _cells_with_totals(table, role):
-        frame = table.take(rows)
-        cell = _parties(frame, role, members)
-        # A party on several rows of a cell is one party with their sum.
-        merged: dict[str, list[_Party]] = {}
-        for party in cell:
-            merged.setdefault(party.ref, []).append(party)
-        if len(merged) < 2:
+        cell = _merged(parties[row] for row in rows)
+        if len(cell) < 2:
             continue
-        left_out, most = _left_out_of([_together(same) for same in merged.values()])
-        for position, party in zip(rows.to_pylist(), cell, strict=True):
-            dropped[cast("int", position)] = party.ref in left_out
-        if most is not None and keyed_by is None:
-            total, counted = most
-            if total.value - counted > (0 if gap is None else gap.short):
-                gap = _gap_in(frame, total, counted, role=role)
+        left_out = _left_out_of(cell)
+        for row in rows:
+            dropped[row] = parties[row].ref in left_out
     if keyed_by is not None and any(dropped):
         for rows in _figures(table, (role, *keyed_by)):
             whole = all(dropped[row] for row in rows)
             for row in rows:
                 dropped[row] = whole
-    return pa.array(dropped, type=pa.bool_()), gap
+    return pa.array(dropped, type=pa.bool_())
 
 
-def largest_gap(gaps: Iterable[TotalGap | None]) -> TotalGap | None:
-    return max((gap for gap in gaps if gap is not None), key=lambda gap: gap.short, default=None)
-
-
-def _gap_in(cell: pa.Table, total: _Party, counted: float, *, role: str) -> TotalGap:
+def largest_gap(
+    left_out: pa.Table,
+    added: pa.Table,
+    *,
+    role: str,
+    members: PartyMembers,
+    stays: pa.Array | None = None,
+) -> TotalGap | None:
+    """Where a sum of the rows `added` falls furthest short of a total of `role` whose rows it
+    `left_out`, `None` where no such total exceeds what is added of the parties it may include. A
+    total with declared members comes first, and then the largest gap of one unit and variable. Of
+    those, the largest share of its total. `stays` tells the rows that a sum which leaves named
+    members out adds of `added`, by which the gap is stated. It is judged with those members,
+    since a sum lacks them by choice."""
+    if not left_out.num_rows:
+        return None
+    table = pa.concat_tables([left_out, added.select(left_out.column_names)])
+    parties = _parties(table, role, members)
+    first = left_out.num_rows
+    gone = (
+        set[int]()
+        if stays is None
+        else {row for row, stay in enumerate(stays.to_pylist(), first) if not stay}
+    )
+    units = unit_codes(table.column(UNIT_COLUMN))
+    codes = cast("list[int]", units.codes.to_pylist())
+    series = cast("list[str]", table.column(STAT_VAR_COLUMN).to_pylist())
+    found: dict[tuple[bool, int, str], tuple[float, float, int, _Party, float]] = {}
+    for rows in _cells_with_totals(table, role):
+        beside = _merged(parties[row] for row in rows if row >= first)
+        counted = {party.ref for party in beside}
+        named = {parties[row].ref for row in rows if row in gone}
+        for total in _merged(parties[row] for row in rows if row < first):
+            inside = [party for party in beside if total.can_overlap(party)]
+            short = abs(total.value) - abs(fsum(party.value for party in inside))
+            stated = [party.value for party in inside if party.ref not in named]
+            if total.ref in counted or not stated or short <= 0 or _adds_up(inside, total):
+                continue
+            key = (total.members is not None, codes[rows[0]], series[rows[0]])
+            gap = (short, short / abs(total.value), rows[0], total, fsum(stated))
+            found[key] = max(found.get(key, gap), gap, key=lambda each: each[0])
+    if not found:
+        return None
+    (declared, _, _), (_, _, row, total, counted_value) = max(
+        found.items(), key=lambda each: (each[0][0], each[1][1])
+    )
     others = {PLACE_ROLE, *PARTY_ROLES} - {role}
-    one = cell.slice(0, 1)
-    row: dict[str, Any] = one.drop_columns([UNIT_COLUMN]).to_pylist()[0]
-    units = one.column(UNIT_COLUMN)
+    one = table.slice(row, 1)
+    cells: dict[str, Any] = one.drop_columns([UNIT_COLUMN]).to_pylist()[0]
+    several = len(added.column(STAT_VAR_COLUMN).unique()) > 1
     return TotalGap(
         total=total.ref,
         value=total.value,
-        counted=counted,
-        unit=unit_cells(units, unit_codes(units))[0],
-        series=row[STAT_VAR_COLUMN],
-        period=row[TIME_PERIOD_COLUMN],
+        counted=counted_value if declared else None,
+        unit=unit_cells(one.column(UNIT_COLUMN), unit_codes(one.column(UNIT_COLUMN)))[0],
+        series=cells[STAT_VAR_COLUMN],
+        period=cells[TIME_PERIOD_COLUMN],
         beside=tuple(
             ref
-            for name, ref in row.items()
-            if ref and (name in others or name.startswith(f"{STAT_VAR_COLUMN}_"))
+            for name, ref in cells.items()
+            if ref
+            and (
+                name in others
+                or name.startswith(f"{STAT_VAR_COLUMN}_")
+                or (several and name == STAT_VAR_COLUMN)
+            )
         ),
     )
 
@@ -319,7 +367,7 @@ def _figures(table: pa.Table, by: Sequence[str]) -> Iterable[list[int]]:
         yield indices[start:end]
 
 
-def _cells_with_totals(table: pa.Table, role: str) -> Iterable[pa.Array]:
+def _cells_with_totals(table: pa.Table, role: str) -> Iterable[list[int]]:
     """The row positions of each cell of `table` that has two rows or more and a total of
     `role`: the rows sharing every column but `role`, what describes it, and the value. A
     method or source is one of the columns only where `table` states two of them, since a row
@@ -339,18 +387,20 @@ def _cells_with_totals(table: pa.Table, role: str) -> Iterable[pa.Array]:
     kinds = table.column(kind_column(role)).combine_chunks()
     is_total = array_kernel("equal", kinds, pa.scalar(TOTAL_KIND, pa.string()))
     in_order = cast("list[bool]", is_total.take(groups.indices).to_pylist())
+    indices = cast("list[int]", groups.indices.to_pylist())
     for start, end in pairwise(groups.offsets):
         if end - start > 1 and any(in_order[start:end]):
-            yield groups.indices.slice(start, end - start)
+            yield indices[start:end]
 
 
-def _parties(cell: pa.Table, role: str, members: PartyMembers) -> list[_Party]:
-    """The party of each row of `cell`."""
+def _parties(table: pa.Table, role: str, members: PartyMembers) -> list[_Party]:
+    """The party of each row of `table`."""
+    members = cache(members)
 
     def column(name: str) -> list[str | None]:
-        if name not in cell.column_names:
-            return [None] * cell.num_rows
-        return cell.column(name).to_pylist()
+        if name not in table.column_names:
+            return [None] * table.num_rows
+        return table.column(name).to_pylist()
 
     return [
         _Party(
@@ -362,14 +412,22 @@ def _parties(cell: pa.Table, role: str, members: PartyMembers) -> list[_Party]:
             members=members(ref) if kind == TOTAL_KIND else None,
         )
         for ref, value, kind, whole, classes in zip(
-            cast("list[str]", cell.column(role).to_pylist()),
-            cast("list[float]", cell.column(VALUE_COLUMN).to_pylist()),
+            cast("list[str]", table.column(role).to_pylist()),
+            cast("list[float]", table.column(VALUE_COLUMN).to_pylist()),
             column(kind_column(role)),
             column(whole_column(role)),
             column(class_column(role)),
             strict=True,
         )
     ]
+
+
+def _merged(parties: Iterable[_Party]) -> list[_Party]:
+    """Each of `parties` once, one on several rows of a cell with their sum."""
+    rows: dict[str, list[_Party]] = {}
+    for party in parties:
+        rows.setdefault(party.ref, []).append(party)
+    return [_together(same) for same in rows.values()]
 
 
 def _together(rows: Sequence[_Party]) -> _Party:

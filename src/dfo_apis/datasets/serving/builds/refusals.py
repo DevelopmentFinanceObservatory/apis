@@ -17,7 +17,7 @@ a mark lifts a refusal whichever of the two commits first.
 
 A refusal states the rules it was judged by: those of the check of amounts, which a correction of
 the checks raises (`SHARED_AMOUNTS_RULES`), those by which a build makes rows
-(`stored_facts.BUILD_RULES`), and what the declared tables have for the series of its inputs
+(`stored_facts.CALCULATION_RULES`), and what the declared tables have for the series of its inputs
 (`series_prices.declared_digest`). It states too which cautions the inputs had, since an input that
 says of itself that it counts amounts twice is refused (`input_cautions.certain_fault`), and a later
 build of equal rows can take that caution from it. Any other correction that could
@@ -35,7 +35,7 @@ from typing import Any, cast
 from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
 from dfo_apis.datasets.serving.operations.amounts_check import states_others
 from dfo_apis.datasets.shared_amounts import certain_cause
-from dfo_apis.stores.database.stored_facts import BUILD_RULES
+from dfo_apis.stores.database.stored_facts import CALCULATION_RULES
 from dfo_apis.stores.database.v2_versions import Dataset, Version
 
 
@@ -51,7 +51,7 @@ class Refusal:
     activation: int | None
     read_at: datetime
     rules: int = SHARED_AMOUNTS_RULES
-    build_rules: int = BUILD_RULES
+    build_rules: int = CALCULATION_RULES
     declared: str = ""
     input_cautions: Mapping[str, str] = field(default_factory=dict)
 
@@ -103,7 +103,7 @@ class Refusal:
         with no activation, or none known, counts as the same."""
         return (
             self.rules == SHARED_AMOUNTS_RULES
-            and self.build_rules == BUILD_RULES
+            and self.build_rules == CALCULATION_RULES
             and self.declared == declared
             and not states_others(read, than=self.input_cautions)
             and (dataset.stale_at is None or dataset.stale_at <= self.read_at)

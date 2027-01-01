@@ -91,6 +91,7 @@ from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.database.stored_facts import (
     BUILD_RULES,
+    CALCULATION_RULES,
     ZeroFacts,
     build_facts,
     cautions_of,
@@ -2738,8 +2739,10 @@ def test_a_stored_total_divides_by_another_over_the_years_it_counts_as_zero(rig,
     assert not _stale(rig, one)
 
 
-@pytest.mark.parametrize("kind", ["base", "calculation"])
-def test_a_version_of_earlier_rules_is_due_one_build_that_states_todays(rig, kind):
+@pytest.mark.parametrize(
+    ("kind", "rules"), [("base", BUILD_RULES), ("calculation", CALCULATION_RULES)]
+)
+def test_a_version_of_earlier_rules_is_due_one_build_that_states_todays(rig, kind, rules):
     """The rules change none of its rows, so the build gives the same version."""
     _, base = _recipients(rig, {"country/KEN": 10.0})
     dataset = base if kind == "base" else _derived(rig, {"inputs": {"aid": base}, "steps": [_SUM]})
@@ -2753,7 +2756,7 @@ def test_a_version_of_earlier_rules_is_due_one_build_that_states_todays(rig, kin
 
     assert [each.json()["id"] for each in built] == [version, version]
     assert _builds_of(dataset) == builds + 1
-    assert _facts_of(version)["build"]["rules"] == BUILD_RULES
+    assert _facts_of(version)["build"]["rules"] == rules
     assert not _stale(rig, dataset)
 
 

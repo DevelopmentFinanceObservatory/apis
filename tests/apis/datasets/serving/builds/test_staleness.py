@@ -37,6 +37,7 @@ from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.stored_facts import (
     BUILD_RULES,
+    CALCULATION_RULES,
     LABELS_UNREAD,
     BuildFacts,
     CheckFacts,
@@ -395,6 +396,7 @@ def test_a_check_due_of_a_calculation_or_its_input_rebuilds_a_version_with_curre
 @pytest.mark.parametrize(
     ("rules", "stale_at", "sources", "reason"),
     [
+        # A base dataset is not built again for a change of the rules of calculations alone.
         (BUILD_RULES, None, (_DFO,), None),
         (BUILD_RULES + 1, None, (_DFO,), None),
         (BUILD_RULES - 1, None, (_DFO,), StaleReason.RULES),
@@ -1001,7 +1003,7 @@ def test_a_rebuild_ends_with_the_stored_version_where_only_one_under_it_is_stuck
         case "amounts-rules":
             build["check"] = CheckFacts(rules=_TODAY - 1).document
         case "build-rules":
-            build["rules"] = BUILD_RULES - 1
+            build["rules"] = CALCULATION_RULES - 1
         case "declared-tables":
             build["declared"] = "the digest of other tables"
     rows = _rows_of_a_job(monkeypatch, base, middle, top, now=lambda: _ENDED)

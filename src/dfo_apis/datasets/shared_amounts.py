@@ -304,16 +304,19 @@ def own_figure_message(name: str, figure: str, *, period: str, role: str) -> str
 
 
 def total_gap_message(
-    total: str, value: str, counted: str, *, role: str, beside: Sequence[str], period: str
+    total: str, counted: str | None, *, role: str, beside: Sequence[str], period: str
 ) -> str:
-    """What the group `total` left out of a sum of a `role` amounts to, and the parties counted in
-    its place, in the `period` and with the other members (`beside`) where they fall furthest short
-    of it."""
+    """What the group `total` left out of a sum of a `role` amounts to, where the parties it may
+    include fall furthest short of it, in the `period` and with the other members (`beside`), and
+    what those `counted` in its place add up to, `None` where its members are not declared."""
     parties = f"{_NOUN_OF_ROLE.get(role, 'place')}s"
-    return (
-        f"The largest gap is in {' for '.join([period, *beside])}. {total} ({value}) is left out, "
-        f"and the {parties} counted in its place add up to {counted}."
+    lacks = (
+        f"and the data does not say which {parties} it includes"
+        if counted is None
+        else f"and the {parties} counted in its place add up to {counted}"
     )
+    where = " for ".join([period, *beside])
+    return f"The largest gap is in {where}. {total} is left out, {lacks}."
 
 
 def series_overlap_message(

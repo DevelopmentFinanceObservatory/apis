@@ -581,12 +581,13 @@ def _by_donor(result: Evaluation) -> set[str]:
 @pytest.mark.parametrize(
     ("rows", "counted"),
     [
-        (((_G7, 5.0), (_DAC, 60.0), (_OFFICIAL, 90.0)), {_DAC}),
-        (((_G7, 5.0), (_OFFICIAL, 90.0)), {_G7}),
+        (((_G7, 5.0), (_DAC, 60.0)), {_DAC}),
+        (((_G7, 5.0), (_OFFICIAL, 90.0)), {_G7, _OFFICIAL}),
+        (((_OFFICIAL, 90.0), (_F, 3.0)), {_F}),
         (((_DAC, 60.0), (_BANK, 7.0)), {_DAC, _BANK}),
         (((_DAC, 60.0), (_G7, 5.0), (_F, 3.0)), {_F}),
     ],
-    ids=["widest-first", "none-declared-last", "apart", "a-member-beside-them"],
+    ids=["widest-first", "not-known", "not-known-beside-a-party", "apart", "a-member"],
 )
 def test_one_rule_says_what_counts_whether_a_step_sums_donors_or_lists_them(rows, counted):
     """The members of the official donors are not declared."""
@@ -604,18 +605,97 @@ def test_one_rule_says_what_counts_whether_a_step_sums_donors_or_lists_them(rows
     assert sum(_values(shares)) == pytest.approx(100.0)
 
 
-def test_the_largest_gap_of_a_sum_is_the_one_kept():
-    """2020 lacks 10, 2021 lacks 57, and the members of 2022 pass their total."""
-    years = {"2020": (20.0, 10.0), "2021": (60.0, 3.0), "2022": (5.0, 100.0)}
-    tables = [
-        _flows((_DAC, total), (_F, given), time_period=year).table
-        for year, (total, given) in years.items()
-    ]
-    result = _run(_total(_ROOT), _built(pa.concat_tables(tables)), by_members=True)
+@pytest.mark.parametrize(
+    ("cells", "gap"),
+    [
+        # The members of the third pass their total.
+        (
+            [
+                ({"time_period": "2020"}, ((_DAC, 20.0), (_F, 10.0))),
+                ({"time_period": "2019"}, ((_DAC, 60.0), (_F, 3.0))),
+                ({}, ((_DAC, 5.0), (_F, 100.0))),
+            ],
+            ("2019", "dcid:Aid", "USDollar", _DAC, 60.0, 3.0),
+        ),
+        # The sum reads dollars alone.
+        (
+            [({}, ((_DAC, 60.0), (_F, 50.0))), ({"unit": "Euro"}, ((_DAC, 9000.0), (_F, 3.0)))],
+            ("2021", "dcid:Aid", "USDollar", _DAC, 60.0, 50.0),
+        ),
+        # Of two variables, the one that lacks the larger share of its total.
+        (
+            [
+                ({"stat_var": "dcid:Loans"}, ((_DAC, 900.0), (_F, 800.0))),
+                ({}, ((_DAC, 60.0), (_F, 3.0))),
+            ],
+            ("2021", "dcid:Aid", "USDollar", _DAC, 60.0, 3.0),
+        ),
+        ([({}, ((_DAC, -30.0), (_F, -3.0)))], ("2021", "dcid:Aid", "USDollar", _DAC, -30.0, -3.0)),
+        # A total of declared members comes before one that lacks more.
+        (
+            [({}, ((_OFFICIAL, 90.0), (_DAC, 60.0), (_F, 50.0)))],
+            ("2021", "dcid:Aid", "USDollar", _DAC, 60.0, 50.0),
+        ),
+        (
+            [({}, ((_OFFICIAL, 90.0), (_F, 50.0)))],
+            ("2021", "dcid:Aid", "USDollar", _OFFICIAL, 90.0, None),
+        ),
+    ],
+    ids=["years", "units", "variables", "negative", "declared-first", "not-declared"],
+)
+def test_the_largest_gap_of_a_sum_is_stated(cells, gap):
+    def members(total: str) -> frozenset[str] | None:
+        return None if total == _OFFICIAL else _KNOWN.parties(total)
 
-    [record] = result.steps[-1].exclusions.records
-    assert record.gap is not None
-    assert (record.gap.period, record.gap.value, record.gap.counted) == ("2021", 60.0, 3.0)
+    tables = [_flows(*rows, **more).table for more, rows in cells]
+    step = _step(
+        "aggregate",
+        _ROOT,
+        aggregation="sum",
+        group_by=["time_period", "stat_var"],
+        unit="USDollar",
+    )
+    result = _run(step, _built(pa.concat_tables(tables)), by_members=True, parties=members)
+
+    [found] = (each.gap for each in result.steps[-1].exclusions.records if each.gap is not None)
+    stated = (found.period, found.series, found.unit, found.total, found.value, found.counted)
+    assert stated == gap
+
+
+def test_a_filter_by_class_states_the_gap_of_the_totals_it_asks_for():
+    """The private total lacks more, and no row of its class is asked for."""
+    rows = {
+        _DAC: ("total", "official", 60.0),
+        _F: ("party", "official", 3.0),
+        "AllPrivate": ("total", "private", 900.0),
+        "Gates": ("party", "private", 1.0),
+    }
+    data = _frame(
+        [
+            {
+                "stat_var": "dcid:Aid",
+                _DONORS: donor,
+                f"{_DONORS}_party_kind": kind,
+                f"{_DONORS}_party_class": of_class,
+                "provider_party_class": of_class,
+                "financingRecipient": _K,
+                "financingRecipient_party_kind": "party",
+                "time_period": "2021",
+                "value": value,
+            }
+            for donor, (kind, of_class, value) in rows.items()
+        ]
+    )
+    result = _run(
+        _kept(_ROOT, "provider_party_class", "official"),
+        data,
+        by_members=True,
+        parties=lambda total: {_DAC: frozenset({_F}), "AllPrivate": frozenset({"Gates"})}[total],
+    )
+
+    assert _values(result) == [3.0]
+    [gap] = (each.gap for each in result.steps[-1].exclusions.records if each.gap is not None)
+    assert (gap.total, gap.value, gap.counted) == (_DAC, 60.0, 3.0)
 
 
 _AID = (_DAC, 60.0), (_OFFICIAL, 90.0), (_F, 3.0), (_GERMANY, 5.0), (_BANK, 7.0)

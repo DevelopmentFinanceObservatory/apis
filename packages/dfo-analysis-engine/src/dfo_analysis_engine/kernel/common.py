@@ -56,7 +56,7 @@ import bisect
 import math
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import Literal, cast, get_args
 
@@ -413,7 +413,7 @@ def grid_columns(columns: Sequence[str], *, allow_sparse_breakdowns: bool) -> tu
     return tuple(column for column in columns if column not in breakdowns)
 
 
-def without_party_totals(
+def split_party_totals(
     frame: Frame,
     columns: Iterable[str],
     *,
@@ -422,12 +422,12 @@ def without_party_totals(
     told_apart: Collection[str] = (),
     side: ExclusionSide | None = None,
     members: PartyMembers | None = None,
-) -> tuple[Frame, Exclusions]:
+) -> tuple[Frame, Exclusions, dict[str, pa.Table]]:
     """`frame` less the rows of every flow party in `columns` whose
     `{role}_party_kind` cell is `total`, with one `party_total` exclusion per role
-    that lost rows, naming the totals left out and tagged `side`. Parties of kind
-    `party` and `residual` stay, except that a role in `ranked` with parties of
-    kind `party` keeps only those, since a residual contains unallocated amounts: it
+    that lost rows, naming the totals left out and tagged `side`, and those rows
+    by role. Parties of kind `party` and `residual` stay, except that a role in `ranked`
+    with parties of kind `party` keeps only those, since a residual contains unallocated amounts: it
     adds to a sum but is no member to rank. Its residuals are one `party_residual`
     exclusion.
 
@@ -452,7 +452,7 @@ def without_party_totals(
     may overlap, and `keyed` are all the columns the verb groups by. `told_apart` are the roles it
     groups by a class or type of.
     """
-    kept, exclusions = _party_rows_kept(
+    kept, exclusions, left_out = _party_rows_kept(
         frame,
         frame.table,
         columns,
@@ -463,8 +463,50 @@ def without_party_totals(
         members=members,
     )
     if kept is None:
-        return frame, exclusions
-    return Frame.from_table(columns=frame.columns, table=frame.table.take(kept)), exclusions
+        return frame, exclusions, left_out
+    kept_frame = Frame.from_table(columns=frame.columns, table=frame.table.take(kept))
+    return kept_frame, exclusions, left_out
+
+
+def without_party_totals(
+    frame: Frame,
+    columns: Iterable[str],
+    *,
+    ranked: Collection[str] = (),
+    keyed: Collection[str] = (),
+    side: ExclusionSide | None = None,
+    members: PartyMembers | None = None,
+) -> tuple[Frame, Exclusions]:
+    """`split_party_totals` for a caller that reads no row left out."""
+    kept, exclusions, _ = split_party_totals(
+        frame, columns, ranked=ranked, keyed=keyed, side=side, members=members
+    )
+    return kept, exclusions
+
+
+def with_gaps(
+    exclusions: Exclusions,
+    left_out: Mapping[str, pa.Table],
+    added: pa.Table,
+    *,
+    members: PartyMembers | None,
+    stays: pa.Array | None = None,
+) -> Exclusions:
+    """`exclusions` with what a sum of the rows `added` lacks of the totals `left_out` of each
+    role it pools (`party_totals.largest_gap`)."""
+    if members is None or not left_out:
+        return exclusions
+    return Exclusions(
+        records=tuple(
+            replace(
+                record,
+                gap=largest_gap(left_out[role], added, role=role, members=members, stays=stays),
+            )
+            if record.reason == "party_total" and (role := next(iter(record.entities))) in left_out
+            else record
+            for record in exclusions.records
+        )
+    )
 
 
 def without_party_totals_within(
@@ -496,7 +538,7 @@ def without_party_totals_within(
     records: list[ExclusionRecord] = []
     parties = [column for column in columns if column in PARTY_ROLES]
     for rows in partitions_holding_several(table, partition_by, parties):
-        held, dropped = _party_rows_kept(
+        held, dropped, _ = _party_rows_kept(
             frame,
             table.take(rows),
             columns,
@@ -557,7 +599,6 @@ def _merged_records(records: Sequence[ExclusionRecord]) -> Exclusions:
                 or any(truncated for _, truncated in named.values()),
                 side=side,
                 parties=parties,
-                gap=largest_gap(record.gap for record in group),
             )
         )
     return Exclusions(records=tuple(out))
@@ -573,13 +614,14 @@ def _party_rows_kept(
     told_apart: Collection[str],
     side: ExclusionSide | None,
     members: PartyMembers | None,
-) -> tuple[pa.Array | None, Exclusions]:
-    """The positions of `table`, rows of `frame`, that `without_party_totals`
-    keeps, `None` when it keeps all of them, and its exclusions. The totals of each role
-    `told_apart` are judged first, on all of `table`, since a row another role's rule leaves out
-    can be the one that shows which line holds the same amounts."""
+) -> tuple[pa.Array | None, Exclusions, dict[str, pa.Table]]:
+    """The positions of `table`, rows of `frame`, that `split_party_totals`
+    keeps, `None` when it keeps all of them, its exclusions, and the totals left out of each
+    role. The totals of each role `told_apart` are judged first, on all of `table`, since a row
+    another role's rule leaves out can be the one that shows which line holds the same amounts."""
     positions = pa.array(range(table.num_rows), type=pa.int64())
     exclusions = Exclusions()
+    totals: dict[str, pa.Table] = {}
     original = table
     for column in sorted(dict.fromkeys(columns), key=lambda column: column not in told_apart):
         judged = original if column in told_apart else table
@@ -607,19 +649,19 @@ def _party_rows_kept(
             is_dropped = array_kernel(
                 "equal", judged.column(kinds).combine_chunks(), pa.scalar(kind, pa.string())
             )
-            gap = None
             if kind == TOTAL_KIND and column not in ranked:
-                if members is None:
-                    is_dropped = _totals_left_out(
+                is_dropped = (
+                    _totals_left_out(
                         judged, role=column, is_total=is_dropped, keyed=column in keyed
                     )
-                else:
-                    is_dropped, gap = totals_left_out(
+                    if members is None
+                    else totals_left_out(
                         judged,
                         role=column,
                         members=members,
                         keyed_by=(*keyed, TIME_PERIOD_COLUMN) if column in keyed else None,
                     )
+                )
             if judged is not table:
                 is_dropped = is_dropped.take(positions)
             dropped = table.filter(is_dropped)
@@ -633,14 +675,15 @@ def _party_rows_kept(
                 entities={column: parties},
                 parties=tuple(parties),
                 side=side,
-                gap=gap,
             )
+            if kind == TOTAL_KIND:
+                totals[column] = dropped
             keep = array_kernel("invert", is_dropped)
             table = table.filter(keep)
             positions = positions.filter(keep)
     if table is original:
-        return None, exclusions
-    return positions, exclusions
+        return None, exclusions, totals
+    return positions, exclusions, totals
 
 
 def _parties_without_kind(table: pa.Table, role: str) -> list[str]:
@@ -1153,14 +1196,13 @@ def record_counted_exclusion(
     side: ExclusionSide | None = None,
     parties: tuple[str, ...] | None = None,
     series: tuple[SeriesRows, ...] | None = None,
-    gap: TotalGap | None = None,
 ) -> Exclusions:
     """`exclusions`, plus one more `ExclusionRecord` for `row_count`
     dropped rows under `reason`, for a step that counts its dropped rows
     when the rows are unavailable. `entities` maps each role column the record
     names to the values its dropped rows include there, in any order and
-    with repeats. Each is cut to `smallest_distinct`. `parties`,
-    `series` and `gap` are as in `ExclusionRecord`.
+    with repeats. Each is cut to `smallest_distinct`. `parties` and
+    `series` are as in `ExclusionRecord`.
     `exclusions` unchanged when `row_count` is zero."""
     if not row_count:
         return exclusions
@@ -1173,7 +1215,6 @@ def record_counted_exclusion(
         side=side,
         parties=parties,
         series=series,
-        gap=gap,
     )
     return Exclusions(records=(*exclusions.records, record))
 

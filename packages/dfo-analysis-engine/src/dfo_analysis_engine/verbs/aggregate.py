@@ -108,8 +108,9 @@ from dfo_analysis_engine.kernel.common import (
     pooled_roles,
     require_one_place_level,
     role_columns,
+    split_party_totals,
     table_before_unitless_exclusion,
-    without_party_totals,
+    with_gaps,
 )
 from dfo_analysis_engine.kernel.keys import (
     MissingYears,
@@ -122,6 +123,7 @@ from dfo_analysis_engine.verbs.leave_out import (
     LeavingOut,
     LeftOutColumn,
     named_members,
+    rows_covered,
     without_listed,
     without_members,
 )
@@ -536,7 +538,7 @@ def _grid_size(table: pa.Table, columns: Sequence[str]) -> int:
 class CheckedAggregateInput:
     """What `checked_aggregate_input` leaves for `run_aggregate` to reduce.
 
-    `frame` is the input less the party totals `without_party_totals` left out,
+    `frame` is the input less the party totals `split_party_totals` left out,
     `pooled` the roles the call pools (`pooled_roles`), `stat_vars` the distinct
     statistical variables of `frame`, and `table`, `resolved` and `exclusions` what
     `narrow_and_resolve` gave over `frame`, with the party exclusions first.
@@ -607,7 +609,7 @@ def checked_aggregate_input(
     )
     if memberships is None:
         require_one_place_level(frame, pooled)
-    frame, party_exclusions = without_party_totals(
+    frame, party_exclusions, left_out = split_party_totals(
         frame,
         pooled,
         told_apart=told_apart_by(group_by, roles=pooled),
@@ -634,6 +636,16 @@ def checked_aggregate_input(
         frame, pinned_unit=pinned_unit, exclude_unitless=True
     )
     refuse_sum_over_composed_unit(aggregation, resolved.unit)
+    exclusions = combine_exclusions(
+        with_gaps(
+            party_exclusions,
+            left_out,
+            table,
+            members=parties_of(memberships),
+            stays=array_kernel("invert", rows_covered(table, named)),
+        ),
+        exclusions,
+    )
     whole, leaving_out = table, None
     if named:
         table, leaving_out = without_members(
@@ -650,7 +662,7 @@ def checked_aggregate_input(
         stat_vars=distinct_stat_vars,
         table=table,
         resolved=resolved,
-        exclusions=combine_exclusions(party_exclusions, exclusions),
+        exclusions=exclusions,
         whole=whole,
         leaving_out=leaving_out,
     )
@@ -942,7 +954,7 @@ def run_aggregate(
     `aggregation`. See the module docstring for the coverage and unit/facet
     resolution rules. `overlapping_reporters` names the member provenances whose
     accounts overlap, which `AggregateResult.reporters_summed` counts. `memberships` is
-    `without_party_totals`'s `members`. `leave_out` names members a sum leaves out, and
+    `split_party_totals`'s `members`. `leave_out` names members a sum leaves out, and
     `covers` what each covers. See each
     raised exception's docstring for its refusal condition. Never raises a
     bare exception type. Every refusal condition below has its named class.

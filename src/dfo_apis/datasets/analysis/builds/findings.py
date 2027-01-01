@@ -25,7 +25,7 @@ from dfo_analysis_engine.definition import lines as line_rules
 from dfo_analysis_engine.definition.lines import Lines
 from dfo_analysis_engine.definition.periods import PERIOD, years_operation
 from dfo_analysis_engine.kernel.memberships import CountedTwice, CoveringAmount
-from dfo_analysis_engine.kernel.party_totals import TotalGap, largest_gap
+from dfo_analysis_engine.kernel.party_totals import TotalGap
 from dfo_analysis_engine.run.amounts import covering_amount
 from dfo_analysis_engine.run.evaluate import DropReason, EvaluatedStep, Evaluation, KeyPairs
 from dfo_analysis_engine.run.one_year import OneYearGroup, OneYearMembers
@@ -358,12 +358,15 @@ class PartiesLeftOut(Finding):
             return text, params
         unit = unit_text(unit_cell_to_json(gap.unit), words.fields, basis=self.basis)
         value, counted = (
-            _figure(each, gap.unit, unit, basis=self.basis) for each in (gap.value, gap.counted)
+            None if each is None else _figure(each, gap.unit, unit, basis=self.basis)
+            for each in (gap.value, gap.counted)
         )
-        beside = [words.member(ref)["label"] for ref in gap.beside]
-        total = words.node(gap.total)["label"]
         short = total_gap_message(
-            total, value, counted, role=self.role, beside=beside, period=gap.period
+            f"{words.node(gap.total)['label']} ({value})",
+            counted,
+            role=self.role,
+            beside=[words.member(ref)["label"] for ref in gap.beside],
+            period=gap.period,
         )
         return f"{text} {short}", params
 
@@ -379,22 +382,23 @@ def parties_left_out(
     basis_of: Callable[[object], NativeBasis | None] = lambda _series: None,
 ) -> list[PartiesLeftOut]:
     """What each of `steps` left out of its flow roles (`EvaluatedStep.exclusions`), each once: a
-    step two others read is computed twice, and both sides of a share can read one input, of which
-    only a side that sums has a gap."""
+    step two others read is computed twice, and both sides of a share can leave out the same, of
+    which only a side that sums has a gap."""
     found: dict[PartiesLeftOut, TotalGap | None] = {}
     for step in steps:
+        rows: dict[PartiesLeftOut, int] = {}
+        gaps: dict[PartiesLeftOut, TotalGap | None] = {}
         for record in step.exclusions.records:
             if (kind := _LEFT_OUT_KINDS.get(record.reason)) is None or record.parties is None:
                 continue
             (role,) = record.entities
             entry = PartiesLeftOut(
-                verb=step.verb,
-                left_out=kind,
-                role=role,
-                rows=record.row_count,
-                parties=record.parties,
+                verb=step.verb, left_out=kind, role=role, rows=0, parties=record.parties
             )
-            found[entry] = largest_gap((found.get(entry), record.gap))
+            rows[entry] = max(rows.get(entry, 0), record.row_count)
+            gaps[entry] = gaps.get(entry) or record.gap
+        for entry, count in rows.items():
+            found[replace(entry, rows=count)] = gaps[entry]
     return [
         replace(entry, gap=gap, basis=None if gap is None else basis_of(gap.series))
         for entry, gap in found.items()

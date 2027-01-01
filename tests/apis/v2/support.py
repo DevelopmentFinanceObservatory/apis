@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 
 from dfo_apis.stores.database.stored_facts import (
     BUILD,
-    BUILD_RULES,
+    CALCULATION_RULES,
     FACTS_FORMAT,
     BuildFacts,
     build_facts,
@@ -58,7 +58,7 @@ def schema_errors(schema_name: str, body: object) -> list[str]:
 
 
 def facts_of(
-    *, build: BuildFacts | None = None, rules: int = BUILD_RULES, **members: object
+    *, build: BuildFacts | None = None, rules: int = CALCULATION_RULES, **members: object
 ) -> dict[str, Any]:
     """The facts of a version as a row stores them, made under the build `rules`, with only the
     `members` a test needs."""
