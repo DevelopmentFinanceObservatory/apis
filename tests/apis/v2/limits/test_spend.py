@@ -78,7 +78,13 @@ class _Ledger:
         self.releases: list[bool] = []
 
     def reserve(
-        self, caller: V2Caller, max_cost_micros: int, *, parts: int = 0, spent: bool = False
+        self,
+        caller: V2Caller,
+        max_cost_micros: int,
+        *,
+        parts: int = 0,
+        spent: bool = False,
+        **_: object,
     ) -> Reservation:
         time.sleep(self.delay_s)
         if self.refusal is not None:
@@ -96,7 +102,12 @@ class _Ledger:
         )
 
     def settle(
-        self, reservation: Reservation, actual_cost_micros: int, *, release: bool = True
+        self,
+        reservation: Reservation,
+        actual_cost_micros: int,
+        *,
+        release: bool = True,
+        **_: object,
     ) -> None:
         self.events.append(("settle", actual_cost_micros))
         self.releases.append(release)
@@ -558,7 +569,13 @@ def test_a_service_call_beside_an_answer_reserves_as_first_party_with_its_own_re
 
     class Ledger(_Ledger):
         def reserve(
-            self, caller: V2Caller, max_cost_micros: int, *, parts: int = 0, spent: bool = False
+            self,
+            caller: V2Caller,
+            max_cost_micros: int,
+            *,
+            parts: int = 0,
+            spent: bool = False,
+            **_: object,
         ):
             if caller.anonymous:
                 raise SpendExhausted(
@@ -598,7 +615,13 @@ class _HeldLedger(_Ledger):
         self.writes = 0
 
     def reserve(
-        self, caller: V2Caller, max_cost_micros: int, *, parts: int = 0, spent: bool = False
+        self,
+        caller: V2Caller,
+        max_cost_micros: int,
+        *,
+        parts: int = 0,
+        spent: bool = False,
+        **_: object,
     ) -> Reservation:
         self.writes += 1
         if self.writes == 1:
@@ -753,7 +776,13 @@ def test_a_shortfall_the_ledger_refuses_refuses_the_call_with_the_ledgers_refusa
 
     class _OneOnly(_Ledger):
         def reserve(
-            self, caller: V2Caller, max_cost_micros: int, *, parts: int = 0, spent: bool = False
+            self,
+            caller: V2Caller,
+            max_cost_micros: int,
+            *,
+            parts: int = 0,
+            spent: bool = False,
+            **_: object,
         ):
             if any(event[0] == "reserve" for event in self.events):
                 raise refusal
@@ -802,7 +831,12 @@ class _RefusingSettlements(_Ledger):
         self.refusals = refusals
 
     def settle(
-        self, reservation: Reservation, actual_cost_micros: int, *, release: bool = True
+        self,
+        reservation: Reservation,
+        actual_cost_micros: int,
+        *,
+        release: bool = True,
+        **_: object,
     ) -> Settled:
         super().settle(reservation, actual_cost_micros, release=release)
         self.refusals -= 1
@@ -876,7 +910,12 @@ class _BlockingFirstSettle(_Ledger):
         self.release = threading.Event()
 
     def settle(
-        self, reservation: Reservation, actual_cost_micros: int, *, release: bool = True
+        self,
+        reservation: Reservation,
+        actual_cost_micros: int,
+        *,
+        release: bool = True,
+        **_: object,
     ) -> Settled:
         if not self.releases:
             self.entered.set()
@@ -941,7 +980,12 @@ class _BlockingThirdSettle(_RefusingSettlements):
         self.release = threading.Event()
 
     def settle(
-        self, reservation: Reservation, actual_cost_micros: int, *, release: bool = True
+        self,
+        reservation: Reservation,
+        actual_cost_micros: int,
+        *,
+        release: bool = True,
+        **_: object,
     ) -> Settled:
         if len(self.releases) == 2:
             self.entered.set()
@@ -1043,7 +1087,12 @@ class _SettleOutcomes(_Ledger):
         self.outcomes = list(outcomes)
 
     def settle(
-        self, reservation: Reservation, actual_cost_micros: int, *, release: bool = True
+        self,
+        reservation: Reservation,
+        actual_cost_micros: int,
+        *,
+        release: bool = True,
+        **_: object,
     ) -> Settled:
         super().settle(reservation, actual_cost_micros, release=release)
         return self.outcomes.pop(0) if self.outcomes else Settled.WRITTEN
@@ -1191,7 +1240,13 @@ class _RefusesTopUps(_Ledger):
         self.refused = 0
 
     def reserve(
-        self, caller: V2Caller, max_cost_micros: int, *, parts: int = 0, spent: bool = False
+        self,
+        caller: V2Caller,
+        max_cost_micros: int,
+        *,
+        parts: int = 0,
+        spent: bool = False,
+        **_: object,
     ) -> Reservation:
         if any(event[0] == "reserve" for event in self.events):
             self.refused += 1

@@ -20,8 +20,10 @@ from dfo_apis.presentation.store.v2_components import Owner, Row
 from dfo_apis.stores.artifacts.named import NamedCopies
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import DatasetStore
+from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.telemetry.job_output import key_digest
+from dfo_data_tools.platform.wire.caller import account_key
 
 logger = logging.getLogger(__name__)
 
@@ -90,9 +92,13 @@ def move_guest(
 def delete_account(
     *, presentation: DatasetStore, datasets: DatasetStore, user: str
 ) -> AccountDeletion:
-    """Fence the account, withdraw every component, forget its daily counts, and erase what the
-    person wrote (`presentation.erase_account_text`). One component that fails leaves the others
-    to go, and its error is raised after them, with the counts and the text kept."""
+    """Fence the account, withdraw every component, forget its daily counts and model spend, and
+    erase what the person wrote (`presentation.erase_account_text`). One component that fails
+    leaves the others to go, and its error is raised after them, with the counts and the text
+    kept. The spend row is named by a digest that needs `DFO_CALLER_HMAC_KEY`. A
+    process without the key leaves that row to the sweep of old counts."""
+    hmac_key = CallerSettings.from_env().caller_hmac_key.get_secret_value()
+    spend_key = account_key(user, hmac_key=hmac_key) if hmac_key else None
     owner = Owner(kind="user", subject=user)
     with presentation.transaction(deadline=bounded_deadline(None)) as tx:
         v2_components.fence_subject(tx, owner)
@@ -118,7 +124,7 @@ def delete_account(
                 failure = failure or error
     if failure is not None:
         raise failure
-    component_retention.forget_caller(datasets, user)
+    component_retention.forget_caller(datasets, user, spend_key=spend_key)
     with presentation.transaction(deadline=bounded_deadline(None)) as tx:
         row = tx.fetch_one("SELECT presentation.erase_account_text(%s) AS erased", (user,))
     return AccountDeletion(

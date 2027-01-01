@@ -395,6 +395,15 @@ def address_key(address: str, *, hmac_key: str, ipv6_prefix: int = 64) -> str:
     return ADDRESS_KEY_PREFIX + digest[:_DIGEST_LENGTH]
 
 
+def account_key(account: str, *, hmac_key: str) -> str:
+    """The `kind="account"` caller key for the account id `account`, as the website computes it
+    (its `resolveAccountCaller`), so an account this service knows by id has the key a relay
+    names it by."""
+    text = USER_KEY_PREFIX + account
+    digest = hmac.new(hmac_key.encode(), text.encode(), hashlib.sha256).hexdigest()
+    return USER_KEY_PREFIX + digest[:_DIGEST_LENGTH]
+
+
 def _single(request: Request, header: str) -> str | None:
     values = request.headers.getlist(header)
     return values[0] if len(values) == 1 else None

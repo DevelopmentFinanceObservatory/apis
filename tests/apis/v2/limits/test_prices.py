@@ -5,6 +5,7 @@ from __future__ import annotations
 from decimal import Decimal
 
 import pytest
+from pydantic import ValidationError
 from starlette.requests import Request
 
 from dfo_apis.datasets.admission.principals import Principals
@@ -104,6 +105,27 @@ def test_the_default_ceiling_splits_forty_sixty_with_a_sixth_an_hour(monkeypatch
     assert settings.anonymous_hourly_micros == 666_666
     monkeypatch.setenv("DFO_SPEND_CEILING_USD", "2.5")
     assert SpendSettings().anonymous_micros == 1_000_000
+
+
+@pytest.mark.parametrize(
+    ("field", "share"),
+    [
+        ("caller_fraction", "0.1"),
+        ("mcp_address_fraction", "0.5"),
+        ("caller_hourly_fraction", "0.5"),
+    ],
+)
+def test_a_callers_fraction_lies_above_zero_up_to_one(monkeypatch, field, share):
+    name = f"DFO_SPEND_{field.upper()}"
+    monkeypatch.delenv(name, raising=False)
+    default = SpendSettings()
+    assert getattr(default, field) == Decimal(share)
+    monkeypatch.setenv(name, "1")
+    assert getattr(SpendSettings(), field) == 1
+    for outside in ("0", "-0.1", "1.01"):
+        monkeypatch.setenv(name, outside)
+        with pytest.raises(ValidationError):
+            SpendSettings()
 
 
 def _caller(address: str):
